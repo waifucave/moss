@@ -37,6 +37,10 @@ export class Viewport {
   private took = false;
   private dragData: unknown;
   private dragEntered = false;
+  /** The device preview's mouse as touch (`asTouch`): a left press is held as a touch until its release, and the touch
+   *  events go out in order. */
+  private touching = false;
+  private touchChain: Promise<unknown> = Promise.resolve();
   private readonly onInput = (e: IpcMainEvent, ev: ViewportInput): void => { if (e.sender === this.view.webContents) this.input(ev); };
   private readonly onAck = (e: IpcMainEvent, seq: number): void => { if (e.sender === this.view.webContents) this.inFlight.delete(seq); };
 
@@ -69,6 +73,7 @@ export class Viewport {
     this.place(target);
     this.tab = tab;
     this.took = false;
+    this.touching = false;
     this.needFull = true;
     this.inFlight.clear();
     this.send("control", true);
@@ -94,6 +99,7 @@ export class Viewport {
     this.tab = undefined;
     this.dragData = undefined;
     this.dragEntered = false;
+    this.touching = false;
     this.send("control", false);
     if (tab !== undefined && !tab.closed) void tab.debugger.internal("Input.setInterceptDrags", { enabled: false }).catch(() => undefined);
     if (this.parent !== undefined && !this.parent.isDestroyed()) this.parent.contentView.removeChildView(this.view);
@@ -162,6 +168,7 @@ export class Viewport {
       return;
     }
     if ("type" in ev) {
+      if (tab.mouseAsTouch && this.asTouch(tab, ev)) return;
       c.sendInputEvent(ev as unknown as MouseInputEvent | MouseWheelInputEvent | KeyboardInputEvent);
       return;
     }
@@ -183,6 +190,32 @@ export class Viewport {
         void tab.debugger.internal("Input.insertText", { text: ev.text }).catch(() => undefined);
         break;
     }
+  }
+
+  /** The device preview's mouse as touch (the tab's `mouseAsTouch`): a left press, its moves and its release go to the page
+   *  as one touch, through the tab's DevTools, the same on every system (the browser's own conversion doesn't reach an
+   *  offscreen tab's injected input on all of them). A move with no press is nothing on a phone; other buttons, the wheel
+   *  and keys go as they are. True when the event was taken here. */
+  private asTouch(tab: OffscreenTab, ev: Record<string, unknown>): boolean {
+    const type = ev.type;
+    if (type !== "mouseDown" && type !== "mouseMove" && type !== "mouseUp" && type !== "mouseLeave") return false;
+    if ((type === "mouseDown" || type === "mouseUp") && ev.button !== undefined && ev.button !== "left") return false;
+    const point = { x: Number(ev.x), y: Number(ev.y) };
+    let touch: { type: string; touchPoints: { x: number; y: number }[] } | undefined;
+    if (type === "mouseDown") {
+      this.touching = true;
+      touch = { type: "touchStart", touchPoints: [point] };
+    } else if (type === "mouseMove") {
+      if (this.touching) touch = { type: "touchMove", touchPoints: [point] };
+    } else if (this.touching) {
+      this.touching = false;
+      touch = { type: type === "mouseUp" ? "touchEnd" : "touchCancel", touchPoints: [] };
+    }
+    if (touch !== undefined) {
+      const t = touch;
+      this.touchChain = this.touchChain.then(() => tab.debugger.internal("Input.dispatchTouchEvent", t)).catch(() => undefined);
+    }
+    return true;
   }
 
   /** A drag the browser handed over: the person's moves become drag events, the release a drop. */

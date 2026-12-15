@@ -39,6 +39,8 @@ const kp = (source: string): RegExp => new RegExp(`^(?:${source})$`);
 
 /** Lines written as they are: fixed words, numbers, versions, kinds, one id token. */
 export const KEEP: RegExp[] = [
+  // The start's timing lines (packages/app-release/src/start-time.ts): a step's fixed words and milliseconds, nothing else.
+  /^start-time: (?:(?:main process running|ready|session hardened|window loaded|window ready to show|first dial|connected|engine attached|layers listed|(?:connection|pair) [a-z-]{1,24}) at \d{1,9} ms|(?:engine (?:install|prepare)|autostart (?:status|enable|start)|answer key read and signed|(?:connection|pair) (?:dial|prove|hello)) took \d{1,9} ms \(done at \d{1,9} ms\))$/,
   // answer-key.ts
   kp(String.raw`answer key: (?:the kept key couldn't be read; a new one is made|the core didn't say which card; the new key stays staged|replacing it waits on its card|kept \(the replacement's card is over\)|the core doesn't hold the new key yet; it stays staged|replaced|the new key stays staged in this computer's store until the next start|this computer's secret store is plain text \(no Secret Service\); the key stays in memory|the new key waits on the engine's card \(an earlier key of this program was lost\))`),
   kp(String.raw`answer key: (?:kept \(the replacement was ${W}\)|registered \(${W}\)|registered after ${N} tries|trying again \(in ${DEC} s, and on a growing wait while the core can't take it\))`),
@@ -52,6 +54,8 @@ export const KEEP: RegExp[] = [
   kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
+  // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
+  kp(String.raw`window: the test seam reads the main window: (?:none|shown (?:yes|no), minimized (?:yes|no), focused (?:yes|no), offscreen (?:yes|no), painting (?:yes|no|n/a), frame rate (?:${N}|n/a), throttled (?:yes|no), bounds ${SN},${SN} ${N}x${N}, display ${N}x${N} at ${SN},${SN} scale ${DEC})`),
   // xvfb-visible.ts (CI's acceptance host only: the call is folded out of a release build): which display served it, or why the host's surfaces stay offscreen. A display name and one tool's name: nothing personal.
   kp(String.raw`window: visible-on-xvfb: :${N} is served by Xvfb; the host's surfaces are real visible windows`),
   kp(String.raw`window: visible-on-xvfb asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the host's surfaces stay offscreen`),
@@ -75,7 +79,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`send: refused \((?:not a place the user's words go|MOSS Code isn't running|the frame reported no user activation)\)(?: \(\d{1,6} like it left out\))?`),
   kp(String.raw`overlap: (?:the OS window list wasn't read for a press \((?:no window list here|no window id)\); the in-page check stands alone|the OS window list read for a press \(${N} above, ${N} of this program's own(?:; headless: its own only)?(?:; no point: a keyboard press)?\))`),
   // sealed pages and cards
-  kp(String.raw`sealed: answer refused \((?:the button was covered or not shown at the press|the press's pointer point wasn't known|the page's visibility report didn't come in time|no visibility report came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|a press from a window that has closed|a press (?:on the island|in the window) for a card the router placed (?:on the island|in the window)|no answer key|no client|no option|computer use acting)\)`),
+  kp(String.raw`sealed: answer refused \((?:the button was covered or not shown at the press|the press's pointer point wasn't known|the page's visibility report didn't come in time|no visibility report came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|a press from a window that has closed|a press from (?:the island|MOSS Code's window|MOSS Code's own card) for a card the router (?:has not placed yet|placed (?:on the island|nowhere on this computer \(no window of MOSS's is in front\)|in (?:MOSS Code|MOSS)'s window, its (?:conversation|own card)))|no answer key|no client|no option|computer use acting)\)`),
   kp(String.raw`sealed: refusing a sealed load \((?:bad host|bad token|no channel)\)`),
   kp(String.raw`card: ${N} card\(s\) resolved while the connection was down, dropped`),
   // layers and plugins' parts (a plugin or mount is named by its id, one token)
@@ -84,6 +88,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: props for ${REF} were too large and were dropped`),
   // A layer's own connection to the core (the acceptance run reads these two as evidence: scripts/acceptance/evidence-lines.ts).
   kp(String.raw`layers: ${REF}'s layer (?:connected to the core|connection closed \(it no longer shows UI\))`),
+  kp(String.raw`layers: ${REF}'s layer couldn't connect \([\w .,:'/()-]{1,120}\)`),
   kp(String.raw`files: ${REF}: the core keeps no grants yet; the page's token works for the media URL only`),
   // A surface put away, summoned or shown again, and how (the tray, or the four-finger tap).
   kp(String.raw`surface: ${REF} (?:put away|summoned(?: over the main window)?|shown|back to its usual place(?: \(not shown: the main window is in front\))?) (?:from the tray|by the four-finger tap)`),
@@ -96,10 +101,14 @@ export const KEEP: RegExp[] = [
   kp(String.raw`session: the spellchecker began a dictionary download \([A-Za-z-]{1,12}\); it should be off`),
   kp(String.raw`strings: ${REF}/[\w.-]{1,60} is not a valid locale`),
   kp(String.raw`theme: ${REF}/[\w.-]{1,60} is not a valid theme`),
+  // The shell's open panels (ui/shell-trail.ts): a window number, one session kind or "no session", panel ids (a stock name or `<plugin id>#<key>`), and one reason from a closed set.
+  kp(String.raw`shell: w${N} (?:no session|bot|side-thread|agent|coding) panels open: (?:none|${REF}(?:, ${REF}){0,15})(?: \((?:closed by the person's press|closed: its filler is missing|closed: a third panel pushed it out|closed by a plugin's request|the tab changed)\))?`),
+  kp(String.raw`shell: w${N} press on the bar: ${REF} -> (?:open|closed)`),
   // surfaces, background parts, keys, tray
   kp(String.raw`surface: ${REF} (?:closed|opened|bounds ${N}x${N}|sized to ${N}x${N}|(?:put away|summoned(?: over the main window)?|back to its usual place \(not shown: the main window is in front\)|shown) [a-z' -]{1,40}|hidden while a card is pending \(a plugin's on-screen part\)|back \((?:it draws the pending card|no card pending here)\))`),
   kp(String.raw`background: ${REF} (?:stopped|started(?: \(may play sound\))?)`),
   kp(String.raw`focus: ${REF} folded while key: key back to the window it took it from`),
+  kp(String.raw`focus: ${REF} shrank while key with no card: key handed back \(to (?:our window|the window under it)\)`),
   kp(String.raw`tray: ${REF} names a command ${REF} doesn't have`),
   kp(String.raw`keys: (?:${N} command key\(s\) bound|${REF} (?:down|up|repeat) from its key|${REF} ran from its key)`),
   kp(String.raw`touches: four-finger tap (?:turned (?:on|off)|listening|found no trackpad)`),
@@ -155,6 +164,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^sealed: answer refused at handler\b.*/, "sealed: answer refused at handler"],
   [/^sealed: answer refused \(.*/, "sealed: answer refused (reason not kept)"],
   [/^sealed: core refused answer\b.*/, "sealed: the core refused an answer"],
+  [new RegExp(`^sealed: ${CARD} button:\\S{1,40} reads in (${SURF}): (ratio \\d{1,6}\\.\\d{4}, isVisible (?:yes|no), button ${DEC}x${DEC}, seen ${DEC}x${DEC}, frame \\d{1,6}x\\d{1,6}, scale ${DEC})$`), "sealed: a card's button reads in $1: $2"],
   [/^sealed: answer accepted for \S+$/, "sealed: an answer was accepted"],
   [/^sealed: review opened for \S+$/, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [new RegExp(`^sealed: ${CARD} (?:\\S{1,40}) (visible|not visible) in (${SURF})$`), "sealed: a card's button is $1 in $2"],

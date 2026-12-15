@@ -16,7 +16,7 @@ export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-i
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { UserMessageInput } from "./sessions";
+import { CommandApprovalNote, UserMessageInput } from "./sessions";
 
 export const DeviceKind = z.enum(["desktop", "server", "cloud", "phone", "browser"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
@@ -198,7 +198,10 @@ export const SyncStream = utf16(256, 1).regex(/^[a-z][a-z-]*(:[A-Za-z0-9._:/-]+)
 /** What a peer's sync entry can never grant by itself (review N7): every §5.5 sensitive change. A plugin's OK, a
  *  computer's level, a saved rule, a raised routine level; adding or revoking a device and choosing the main computer;
  *  a development folder, a trusted repo, a connector permission; the 18+ confirmation; and a replaced provider
- *  credential. */
+ *  credential. The one exception is the owner's ruling of 2026-12-12 ("carry the OK"): the synced plugin list's record may
+ *  carry the person's OK for a plugin's tree (`plugin-ok`, kept here as the label of that card), and a computer counts it
+ *  only for the same tree hash, computed there from its own files, from a record and an OK of computers of the person's
+ *  now. A different or changed tree still asks. */
 export const PEER_STREAM_GRANTS = [
   "plugin-ok", "computer-level", "saved-rule", "routine-level-raise", "device-add", "device-revoke", "main-computer",
   "dev-folder", "repo-trust", "connector-permission", "adult-confirmation", "provider-credential",
@@ -221,6 +224,13 @@ const ConnSeq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 /** An Ed25519 public key or signature, base64. */
 const Base64Key = utf16(256, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+/** A sending computer's id for one delivery over the link (`link.session.deliver`, `link.session.stop`). */
+export const DeliveryId = utf16(128, 8).regex(/^[A-Za-z0-9_-]+$/);
+
+/** The link hello's feature of a computer whose `link.session.deliver` takes a notice's `approval` (a bot's command that
+ *  waited for the person). A sender leaves the field out for a computer whose hello doesn't name it: an older MOSS takes
+ *  the notice without it. */
+export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
 
 export const DEVICES_METHODS = {
   deviceList: defineMethod({
@@ -236,7 +246,7 @@ export const DEVICES_METHODS = {
   deviceRevoke: defineMethod({
     name: "device.revoke", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     params: z.object({ id: DeviceId }), result: ChangeResult,
-    doc: "Revokes a device: its links are cut at once and a guided rotation of synced keys starts (§8.1).",
+    doc: "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
   }),
   devicePairBegin: defineMethod({
     name: "device.pair.begin", owner: "H", roles: ["app", "cli"], userOnly: true,
@@ -382,11 +392,20 @@ export const DEVICES_METHODS = {
       id: SessionId,
       /** The sending computer's tree name; the receiver refuses one that isn't the link's peer. */
       computer: ComputerName,
+      /** The sender's id for this delivery, the same on every try (its outbox resends until the receiver answers): the
+       *  receiver takes a delivery once, and answers a repeat with the first answer. Absent from an older sender. */
+      deliveryId: DeliveryId.optional(),
       input: z.discriminatedUnion("from", [
         // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
         // reads one beyond its limit as the limit.
         z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
         z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
+         *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
+        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
+         *  never the person's; it starts a turn as the engine's notice does. */
+        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
@@ -398,7 +417,25 @@ export const DEVICES_METHODS = {
       ]),
     }),
     result: z.object({ disposition: z.enum(["turn", "interrupted", "folded", "queued", "note"]), seq: z.number().int().nonnegative() }),
-    doc: "A bot's, an agent's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
+    doc: "A bot's, an agent's, another session's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
+  }),
+  linkSessionStop: defineMethod({
+    /** `TaskStop` (or a session's end) asked on a computer that holds only a copy of the session: the computer running
+     *  it stops it. Taken only from a paired computer running moss-core whose tree name is `computer`, and never for a
+     *  bot's main conversation. */
+    name: "link.session.stop", owner: "H", roles: ["peer"],
+    params: z.object({
+      id: SessionId,
+      computer: ComputerName,
+      /** The sender's id for this stop, the same on every try. */
+      deliveryId: DeliveryId.optional(),
+      reason: utf16(200).optional(),
+      /** How many of the session's records the sender's copy held when the stop was asked: the receiver refuses the stop
+       *  when the person wrote to the session after them (a stop that waited must not end what they went on with). */
+      seenSeq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    }),
+    result: z.object({ stopped: z.boolean() }),
+    doc: "Stops a session that runs on this computer, asked by the computer that holds its copy.",
   }),
   peerSessionDeliver: defineMethod({
     name: "peer.session.send", owner: "D", roles: ["peer"],
@@ -412,7 +449,7 @@ export const DEVICES_METHODS = {
       sentAt: Timestamp,
     }),
     result: z.object({ seq: z.number().int().nonnegative() }),
-    doc: "A user's message from another device, for a bot that thinks here (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",
+    doc: "A user's message from another device, for a session that runs here: a bot's conversation that thinks here, or an agent or a coding session (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",
   }),
   syncHeads: defineMethod({
     name: "sync.heads", owner: "H", roles: ["peer"],

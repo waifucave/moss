@@ -126,6 +126,26 @@ describe("the room for the window's controls, and ids", () => {
     expect(document.getElementById(controls)?.textContent).toContain("One");
   });
 
+  test("a finished row has a close button, a stalled one too, a running one none; without onCloseAgent none at all", () => {
+    const projects = [{ id: "p", name: "p", path: "home/Studio/p", sessions: [
+      { id: "st", title: "Stuck", status: "stalled" as const },
+      { id: "dn", title: "Done", status: "completed" as const },
+      { id: "rn", title: "Busy", status: "running" as const },
+    ] }];
+    const h = setup({ projects });
+    expect(screen.queryByRole("button", { name: /^Close Busy/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Done/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Close Stuck/ }));
+    expect(h.onCloseAgent).toHaveBeenCalledWith("st");
+    cleanup();
+    setup({ projects, canCloseAgent: (id) => id === "dn" });
+    expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Done/ })).toBeTruthy();
+    cleanup();
+    setup({ projects, onCloseAgent: undefined });
+    expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
+  });
+
   test("running never shares a mark with needs-you or stalled", () => {
     const { container } = setup({ projects: [...PROJECTS, { id: "stuck", name: "stuck", path: "home/Studio/stuck", sessions: [{ id: "st", title: "Stuck", status: "stalled" as const }] }] });
     expect(container.querySelector('.cl-sidebar__dot[data-status="running"]')).toBeTruthy();

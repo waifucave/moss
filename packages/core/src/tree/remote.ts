@@ -225,8 +225,27 @@ export class RemoteHolder implements Holder {
     return this.#call("tree.grant", { ...viaPeer(call), folders: [...folders], command, ...(call.ttlMs === undefined ? {} : { ttlMs: call.ttlMs }) }, "control", askContextOf(call));
   }
 
+  /** A file's write grant (`tree.grant` with `file`, tree 1.4): a plugin's pieced write to `file` there, judged once
+   *  (its one card shown and answered here, an ask context); each later call of the write carries it (`grant`). A
+   *  computer on 1.3 or older answers `unsupported` (`peerTakesTreeCall`). */
+  async grantFile(file: string, call: HolderCall & { createDirs?: boolean }): Promise<{ grant: string; expiresAt: number }> {
+    const { grant: _g, ...via } = viaPeer(call);
+    const r = await this.#call<{ grants: { grant: string; expiresAt: number }[] }>("tree.grant", { ...via, file, ...(call.createDirs === true ? { createDirs: true } : {}) }, "control", askContextOf(call));
+    const g = r.grants[0];
+    if (g === undefined) throw new ContractError("refused", `${this.#computer()} gave no grant for ${file}`);
+    return { grant: g.grant, expiresAt: g.expiresAt };
+  }
+
   async ungrant(grant: string): Promise<void> {
     await this.#call("tree.ungrant", { grant }, "control");
+  }
+
+  /** A background job of the grant's command still runs here: its expiry moved on (`tree.renew`), for the session it
+   *  was given to. An older holder answers `not_found` (it serves no `tree.renew`); a grant it won't renew, `refused`. */
+  async renew(grant: string, call: HolderCall): Promise<{ expiresAt: number }> {
+    const { session } = viaPeer(call);
+    if (session === undefined) throw new ContractError("invalid", "a grant is renewed for its session");
+    return this.#call("tree.renew", { grant, session }, "control");
   }
 
   async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {

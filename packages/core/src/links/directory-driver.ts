@@ -39,6 +39,7 @@ export class DirectoryDriver {
   #republish: ReturnType<typeof setInterval> | undefined;
   #closed = false;
   #refreshing: Promise<void> | undefined;
+  #followUp: Promise<void> | undefined;
   readonly #offs: Unsubscribe[] = [];
 
   constructor(o: DirectoryDriverOptions) {
@@ -64,9 +65,21 @@ export class DirectoryDriver {
     return this.refresh();
   }
 
-  /** One refresh at a time; a second ask while one runs waits for it. */
+  /**
+   * One refresh at a time. An ask while one runs is served by ONE more run right after it (any number of asks during
+   * a run share that one follow-up), since the running one may have read state (a sign-in) before it changed; the
+   * ask's promise resolves when that follow-up is done. Nothing re-runs by itself, and none starts after `close()`.
+   */
   refresh(): Promise<void> {
-    if (this.#refreshing) return this.#refreshing;
+    if (this.#refreshing) {
+      // The follow-up runs whether the running one ended well or not.
+      const next = (): Promise<void> | undefined => {
+        this.#followUp = undefined;
+        return this.#closed ? undefined : this.refresh();
+      };
+      this.#followUp ??= this.#refreshing.then(next, next);
+      return this.#followUp;
+    }
     this.#refreshing = (async () => {
       try {
         await this.#o.refresh().catch((e: unknown) => this.#log(`refresh: ${errText(e)}`));

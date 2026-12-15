@@ -1,0 +1,40 @@
+{
+  "repo": "waifucave/moss-editor",
+  "tag": "v1.150.0-moss.2",
+  "commit": "db6eb00b7c3c779c29a5d911ebf29a08a613fe91",
+  "license": "MIT",
+  "platforms": {
+    "darwin-arm64": {
+      "asset": "darwin-arm64",
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-darwin-arm64-web.tar.gz",
+      "sha256": "757c4879c6f50fd2e3d0bcc85fb6316c80551f9ba88e145c2637abc2fbb289a6",
+      "size": 88215177,
+      "unpack": "tar.gz",
+      "root": "moss-editor-server-darwin-arm64-web"
+    },
+    "linux-x64": {
+      "asset": "linux-x64",
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-linux-x64-web.tar.gz",
+      "sha256": "acac3b6aa06d3344268c11ac82baf20555009f7b80d9e3e55b84d389ae5f5e3e",
+      "size": 94149795,
+      "unpack": "tar.gz",
+      "root": "moss-editor-server-linux-x64-web"
+    },
+    "linux-arm64": {
+      "asset": "linux-arm64",
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-linux-arm64-web.tar.gz",
+      "sha256": "d86f04c14fb2bfcb6731b005cde9d683942b38d45892b8b35fe23596246ac55b",
+      "size": 91906671,
+      "unpack": "tar.gz",
+      "root": "moss-editor-server-linux-arm64-web"
+    },
+    "windows-x64": {
+      "asset": "win32-x64",
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-win32-x64-web.zip",
+      "sha256": "6da4b6661e00a2bdbd7d23ccf672facf932314cc7c5a3a97149867d1dacfa19d",
+      "size": 86893907,
+      "unpack": "zip",
+      "root": "moss-editor-server-win32-x64-web"
+    }
+  }
+}

@@ -131,7 +131,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules">;
+  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -210,7 +210,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
-    watchdog: new StallWatchdog({ clock: o.clock }),
+    watchdog: new StallWatchdog({ clock: o.clock, ...(o.log ? { log: o.log } : {}) }),
     oks: new FileAgentOks(o.home),
     // Only an agent of the bundled tree has its name in a card's title; by its install record (`approvals/title-name.ts`).
     bundledPlugin: (pluginId) => { const r = o.registry?.get(pluginId); return r !== undefined && isBundledMoss(r); },

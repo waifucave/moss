@@ -7,6 +7,7 @@ import { KeychainSecretStore } from "../../src/auth/secret-store";
 import { ContractError } from "../../src/contracts/common";
 import { secretKeySourceFor, type KeyStoreProbe } from "../../src/contracts/secret-store";
 import { ensureTokensOrWait, TOKENS_WAITING_SENTENCE } from "../../src/secrets/boot-tokens";
+import { KEYS_LOCKED } from "../../src/secrets/keyring-ask";
 import { fileSecretsBackend, itemKey, type SecretsBackend } from "../../src/secrets/file-backend";
 import { chooseFileStore, homeIsFresh, memoryVault, openMossSecretStore, recordedChoice, type Vault } from "../../src/secrets/moss-secret-store";
 import { SECRETS_BACKUP_SEGMENTS, SECRETS_FILE_NAME, SECRETS_KEY_FILE_NAME } from "../../src/secrets/secret-files";
@@ -136,7 +137,7 @@ describe("a headless computer with a locked keyring and no systemd-creds (system
     expect(raw(h).equals(before)).toBe(true);
     expect(existsSync(join(h, SECRETS_KEY_FILE_NAME))).toBe(false);
     expect(k.items.get("secrets-file-key")).toBe(keyBefore);
-    expect((await choose(h, k.vault)).locked).toContain("keyring is locked");
+    expect((await choose(h, k.vault)).locked).toContain(KEYS_LOCKED);
     k.unlock();
     expect(await waiting.get({ service: SVC, name: "anthropic:default" })).toBe("sk-dummy-3"); // the same backend, no restart
     expect(await tokensOf(waiting).ensureTokens()).toEqual(minted);
@@ -207,7 +208,7 @@ describe("the planted-file defence (#205's S3) is unchanged where it protects", 
       const before = Buffer.from(raw(h));
       const ch = await choose(h, k.vault, { interactive: c.interactive });
       if (c.opens) { expect(ch.locked).toBeUndefined(); expect(ch.headless).toBe(c.code === 6 ? "fresh" : "kept"); }
-      else expect(ch.locked).toContain("keyring is locked");
+      else expect(ch.locked).toContain(KEYS_LOCKED);
       const b = backend(h, k.vault, { interactive: c.interactive });
       const r = await b.get({ service: SVC, name: "a" }).then((v) => v, (e: unknown) => e);
       if (c.opens) expect(r).toBe("v"); else expect((r as ContractError).code).toBe("locked");
@@ -263,7 +264,7 @@ describe("what makes a home fresh", () => {
   test("a fresh home on a computer with a display and a locked keyring still waits for the person to unlock (the headless choice is only for a session nothing can unlock)", async () => {
     const h = home(), k = keyring();
     const c = await choose(h, k.vault, { interactive: true });
-    expect(c.locked).toContain("unlock it");
+    expect(c.locked).toBe(KEYS_LOCKED);
     expect(itemKey("a", "b")).toBe("kc/a/b");
   });
 });

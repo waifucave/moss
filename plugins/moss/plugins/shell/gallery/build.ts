@@ -1,7 +1,7 @@
 // Builds the gallery into a static page: `bun gallery/build.ts [outdir]` (default gallery/dist).
 // The parts are separate workspace packages, each with its dependencies beside it, so React is pinned
 // to this package's copy here: one React for every part in the bundle.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BunPlugin } from "bun";
 
@@ -33,6 +33,9 @@ const HTML = `<!doctype html>
 </html>
 `;
 
+/** `[<plugin id as the story names it>, <file, from the plugins folder>, <path after the plugin id>]`. */
+const PLUGIN_ASSETS: readonly [string, string, string][] = [["moss-voice", "voice/assets/speak.svg", "assets/speak.svg"]];
+
 export interface GalleryBuild {
   outdir: string;
   files: string[];
@@ -58,6 +61,11 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   });
   if (!result.success) throw new AggregateError(result.logs, "the gallery did not build");
   writeFileSync(join(outdir, "index.html"), HTML);
+  // The plugin pictures the stories use, where main.tsx points a `/_t/<plugin>/<path>` image (the conversation story's speak button).
+  for (const [plugin, from, to] of PLUGIN_ASSETS) {
+    mkdirSync(join(outdir, "plugin-assets", plugin, dirname(to)), { recursive: true });
+    copyFileSync(join(shell, "..", from), join(outdir, "plugin-assets", plugin, to));
+  }
   return { outdir, files: [...result.outputs.map((o) => o.path), join(outdir, "index.html")] };
 }
 

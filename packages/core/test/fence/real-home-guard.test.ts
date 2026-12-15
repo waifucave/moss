@@ -1,15 +1,18 @@
 // A test process never makes a folder or a file in the account's real home (lane MQ, mq-17: the owner's `~/.oh-my-zsh` and `iTerm2/Scripts` were made by a compiled
 // entry run with the real HOME, through `makeHolderFolders`). The three makers refuse it under the test preload, and the preload watches the real home at exit.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureEmptyFile, mkdirNoLinks } from "../../src/fence/fenced-process";
 import { makeHolderFolders } from "../../src/fence/holder-folders";
-import { accountHomeFolders, realHomeRefusal, setAccountHomeForTest } from "../../src/fence/real-home-guard";
+import { realHomeRefusal, setAccountHomeForTest } from "../../src/fence/real-home-guard";
 import { existing, newlyMade, watchedNames } from "../real-home-watch";
 
-const account = accountHomeFolders()[accountHomeFolders().length - 1]!;
+// The account's home stands in as a throwaway folder (`setAccountHomeForTest`): tests use throwaway homes, so these rows never look at the real one.
+const account = realpathSync(mkdtempSync(join(tmpdir(), "moss-guard-account-")));
+beforeAll(() => setAccountHomeForTest(account));
+afterAll(() => setAccountHomeForTest(undefined));
 const probe = join(account, ".moss-guard-probe-never-made");
 const cleanup = () => { try { rmSync(probe, { recursive: true }); } catch { /* not there: good */ } };
 
@@ -85,7 +88,7 @@ describe("the guard in the acceptance daemon's shape", () => {
       const beta = "/home/runner/work/_temp/clv-acc-X/beta-user";
       expect(realHomeRefusal(join(beta, ".config"), beta, true)).toBeUndefined();
       expect(realHomeRefusal("/home/runner/.config", "/home/runner", true)).toContain("real home");
-    } finally { setAccountHomeForTest(undefined); }
+    } finally { setAccountHomeForTest(account); }
     expect(process.env.MOSS_UNIT_TEST_PRELOAD).toBeUndefined(); // an in-process flag, no environment variable: no child inherits it and no person can set it
     expect(realHomeRefusal(join(account, ".anything"), account)).toContain("real home");
   });

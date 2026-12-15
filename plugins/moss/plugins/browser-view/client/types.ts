@@ -6,6 +6,7 @@
 // re-export of `@waifucave/moss-protocol` and `@waifucave/moss-plugin-sdk`. Only the fields the view reads are
 // kept where a type is large; none is renamed.
 import type { Ref } from "react";
+import type { DeviceChoice, DeviceKind } from "./device";
 
 // ---- Lane B's contract (mirrored) -----------------------------------------------------------------------------
 
@@ -60,6 +61,9 @@ export interface BrowserApi {
   navigate(tab: string, url: string): Promise<TabView>;
   show(tab: string, view: string, viewport: Viewport): Promise<TabView>;
   hide(tab: string): Promise<TabView>;
+  /** Gives a tab the person took back to its bot. Present only where the plugin API serves it: the panel draws its "Give back"
+   *  only then. */
+  giveBack?(tab: string): Promise<void>;
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** What the browser reports: a tab changed (or is new), or one is gone. */
@@ -135,8 +139,20 @@ export interface BrowserChromeProps {
   /** The live view went to another panel the person used since (ruling R8): the frame holds the tab's last picture,
    *  and using it brings the live view back here. */
   paused?: { picture?: string; onResume: () => void };
+  /** The person gives the held tab back to its bot: drawn beside the address bar while the tab is held. */
+  onGiveBack?: () => void;
   /** The frame the browser's live view fills; the container measures it. */
   frameRef?: Ref<HTMLDivElement>;
+  /** The device the page is shown in. Without it the chrome has no device control and the frame fills the panel. */
+  device?: {
+    choice: DeviceChoice;
+    onKind: (kind: DeviceKind) => void;
+    onRotate: () => void;
+    /** The size the page lays out at in a device (the frame's own); none while there is no room. */
+    size: Viewport | null;
+    /** The area the device sits in: the container measures it to fit the device to the panel. */
+    stageRef: Ref<HTMLDivElement>;
+  };
   /** Mark up the page for the bot: point, draw, box or write on it. Not mounted until the API can send marks. */
   annotate?: { tool: AnnotateTool | null; onTool: (tool: AnnotateTool | null) => void };
 }

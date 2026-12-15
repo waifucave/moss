@@ -169,6 +169,33 @@ describe("the daemon's MOSS parts, booted", () => {
     await waitFor("the laptop's link to go down", () => !laptop.links.transport.links().some((l) => l.peer === links.key.id && l.up));
   }, 60_000);
 
+  test("the links part is offered only after the bundled trees are staged, and says how long it waited", async () => {
+    const hs = startFakeHandshake();
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const home = temp("moss-int-home-");
+    const lines: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+    try {
+      daemon = await startDaemon({
+        home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false,
+        links: {
+          wire: (k) => net.endpoint(k.publicKey), handshake: new HandshakeClient({ baseUrl: hs.url, clock }), publicTime: null,
+          mainComputer, watch: () => () => {}, self: { name: "Studio", os: "macos" },
+        },
+        parts: { userHome: temp("moss-int-user-"), bots: await fakeBots() },
+      });
+      await daemon.mossParts.ready;
+    } finally {
+      spy.mockRestore();
+    }
+    const waited = lines.findIndex((l) => /^\[parts\] the links part waited \d+ ms for the bundled trees' staging$/.test(l));
+    const up = lines.findIndex((l) => l.startsWith("[parts] the links part is up"));
+    expect(waited).toBeGreaterThanOrEqual(0);
+    expect(up).toBeGreaterThan(waited);
+    expect(daemon.mossParts.links()).toBeDefined();
+  });
+
   test("a Mac on its own with no link sidecar: the links run local-only, and the node, the folder tree and the bot side start", async () => {
     const home = temp("moss-int-home-");
     const bots = await fakeBots();
@@ -566,11 +593,13 @@ describe("the daemon's MOSS parts at the edges", () => {
 
   test("a start that never finishes: the stop waits about 5 s, closes what started, and leaves no socket", async () => {
     const home = temp("moss-int-home-");
+    let wireAsked = false;
     daemon = await startDaemon({
       home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false,
-      // The wire never comes up: the links' start hangs.
-      links: { wire: () => new Promise(() => {}), handshake: null, publicTime: null, mainComputer, watch: () => () => {} },
+      // The wire never comes up: the links' start hangs (it starts once the bundled trees are staged).
+      links: { wire: () => { wireAsked = true; return new Promise(() => {}); }, handshake: null, publicTime: null, mainComputer, watch: () => () => {} },
     });
+    await waitFor("the links' start", () => wireAsked);
     const socket = daemon.socketPath;
     const started = Date.now();
     await daemon.stop();

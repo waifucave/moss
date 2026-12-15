@@ -22,11 +22,13 @@
 //   1. builds the app (apps/desktop's `build`); stages the bundled plugins (the committed files under plugins/) in
 //      apps/desktop/out/plugins and measures them; builds the daemon (scripts/build-daemon.ts) with that manifest
 //      compiled in, and moss-link (cargo); on Windows also moss-conpty, the terminal's pseudo-console helper (cargo), and srt-win, the sandbox's launcher (scripts/build-srt-win.ps1, its digest checked against the pin)
-//   2. stages the daemon, the sidecar, plugin Bun, (macOS) the process holder and (Windows) moss-conpty and srt-win in apps/desktop/out/daemon/, where
+//   2. stages the daemon, the sidecar, plugin Bun, (macOS) the process holder and the screen helper's app, MOSS Screen.app (a folder; the
+//      build is refused without it), and (Windows) moss-conpty and srt-win in apps/desktop/out/daemon/, where
 //      electron-builder.yml's extraResources picks them up
 //   3. with --sign on macOS, signs the staged binaries with the Developer ID (hardened runtime, timestamp, each its own
 //      identifier and entitlements: lib.ts's RESOURCE_BINARIES), then the package gate (scripts/bundled-binaries.ts:
-//      plugin Bun and the holder there, under their own identifiers), again on the built app
+//      plugin Bun and the holder there, under their own identifiers, and the screen app signed as a bundle with its own, no entitlements),
+//      again on the built app
 //   4. runs electron-builder for the OS's targets (`--publish never`, always) with the channel; with --sign, the
 //      identity and notarization on macOS, and forced signing and the update publisher on Windows; then checks the
 //      app's resources/plugins is exactly the tree the core's manifest names, with nothing left out and no symlink
@@ -36,7 +38,7 @@
 //      its identifier and team, the daemon's and the sidecar's
 //      entitlements, the seal, Gatekeeper's verdict, the staple) and the dmg (its signature, its staple, Gatekeeper
 //      on opening it); on Windows, the Authenticode signatures of the installer, MOSS Code.exe, moss-core.exe,
-//      moss-link.exe, moss-plugin-bun.exe, moss-conpty.exe and srt-win.exe, by the publisher
+//      moss-link.exe, moss-plugin-bun.exe, moss-conpty.exe, moss-screen.exe and srt-win.exe, by the publisher
 //   6. copies the daemon out of the app (signed with it, on a signed build) as moss-core-<version>-<target>, with its
 //      update file for each channel served (lib.ts's `writeCoreAssets`), for a server's daemon to update itself from;
 //      plugin Bun beside it likewise; and the app's resources/plugins packed as moss-plugins-<version>-<target>.tar.gz
@@ -78,7 +80,7 @@
 // both.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,19 +91,22 @@ import { BUNDLED_MANIFEST_FILE, type BundledManifest } from "../../packages/core
 import { MOSS_APP_IDENTIFIER as MOSS_APP_IDENTIFIERS, MOSS_PROGRAM_IDENTIFIERS, appRequirement } from "../../packages/core/src/bundled-identities";
 import { hostRequirement } from "../../packages/core/src/host/world";
 import { CODE_APP, HOST_HELPER, HOST_HELPER_STASH, MOSS_APP as MOSS_BOTS_APP, MOSS_TEST_BUILD_ARTIFACT_ARGS, hostTreeProblems, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts, moveMossOutputs, oneVersionProblems, samePayloadProblems, type ReleaseApp } from "./two-apps";
-import { CONPTY_BUILD, CONPTY_OUTPUT, SRT_WIN_BUILD, SRT_WIN_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
+import { WIN_LAUNCH_BUILD, WIN_LAUNCH_FILE, WIN_LAUNCH_OUTPUT } from "./win-launch";
+import { CONPTY_BUILD, CONPTY_OUTPUT, SCREEN_WIN_BUILD, stagedWinScreenFiles, SRT_WIN_BUILD, SRT_WIN_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
 import { stageWinFspMsi, windowsMountFileProblems } from "./winfsp-msi";
-import { bundledBinaryProblems, bundledFiles } from "../bundled-binaries";
+import { bundledBinaryProblems, bundledFiles, chmodStaged, requiredScreenProblem, SCREEN_APP_FILE, screenBuildArgs, stageBuilt } from "../bundled-binaries";
+import { sidecarCopyRequirement } from "../../packages/core/src/update/engine-copy";
 import { sealProblems } from "../seal-bun-doors";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
+import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, publisherSignatureProblems, publisherSigned, signPluginTree } from "./plugin-signing";
 import {
   authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
-  expectedArtifacts, feedFile, formatUpdateInfo, identityTeam, parseEntitlementKeys, writeBuildCommit,
-  notarizeArgs, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
+  expectedArtifacts, feedFile, entitlementProblems, formatUpdateInfo, identityTeam, isFolderBinary, parseEntitlementKeys, writeBuildCommit,
+  notarizeArgs, notarizeStep, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
   checkPluginBunFeed, checkPluginsFeed, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel,
 } from "./lib";
 import { coreFeedFile, pluginBunFeedFile, pluginsFeedFile } from "../../packages/update-feed/src/index";
@@ -388,6 +393,12 @@ export function nativeIdentifier(rel: string): string {
   return `com.waifucave.moss.core.plugin.${rel.replace(/[^A-Za-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "")}`;
 }
 
+/** `codesign --verify` of a signed app in the engine's folder against the requirement the engine copy asks of it (`engine-copy.ts`'s
+ *  `sidecarCopyRequirement`: the screen app's identifier, Apple's chain, MOSS's team, a Developer ID leaf unless `dev`-signed). */
+export function folderEntryVerifyArgs(path: string, dev: boolean): string[] {
+  return ["codesign", "--verify", "--strict", `-R=${sidecarCopyRequirement("dist", !dev, SCREEN_APP_FILE)}`, path];
+}
+
 /** One signed app's checks: its signatures, the resources' entitlements, its seal, Gatekeeper's verdict and its staple. */
 function verifyMacApp(label: string, app: string, teamId: string, root: string, cwd: string, dev = false, notarized = !dev, requirement: string = dev ? MOSS_APP_DEV_SIGNED_REQUIREMENT : MOSS_APP_REQUIREMENT): string[] {
   const problems: string[] = [];
@@ -401,15 +412,29 @@ function verifyMacApp(label: string, app: string, teamId: string, root: string, 
       const dr = /^designated => (.+)$/m.exec(run(["codesign", "-d", "-r-", path], cwd).out)?.[1]?.trim();
       if (dr !== teamRequirement(b.identifier, teamId)) problems.push(`${label}'s ${b.file}'s designated requirement is ${dr ?? "(none)"}, not MOSS's team's`);
     }
-    // Exactly the entitlements it was meant to have: the daemon's file, and none for the sidecar.
+    // Exactly the entitlements it was meant to have: the daemon's file, and none for the sidecar or the screen app (so no get-task-allow).
     const have = parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", path], cwd).out);
     const want = b.entitlements === undefined ? [] : entitlementsIn(readFileSync(join(root, b.entitlements), "utf8"));
-    if (have.join(",") !== want.join(",")) problems.push(`${label}'s ${b.file} has the entitlements [${have.join(", ")}], not [${want.join(", ")}]`);
+    problems.push(...entitlementProblems(`${label}'s ${b.file}`, have, want));
+    // A signed app in the folder is held to the requirement the engine copy will ask of it (its identifier, the team, Developer ID unless dev-signed).
+    if (isFolderBinary(b.file)) {
+      const entry = run(folderEntryVerifyArgs(path, dev), cwd);
+      if (entry.status !== 0) problems.push(`${label}'s ${b.file} fails the engine copy's code requirement: ${entry.out.trim().slice(0, 400)}`);
+    }
   }
   // The bundled plugins' native code, signed before the manifest was measured (and left alone by electron-builder).
   const plugins = join(app, "Contents", "Resources", "plugins");
   if (existsSync(plugins)) {
-    for (const rel of machOFiles(plugins)) {
+    // A helper app is checked whole, against its manifest (plugin-staging.ts); a program a build file declares carries
+    // the entitlements it declares.
+    const helpers = declaredHelpers(plugins);
+    problems.push(...helperAppProblems(label, plugins, teamId, (cmd) => run(cmd, cwd), { dev, helpers }));
+    problems.push(...executableEntitlementProblems(label, declaredExecutables(join(root, "plugins"), "darwin-arm64"), (rel) =>
+      existsSync(join(plugins, rel)) ? parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", join(plugins, rel)], cwd).out) : undefined));
+    // A program that keeps its publisher's signature is held to the publisher's team, not MOSS's.
+    const executables = declaredExecutables(join(root, "plugins"), "darwin-arm64");
+    problems.push(...publisherSignatureProblems(label, plugins, executables, machOFiles(plugins), (cmd) => run(cmd, cwd)));
+    for (const rel of machOFiles(plugins).filter((r) => !insideHelper(r, helpers) && !publisherSigned(r, executables))) {
       const path = join(plugins, rel);
       problems.push(...signatureProblems(`${label}'s plugins/${rel}`, display(path), teamId, nativeIdentifier(rel), { dev }));
       if (dev) {
@@ -518,6 +543,8 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
     ["moss-link.exe", join(unpacked, "resources", "daemon", "moss-link.exe")],
     ["moss-plugin-bun.exe", join(unpacked, "resources", "daemon", "moss-plugin-bun.exe")],
     ["moss-conpty.exe", join(unpacked, "resources", "daemon", "moss-conpty.exe")],
+    ["moss-screen.exe", join(unpacked, "resources", "daemon", "moss-screen.exe")],
+    [WIN_LAUNCH_FILE, join(unpacked, "resources", "daemon", WIN_LAUNCH_FILE)],
     ["srt-win.exe", join(unpacked, "resources", "daemon", "srt-win.exe")],
     ["moss-mount.exe", join(unpacked, "resources", "daemon", "moss-mount.exe")],
   ] as const;
@@ -566,6 +593,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   // Every build but the test twin compiles the app's main process as a release (the release define; its gate below).
   const appBuild = a.testBuild ? ["bun", "scripts/build.ts", "--test-build"] : ["bun", "scripts/build.ts", "--release"];
   const testFlag = a.testBuild ? " --test-build" : "";
+  // A macOS build carries the screen helper's app: the daemon's build refuses to finish without it.
+  const screenFlag = a.os === "mac" ? " --require-screen" : "";
   if (a.dryRun) {
     // The identity's name is not a secret, but a dry run has no need to print it.
     const shown = builder.map((c) => (c.startsWith("-c.mac.identity=") ? `-c.mac.identity=<${a.signDev ? "the Apple Development identity's SHA-1" : "MOSS_MAC_IDENTITY"}>` : c.startsWith("-c.win.signtoolOptions.publisherName=") ? "-c.win.signtoolOptions.publisherName=<MOSS_WIN_PUBLISHER>" : c));
@@ -574,9 +603,12 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     console.log(`release/build: the app: (in apps/desktop) ${appBuild.join(" ")}`);
     console.log(`release/build: MOSS: (in apps/moss) ${appBuild.join(" ")}`);
     console.log(`release/build: the bundled plugins: plugins/ at HEAD built for ${target} into apps/desktop/${STAGED_PLUGINS.split("\\").join("/")}, measured into out/${BUNDLED_MANIFEST_FILE}`);
-    console.log(`release/build: the daemon: bun scripts/build-daemon.ts --target ${target} --plugins-manifest apps/desktop/out/${BUNDLED_MANIFEST_FILE}${testFlag}`);
+    console.log(`release/build: the daemon: bun scripts/build-daemon.ts --target ${target} --plugins-manifest apps/desktop/out/${BUNDLED_MANIFEST_FILE}${screenFlag}${testFlag}`);
+    if (a.os === "mac") console.log(`release/build: the screen helper's app, built with the daemon (the build is refused without it): ${screenBuildArgs().join(" ")}, wrapped as ${SCREEN_APP_FILE} beside moss-core`);
     console.log(`release/build: the link sidecar: ${LINK_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the terminal's pseudo-console helper: ${CONPTY_BUILD.join(" ")}`);
+    if (a.os === "win") console.log(`release/build: the screen helper: ${SCREEN_WIN_BUILD.join(" ")}`);
+    if (a.os === "win") console.log(`release/build: the logon task's window-less launcher: ${WIN_LAUNCH_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the cross-computer mount helper: ${MOUNT_BUILD.join(" ")}; WinFsp's installer, fetched on CI and checked against its pin`);
     if (a.os === "mac") console.log(`release/build: the mount helper: (in ${MOUNT_MAC_DIR}, CGO_ENABLED=1 GOTOOLCHAIN=local) ${MOUNT_MAC_BUILD.join(" ")}`);
     if (a.sign && a.os === "mac") console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignArgs("out/plugins/<file>", "<MOSS_MAC_IDENTITY>", nativeIdentifier("<file>")).join(" ")}`);
@@ -626,20 +658,21 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       // A signed macOS build signs the plugins' native code (their addons) here, before the tree is measured, and
       // electron-builder.yml's signIgnore keeps the app's signing off it: signing changes a file's bytes, so the
       // manifest the core carries must name the signed ones. Notarization needs every Mach-O in the app signed.
+      // A helper app a manifest declares (plugin-staging.ts) is signed last, as a bundle under its own identifier, and
+      // the files inside it are left to that signing (signing one alone would break its seal); a program a build file
+      // declares gets its entitlements.
       if (a.sign && a.os === "mac") {
-        for (const rel of machOFiles(stagedPlugins)) {
-          must(`sign the plugins' ${rel}`, codesignArgs(join(stagedPlugins, rel), process.env.MOSS_MAC_IDENTITY!, nativeIdentifier(rel)), root);
-        }
+        signPluginTree(stagedPlugins, machOFiles(stagedPlugins), builtPlugins.executables, nativeIdentifier, (path, identifier, entitlements, step) =>
+          must(`sign the plugins' ${step.path}`, codesignArgs(path, process.env.MOSS_MAC_IDENTITY!, identifier, entitlements), root));
       }
       // --sign-dev likewise, in its dev form (lib.ts's codesignDevArgs: the team requirement, no timestamp).
       if (a.signDev) {
-        for (const rel of machOFiles(stagedPlugins)) {
-          must(`sign the plugins' ${rel} (dev)`, codesignDevArgs(join(stagedPlugins, rel), dev!.hash, nativeIdentifier(rel), MOSS_TEAM_ID, undefined, process.env.MOSS_MAC_DEV_KEYCHAIN || undefined), root);
-        }
+        signPluginTree(stagedPlugins, machOFiles(stagedPlugins), builtPlugins.executables, nativeIdentifier, (path, identifier, entitlements, step) =>
+          must(`sign the plugins' ${step.path} (dev)`, codesignDevArgs(path, dev!.hash, identifier, MOSS_TEAM_ID, entitlements, process.env.MOSS_MAC_DEV_KEYCHAIN || undefined), root));
       }
       manifest = writeStagedManifest(stagedPlugins, manifestFile);
       console.log(`release/build: the bundled plugins: ${builtPlugins.files.length} files built (${builtPlugins.natives.length} native addon files), ${Object.keys(manifest.files).length} measured`);
-      if (runScriptLine(`bun scripts/build-daemon.ts --target ${target} --plugins-manifest ${JSON.stringify(manifestFile)}${testFlag}`, root) !== 0) throw new Error("the daemon's build failed");
+      if (runScriptLine(`bun scripts/build-daemon.ts --target ${target} --plugins-manifest ${JSON.stringify(manifestFile)}${screenFlag}${testFlag}`, root) !== 0) throw new Error("the daemon's build failed");
       must("the link sidecar", LINK_BUILD, root, linkBuildEnv(process.env, root));
       rmSync(staged, { recursive: true, force: true });
       mkdirSync(staged, { recursive: true });
@@ -658,19 +691,30 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (a.os === "win") {
         must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...CONPTY_OUTPUT.split("/")), join(staged, "moss-conpty.exe"));
+        // The screen helper (native/screen/windows) and its notices, beside the engine (screen/binary.ts finds it there): built under the same path scrub and static C runtime.
+        must("the screen helper (moss-screen.exe)", SCREEN_WIN_BUILD, root, linkBuildEnv(process.env, root));
+        for (const f of stagedWinScreenFiles()) copyFileSync(join(root, ...f.from.split("/")), join(staged, f.to));
+        // The logon task's launcher (no console window for the engine at login), beside the engine.
+        must("the logon task's window-less launcher", WIN_LAUNCH_BUILD, root, linkBuildEnv(process.env, root));
+        copyFileSync(join(root, ...WIN_LAUNCH_OUTPUT.split("/")), join(staged, WIN_LAUNCH_FILE));
         // The sandbox's launcher: the pinned source with MOSS's patches, built here, and its digest checked against the pin the engine's launches check
         // (SRT_WIN_PINS): a launcher the engine would refuse never ships. The first-run setup copies it to the protected folder.
         must("the sandbox's launcher (srt-win)", SRT_WIN_BUILD, root);
         const launcherBad = launcherProblem(join(root, ...SRT_WIN_OUTPUT.split("/")), "x64");
         if (launcherBad !== null) throw new Error(`the sandbox's launcher: ${launcherBad}`);
         copyFileSync(join(root, ...SRT_WIN_OUTPUT.split("/")), join(staged, "srt-win.exe"));
-        must("the cross-computer mount helper", MOUNT_BUILD, root);
+        must("the cross-computer mount helper", MOUNT_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...`${MOUNT_OUTPUT}.exe`.split("/")), join(staged, "moss-mount.exe"));
         console.log(`release/build: WinFsp's installer, pinned and unmodified: ${await stageWinFspMsi(staged)}`);
       }
       const built = dirname(join(root, ...daemonOutput(target).split("/")));
-      for (const f of bundledFiles(target)) if (existsSync(join(built, f))) copyFileSync(join(built, f), join(staged, f));
-      for (const f of readdirSync(staged)) chmodSync(join(staged, f), 0o755);
+      stageBuilt(built, staged, target);
+      chmodStaged(staged);
+      // The screen helper's app, in both apps (they are packed from this one stage): a macOS release is never built without it.
+      if (a.os === "mac") {
+        const noScreen = requiredScreenProblem(staged, target);
+        if (noScreen !== undefined) throw new Error(noScreen);
+      }
       // The seal (scripts/seal-bun-doors.ts) is checked on the very bytes that get signed: a core built some other way
       // never ships unsealed (on Windows, never half-sealed).
       const stagedCore = new Uint8Array(readFileSync(join(staged, `moss-core${exe}`)));
@@ -795,7 +839,15 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         const dmgName = `${app.artifact}-${version}.dmg`;
         const dmg = join(outDir, dmgName);
         must(`sign ${app.product}'s dmg`, codesignDmgArgs(dmg, process.env.MOSS_MAC_IDENTITY!), outDir);
-        must(`notarize ${app.product}'s dmg`, notarizeArgs(dmg, process.env.APPLE_KEYCHAIN_PROFILE!), outDir);
+        // The notary's verdict read, never assumed from an exit status: a refusal prints the files its log names, a dropped
+        // network or a wait past NOTARY_WAIT a plain line, and the build stops (lib.ts `notarizeStep`).
+        console.log(`release/build: notarize ${app.product}'s dmg…`);
+        const notarized = notarizeStep(`${app.product}'s dmg`, dmg, process.env.APPLE_KEYCHAIN_PROFILE!, (cmd) => run(cmd, outDir));
+        if (!notarized.ok) {
+          for (const l of notarized.lines) console.error(`release/build: notary: ${l}`);
+          throw new Error(`notarize ${app.product}'s dmg failed`);
+        }
+        console.log(`release/build: notarize ${app.product}'s dmg: Accepted (submission ${notarized.id})`);
         must(`staple ${app.product}'s dmg`, ["xcrun", "stapler", "staple", dmg], outDir);
         // The staple changed the dmg's bytes: its entry in each update file is measured again.
         for (const f of readdirSync(outDir).filter((n) => n.endsWith("-mac.yml"))) {

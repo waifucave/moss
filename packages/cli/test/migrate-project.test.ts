@@ -118,7 +118,7 @@ describe("moss migrate-project — the WS-21 steps", () => {
     expect(await runMigrateProjectCommand(deps)).toBe(0);
     expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
     expect(readFileSync(join(dir, ".moss", "mcp.json"), "utf8")).toBe(body);
-    expect(lines.join("\n")).toContain(".moss/mcp.json");
+    expect(lines.join("\n").replaceAll("\\", "/")).toContain(".moss/mcp.json");
   });
 
   test(".mcp.json beside an existing .moss/mcp.json refuses (the operator's call)", async () => {

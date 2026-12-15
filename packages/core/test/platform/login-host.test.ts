@@ -6,9 +6,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostTaskName, hostUnitName } from "../../src/host/world";
-import { hostExecutable, hostExecutables } from "../../src/platform/login/host-exe";
+import { existsOutside, hostExecutable, hostExecutables } from "../../src/platform/login/host-exe";
 import { liveLoginOsDeps, type Runner } from "../../src/platform/login/live";
-import { loginDisable, loginEnable, loginRemove, loginStatus, type LoginOsDeps, type TaskDef } from "../../src/platform/login/manager";
+import { loginDisable, loginEnable, loginRefresh, loginRemove, loginStatus, type LoginOsDeps, type TaskDef } from "../../src/platform/login/manager";
 import { HOST_PROGRAM_ARG, appUnitPath, hostUnitPath, loginUnitPath, renderHostSchtasksXml, renderHostSystemdUnit, type LoginSpec } from "../../src/platform/login/render";
 
 const LINUX_HOST = "/opt/moss-code/moss-code";
@@ -242,5 +242,41 @@ describe("an app uninstalled between launches: the remaining app's enable repoin
     await launch();
     expect(f.calls.at(-1)!.tasks!.map((t) => t.name)).toEqual(["\\MOSS\\moss-core"]);
     expect(f.calls.at(-1)!.drop).toEqual(["\\MOSS\\moss-host"]);
+  });
+});
+
+describe("an uninstaller hands login start to the app that stays (`autostart refresh --leaving <its folder>`)", () => {
+  test("nothing inside the leaving folder counts as installed, in any case or separator on Windows; outside it, the disk decides", () => {
+    const all = () => true;
+    const win = existsOutside("C:\\Users\\me\\AppData\\Local\\Programs\\@waifucavemoss-desktop\\", "win32", all);
+    expect(win("C:\\Users\\me\\AppData\\Local\\Programs\\@waifucavemoss-desktop\\MOSS Code.exe")).toBe(false);
+    expect(win("c:/users/ME/appdata/local/programs/@WAIFUCAVEMOSS-DESKTOP/MOSS Code.exe")).toBe(false);
+    expect(win("C:\\Users\\me\\AppData\\Local\\Programs\\@waifucavemoss-desktop")).toBe(false);
+    expect(win("C:\\Users\\me\\AppData\\Local\\Programs\\@waifucavemoss-desktop-old\\MOSS Code.exe")).toBe(true);
+    expect(win("C:\\Users\\me\\AppData\\Local\\Programs\\@waifucavemoss-moss\\resources\\host\\moss-host.exe")).toBe(true);
+    expect(existsOutside("C:\\X", "win32", () => false)("C:\\Y\\a.exe")).toBe(false);
+    const lin = existsOutside("/opt/moss-code", "linux", all);
+    expect(lin("/opt/moss-code/moss-code")).toBe(false);
+    expect(lin("/opt/moss/resources/host/moss-host")).toBe(true);
+    expect(existsOutside("", "win32", all)("C:\\anything")).toBe(true);
+  });
+
+  test("Windows, MOSS Code leaving: the host's task moves to MOSS's copy, login start kept on; MOSS leaving instead: it stays on MOSS Code", async () => {
+    const h = mkdtempSync(join(tmpdir(), "moss-host-leave-"));
+    mkdirSync(join(h, "apps"));
+    const rec = (program: string, bundlePath: string) => writeFileSync(join(h, "apps", `${program}.json`), JSON.stringify({ record: 1, program, bundlePath, release: "1.2.0", carries: { engine: true, host: true }, seenAt: 1 }));
+    const code = "C:\\Code", moss = "C:\\Moss";
+    rec("code", code);
+    rec("moss", moss);
+    const present = [code, `${code}\\MOSS Code.exe`, moss, `${moss}\\resources\\host\\moss-host.exe`];
+    const f = fakeOs();
+    const withHost = (leaving: string) => { const hx = hostExecutable(h, "win32", existsOutside(leaving, "win32", (p) => present.includes(p))); return { ...spec("win32"), ...(hx ? { host: { bin: hx.bin } } : {}) }; };
+    await loginEnable(withHost(""), f.os);
+    expect(f.calls.at(-1)!.tasks![1]!.xml).toContain(`<Command>${code}\\MOSS Code.exe</Command>`);
+    expect((await loginRefresh(withHost(code), f.os)).state).toBe("enabled");
+    expect(f.calls.at(-1)!.tasks![0]!.xml).toContain("<LogonTrigger><Enabled>true</Enabled>");
+    expect(f.calls.at(-1)!.tasks![1]!.xml).toContain(`<Command>${moss}\\resources\\host\\moss-host.exe</Command>`);
+    await loginRefresh(withHost(moss), f.os);
+    expect(f.calls.at(-1)!.tasks![1]!.xml).toContain(`<Command>${code}\\MOSS Code.exe</Command>`);
   });
 });

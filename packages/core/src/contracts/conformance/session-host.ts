@@ -143,6 +143,23 @@ export function runSessionHostConformance(make: SessionHostFactory): void {
       expect(botDriver.turns[0]!.origin).toBe("plugin");
     });
 
+    test("a delivery sent twice with one id is recorded once and answers the first answer", async () => {
+      const { host, botDriver } = setup();
+      const report: DeliveredInput = { from: "plugin", pluginId: "weather", text: "Rain after 4", deliveryId: "weather:1" };
+      expect(await host.deliver("s_alpha", report)).toEqual({ disposition: "turn" });
+      await flush();
+      // The turn is running now, so a new message would fold: the resend still answers "turn" and adds nothing.
+      expect(await host.deliver("s_alpha", { ...report })).toEqual({ disposition: "turn" });
+      await flush();
+      expect(inputs(host.history("s_alpha"))).toEqual([["plugin", "turn"]]);
+      expect(botDriver.turns).toHaveLength(1);
+      expect(botDriver.turns[0]!.folded).toEqual([]);
+      // Another id is another delivery; an id past the limit is refused.
+      expect(await host.deliver("s_alpha", { ...report, deliveryId: "weather:2" })).toEqual({ disposition: "folded" });
+      const long = await host.deliver("s_alpha", { ...report, deliveryId: "x".repeat(129) }).catch((err: unknown) => err);
+      expect(isContractError(long) && long.code).toBe("invalid");
+    });
+
     test("a note never starts a turn", async () => {
       const { host, botDriver } = setup();
       expect(await host.deliver("s_alpha", { from: "note", label: "Forecast", text: "Rain", by: { kind: "plugin", pluginId: "weather" } })).toEqual({ disposition: "note" });

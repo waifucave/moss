@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -31,11 +32,11 @@ import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 import java.util.TimeZone
 
-/** One picture: which app, what it was launched to show, and the text scale. */
-data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null)
+/** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
+data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null)
 
-private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press)
-private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f) = Picture("code-$name", true, launch.still(), fontScale)
+private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor)
+private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFor: String? = null) = Picture("code-$name", true, launch.still(), fontScale, waitFor = waitFor)
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
@@ -70,7 +71,21 @@ val PICTURES = listOf(
     moss("31-several-questions", FakeLaunch.of(Screen.conversation, scenario = Scenario.severalQuestions, openID = "luna")),
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
     moss("27-question-tall", FakeLaunch.of(Screen.conversation, scenario = Scenario.tallQuestion, openID = "luna")),
+    // The tab Alpha has open: its pictures are decoded off the main thread, so the picture waits for "Live".
+    moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
+    // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
+    moss("38-screen-displays", FakeLaunch.of(Screen.screenDisplays, scenario = Scenario.screenShare), waitFor = "Main display"),
+    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "Live"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
+    moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
+    moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),
+    moss("34-visual-trip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2")),
+    moss("35-visual-tip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v4")),
+    moss("36-visual-fallback", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v6")),
+    moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
+    moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
+    moss("42-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
+    moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),
@@ -91,6 +106,11 @@ val PICTURES = listOf(
     code("17-largest-text", FakeLaunch.of(), fontScale = 2f),
     code("18-file-chip", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     // A plugin's OK card is the computer's, no bot's: MOSS Code shows it (the fake's rule for cards of no bot).
+    code("20-visual-reply", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2")),
+    code("21-visual-trip", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v2")),
+    code("22-delivery", FakeLaunch.of(Screen.session, scenario = Scenario.delivery, openID = "c2")),
+    code("23-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
+    code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
 )
 
@@ -128,6 +148,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.waitForIdle()
+        picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let { compose.onNodeWithText(it).performClick(); compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()

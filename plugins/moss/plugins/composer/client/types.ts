@@ -30,6 +30,9 @@ export interface ComposerModel {
   efforts?: string[];
   /** The level the provider uses when none is chosen. */
   defaultEffort?: string;
+  /** A faster mode of another listed model (`models.list`'s `variantOf`): the base model's id and the provider's own word
+   *  for the mode. The menu lists the base model once and offers its modes as choices. */
+  variantOf?: { model: string; label: string };
 }
 
 /** The bot's model and effort, changeable at any time; the next turn uses them (spec §6.3). */

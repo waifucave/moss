@@ -8,7 +8,7 @@ data class MessagePage(val session: String, val messages: List<ChatMessage>, val
 
 /**
  * What the phone's screens need from the engine: the same calls, names and labels as the iPhone's `EngineClient` protocol, so
- * the shared core's binding fits both. The screens run on [FakeEngineClient] until the core exists. Every call maps to a call
+ * the shared core's binding fits both. The real build's screens run on the shared phone core (`:engine`); the fake build's, the pictures' and the JVM tests' run on [FakeEngineClient]. Every call maps to a call
  * of the `remote` allowlist (`packages/protocol/generated/moss/allowlists.json`), except pairing, which is the core's own
  * ceremony.
  *
@@ -86,6 +86,29 @@ interface EngineClient {
     suspend fun answerQuestion(session: String, question: AskQuestion, answers: Map<String, String>)
     /** Skips a bot's open question (`session.answer` with `skipped`): nothing chosen; the bot is told it was skipped. */
     suspend fun skipQuestion(session: String, question: AskQuestion)
+
+    /**
+     * The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws when the
+     * computer's engine doesn't offer it (no Browser button then).
+     */
+    suspend fun watchableTabs(): List<ViewableTab>
+    /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
+    suspend fun watchTab(id: String): TabWatching
+
+    /**
+     * The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when it is.
+     * Throws [ScreenNotOffered] when the computer's engine doesn't offer it. A client that doesn't watch screens yet offers none.
+     */
+    suspend fun computerDisplays(): ComputerDisplays = throw ScreenNotOffered()
+    /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
+    suspend fun watchScreen(display: Long): ScreenWatching = throw ScreenNotOffered()
+
+    /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
+    suspend fun notices(): List<EngineNotice> = emptyList()
+    /** `notices.seen`: one notice, or every one when `id` is `null`. */
+    suspend fun noticesSeen(id: String? = null) {}
+    /** `notices.dismiss`: one notice, or every one when `id` is `null`. */
+    suspend fun noticesDismiss(id: String? = null) {}
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState

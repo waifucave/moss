@@ -1,0 +1,685 @@
+name: spike-screen
+
+# Spike A0: what a hosted runner lets a program do for a screen-watch-and-control feature:
+# capture the screen, inject input, encode H.264 in hardware with low-latency rate control.
+# Each probe prints `[screen] <runner> <row>=<value>` lines in the job log; nothing is uploaded.
+# The probes only read what the image already allows; none asks for or changes a permission.
+
+on:
+  push:
+    branches: ['lane/l9-a0-*', 'lane/l9-a2-*', 'lane/l9-sa-*']
+    paths:
+      - spikes/screen/**
+      - native/screen/**
+      - scripts/release/screen-notices*
+      - packages/core/src/screen/**
+      - packages/core/test/screen/**
+      - packages/core/src/registry/plugin-fence.ts
+      - .github/workflows/spike-screen.yml
+  workflow_dispatch:
+
+concurrency:
+  group: spike-screen-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: screen probe · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: image facts
+        timeout-minutes: 2
+        run: |
+          echo "[screen] $SCREEN_RUNNER macos_version=$(sw_vers -productVersion)"
+          echo "[screen] $SCREEN_RUNNER arch=$(uname -m)"
+          echo "[screen] $SCREEN_RUNNER cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown)"
+          echo "[screen] $SCREEN_RUNNER launchd_manager=$(launchctl managername 2>&1 | head -1)"
+          echo "[screen] $SCREEN_RUNNER swift=$(swiftc --version 2>&1 | head -1)"
+      - name: build the probe
+        timeout-minutes: 5
+        run: swiftc -O -swift-version 5 spikes/screen/macos/main.swift -o "$RUNNER_TEMP/screen-probe"
+      - name: run the probe
+        timeout-minutes: 3
+        run: "$RUNNER_TEMP/screen-probe"
+
+  host:
+    name: host core · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: build
+        timeout-minutes: 8
+        run: swift build -c release --package-path native/screen/macos
+      - name: unit tests
+        timeout-minutes: 8
+        run: swift test --package-path native/screen/macos
+      # The child run's bounds, against a stand-in that never answers (/bin/cat never sends `ready`): one silent (a wait gives up),
+      # one stuck where no wait is (the phase budget ends it). Each must print the child_timeout row naming its phase, exit non-zero
+      # and come back well inside its bound.
+      - name: child harness bounds, against a stand-in that never answers
+        timeout-minutes: 3
+        run: |
+          H=native/screen/macos/.build/release/screen-harness
+          all=true
+          for m in silent stuck; do
+            start=$(date +%s)
+            rc=0
+            out=$("$H" "standin-$m" /bin/cat 2>&1) || rc=$?
+            secs=$(( $(date +%s) - start ))
+            echo "$out"
+            ok=false
+            if [ "$rc" -ne 0 ] && [ "$secs" -le 40 ] && echo "$out" | grep -q 'child_timeout=phase 0 '; then ok=true; fi
+            echo "[screen] ${SCREEN_RUNNER} child_timeout_${m}_exit=${rc} seconds=${secs} row_printed=${ok}"
+            [ "$ok" = true ] || all=false
+          done
+          echo "[screen] ${SCREEN_RUNNER} child_timeout_is_bounded=${all}"
+          [ "$all" = true ]
+      - name: glass-to-glass harness, in process and through the helper
+        timeout-minutes: 14
+        run: native/screen/macos/.build/release/screen-harness all
+
+  # The engine's own side (packages/core/src/screen) against the real helper: ScreenHost over an in-memory link, a fake
+  # viewer that acknowledges what it gets. Config, keyframe, a keyframe on request and the stop, printed as rows.
+  engine:
+    name: engine host · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: build the helper
+        timeout-minutes: 8
+        run: swift build -c release --package-path native/screen/macos --product moss-screen
+      - name: the engine's ScreenHost against the real helper
+        timeout-minutes: 5
+        run: bun packages/core/test/screen/real-helper.row.ts native/screen/macos/.build/release/moss-screen
+
+  # MOSS Screen as the engine starts it: the helper built arm64, laid out as the app (the Beta runner's own layout function, sourced, signed ad hoc: no
+  # identity, no timestamp), started through the spawn trampoline on this job's Bun. Rows: it says ready and `responsible`; `permissions` answers two
+  # booleans and never prompts; the engine's host refuses displays and a watch in words when Screen Recording is off. `ask` is never sent. Whether
+  # macOS judges the disclaimed child as the app (the grants held by it alone) is the Beta runner's row (native/screen/macos/Beta/level1.sh).
+  app:
+    name: app helper · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: build the helper (arm64) and run the Swift rows
+        timeout-minutes: 14
+        run: |
+          swift build -c release --arch arm64 --package-path native/screen/macos --product moss-screen
+          swift test --package-path native/screen/macos
+      - name: lay the app out, ad hoc signed
+        timeout-minutes: 3
+        run: |
+          bin="$(swift build -c release --arch arm64 --package-path native/screen/macos --show-bin-path)"
+          source native/screen/macos/Beta/level1.sh
+          lay_out_check_app "$RUNNER_TEMP/MOSS Screen.app" "$bin/moss-screen" -
+          codesign --verify --strict "$RUNNER_TEMP/MOSS Screen.app"
+          plutil -lint "$RUNNER_TEMP/MOSS Screen.app/Contents/Info.plist"
+          echo "[screen] $SCREEN_RUNNER app_signature_identifier=$(codesign -dv "$RUNNER_TEMP/MOSS Screen.app" 2>&1 | sed -n 's/^Identifier=//p')"
+      - name: the helper through the trampoline, and the engine's host over it
+        timeout-minutes: 5
+        run: bun packages/core/test/screen/app-helper.row.ts "$RUNNER_TEMP/MOSS Screen.app/Contents/MacOS/moss-screen"
+
+  windows:
+    name: screen probe · windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      SCREEN_RUNNER: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: run the probe
+        timeout-minutes: 3
+        shell: powershell
+        run: ./spikes/screen/windows/probe.ps1
+      # The Rust probes (DXGI, Windows.Graphics.Capture, SendInput, Media Foundation). One binary per area,
+      # each built and run on its own so a failure in one leaves the other rows.
+      - name: toolchain
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then rustup toolchain install stable --profile minimal; fi
+          cargo --version
+      - name: build the Rust probes
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          for b in dxgi wgc wgcaccess input mf; do
+            echo "::group::cargo build $b"
+            cargo build --release --bin "$b" 2>&1 | tail -n 80
+            [ -f "target/release/$b.exe" ] || echo "[screen] $SCREEN_RUNNER build_$b=false (can't run: cargo build failed)"
+            echo "::endgroup::"
+          done
+      - name: dxgi
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/dxgi.exe ] && { timeout 90 ./target/release/dxgi.exe || echo "[screen] $SCREEN_RUNNER dxgi_exit=$?"; }
+          true
+      - name: wgc
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/wgc.exe ] && { timeout 90 ./target/release/wgc.exe || echo "[screen] $SCREEN_RUNNER wgc_exit=$?"; }
+          true
+      - name: wgc borderless access
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/wgcaccess.exe ] && { timeout 40 ./target/release/wgcaccess.exe || echo "[screen] $SCREEN_RUNNER wgc_borderless_access=false (can't run: exit $?)"; }
+          true
+      - name: sendinput
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/input.exe ] && { timeout 90 ./target/release/input.exe || echo "[screen] $SCREEN_RUNNER sendinput_exit=$?"; }
+          true
+      - name: media foundation h264
+        if: always()
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/mf.exe ] && { timeout 180 ./target/release/mf.exe || echo "[screen] $SCREEN_RUNNER mf_exit=$?"; }
+          true
+
+  linux:
+    name: screen probe · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: run the probe
+        timeout-minutes: 5
+        run: bash spikes/screen/linux/probe.sh
+      - name: X11 (MIT-SHM, XDamage, XFixes, XTEST, XRandR)
+        if: always()
+        timeout-minutes: 10
+        run: bash spikes/screen/linux/x11.sh
+      - name: encoders (libopenh264, VA-API)
+        if: always()
+        timeout-minutes: 8
+        run: bash spikes/screen/linux/encoders.sh
+      - name: Wayland ScreenCast (headless Sway, portal-wlr with no chooser)
+        if: always()
+        timeout-minutes: 10
+        run: bash spikes/screen/linux/wayland.sh
+
+  # The Linux X11 screen helper (native/screen/linux): its tests, clippy, and the helper driven as a child on an Xvfb the way the engine
+  # drives it. The packages installed here are for this job only; the helper itself loads libopenh264 from the system if there is
+  # one and ships none.
+  screen-helper-linux:
+    name: screen helper · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/screen/linux
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: system packages (this job only)
+        timeout-minutes: 6
+        run: |
+          # through the repo's apt helper (apt's own retries, the image's third-party sources set aside; scripts/ci/apt-retry.sh)
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq xvfb ffmpeg libopenh264-7 libopenh264-dev >/dev/null
+          echo "[screen] $SCREEN_RUNNER libopenh264_package=$(dpkg-query -W -f='${Package} ${Version}' libopenh264-7)"
+      - name: the lock file
+        timeout-minutes: 5
+        run: |
+          if [ -f Cargo.lock ]; then
+            echo "[screen] $SCREEN_RUNNER lockfile_committed=true"
+          else
+            echo "[screen] $SCREEN_RUNNER lockfile_committed=false"
+            exit 1
+          fi
+      - name: the dependency tree and its licences
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          L=--locked
+          cargo tree $L -e normal --prefix none --format '{p} {l}' | sort -u
+      - name: tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          L=--locked
+          cargo test $L --no-fail-fast
+      - name: clippy
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          L=--locked
+          cargo clippy $L --all-targets -- -D warnings
+      - name: build
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          L=--locked
+          cargo build $L --release --bins
+          ls -l target/release/moss-screen target/release/screen-harness
+          x11links=$(ldd target/release/moss-screen | grep -ciE 'libX11|libxcb' || true)
+          echo "[screen] $SCREEN_RUNNER binary_links_x11=$x11links"
+          [ "$x11links" = 0 ] || { echo "::error::moss-screen links libX11 or libxcb"; exit 1; }
+          echo "[screen] $SCREEN_RUNNER binary_links=$(ldd target/release/moss-screen | awk '{print $1}' | tr '\n' ' ')"
+      - name: libopenh264's layout and enums against the real header
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          L=--locked
+          cat > "$RUNNER_TEMP/abi.c" <<'EOC'
+          #include <stdio.h>
+          #include <stddef.h>
+          #include <wels/codec_api.h>
+          int main(void) {
+            printf("abi sizeof_SEncParamBase=%zu\n", sizeof(SEncParamBase));
+            printf("abi sizeof_SSourcePicture=%zu\n", sizeof(SSourcePicture));
+            printf("abi off_SSourcePicture_pData=%zu\n", offsetof(SSourcePicture, pData));
+            printf("abi off_SSourcePicture_iPicWidth=%zu\n", offsetof(SSourcePicture, iPicWidth));
+            printf("abi off_SSourcePicture_uiTimeStamp=%zu\n", offsetof(SSourcePicture, uiTimeStamp));
+            printf("abi sizeof_SLayerBSInfo=%zu\n", sizeof(SLayerBSInfo));
+            printf("abi off_SLayerBSInfo_iNalCount=%zu\n", offsetof(SLayerBSInfo, iNalCount));
+            printf("abi off_SLayerBSInfo_pNalLengthInByte=%zu\n", offsetof(SLayerBSInfo, pNalLengthInByte));
+            printf("abi off_SLayerBSInfo_pBsBuf=%zu\n", offsetof(SLayerBSInfo, pBsBuf));
+            printf("abi sizeof_SFrameBSInfo=%zu\n", sizeof(SFrameBSInfo));
+            printf("abi off_SFrameBSInfo_eFrameType=%zu\n", offsetof(SFrameBSInfo, eFrameType));
+            printf("abi sizeof_SBitrateInfo=%zu\n", sizeof(SBitrateInfo));
+            printf("abi vtbl_slots=%zu\n", sizeof(struct ISVCEncoderVtbl) / sizeof(void *));
+            printf("abi CAMERA_VIDEO_REAL_TIME=%d\n", (int)CAMERA_VIDEO_REAL_TIME);
+            printf("abi SCREEN_CONTENT_REAL_TIME=%d\n", (int)SCREEN_CONTENT_REAL_TIME);
+            printf("abi RC_BITRATE_MODE=%d\n", (int)RC_BITRATE_MODE);
+            printf("abi RC_TIMESTAMP_MODE=%d\n", (int)RC_TIMESTAMP_MODE);
+            printf("abi videoFormatI420=%d\n", (int)videoFormatI420);
+            printf("abi videoFrameTypeIDR=%d\n", (int)videoFrameTypeIDR);
+            printf("abi videoFrameTypeSkip=%d\n", (int)videoFrameTypeSkip);
+            printf("abi ENCODER_OPTION_BITRATE=%d\n", (int)ENCODER_OPTION_BITRATE);
+            printf("abi ENCODER_OPTION_MAX_BITRATE=%d\n", (int)ENCODER_OPTION_MAX_BITRATE);
+            printf("abi SPATIAL_LAYER_ALL=%d\n", (int)SPATIAL_LAYER_ALL);
+            printf("abi MAX_LAYER_NUM_OF_FRAME=%d\n", (int)MAX_LAYER_NUM_OF_FRAME);
+            return 0;
+          }
+          EOC
+          gcc -o "$RUNNER_TEMP/abi" "$RUNNER_TEMP/abi.c"
+          "$RUNNER_TEMP/abi" | sort > "$RUNNER_TEMP/abi-c.txt"
+          cargo test $L --lib abi_report -- --nocapture | grep -o 'abi [A-Za-z0-9_]*=[0-9]*' | sort > "$RUNNER_TEMP/abi-rust.txt"
+          if diff "$RUNNER_TEMP/abi-c.txt" "$RUNNER_TEMP/abi-rust.txt"; then
+            echo "[screen] $SCREEN_RUNNER openh264_abi_matches_header=true"
+          else
+            echo "[screen] $SCREEN_RUNNER openh264_abi_matches_header=false (see the diff above: C on the left, Rust on the right)"
+            exit 1
+          fi
+      - name: the helper as the engine drives it, on Xvfb (libopenh264 present, then removed)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          bin="$PWD/target/release"
+          fail=0
+          Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 &
+          xvfb=$!
+          sleep 2
+          if ! kill -0 "$xvfb" 2>/dev/null; then echo "[screen] $SCREEN_RUNNER xvfb=false (did not start)"; exit 1; fi
+          export DISPLAY=:99
+          echo "::group::session refusals (no display)"
+          env -u DISPLAY timeout 120 "$bin/screen-harness" "$bin/moss-screen" session || fail=1
+          echo "::endgroup::"
+          echo "::group::H.264 through libopenh264"
+          timeout 300 "$bin/screen-harness" "$bin/moss-screen" h264 || fail=1
+          echo "::endgroup::"
+          echo "::group::libopenh264 removed: stills"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq libopenh264-7 libopenh264-dev >/dev/null 2>&1
+          echo "[screen] $SCREEN_RUNNER libopenh264_removed=$([ -z "$(ldconfig -p | grep openh264)" ] && echo true || echo false)"
+          timeout 200 "$bin/screen-harness" "$bin/moss-screen" stills || fail=1
+          echo "::endgroup::"
+          kill "$xvfb" 2>/dev/null
+          exit $fail
+
+  # The Linux helper on a Wayland desktop (native/screen/linux/src/wayland): the desktop's portal is a STAND-IN (src/bin/standin-portal.rs, on a
+  # private session bus, scripted answers; no dialog anywhere) and PipeWire is a private daemon with a test producer (ci/pw-producer.c). Every
+  # row says "against a stand-in portal". GNOME's and KDE's portals never run here. The optional last step is portal-wlr on a headless Sway:
+  # printed, never counted. While the manifest is ahead of Cargo.lock, the updated lock is printed (gzip, base64, between two markers) and the
+  # job builds unlocked so its other rows still run; the job then fails until that lock is committed.
+  screen-helper-wayland:
+    name: screen helper wayland · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/screen/linux
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: system packages (this job only)
+        timeout-minutes: 8
+        run: |
+          # through the repo's apt helper (apt's own retries, the image's third-party sources set aside; scripts/ci/apt-retry.sh)
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq pipewire wireplumber libpipewire-0.3-dev dbus-daemon ffmpeg libopenh264-7 pkg-config gcc >/dev/null
+          echo "[screen] $SCREEN_RUNNER pipewire_package=$(dpkg-query -W -f='${Package} ${Version}' libpipewire-0.3-0t64 2>/dev/null || dpkg-query -W -f='${Package} ${Version}' libpipewire-0.3-0)"
+      - name: Install dependencies
+        timeout-minutes: 6
+        working-directory: .
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: the lock file
+        timeout-minutes: 5
+        run: |
+          if cargo metadata --locked --format-version 1 >/dev/null 2>&1; then
+            echo "[screen] $SCREEN_RUNNER wayland_lockfile_current=true"
+          else
+            cp Cargo.lock "$RUNNER_TEMP/Cargo.lock.committed"
+            cargo metadata --format-version 1 >/dev/null
+            echo "[screen] $SCREEN_RUNNER wayland_lockfile_current=false (the lock the manifest needs is printed below; the job fails until it is committed)"
+            echo "-----BEGIN LOCK linux-----"
+            gzip -9 -n < Cargo.lock | base64 | fold -w 200
+            echo "-----END LOCK linux-----"
+            diff -u "$RUNNER_TEMP/Cargo.lock.committed" Cargo.lock | grep -E '^[+-]name' | head -80 || true
+            touch "$RUNNER_TEMP/lock-stale"
+          fi
+      - name: build
+        timeout-minutes: 12
+        run: |
+          L=--locked; [ -f "$RUNNER_TEMP/lock-stale" ] && L=
+          cargo build $L --release --bins
+          ls -l target/release/moss-screen target/release/standin-portal target/release/wayland-harness
+          pwlinks=$(ldd target/release/moss-screen | grep -ciE 'libpipewire|libdbus' || true)
+          echo "[screen] $SCREEN_RUNNER binary_links_pipewire_or_libdbus=$pwlinks"
+          [ "$pwlinks" = 0 ] || { echo "::error::moss-screen links libpipewire or libdbus (both are reached without a link)"; exit 1; }
+          gcc -O2 -Wall -o "$RUNNER_TEMP/pw-producer" ci/pw-producer.c $(pkg-config --cflags --libs libpipewire-0.3)
+          gcc -O2 -Wall -o "$RUNNER_TEMP/spa-abi" ci/spa-abi.c $(pkg-config --cflags --libs libpipewire-0.3)
+      - name: the Wayland unit rows and clippy
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          L=--locked; [ -f "$RUNNER_TEMP/lock-stale" ] && L=
+          cargo test $L --lib --no-fail-fast wayland::
+          cargo clippy $L --all-targets -- -D warnings
+      - name: PipeWire's and SPA's numbers and layouts against the real headers
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          L=--locked; [ -f "$RUNNER_TEMP/lock-stale" ] && L=
+          "$RUNNER_TEMP/spa-abi" | sort > "$RUNNER_TEMP/spa-c.txt"
+          cargo test $L --lib -- --nocapture --test-threads=1 spa_report pw_report > "$RUNNER_TEMP/spa-rust-all.txt"
+          grep -o 'spa [A-Za-z0-9_]*=[-0-9a-f]*' "$RUNNER_TEMP/spa-rust-all.txt" | sort > "$RUNNER_TEMP/spa-rust.txt"
+          grep 'spa pod_' "$RUNNER_TEMP/spa-rust.txt" || true
+          bad=0
+          while IFS= read -r line; do
+            k="${line#spa }"; k="${k%%=*}"; v="${line#*=}"
+            if grep -qx "spa $k=$v" "$RUNNER_TEMP/spa-rust.txt" || grep -qx "spa ${k}_rs=$v" "$RUNNER_TEMP/spa-rust.txt"; then :; else
+              echo "mismatch: C has $line; Rust has: $(grep -E "^spa ${k}(_rs)?=" "$RUNNER_TEMP/spa-rust.txt" | tr '\n' ' ')"; bad=1
+            fi
+          done < "$RUNNER_TEMP/spa-c.txt"
+          echo "[screen] $SCREEN_RUNNER spa_numbers_compared=$(wc -l < "$RUNNER_TEMP/spa-c.txt")"
+          if [ "$bad" = 0 ]; then echo "[screen] $SCREEN_RUNNER pipewire_abi_matches_headers=true"; else echo "[screen] $SCREEN_RUNNER pipewire_abi_matches_headers=false"; exit 1; fi
+      - name: the helper against a stand-in portal and a private PipeWire, and the engine's restore token
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-run"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          unset WAYLAND_DISPLAY DISPLAY
+          dbus-run-session -- bash ci/wayland-session.sh "$PWD/target/release" "$RUNNER_TEMP/pw-producer" packages/core/test/screen/wayland-helper.row.ts
+      - name: the lock file is committed
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/lock-stale" ]; then echo "[screen] $SCREEN_RUNNER wayland_lockfile_committed=false"; exit 1; fi
+          echo "[screen] $SCREEN_RUNNER wayland_lockfile_committed=true"
+      - name: optional, portal-wlr on a headless Sway (printed, never counted)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq sway xdg-desktop-portal xdg-desktop-portal-wlr >/dev/null || { echo "[screen] $SCREEN_RUNNER wlr_leg=skipped (apt install failed) (printed, never counted)"; exit 0; }
+          bash ci/portal-wlr-leg.sh "$PWD/target/release"
+
+  # The third-party notices of the screen helpers, made from each helper's Cargo.lock and the crates' own licence files by
+  # scripts/release/screen-notices.ts, and compared with the committed THIRD-PARTY-NOTICES.txt. The generated file is printed in the log
+  # (gzip, base64, between two markers) so it is committed from the log; nothing is uploaded. Windows joins once its Cargo.lock exists.
+  screen-notices:
+    name: screen notices · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: the notices of each helper against the committed file
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          rc=0
+          for spec in "linux:native/screen/linux:" "windows:native/screen/windows:x86_64-pc-windows-msvc"; do
+            name="${spec%%:*}"; rest="${spec#*:}"; dir="${rest%%:*}"; target="${rest#*:}"
+            if [ ! -f "$dir/Cargo.lock" ]; then echo "[screen] $SCREEN_RUNNER notices_$name=skipped (no Cargo.lock yet)"; continue; fi
+            ( cd "$dir" && cargo fetch --locked ${target:+--target "$target"} )
+            out="$RUNNER_TEMP/notices-$name.txt"
+            bun scripts/release/screen-notices.ts --lock "$dir/Cargo.lock" --registry "$HOME/.cargo/registry/src" --out "$out" || { echo "[screen] $SCREEN_RUNNER notices_${name}_made=false"; rc=1; }
+            echo "[screen] $SCREEN_RUNNER notices_${name}_sha256=$(sha256sum "$out" | cut -d' ' -f1) bytes=$(wc -c < "$out")"
+            echo "-----BEGIN NOTICES $name-----"
+            gzip -9 -n < "$out" | base64 | fold -w 200
+            echo "-----END NOTICES $name-----"
+            if [ -f "$dir/THIRD-PARTY-NOTICES.txt" ] && diff -u "$dir/THIRD-PARTY-NOTICES.txt" "$out" | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
+              echo "[screen] $SCREEN_RUNNER notices_${name}_matches_committed=true"
+            else
+              echo "[screen] $SCREEN_RUNNER notices_${name}_matches_committed=false (the diff is above)"; rc=1
+            fi
+            grep -qF "This software is based in part on the work of the Independent JPEG Group." "$out" && echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=true" || { echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=false"; rc=1; }
+            # Every registry crate of the lock is named in the file with its version (the zbus tree on Linux included).
+            missing=$(awk '/^name = /{n=$3} /^version = /{v=$3} /^source = "registry/{gsub(/"/,"",n); gsub(/"/,"",v); print n" "v}' "$dir/Cargo.lock" | while read -r n v; do grep -qF "$n $v" "$out" || echo "$n@$v"; done | tr '\n' ' ')
+            locked=$(grep -c '^source = "registry' "$dir/Cargo.lock")
+            if [ -z "$missing" ]; then echo "[screen] $SCREEN_RUNNER notices_${name}_every_locked_crate_named=true ($locked crates)"; else echo "[screen] $SCREEN_RUNNER notices_${name}_every_locked_crate_named=false (missing: $missing)"; rc=1; fi
+            if [ "$name" = linux ]; then
+              for c in zbus zvariant zbus_names; do
+                grep -qE "(^|[ ,])$c [0-9]" "$out" && echo "[screen] $SCREEN_RUNNER notices_linux_names_$c=true" || { echo "[screen] $SCREEN_RUNNER notices_linux_names_$c=false"; rc=1; }
+              done
+            fi
+          done
+          exit $rc
+      # The Linux helper is also built for aarch64. The maker reads the whole lock (every platform), so its output does not depend on the
+      # target; this step shows it. A fresh cargo home is fetched for the aarch64 target with --locked (it fails if the lock would have to
+      # change), the crate sets of the two Linux targets are compared, and the notices made from that registry are compared with the committed file.
+      - name: the notices for the aarch64 Linux target against the committed file
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          dir=native/screen/linux
+          out="$RUNNER_TEMP/notices-linux-arm64.txt"
+          export CARGO_HOME="$RUNNER_TEMP/cargo-arm64"
+          rc=0
+          tree() { ( cd "$dir" && cargo tree --locked --target "$1" -e normal,build,dev --prefix none --format '{p}' | sort -u ); }
+          tree x86_64-unknown-linux-gnu > "$RUNNER_TEMP/crates-x86_64.txt"
+          tree aarch64-unknown-linux-gnu > "$RUNNER_TEMP/crates-arm64.txt"
+          echo "[screen] $SCREEN_RUNNER linux_crates_x86_64=$(wc -l < "$RUNNER_TEMP/crates-x86_64.txt") linux_crates_arm64=$(wc -l < "$RUNNER_TEMP/crates-arm64.txt")"
+          if diff "$RUNNER_TEMP/crates-x86_64.txt" "$RUNNER_TEMP/crates-arm64.txt"; then
+            echo "[screen] $SCREEN_RUNNER linux_crate_set_arm64_same_as_x86_64=true"
+          else
+            echo "[screen] $SCREEN_RUNNER linux_crate_set_arm64_same_as_x86_64=false (the diff is above: x86_64 on the left)"; rc=1
+          fi
+          ( cd "$dir" && cargo fetch --locked --target aarch64-unknown-linux-gnu ) || { echo "[screen] $SCREEN_RUNNER notices_linux_arm64_fetch_locked=false"; exit 1; }
+          echo "[screen] $SCREEN_RUNNER notices_linux_arm64_fetch_locked=true"
+          # the maker names every crate of the lock, so the rest of the lock is unpacked too
+          ( cd "$dir" && cargo fetch --locked )
+          bun scripts/release/screen-notices.ts --lock "$dir/Cargo.lock" --registry "$CARGO_HOME/registry/src" --out "$out" || { echo "[screen] $SCREEN_RUNNER notices_linux_arm64_made=false"; rc=1; }
+          if diff -u "$dir/THIRD-PARTY-NOTICES.txt" "$out" | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
+            echo "[screen] $SCREEN_RUNNER notices_linux_arm64_same_as_committed=true"
+          else
+            echo "[screen] $SCREEN_RUNNER notices_linux_arm64_same_as_committed=false (the diff is above)"; rc=1
+          fi
+          exit $rc
+      - name: the maker's tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: bun --config=scripts/release/screen-notices.bunfig.toml test ./scripts/release/screen-notices.test.ts
+
+  screen-core:
+    # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
+    # tests are the oracle), clippy with warnings as errors, and the key tables against each system's own header.
+    name: screen core (rust) · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_KEYMAP_HEADERS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: the dependency tree and its licences
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo tree --locked --manifest-path native/screen/core/Cargo.toml --target all --prefix none --format '{p} {l}' | sort -u
+      - name: tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast --manifest-path native/screen/core/Cargo.toml
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings
+
+  # MOSS Screen for Windows (native/screen/windows): the helper built, its unit tests, clippy, and the harness (the licence notices are the "screen notices" job's),
+  # which plays the engine: it starts moss-screen.exe as a child with pipes and an environment of SystemRoot and MOSS_SCREEN_DIAG only and prints rows (displays, a
+  # config and a keyframe that decode through Media Foundation, new frames when a window of ours changes colour, a still screen
+  # that sends nothing, a keyframe on request, a lower ceiling that lowers the bytes, input read back in our own window, the
+  # stop and the held keys, stills, the GDI fallback, no H.264, and glass to glass).
+  windows-helper:
+    name: screen helper · windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCREEN_RUNNER: windows-2025
+      WIN_HELPER: native/screen/windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: the lock file (printed here only while none is committed)
+        if: ${{ hashFiles('native/screen/windows/Cargo.lock') == '' }}
+        run: |
+          cargo generate-lockfile --manifest-path "$WIN_HELPER/Cargo.toml"
+          echo "-----BEGIN CARGO LOCK-----"
+          cat "$WIN_HELPER/Cargo.lock"
+          echo "-----END CARGO LOCK-----"
+      - name: build
+        timeout-minutes: 15
+        run: cargo build --locked --release --manifest-path "$WIN_HELPER/Cargo.toml" --bins
+      - name: tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: cargo test --locked --no-fail-fast --manifest-path "$WIN_HELPER/Cargo.toml"
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path "$WIN_HELPER/Cargo.toml" --all-targets -- -D warnings
+      - name: the lock file is committed
+        if: ${{ !cancelled() }}
+        run: git ls-files --error-unmatch "$WIN_HELPER/Cargo.lock"
+      - name: the helper against the harness
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          "$WIN_HELPER/target/release/screen-harness.exe"

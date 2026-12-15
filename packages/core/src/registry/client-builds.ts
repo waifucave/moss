@@ -43,6 +43,7 @@ import { isCompiledBinary } from "../build-kind";
 import { fencedCommand, type PluginFenceInput } from "./plugin-fence";
 import { ensurePluginRunFiles, pluginBun } from "./plugin-run";
 import { BUILT_CLIENT_FILE, CLIENT_BUILD_LIMITS, type ClientBuildJob, type ClientBuildResult } from "./client-build-run";
+import { blocking } from "../loop-watch";
 
 /** Bumped when the builder's output for the same source would differ: every build is made again. */
 export const CLIENT_BUILDER_VERSION = 1;
@@ -352,7 +353,7 @@ function residentKb(pid: number): number {
         return Number(counters.readBigUInt64LE(16) / 1024n);
       } finally { lib.CloseHandle!(h); }
     }
-    const ps = Bun.spawnSync(["/bin/ps", "-o", "rss=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
+    const ps = blocking("process memory (child process)", () => Bun.spawnSync(["/bin/ps", "-o", "rss=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" }));
     return Number(new TextDecoder().decode(ps.stdout).trim());
   } catch { return Number.NaN; }
 }

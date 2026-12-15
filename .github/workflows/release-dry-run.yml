@@ -1,0 +1,95 @@
+name: release dry run
+
+# A dry run is a branch named release-dry-run/<x> that carries a placeholder version commit and is never merged; or a dispatch.
+
+# The whole release on GitHub's hosted runners with nothing published and no secret: release.yml's own builds (macOS check,
+# Windows, Linux x64 and arm64, the Linux repositories' unsigned metadata), then ONE job that reads the run's files and prints
+# what a release would do with them: publish.ts's dry run listing (which files go where, whose step each is), the update files
+# signed with a THROWAWAY key made on the runner and checked, and the repositories' metadata signed with another throwaway key and
+# checked (gpgv included). A throwaway proves the code path and the file set, never the real signatures: those need the owner's
+# private halves (the update feed key and the Linux repository key in his login Keychain, the Developer ID certificate and the
+# notarization profile), which no job here has. Nothing is signed for real, uploaded, tagged or created on GitHub.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["release-dry-run/**"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: release-dry-run-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: dry run · build (the release workflow, every system)
+    uses: ./.github/workflows/release.yml
+    with:
+      channel: latest
+      off_main: true
+      scope: all
+    permissions:
+      contents: read
+      packages: read
+
+  walk:
+    name: dry run · the release walked on the real files
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: gpgv (apt's verifier)
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends gpgv
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Each build's artifact in a folder of its own (the files are on this runner only; nothing is downloaded anywhere else).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: moss-*-latest
+          path: in
+
+      - name: What the run made
+        run: |
+          for d in in/*; do echo "$d: $(ls "$d" | wc -l) entries"; done
+          for f in in/*/BUILD-COMMIT-*.txt; do echo "$f: $(head -1 "$f")"; done
+          echo "this run's commit: $GITHUB_SHA"
+
+      - name: publish.ts --dry-run on the real files
+        run: |
+          set -o pipefail
+          bun scripts/release/publish.ts --dry-run --channel latest \
+            --from in/moss-mac-latest,in/moss-win-latest,in/moss-linux-x64-latest,in/moss-linux-arm64-latest \
+            --render-to dry-run-out | tee dry-run.log
+          grep -q "nothing signed, uploaded or created" dry-run.log
+          ls dry-run-out/casks dry-run-out/winget
+
+      - name: The update files signed with a throwaway key and checked
+        run: bun scripts/release/dry-run-feed-sign.ts --channel latest --from in/moss-mac-latest,in/moss-win-latest,in/moss-linux-x64-latest,in/moss-linux-arm64-latest
+
+      - name: The Linux repositories signed with a throwaway key and checked
+        run: bun scripts/release/dry-run-repo-sign.ts --repo in/moss-linux-repo-latest
+
+      # The macOS signing and notarizing commands as the owner's build would run them, printed with dummy inputs: nothing is signed.
+      - name: build.ts --sign --dry-run (the commands only)
+        continue-on-error: true
+        env:
+          APPLE_KEYCHAIN_PROFILE: dry-run
+        run: |
+          team=$(bun -e 'import { MOSS_TEAM_ID } from "./packages/core/src/auth/app-token-acl"; console.log(MOSS_TEAM_ID)')
+          MOSS_MAC_IDENTITY="Developer ID Application: dry run ($team)" bun scripts/release/build.ts --os mac --channel latest --sign --dry-run | cut -c1-260

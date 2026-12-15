@@ -91,6 +91,9 @@ func (c *conn) serve(ctx context.Context) {
 	bio := bufio.NewReader(c.Conn)
 	for {
 		w, err := c.readRequestHeader(connCtx, bio)
+		if err == nil && Served != nil {
+			w.got = time.Now()
+		}
 		if err != nil {
 			// A clean close, or a record this server refuses (too large, fragmented, malformed): the connection
 			// ends either way (MOSS patch: upstream left a refused one open with nothing reading it).
@@ -144,17 +147,31 @@ var (
 	CallNanos [NFSProcedureCommit + 1]atomic.Int64
 )
 
+// Served, when set (MOSS: once the mount is made, for CI's print-only measures), is told of every NFS procedure
+// served: which, when its handling began, how long that took, and its whole time from the request read to the reply
+// handed to the connection's writer (waiting for a slot included).
+var Served func(proc uint32, start time.Time, d, whole time.Duration)
+
 // serveOne handles one request and sends its reply. It closes the connection and answers false
 // when the connection can't go on.
 func (c *conn) serveOne(ctx context.Context, w *response) bool {
 	Log.Tracef("request: %v", w.req)
 	start := time.Now()
 	err := c.handle(ctx, w)
-	if h := w.req.Header; h.Prog == nfsServiceID && h.Proc <= uint32(NFSProcedureCommit) {
+	h := w.req.Header
+	d := time.Since(start)
+	if h.Prog == nfsServiceID && h.Proc <= uint32(NFSProcedureCommit) {
 		Calls[h.Proc].Add(1)
-		CallNanos[h.Proc].Add(int64(time.Since(start)))
+		CallNanos[h.Proc].Add(int64(d))
 	}
 	respErr := w.finish(ctx)
+	if Served != nil && h.Prog == nfsServiceID && h.Proc <= uint32(NFSProcedureCommit) {
+		whole := d
+		if !w.got.IsZero() { // read before Served was set: its handling time only
+			whole = time.Since(w.got)
+		}
+		Served(h.Proc, start, d, whole)
+	}
 	if err != nil {
 		Log.Errorf("error handling req: %v", err)
 		// failure to handle at a level needing to close the connection.
@@ -287,6 +304,7 @@ type response struct {
 	err       error
 	errorFmt  func(error) RPCError
 	req       *request
+	got       time.Time // MOSS: when the request was read (Served's whole time)
 }
 
 func (w *response) writeXdrHeader() error {

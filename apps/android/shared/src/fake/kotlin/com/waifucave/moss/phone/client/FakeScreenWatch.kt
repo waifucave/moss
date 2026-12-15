@@ -1,0 +1,123 @@
+package com.waifucave.moss.phone.client
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import com.waifucave.moss.phone.model.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import java.io.ByteArrayOutputStream
+
+/** What the fake's computer shares: two displays, still pictures of the main one, and its pointer. */
+object FakeScreenSamples {
+    val displays: List<ComputerDisplay> = listOf(
+        ComputerDisplay(1, 0.0, 0.0, 1440.0, 900.0, 2880, 1800, 2.0, true),
+        ComputerDisplay(2, 1440.0, 0.0, 1920.0, 1080.0, 1920, 1080, 1.0, false),
+    )
+
+    /** A still picture of a desktop, as a JPEG. Needs the platform's graphics (a device or Robolectric). */
+    fun still(shade: Int): ByteArray = SampleData.tabJPEG(shade, "Desktop")
+
+    /** An arrow-like pointer picture, 12 by 18 (display points), its hotspot at the tip. Needs the platform's graphics. */
+    fun arrowPNG(): ByteArray {
+        val bitmap = Bitmap.createBitmap(12, 18, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val path = Path().apply { moveTo(0f, 0f); lineTo(0f, 16f); lineTo(11f, 11f); close() }
+        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.FILL })
+        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1f })
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return out.toByteArray()
+    }
+
+    /** A config and two stills, each a keyframe (a still is half the main display's size). */
+    fun pieces(): List<TabPiece> = listOf(
+        TabPiece.Config(TabVideoCodec.jpeg, 720, 450, "jpeg"),
+        TabPiece.Frame(true, 1_000, still(89)),
+        TabPiece.Frame(true, 2_000, still(102)),
+    )
+
+    /** The pointer in the middle of the main display, as an arrow. */
+    fun cursorEvents(): List<ScreenCursorEvent> = listOf(
+        ScreenCursorEvent.Shape("arrow", arrowPNG(), Pt.zero),
+        ScreenCursorEvent.Cursor(720.0, 450.0, "arrow"),
+    )
+}
+
+/** What the fake client serves for the screen: what its watches bring, and every watch started (tests read what each was sent). */
+class FakeScreens {
+    /** The displays the computer lists. */
+    var displays: List<ComputerDisplay> = FakeScreenSamples.displays
+    /** The pieces and pointer events the next watches bring (default: [FakeScreenSamples]). */
+    var script: List<TabPiece>? = null
+    var cursor: List<ScreenCursorEvent>? = null
+    /** The next watches are over a slow relay (stills only). */
+    var relayed = false
+    /** The next watches can be controlled; false: watch only (no control stream). */
+    var control = true
+    /** A computer whose engine doesn't offer its screen: the client's two calls throw [ScreenNotOffered]. */
+    var offered = true
+    /** The watches started, in order. */
+    val watches = mutableListOf<FakeScreenWatch>()
+    private var gate: CompletableDeferred<Unit>? = null
+
+    /** The next `watchScreen` waits until [releaseWatch] (the computer is slow to answer). */
+    fun gateWatch() { gate = CompletableDeferred() }
+    fun releaseWatch() { gate?.complete(Unit) }
+
+    suspend fun start(): FakeScreenWatch {
+        // The gate stays set while the call waits on it, so [releaseWatch] finds it; a call after the release does not wait.
+        gate?.await()
+        val w = FakeScreenWatch(script ?: FakeScreenSamples.pieces(), cursor ?: FakeScreenSamples.cursorEvents(), relayed, control)
+        watches.add(w)
+        return w
+    }
+}
+
+/** A scripted screen watch: it brings its pieces and pointer events in order, then waits (the screen goes on being shown) until stopped. It records what it was sent and acknowledged. */
+class FakeScreenWatch(
+    pieces: List<TabPiece>,
+    cursorEvents: List<ScreenCursorEvent> = emptyList(),
+    override val relayed: Boolean = false,
+    override val canControl: Boolean = true,
+) : ScreenWatching {
+    private val channel = Channel<TabPiece>(Channel.UNLIMITED)
+    private val cursorChannel = Channel<ScreenCursorEvent>(Channel.UNLIMITED)
+    /** What was acknowledged, and sent, in order. */
+    val acked = mutableListOf<Long>()
+    val inputs = mutableListOf<ScreenInput>()
+    var stopped = false
+        private set
+    var keyframeRequests = 0
+        private set
+
+    class NotControllable : Exception("not controllable")
+
+    init {
+        for (p in pieces) channel.trySend(p)
+        for (e in cursorEvents) cursorChannel.trySend(e)
+    }
+
+    override suspend fun nextPiece(): TabPiece? = channel.receiveCatching().getOrNull()
+    override suspend fun nextCursorEvent(): ScreenCursorEvent? = cursorChannel.receiveCatching().getOrNull()
+    override fun ack(timestamp: Long) { acked.add(timestamp) }
+    override fun requestKeyframe() { keyframeRequests += 1 }
+    override fun sendInput(input: ScreenInput) {
+        if (!canControl || stopped) throw NotControllable()
+        inputs.add(input)
+    }
+
+    /** The computer moves its pointer or sends a shape. */
+    fun say(e: ScreenCursorEvent) { cursorChannel.trySend(e) }
+    /** The computer ends the watch: the next piece is the end. */
+    fun end(reason: TabEndReason, message: String? = null) { channel.trySend(TabPiece.Ended(reason, message)) }
+    /** The link drops: the watch ends with nothing said. */
+    fun linkDrops() { channel.close() }
+    override fun stop() {
+        stopped = true
+        channel.close()
+        cursorChannel.close()
+    }
+}

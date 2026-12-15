@@ -76,7 +76,7 @@ function machine() {
       return { code: 0, stdout: "", stderr: "" };
     },
     readFile: (p) => (p.endsWith("S-1-5-21-1.json") ? marker : files[p.split(/[\\/]/).pop()!] ?? null),
-    writeFile: (p, text) => { const k = p.split(/[\\/]/).pop()!; if (!(k in files)) return false; files[k] = text; return true; },
+    writeFile: async (p, text) => { const k = p.split(/[\\/]/).pop()!; if (!(k in files)) return false; files[k] = text; return true; },
     leaseTimeoutMs: 0,
     comProblem: async () => null,
     startReapMs: 0,

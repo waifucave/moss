@@ -149,7 +149,7 @@ class CoreEngineClient(
         if (core == null && withContext(Dispatchers.IO) { store.itemCount() } == 0) return null
         val core = coreLocked()
         val mine = withContext(Dispatchers.IO) { core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } ?: return null
-        val areas = listOf("approvals", "sessions", "bots", "devices", "computers")
+        val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
         val c = core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
         conn = c
         reader = scope.launch { read(c) }
@@ -222,6 +222,7 @@ class CoreEngineClient(
                 if (s.bot == null) events.tryEmit(EngineEvent.StatusLine(s.id, if (s.motion == SessionMotion.running) "Working" else null))
             }
             is ConnEvent.SessionEvent -> sessionItem(e.item)
+            is ConnEvent.NoticeChanged -> events.tryEmit(EngineEvent.NoticesChanged(e.notices.map(Typed::notice), e.gone))
             is ConnEvent.Notification -> if (e.method == "core.event" && e.paramsJson.contains("\"device_")) synchronized(this) { devices = null }
             is ConnEvent.Lagged -> scope.launch { afterUp() }
             // A deleted session (`session_removed`): the Android lists don't drop it live yet; they do on their next read.
@@ -244,6 +245,12 @@ class CoreEngineClient(
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading after a connect failed: ${e.javaClass.simpleName}")
         }
+        // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
+        try {
+            events.tryEmit(EngineEvent.NoticesListed(c().notices().notices.map(Typed::notice)))
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(tag, "re-reading the notices after a connect failed: ${e.javaClass.simpleName}")
+        }
     }
 
     private fun remember(b: Bot) = synchronized(this) { bots[b.id] = b; sessionKinds[b.mainSession] = "bot" }
@@ -254,12 +261,25 @@ class CoreEngineClient(
     private fun sessionItem(i: SessionItem) {
         synchronized(this) { if (i.session in followed) followed[i.session] = maxOf(followed[i.session] ?: 0, i.seq.toLong()) }
         if (i.kind is ItemKind.TurnEnded) events.tryEmit(EngineEvent.StatusLine(i.session, null))
+        val changes = observe(i)
         message(i)?.let { events.tryEmit(EngineEvent.Message(i.session, it)) }
+        for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
         if (i.kind is ItemKind.QuestionAsked || i.kind is ItemKind.QuestionResolved) events.tryEmit(EngineEvent.QuestionChanged(i.session))
     }
 
+    /** The marks of each followed conversation's own messages (`DeliveryTracker`). */
+    private val trackers = HashMap<String, DeliveryTracker>()
+    private fun tracker(session: String): DeliveryTracker = synchronized(this) { trackers.getOrPut(session) { DeliveryTracker() } }
+
+    /** An item's part in the delivery marks: a user message is noted as it arrived; a `turn_started` or `message_delivery` changes the marks. */
+    private fun observe(i: SessionItem): List<MarkChange> {
+        val t = tracker(i.session)
+        synchronized(t) { return Typed.observe(i, t) }
+    }
+
     private fun message(i: SessionItem): ChatMessage? {
-        val m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
+        var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
+        m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
         synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
         return m
     }
@@ -289,6 +309,8 @@ class CoreEngineClient(
     }
 
     private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage): MessagePage {
+        // The whole page's delivery events first (oldest first), so each message shows its mark as of the page's end.
+        for (item in p.items) observe(item)
         val msgs = p.items.mapNotNull { message(it) }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong())
         return MessagePage(p.session, msgs, p.hasMore)
@@ -376,6 +398,10 @@ class CoreEngineClient(
     }
 
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
+
+    override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
+    override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
+    override suspend fun noticesDismiss(id: String?): Unit = io { c().noticesDismiss(id); Unit }
 
     // Sessions
 
@@ -579,6 +605,21 @@ class CoreEngineClient(
     }
 
     override suspend fun skipQuestion(session: String, question: AskQuestion): Unit = io { c().skipQuestion(session, question.callId) }
+
+    // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
+
+    override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
+    override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
+
+    // Watching and driving a display (`screen.displays`, `screen.watch`): the core's `ScreenWatch` is wrapped in `ScreenWatches.kt`.
+    // An engine that doesn't offer them reads as `ScreenNotOffered` (the screens say to update the computer).
+
+    override suspend fun computerDisplays(): ComputerDisplays = io {
+        try { ScreenTyped.displays(c().screenDisplays()) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
+    override suspend fun watchScreen(display: Long): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
 
     // The link
 

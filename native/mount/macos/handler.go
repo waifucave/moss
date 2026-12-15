@@ -11,6 +11,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
+	"io/fs"
 	"log"
 	"net"
 	"strings"
@@ -113,6 +114,27 @@ func (h *handler) InvalidateHandle(f billy.Filesystem, fh []byte) error {
 }
 
 func (h *handler) HandleLimit() int { return 1 << 22 }
+
+// go-nfs's CachingHandler: it asks for a folder's listing again for EVERY READDIR(PLUS) page, and asks here first for
+// the listing a page's cookie verifier names. One walk serves all the pages of one listing while the file system keeps
+// it (the entry lifetime, dropped on the engine's notes and on this mount's own changes there: fs.go's keepDir).
+var _ nfs.CachingHandler = (*handler)(nil)
+
+func (h *handler) VerifierFor(p string, contents []fs.FileInfo) uint64 {
+	r, err := rel(p)
+	if err != nil {
+		r = p
+	}
+	return verifierOf(r, contents)
+}
+
+func (h *handler) DataForVerifier(p string, v uint64) []fs.FileInfo {
+	r, err := rel(p)
+	if err != nil {
+		return nil
+	}
+	return h.fs.keptListing(r, v)
+}
 
 // gate is the listener the server takes connections from, kept BOUND for the helper's whole life and accepting:
 // the kernel's client reconnects there after a reset or an idle drop, and finds this helper. What a connection can do

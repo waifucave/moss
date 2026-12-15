@@ -60,6 +60,8 @@ export interface ConnectionOptions {
   /** The hello was served as `ahead` (the release door only): `onConnected` isn't called; this is, instead. */
   onAhead?: (client: DaemonClient, hello: MossHelloResult) => void | Promise<void>;
   onState?: (state: ConnectionState) => void;
+  /** How long each part of a dial took (the start's timing lines): the socket, the engine's proof, its answer to the hello. */
+  onStep?: (step: "dial" | "prove" | "hello", ms: number) => void;
   /** The engine asked MOSS to leave (`app.quit`): it is stopping, or bringing a newer release. */
   onEngineQuit?: (reason: "quit" | "update") => void;
 }
@@ -176,12 +178,14 @@ export class EngineConnection {
   /** One dial, hello and setup; true when connected. Never throws. */
   private async connectOnce(): Promise<boolean> {
     let client: DaemonClient | undefined;
+    let began = this.now();
     try {
       client = await (this.opts.dial ?? dialSocket)(this.opts.endpoint);
     } catch {
       client = undefined;
     }
     this.answered = client !== undefined;
+    if (client !== undefined) this.opts.onStep?.("dial", this.now() - began);
     if (client === undefined) return false;
     if (this.stopped) {
       client.close();
@@ -193,7 +197,9 @@ export class EngineConnection {
       this.setState({ kind: "unavailable", reason: "The engine has no token for MOSS yet." });
       return false;
     }
+    began = this.now();
     const why = await proveEngine(client, token, this.opts.pid);
+    this.opts.onStep?.("prove", this.now() - began);
     if (why !== undefined) {
       client.close();
       this.log(`connection: the endpoint isn't this user's engine (${why}); MOSS sent it nothing`);
@@ -204,8 +210,10 @@ export class EngineConnection {
     for (const [method, handler] of this.handlers) client.handle(method, handler);
     for (const l of this.listeners) client.onNotification(l);
     let hello: MossHelloResult;
+    began = this.now();
     try {
       hello = await client.request<MossHelloResult>("protocol.hello", mossHello(token, this.opts.release, MOSS_PROTOCOL_VERSION), TIMING.helloTimeoutMs);
+      this.opts.onStep?.("hello", this.now() - began);
     } catch (err) {
       client.close();
       const state = helloRefusal(err);

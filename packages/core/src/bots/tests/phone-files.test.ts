@@ -507,6 +507,7 @@ describe("session.composerOffers", () => {
     const s = await setup(o);
     const models = [
       { id: "acme/large", name: "Large", provider: "acme", providerName: "Acme", plugin: "moss/model-acme", efforts: ["low", "high"], defaultEffort: "low", images: true, signedIn: true },
+      { id: "acme/large-fast", name: "Large Fast", provider: "acme", providerName: "Acme", plugin: "moss/model-acme", efforts: ["low"], images: true, signedIn: true, variantOf: { model: "acme/large", label: "fast" } },
       { id: "acme/text", name: "Text", provider: "acme", providerName: "Acme", plugin: "moss/model-acme", efforts: [], images: false, signedIn: true },
       { id: "other/locked", name: "Locked", provider: "other", providerName: "Other", plugin: "moss/model-other", efforts: [], images: true, signedIn: false },
     ];
@@ -533,7 +534,13 @@ describe("session.composerOffers", () => {
     const s = await withOffers();
     const r = await s.offers("s_code");
     expect(r).toMatchObject({ kind: "coding", pictures: true, model: "acme/large", efforts: ["low", "high"], effort: "low" });
-    expect((r.models as { id: string }[]).map((m) => m.id)).toEqual(["acme/large", "acme/text"]);
+    expect((r.models as { id: string }[]).map((m) => m.id)).toEqual(["acme/large", "acme/large-fast", "acme/text"]);
+    // A faster mode names its base model; a row with no mode carries no `variantOf` at all.
+    expect(r.models).toEqual([
+      { id: "acme/large", name: "Large", efforts: ["low", "high"] },
+      { id: "acme/large-fast", name: "Large Fast", efforts: ["low"], variantOf: { model: "acme/large", label: "fast" } },
+      { id: "acme/text", name: "Text", efforts: [] },
+    ]);
     s.b.host.update("s_code", { model: "acme/text" });
     // A model that takes no pictures: no picture row, and no chunks to send one in.
     const text = await s.offers("s_code");

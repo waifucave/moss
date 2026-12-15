@@ -8,7 +8,8 @@
   "client": {
     "entry": "client/index.tsx",
     "css": [
-      "client/styles.css"
+      "client/styles.css",
+      "client/close-guard.css"
     ]
   },
   "capabilities": [

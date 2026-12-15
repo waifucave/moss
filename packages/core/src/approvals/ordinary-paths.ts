@@ -23,6 +23,7 @@
 // compared as the disk compares them: folded for case and Unicode form on macOS and Windows, and on Windows with the
 // trailing dots and spaces it drops (`.GIT.` is `.git`), and an 8.3 short name (`APPDAT~1`) is never taken for
 // ordinary.
+import { blocking, count } from "../loop-watch";
 import { liveMounts } from "../fence/live-mounts";
 import { livePlaceOf } from "../fence/live-folder";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
@@ -258,6 +259,7 @@ const LISTINGS_MAX = 50_000;
 
 /** A folder's stamp: device, inode, modification and change times. Undefined when it can't be looked at. */
 function folderStamp(dir: string): string | undefined {
+  count("bot sandbox: folders stamped");
   try {
     const st = statSync(dir);
     return `${st.dev}:${st.ino}:${st.mtimeMs}:${st.ctimeMs}`;
@@ -278,6 +280,7 @@ function listingOf(dir: string, now: number): Listing | undefined {
   }
   let entries: Dirent[];
   folderReads++;
+  count("bot sandbox: folders read");
   try { entries = readdirSync(dir, { withFileTypes: true }); } catch { LISTINGS.delete(dir); return undefined; }
   const fresh: Listing = {
     stamp, readAt: Date.now(), usedAt: now, cut: entries.length > LISTING_KEEP,
@@ -309,6 +312,16 @@ function trimListings(now: number): void {
  *  includes. `complete` is false when the look stopped at a bound, or a config couldn't be read:
  *  what it found is still given. */
 export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget: { left: number } = { left: SCAN_DIRS_MAX }): { places: string[]; complete: boolean } {
+  return blocking("bot sandbox: repository walk", () => {
+    const before = budget.left;
+    count("bot sandbox: walk roots");
+    try { return walkRoot(root, o, budget); }
+    // The entries this root's walk looked at (each one takes one of the shared budget), never a path.
+    finally { const n = before - budget.left; if (n > 0) count("bot sandbox: walk entries looked at", n); }
+  });
+}
+
+function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number }): { places: string[]; complete: boolean } {
   const p = o.os === "windows" ? win32 : posix;
   const places: string[] = [];
   let complete = true;
@@ -332,6 +345,7 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
   const walk = (dir: string, depth: number) => {
     if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
     if (placeOf(dir) !== undefined) return;
+    count("bot sandbox: walk folders entered");
     let listing = listingOf(dir, now);
     if (listing === undefined) return;
     // Past the kept entries of a very big folder (a budget bigger than any look's): read whole, as before.
@@ -357,6 +371,7 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
       // A live mount point: not entered, nothing under it read (checked by path, before the disk).
       if (liveMounts.isPoint(at, o.os)) continue;
       const head = p.join(at, "HEAD");
+      count("bot sandbox: HEAD checks");
       if (existsSync(head) && existsSync(p.join(at, "objects")) && (existsSync(p.join(at, "config")) || existsSync(p.join(at, "refs")))) {
         // A git directory by its content, whatever its name (a bare repository not named `*.git`): held whole, as a
         // `.git` is, so nothing writes its hooks, config or refs (the review's item on stage 2).
@@ -394,6 +409,7 @@ function repoConfigPaths(gitDir: string, worktree: string, o: OrdinaryPathsOptio
   const visit = (file: string, depth: number) => {
     if (depth > 10 || seen.has(file)) return;
     seen.add(file);
+    count("bot sandbox: configs read");
     const text = readGitConfigFile(file);
     if (text === undefined) {
       if (file === first && existsSync(file)) unreadable = true;
@@ -409,7 +425,7 @@ function repoConfigPaths(gitDir: string, worktree: string, o: OrdinaryPathsOptio
   for (const own of new Set([p.join(gitDir, "config.worktree"), p.join(common, "config.worktree")])) visit(own, 0);
   if (unreadable) return undefined;
   // As the paths they are compared with: each with its links followed where it is there.
-  return out.flatMap((x) => { try { const r = realpathSync.native(x); return r === x ? [x] : [x, r]; } catch { return [x]; } });
+  return out.flatMap((x) => { try { count("bot sandbox: links resolved"); const r = realpathSync.native(x); return r === x ? [x] : [x, r]; } catch { return [x]; } });
 }
 
 /** Each `core.hooksPath` a config text sets, as a path (`~/` expanded; a relative one is the working tree's). */

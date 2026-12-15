@@ -44,8 +44,24 @@ final class CardGateUITests: XCTestCase {
         let w = app.windows.firstMatch
         let start = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.45 : 0.5))
         let end = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.5 : 0.45))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        // An explicit speed: the `.slow` preset sometimes moved the content about five times as far as the finger.
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 0.2)
         usleep(400_000)
+    }
+
+    /// The path lines (`notes/file-N.md`, and the 15th `~/.ssh/authorized_keys`) wholly inside the band a person can see:
+    /// from the navigation bar's bottom edge to the composer's top edge.
+    private func visiblePaths(_ app: XCUIApplication) -> Set<String> {
+        let top = app.navigationBars.firstMatch.frame.maxY
+        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+        let bottom = composer.exists ? composer.frame.minY : app.windows.firstMatch.frame.maxY
+        let lines = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'notes/file-' OR label == '~/.ssh/authorized_keys'"))
+        var seen = Set<String>()
+        for e in lines.allElementsBoundByIndex where e.exists {
+            let f = e.frame
+            if f.minY >= top - 1 && f.maxY <= bottom + 1 { seen.insert(e.label) }
+        }
+        return seen
     }
 
     func testAllowWaitsUntilTheNinthPathIsOnScreen() throws {
@@ -87,11 +103,22 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         let allow = app.buttons["Allow"].firstMatch
         XCTAssertFalse(allow.isEnabled)
+        var seenPaths = visiblePaths(app)
+        let before = seenPaths.count
         show.tap()
         sleep(1)
-        XCTAssertFalse(allow.isEnabled, "opening is not reading")
         let fifteenth = app.staticTexts["~/.ssh/authorized_keys"]
         let last = app.staticTexts["notes/file-38.md"]
+        // Where everything is the moment after opening, printed so a failure below can be read from the log.
+        func frameText(_ e: XCUIElement) -> String { e.exists ? "\(e.frame) hittable \(e.isHittable)" : "absent" }
+        print("IW opened: allow \(frameText(allow)) enabled \(allow.isEnabled); 15th \(frameText(fifteenth)); last \(frameText(last)); window \(app.windows.firstMatch.frame); composer \(frameText(app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch))")
+        // The rule itself: opening is not reading. Allow is enabled exactly when every path has been inside the visible
+        // band in some frame so far (the first ones before opening). How much opening shows at once depends on the OS
+        // and the screen, so the count is printed, not assumed.
+        let enabledAfterOpening = allow.isEnabled
+        seenPaths.formUnion(visiblePaths(app))
+        print("IW paths seen: \(before) before opening, \(seenPaths.count) of 38 after; Allow enabled \(enabledAfterOpening)")
+        XCTAssertEqual(enabledAfterOpening, seenPaths.count == 38, "Allow is enabled exactly when every path has been on screen")
         var fifteenthSeen = fifteenth.exists && fifteenth.isHittable
         var lastSeen = last.exists && last.isHittable
         scroll(app, up: true, tries: 40, guardrail: {
@@ -104,6 +131,35 @@ final class CardGateUITests: XCTestCase {
         }, until: { allow.isEnabled })
         XCTAssertTrue(fifteenthSeen, "the 15th path was on screen")
         XCTAssertTrue(lastSeen, "the 38th path was on screen")
+        XCTAssertTrue(allow.isEnabled, "read to the end: Allow answers")
+        app.terminate()
+    }
+
+    /// A list too long for opening to show the rest at once (120 paths): Allow is disabled right after opening, and enables
+    /// only after the last line has been on screen, every line before it having been seen too.
+    func testAHugeOpenedListIsNotReadByOpeningIt() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "hugeCardChat", "-open", "alpha"])
+        let show = app.buttons["showAll-paths"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        let allow = app.buttons["Allow"].firstMatch
+        XCTAssertFalse(allow.isEnabled)
+        var seen = visiblePaths(app)
+        show.tap()
+        sleep(1)
+        let enabledAfterOpening = allow.isEnabled
+        seen.formUnion(visiblePaths(app))
+        print("IW huge: \(seen.count) of 120 paths seen after opening; Allow enabled \(enabledAfterOpening); last seen \(seen.contains("notes/file-120.md"))")
+        XCTAssertFalse(enabledAfterOpening, "opening is not reading: 120 paths do not fit")
+        XCTAssertLessThan(seen.count, 120, "opening does not show all 120 at once")
+        scroll(app, up: true, tries: 60, guardrail: {
+            seen.formUnion(visiblePaths(app))
+            if allow.isEnabled {
+                XCTAssertTrue(seen.contains("notes/file-120.md"), "Allow enabled before the last line was on screen")
+                XCTAssertEqual(seen.count, 120, "Allow enabled before every path was on screen")
+            }
+        }, until: { allow.isEnabled })
+        print("IW huge: finished with \(seen.count) of 120 seen; Allow enabled \(allow.isEnabled)")
+        XCTAssertTrue(seen.contains("notes/file-120.md"), "the last path was on screen")
         XCTAssertTrue(allow.isEnabled, "read to the end: Allow answers")
         app.terminate()
     }
@@ -126,7 +182,16 @@ final class CardGateUITests: XCTestCase {
         // Down towards the heading in short steps that don't coast, so it passes through the bar: while any of it is
         // under the bar Allow still waits, and it answers only once the heading is wholly below the bar.
         var underBarSeen = false
-        for _ in 0..<80 {
+        var steps = 0
+        func span(_ f: CGRect) -> String { String(format: "%.1f..%.1f", f.minY, f.maxY) }
+        for i in 0..<80 {
+            steps = i + 1
+            // Two readings about half a second apart with no touch between them: a heading still moving without a finger shows.
+            let first: CGRect? = title.exists ? title.frame : nil
+            usleep(500_000)
+            let second: CGRect? = title.exists ? title.frame : nil
+            let heading = (first != nil && second != nil) ? "heading \(span(first!)) then \(span(second!))" : "heading absent"
+            print("IW tall step \(i): \(heading) bar \(span(bar.frame)) allow \(allow.isEnabled)")
             if title.exists {
                 let t = title.frame, b = bar.frame
                 if t.maxY > b.minY && t.minY < b.maxY - 1 {
@@ -137,6 +202,7 @@ final class CardGateUITests: XCTestCase {
             }
             nudge(app, towardsTop: true)
         }
+        print("IW tall loop end: steps \(steps) underBarSeen \(underBarSeen)")
         XCTAssertTrue(underBarSeen, "the heading passed under the bar on its way into sight")
         sleep(1)
         scroll(app, up: true, until: { allow.isEnabled })
@@ -147,12 +213,20 @@ final class CardGateUITests: XCTestCase {
     /// One question replaced by another while an option is picked: the new one shows nothing ticked, the app doesn't
     /// crash (the first had four options, the second two), and Submit has nothing to send until the person chooses again.
     func testAQuestionReplacedWhileAnOptionIsPickedStartsClean() throws {
+        let clock = Date()
+        func at() -> String { String(format: "%.1f", Date().timeIntervalSince(clock)) }
         let app = launch(["-screen", "conversation", "-scenario", "questionSwitch", "-open", "alpha"])
         let fourth = app.buttons["Thursday"].firstMatch
-        XCTAssertTrue(fourth.waitForExistence(timeout: 10), "the first question, with four options")
+        let found = fourth.waitForExistence(timeout: 30)
+        print("IW switch: first question found \(found) \(at()) s after the launch call (the fake swaps it 45 s after it is first asked for)")
+        XCTAssertTrue(found, "the first question, with four options")
         fourth.tap()
-        XCTAssertTrue(fourth.isSelected, "the fourth option is picked")
-        XCTAssertTrue(app.descendants(matching: .any)["Should the notes be public?"].waitForExistence(timeout: 40), "the second question took its place")
+        let ticked = XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: fourth)], timeout: 10) == .completed
+        print("IW switch: Thursday picked \(ticked) at \(at()) s")
+        XCTAssertTrue(ticked, "the fourth option is picked")
+        let second = app.descendants(matching: .any)["Should the notes be public?"].waitForExistence(timeout: 90)
+        print("IW switch: second question appeared \(second) at \(at()) s")
+        XCTAssertTrue(second, "the second question took its place")
         XCTAssertEqual(app.state, .runningForeground, "no crash")
         XCTAssertFalse(app.buttons["Thursday"].exists, "the first question's options are gone")
         for label in ["Yes", "No"] { XCTAssertFalse(app.buttons[label].firstMatch.isSelected, "\(label) is not ticked: the person never chose it") }
@@ -196,17 +270,47 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 question still needs an answer."].exists, "it says why")
         let window = app.buttons["Window"].firstMatch
         scroll(app, up: true, until: { window.isHittable })
-        // The box may still be moving after the scroll: a tap then can land beside the option. Tap once more if the
-        // pick didn't take, and wait for it.
-        sleep(1)
-        window.tap()
+        // The box may still be moving after the scroll, and a tap then can land beside the option: wait until Window's
+        // frame reads the same twice a short time apart and it is hittable (a fixed number of tries, then go on).
+        var settledAfter = 0
+        var previous: CGRect? = nil
+        for i in 1...20 {
+            let now: CGRect? = window.exists ? window.frame : nil
+            if let now = now, now == previous, window.isHittable { settledAfter = i; break }
+            previous = now
+            usleep(300_000)
+        }
+        let frameNow = window.exists ? "\(window.frame)" : "absent"
+        let settledText = settledAfter > 0 ? "settled after \(settledAfter) readings" : "not settled in 20 readings"
+        print("IW two: Window frame \(frameNow) \(settledText), hittable \(window.isHittable)")
+        // The second question is multi-select: a tap toggles. So one tap, then a long wait for it to be seen; a second tap
+        // only when fresh readings all say the first did not take.
         let picked = NSPredicate(format: "isSelected == true")
-        if XCTWaiter.wait(for: [expectation(for: picked, evaluatedWith: window)], timeout: 3) != .completed { window.tap() }
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: picked, evaluatedWith: window)], timeout: 5), .completed, "Window is picked")
+        let clock = Date()
+        window.tap()
+        var pickSeen = XCTWaiter.wait(for: [expectation(for: picked, evaluatedWith: window)], timeout: 30) == .completed
+        let waited = String(format: "%.1f", Date().timeIntervalSince(clock))
+        print("IW two: Window selected \(pickSeen) after the first tap (waited \(waited) s)")
+        if !pickSeen {
+            let windowSelected = window.isSelected
+            let submitEnabled = submit.isEnabled
+            let stillNeedsOne = app.staticTexts["1 question still needs an answer."].exists
+            print("IW two: readings before a second tap: Window selected \(windowSelected), Submit enabled \(submitEnabled), the line still on screen \(stillNeedsOne)")
+            if !windowSelected && !submitEnabled && stillNeedsOne {
+                window.tap()
+                pickSeen = XCTWaiter.wait(for: [expectation(for: picked, evaluatedWith: window)], timeout: 30) == .completed
+                print("IW two: Window selected \(pickSeen) after the second tap")
+            }
+        }
+        XCTAssertTrue(pickSeen, "Window is picked")
         XCTAssertTrue(app.buttons["Saturday"].firstMatch.isSelected, "the first question's pick stays")
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: submit)], timeout: 5), .completed, "each question has an answer")
+        let enabled = XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: submit)], timeout: 20) == .completed
+        let saturdayKept = app.buttons["Saturday"].firstMatch.isSelected
+        let lineLeft = app.staticTexts["1 question still needs an answer."].exists
+        print("IW two: Submit enabled \(enabled); Window selected \(window.isSelected); Saturday selected \(saturdayKept); the line still on screen \(lineLeft)")
+        XCTAssertTrue(enabled, "each question has an answer")
         submit.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["Which day should I book the train for?"].waitForNonExistence(timeout: 10), "answered: the box goes")
+        XCTAssertTrue(app.descendants(matching: .any)["Which day should I book the train for?"].waitForNonExistence(timeout: 20), "answered: the box goes")
         app.terminate()
     }
 }

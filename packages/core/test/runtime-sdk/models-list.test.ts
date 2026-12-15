@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { ERR } from "@waifucave/moss-protocol";
 import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
-import { catalogModelListings, listModels, MODELS_LIST, ModelListing, modelsMethods } from "../../src/runtime-sdk/models-list";
+import { catalogModelListings, listModels, MODELS_LIST, ModelListing, modelsMethods, variantOfRow } from "../../src/runtime-sdk/models-list";
 import { modelPluginId } from "../../src/runtime-sdk/model-plugins/bundled";
 import { toolsRefusedFor } from "../../src/runtime-sdk/provider-selection";
 import { setLocalServers } from "../../src/runtime-sdk/model-plugins/local-servers";
@@ -25,7 +25,8 @@ describe("models.list", () => {
     }
     // Every servable row is there: nothing was cut to fit.
     const blockedProviders = new Set(catalog.providers.filter((p) => p.risk.class === "blocked" || p.scope !== "llm").map((p) => p.id));
-    const servable = catalog.models.filter((r) => !blockedProviders.has(r.providerId) && r.status !== "blocked" && r.status !== "deprecated" && !toolsRefusedFor(r));
+    // A mode the account's own list must show (the Codex tiers) is offered only once that list is read: none here.
+    const servable = catalog.models.filter((r) => !blockedProviders.has(r.providerId) && r.status !== "blocked" && r.status !== "deprecated" && !toolsRefusedFor(r) && r.variant?.value.accountListed !== true);
     expect(result.models.map((m) => m.id).sort()).toEqual(servable.map((r) => r.key).sort());
     expect(result.models.length).toBeGreaterThan(100);
     // Each row's efforts are the catalog's own, whole.
@@ -76,5 +77,43 @@ describe("models.list", () => {
     const all = (await call({}, { caller: { kind: "user", client: "app" } as never })) as { models: unknown[]; default?: string };
     expect(all.default).toBe("anthropic/claude-opus-5-5");
     expect(MODELS_LIST.result.safeParse(all).success).toBe(true);
+  });
+});
+
+describe("faster modes in models.list (a row's `variant` field)", () => {
+  setLocalServers(undefined);
+  const listed = (tiers?: ReadonlyMap<string, ReadonlySet<string>>) => catalogModelListings(catalog, everyProvider, undefined, tiers === undefined ? undefined : (p) => (p === "codex-oauth" ? tiers : undefined));
+
+  test("a mode is listed as its own model, naming its base and the provider's own word", () => {
+    const fast = listed().find((m) => m.id === "anthropic/claude-opus-5-5-fast");
+    expect(fast?.variantOf).toEqual({ model: "anthropic/claude-opus-5-5", label: "fast" });
+    expect(listed().find((m) => m.id === "openai/gpt-6.2-sol-ultrafast")?.variantOf).toEqual({ model: "openai/gpt-6.2-sol", label: "ultrafast" });
+    expect(listed().find((m) => m.id === "anthropic/claude-opus-5-5")?.variantOf).toBeUndefined();
+    // A mode carries its base's efforts (the provider documents no other).
+    expect(fast?.efforts).toEqual(listed().find((m) => m.id === "anthropic/claude-opus-5-5")!.efforts);
+  });
+
+  test("a model whose name ends in -fast or -flash but has no variant field is an ordinary model", () => {
+    const ordinary = listed().filter((m) => /-(fast|flash)(-|$)/.test(m.id) && catalog.models.find((r) => r.key === m.id)?.variant === undefined);
+    expect(ordinary.length).toBeGreaterThan(0);
+    for (const m of ordinary) expect(m.variantOf).toBeUndefined();
+    const base = catalog.models.find((m) => m.key === "anthropic/claude-opus-5-5")!;
+    const lookalike = { ...base, key: "anthropic/claude-opus-5-5-turbo", upstreamId: "claude-opus-5-5-turbo", aliases: [] };
+    expect(variantOfRow(catalog, lookalike, undefined)).toBeUndefined();
+  });
+
+  test("a Codex mode is offered only where the account's own list shows its tier", () => {
+    expect(listed().some((m) => m.id === "codex-oauth/gpt-6.2-sol-fast")).toBe(false);
+    const tiers = new Map([["gpt-6.2-sol", new Set(["priority"])]]);
+    const withList = listed(tiers);
+    expect(withList.find((m) => m.id === "codex-oauth/gpt-6.2-sol-fast")?.variantOf).toEqual({ model: "codex-oauth/gpt-6.2-sol", label: "fast" });
+    expect(withList.some((m) => m.id === "codex-oauth/gpt-6.2-sol-ultrafast")).toBe(false);
+    expect(withList.some((m) => m.id === "codex-oauth/gpt-6-astra-fast")).toBe(false);
+  });
+
+  test("a mode whose base row is missing from the catalog is not offered", () => {
+    const fast = catalog.models.find((m) => m.key === "anthropic/claude-opus-5-5-fast")!;
+    const without: WinterCatalog = { ...catalog, models: catalog.models.filter((m) => m.key !== "anthropic/claude-opus-5-5") };
+    expect(variantOfRow(without, fast, undefined)).toBeNull();
   });
 });

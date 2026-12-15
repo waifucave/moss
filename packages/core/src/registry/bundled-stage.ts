@@ -13,9 +13,10 @@
 //   edit to `plugins/alpha` is MOSS's own there (its model asks nothing, `stagedBotChoice`).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
 import {
-  BUNDLED_MANIFEST_FILE, bundledPluginIds, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledPlugin,
+  BUNDLED_MANIFEST_FILE, bundledPluginIds, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledPlugin, readBundledPluginAsync,
   type BundledManifest,
 } from "../bundled-plugins-dir";
 import { buildPluginForShipping, hostShipTarget } from "./ship";
@@ -57,7 +58,8 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
       for (const [rel, bytes] of read.files) {
         const file = join(tmp, ...rel.split("/"));
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-        writeFileSync(file, bytes, { mode: 0o600 });
+        // A file that is executable in the bundled tree (a helper app's binary) stays executable for its owner.
+        writeFileSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
         verified.push(rel);
       }
       staged.push(id);
@@ -68,6 +70,45 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
     throw err;
   }
   const out = realpathSync(o.out);
+  for (const rel of verified) digests.set(join(out, ...rel.split("/")), o.manifest.files[rel]!.sha256);
+  return { dir: o.out, staged, refused, digests };
+}
+
+/** `stageBundledPlugins` on node:fs/promises, for the daemon's start: the same order, the same all-or-nothing tmp folder,
+ *  the same modes, refusals, log lines and `digests`, but each file's I/O yields the event loop instead of holding it. */
+export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): Promise<{ dir: string | undefined; staged: string[]; refused: string[]; digests: ReadonlyMap<string, string> }> {
+  const ids = bundledPluginIds(o.manifest);
+  await rm(o.out, { recursive: true, force: true });
+  const digests = new Map<string, string>();
+  if (ids.length === 0) return { dir: undefined, staged: [], refused: [], digests };
+  const verified: string[] = [];
+  const tmp = `${o.out}.tmp-${process.pid}`;
+  await rm(tmp, { recursive: true, force: true });
+  await mkdir(tmp, { recursive: true, mode: 0o700 });
+  const staged: string[] = [];
+  const refused: string[] = [];
+  try {
+    for (const id of ids) {
+      const read = await readBundledPluginAsync(o.root, id, o.manifest);
+      if (!read.ok) {
+        refused.push(read.refusal);
+        o.log?.(`bundled plugin refused: ${read.refusal}`);
+        continue;
+      }
+      for (const [rel, bytes] of read.files) {
+        const file = join(tmp, ...rel.split("/"));
+        await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+        await writeFile(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
+        verified.push(rel);
+      }
+      staged.push(id);
+    }
+    await rename(tmp, o.out);
+  } catch (err) {
+    await rm(tmp, { recursive: true, force: true });
+    throw err;
+  }
+  const out = await realpath(o.out);
   for (const rel of verified) digests.set(join(out, ...rel.split("/")), o.manifest.files[rel]!.sha256);
   return { dir: o.out, staged, refused, digests };
 }

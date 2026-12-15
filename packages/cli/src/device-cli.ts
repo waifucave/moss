@@ -127,11 +127,23 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
 async function main(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Promise<CliRun> {
   const { devices } = await conn.request<{ devices: Device[] }>("device.list", {});
   if (rest.length === 0) {
-    const { lease } = await conn.request<{ lease: { holder?: string | null } }>("main.get", {});
+    const { lease } = await conn.request<{ lease: { main?: string | null; holder?: string | null } }>("main.get", {});
     const holder = lease?.holder ?? null;
-    if (holder === null) return { code: 0, output: "no computer is the main one now: choose one with `moss device main set <name>`" };
+    const chosen = lease?.main ?? null;
+    const nameOf = (id: string): string => {
+      const d = devices.find((x) => x.id === id);
+      return d === undefined ? "a computer this computer doesn't know" : `${plain(d.name)}${d.isThis === true ? " (this computer)" : ""}`;
+    };
+    // No one chosen and no one holding: a single computer, or none picked yet.
+    if (holder === null && chosen === null) return { code: 0, output: "no computer is the main one now: choose one with `moss device main set <name>`" };
+    // A main is chosen but no one holds the lease now (an outage): name it, and say it can't be confirmed.
+    if (holder === null && chosen !== null) {
+      const here = devices.find((x) => x.id === chosen)?.isThis === true;
+      return { code: 0, output: `${nameOf(chosen)} is the main computer, but it can't be ${here ? "confirmed" : "reached"} right now` };
+    }
+    if (holder !== null && chosen !== null && holder !== chosen) return { code: 0, output: `${nameOf(chosen)} is the main computer; ${nameOf(holder)} runs your bots for now` };
     const d = devices.find((x) => x.id === holder);
-    return { code: 0, output: d === undefined ? "the main computer is one this computer doesn't know" : `${plain(d.name)}${d.isThis === true ? " (this computer)" : ""} is the main computer` };
+    return { code: 0, output: d === undefined ? "the main computer is one this computer doesn't know" : `${nameOf(holder!)} is the main computer` };
   }
   if (rest[0] !== "set" || rest.length !== 2) return { code: 2, output: DEVICE_USAGE };
   const name = rest[1]!;

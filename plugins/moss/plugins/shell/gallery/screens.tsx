@@ -7,15 +7,16 @@
 // A code session has every panel: its column, the terminal, the changes, the files (its folder) and the browser (lane
 // L's, so the host's placeholder for now). A bot's tab has its slim column and the browser; one of its coding agents
 // opens in the panel as a live tab of its own (the owner's item 90).
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
-import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { EntryComponent } from "../client/local";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import type { Story } from "./story";
-import { waitingCard, world, type WorldOptions } from "./world";
+import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { NOW, waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -30,6 +31,12 @@ const CODE_ITEMS: ConversationItem[] = [
     at(0, 15, 6),
     "Done. The host now holds at most two views, one above the other, and each panel is a plugin of its own:\n\n- **Terminal**, **Changes** and **Files** each fill the `panel` spot, keyed by their name.\n- The session column stays beside the conversation, apart from the two.\n\nThe panel's tests pass. Want me to open a pull request?",
   ),
+];
+
+/** A coding session whose last reply carries a choice in OpenUI (two buttons): a press sends the button's words. */
+const CHOICE_ITEMS: ConversationItem[] = [
+  ...CODE_ITEMS.slice(0, -1),
+  bot(at(0, 15, 6), `Done: the host and the panels are split. Which should I do next?\n\n${openuiBlock(`root = Card([Buttons([Button("Open the pull request"), Button("Add the panel tests")])])`)}`),
 ];
 
 /** A longer session, laid out like the reference shots: enough to scroll under the title bar. */
@@ -118,6 +125,16 @@ const TAROT: NonNullable<WorldOptions["extra"]>[number] = {
 interface ScreenConfig {
   start: ShellStart;
   world?: WorldOptions;
+  /** Words typed into the composer and sent with its Send button once the screen has drawn: the screen then shows what the real
+   *  composer does with the refusal the world gives (the page that takes the pictures can't press anything itself). */
+  pressSend?: string;
+  /** The label of a button in a reply's interface that the picture-taker presses with a real click before the shot (shoot.mjs; a reply's
+   *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
+   *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
+  pressChoice?: string;
+  /** The name of a bar button that opens a menu (a plugin's, or Other panels): the picture-taker presses it with a real click before the shots, so the
+   *  screen shows the menu open (a menu is the person's to open; the page can't press anything itself). Named on the holder as `data-press-open`. */
+  pressOpen?: string;
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -125,10 +142,32 @@ const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS)
 function Screen({ config }: { config: ScreenConfig }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => world(config.world));
+  const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const words = config.pressSend;
+    if (words === undefined) return;
+    let press: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The composer comes when its plugin has drawn: looked for every 200 ms (for up to 10 s), then typed into and sent once.
+    const attempt = (left: number): void => {
+      timer = setTimeout(() => {
+        const box = holder.current?.querySelector<HTMLTextAreaElement>(".cl-composer textarea");
+        if (!box) { if (left > 0) attempt(left - 1); return; }
+        // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
+      }, 200);
+    };
+    attempt(50);
+    return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
+  }, [config.pressSend]);
   return (
-    <TestLayer runtime={runtime}>
-      <Spot name="app.root" props={{ translucent: true, start: config.start }} />
-    </TestLayer>
+    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.pressOpen !== undefined ? { "data-press-open": config.pressOpen } : {})}>
+      <TestLayer runtime={runtime}>
+        <Spot name="app.root" props={{ translucent: true, start: config.start }} />
+      </TestLayer>
+    </div>
   );
 }
 
@@ -140,6 +179,27 @@ const SIZES = [
 /** The M1 screens, now through the runtime. */
 const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "code", title: "The code side, a run folded into one line", notes: "A coding session with the session column open: where it runs (the computer and its level), context, connectors, outputs, changes.", config: code(["session"]) },
+  {
+    id: "agent-ends",
+    title: "The session column's agents, each way an agent can end",
+    notes: "The coding session with its column open: the Agents list holds eight child agents, in order Running, Needs you, Finished, Stopped, Stalled, Failed, Crashed, Needs sign-in, each in the words every other part uses (session-words).",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        extraSessions: ([
+          { status: "prompting" }, // Running
+          { status: "prompting", needsYou: { cards: 1, questions: 0 } }, // Needs you
+          { status: "idle" }, // Finished
+          { status: "stopped" }, // Stopped
+          { status: "idle", failure: "stalled" }, // Stalled
+          { status: "failed" }, // Failed
+          { status: "idle", failure: "crashed" }, // Crashed
+          { status: "idle", failure: "sign-in" }, // Needs sign-in
+        ] as Partial<SessionView>[]).map((extra, i) => ({ id: `end-${i}`, kind: "agent" as const, parent: "session-panels", computer: "Studio", backend: "Codex", title: `Agent ${i + 1}`, startedAt: NOW - 3_600_000, updatedAt: NOW - 600_000, status: "idle" as const, ...extra })),
+      },
+    },
+  },
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel, with no browser plugin yet", notes: "The browser panel is another plugin's. While nothing fills its key there is no Browser toggle, and a panel left open for it closes.", config: code(["browser"]) },
@@ -178,6 +238,7 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   { id: "settings-plugins", title: "Settings: the plugins and their states", notes: "Each plugin with its state (B's eight), why it is in it, the OKs it runs with in plain words, its logs and its switch.", config: { start: { route: { route: "settings", params: { section: "plugins" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-levels", title: "Settings: each computer's level", notes: "From the computers the core knows; a pick raises a sealed card, and Settings closes for it.", config: { start: { route: { route: "settings", params: { section: "levels" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-devices", title: "Settings: devices", notes: "The devices page manages them (R3): pair one by a code, remove one, choose the main computer; each change asks on a card.", config: { start: { route: { route: "settings", params: { section: "devices" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  { id: "settings-screen", title: "Settings: the screen row", notes: "The row for MOSS Screen's two macOS permissions in the Devices page, opened at it: Screen Recording is off, with Allow….", config: { start: { route: { route: "settings", params: { section: "devices", item: "screen" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-device-item", title: "Settings opened at a device", notes: "How the island's Devices tab opens it (lane E's useOpen, a section and an item): the Laptop's row is brought into view and marked until you move on.", config: { start: { route: { route: "settings", params: { section: "devices", item: "dev_laptop" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "plugins-installed", title: "The Plugins page: what is installed", notes: "Grouped by what needs you, what is on and what is off, searchable; one plugin.list, no call per plugin.", config: { start: { route: { route: "plugins", params: {} } } } },
   { id: "plugins-detail", title: "The Plugins page: one plugin opened", notes: "Its source, what its OK lets it do, its tools, settings, sign-ins and log; Remove asks on a sealed card.", config: { start: { route: { route: "plugins", params: { id: "alpha" } } } } },
@@ -187,12 +248,90 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   { id: "archive-session", title: "An old session, read", notes: "The conversation part draws it, read only. Its approvals read as notes, since no sealed card exists for them.", config: { start: { route: { route: "archive", params: { session: "w-1" } } } } },
   { id: "agent-tab", title: "An agent's live tab", notes: "Opened from the sidebar: watch it, type to it, interrupt it, stop it. Its column and the browser are its panels.", config: { start: { route: { route: "agent", params: { session: "agent-export" } }, panels: ["session"] }, world: { transcripts: { "agent-export": { items: AGENT_ITEMS, running: true } } } } },
   {
+    id: "main-unreachable",
+    title: "The main computer can't be reached",
+    notes: "The sidebar's banner names the main computer when its computers list shows it offline: \"Can't reach your main computer, Studio. Your bots wait for it.\" The real sidebar plugin draws it from the computers the core lists.",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        computers: [
+          computerView("Studio", { device: "dev_studio", level: "ask-risky", link: "lan", state: "offline", isMain: true, agents: ["codex"] }),
+          computerView("Laptop", { device: "dev_laptop", level: "ask", link: "self", agents: ["opencode"] }),
+        ],
+      },
+    },
+  },
+  {
+    id: "send-refused",
+    title: "A send the engine refused, with its reason",
+    notes: "Under the message, the engine's own sentence for why it wasn't sent (here: the computer the agent runs on is off), and the words stay in the box. The gallery's world refuses the send as the app hands a refusal to the composer; the composer is the real one.",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, sendRefusedBecause: "Not delivered: Laptop is off" },
+      pressSend: "Run the tests again on the new branch",
+    },
+  },
+  {
+    id: "choice-refused",
+    title: "A choice the engine refused, with its reason",
+    notes: "Under the conversation, the engine's own sentence for why the choice wasn't sent (here: the computer the agent runs on is off), and the choice can be pressed again. The gallery's world refuses the send as the app hands a refusal to the conversation; the conversation is the real one.",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: { transcripts: { "session-panels": { items: CHOICE_ITEMS } }, sendRefusedBecause: "Not delivered: Laptop is off" },
+      pressChoice: "Open the pull request",
+    },
+  },
+  {
     id: "addons",
     title: "Add-ons from another plugin",
     notes: "A plugin adds without replacing: reactions under each answer (conversation.message.extra), a status bar line (status) and an app button (sidebar.app).",
     config: { start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: [TAROT] } },
   },
 ];
+
+// The panels plugins add (the single-panel plugins first, then Creative, then Office, so in a narrow bar the several-panel ones are the ones in Other panels), as the real plugins list them on a coding tab: nine panels from six plugins (Office 3, Creative 2, four with one), beside the Avatar the world already has.
+const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
+const addedPanels = (pluginId: string, pluginName: string, order: number, panels: [key: string, title: string][]): NonNullable<WorldOptions["extra"]>[number] => ({
+  pluginId,
+  components: { PanelStub },
+  entries: panels.map(([key, title]) => ({ id: `panel-${key}`, key, spot: "panel", component: "PanelStub", pluginName, order, fields: { title }, when: { session: ["coding"] } })),
+});
+const OWN_PANEL_PLUGINS = [
+  addedPanels("office", "Office", 300, [["documents", "Documents"], ["sheets", "Sheets"], ["slides", "Slides"]]),
+  addedPanels("creative", "Creative", 200, [["vector", "Vector"], ["pdf", "PDF"]]),
+  addedPanels("mochi-maker", "Mochi Maker", 100, [["mochi", "Mochi Maker"]]),
+  addedPanels("screen-view", "Screen View", 100, [["screen", "Screen"]]),
+  addedPanels("scene", "Scene", 100, [["scene", "3D"]]),
+  addedPanels("vscode", "MOSS Editor", 100, [["editor", "MOSS Editor"]]),
+];
+const ownPanels = (pressOpen?: string): ScreenConfig => ({ start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS }, ...(pressOpen !== undefined ? { pressOpen } : {}) });
+/** The title bar's buttons for added panels: narrow (some plugins in Other panels), wide (all fit), and the Office menu open. */
+const PANEL_BAR: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [
+  { id: "own-panels-900", title: "Plugins' panel buttons, a narrow window", notes: "A coding tab with nine added panels from six plugins (Office 3, Creative 2, four with one): one button per plugin; those that don't fit the bar go into the Other panels button.", width: 900, height: 700, config: ownPanels() },
+  { id: "own-panels-1440", title: "Plugins' panel buttons, a wide window", notes: "The same nine panels in a wide window: every plugin has its button.", width: 1440, height: 900, config: ownPanels() },
+  { id: "own-panels-other-900", title: "Plugins' panel buttons, the Other panels menu open", notes: "A narrow window: the plugins past the bar's room are in Other panels, a plugin with several panels grouped under its name.", width: 900, height: 700, config: ownPanels("Other panels") },
+  { id: "own-panels-menu-1440", title: "Plugins' panel buttons, the Office menu open", notes: "A plugin with several panels opens a menu of them from its one button.", width: 1440, height: 900, config: ownPanels("Office") },
+];
+
+// The stacking of the bar's menus over the session tab's corner (the canvas plugin's "Show on the canvas" button), at 1024 wide with a side panel open: the
+// column ends where the first item of a left-placed menu opens, so the corner must not paint over it. The picture-taker checks that a point at the first item's centre hits that item.
+const CornerStub: EntryComponent = () => <button type="button" style={{ padding: "4px 10px" }}>Show on the canvas</button>;
+const cornerPlugin: NonNullable<WorldOptions["extra"]>[number] = { pluginId: "canvas", components: { CornerStub }, entries: [{ id: "corner", spot: "session.corner", component: "CornerStub", order: 100 }] };
+const stackingStory = (id: string, title: string, menu: string, panels: string[], open: string, plugins: NonNullable<WorldOptions["extra"]>): { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig } => ({
+  id,
+  title,
+  notes: `1024 wide, ${open} open as the side panel, the ${menu} menu open: its first item is pressable, and the session tab's corner doesn't paint over it.`,
+  width: 1024,
+  height: 720,
+  config: { start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: [cornerPlugin, ...plugins] }, pressOpen: menu },
+});
+PANEL_BAR.push(
+  stackingStory("own-panels-corner-office-1024", "Office menu over the session corner, Sheets open", "Office", ["office#sheets"], "Sheets", OWN_PANEL_PLUGINS.slice(0, 2)),
+  // Creative's panels at 1024 with only Files open (the creative acceptance's Design row closes its other panels first): no panel of
+  // Creative's is open, so the bar has room for no plugin button and Creative's panels are in Other panels, whose menu opens over the corner.
+  stackingStory("own-panels-corner-creative-1024", "Other panels menu (Creative's panels) over the session corner, Files open", "Other panels", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
+);
 
 export const screenStories: Story[] = [
   ...SCREENS.flatMap((s) =>
@@ -207,6 +346,7 @@ export const screenStories: Story[] = [
     })),
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, render: () => <Screen config={s.config} /> })),
+  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, render: () => <Screen config={s.config} /> })),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, render: () => <Screen config={s.config} /> })),
 ];
 

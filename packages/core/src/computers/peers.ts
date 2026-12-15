@@ -102,7 +102,7 @@ export class ComputerPeers {
       if (!(devices.get(from)?.runsCore && devices.get(from)?.revokedAt === undefined)) throw new ContractError("refused", "this computer isn't paired with yours");
       const p = SetLevelParams.safeParse(raw);
       if (!p.success) throw new ContractError("invalid", "computer.setLevel takes a level");
-      checkActFence(opts.fence, p.data.fence, "computer.setLevel");
+      checkActFence(opts.fence, p.data.fence, "computer.setLevel", from);
       const self = registry.self();
       if (levelAbove(p.data.level, self.level) && !p.data.answer) {
         throw needsAnswer(self.name, "computer.setLevel", { name: self.name, level: p.data.level }, opts.render, `raising ${self.name}'s level takes the user's answer`);

@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { MarkdownText, StreamingMarkdown } from "../Markdown";
+import { openUIFence } from "../openui/Block";
+import { useVisualPress } from "../openui/press";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
 import { S } from "../strings";
@@ -15,6 +17,8 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
   const streaming = item.streaming === true;
   const [note, setNote] = useMessageNote();
   const plugged = item.seq !== undefined ? actionsFor(ctx, "assistant") : [];
+  // A fenced `openui-lang` block draws as live interface; a press in it is the person's next message (the view's).
+  const press = useVisualPress();
   return (
     <article
       className="cl-conv-bot"
@@ -26,8 +30,8 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
     >
       <div className="cl-conv-md" data-empty={item.text.length === 0 || undefined}>
         {streaming
-          ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />
-          : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />}
+          ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />
+          : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />}
       </div>
       {item.interrupted && <div className="cl-conv-bot__interrupted">{S.interrupted}</div>}
       {final && !streaming && (

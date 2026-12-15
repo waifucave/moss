@@ -1,0 +1,789 @@
+// The screen host on fakes: a helper that speaks the wire's bytes, an in-memory link, no screen. A phone watches a
+// display and gets the helper's frames unchanged; two viewers share one capture and a slow one holds back nobody; input
+// and the cursor go over `screen.control`; the helper going away ends sessions with a reason; the last viewer leaving
+// stops the capture.
+import { afterEach, describe, expect, test } from "bun:test";
+import { encodeStreamFrame } from "../../src/browser/stream";
+import { ScreenHost, ScreenError } from "../../src/screen";
+import { encodeScreenAck } from "../../src/screen/ack";
+import { FakeHelper, FakeTransport, MAIN, SIDE, configFrame, flush, frameBytes, until, type ViewerStream } from "./fakes";
+
+const A = "a".repeat(32);
+const B = "b".repeat(32);
+
+let hosts: ScreenHost[] = [];
+afterEach(() => {
+  for (const h of hosts.splice(0)) h.close();
+});
+
+function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number } = {}) {
+  const helper = new FakeHelper();
+  const transport = new FakeTransport();
+  const events: { device: string; event: Record<string, unknown> }[] = [];
+  const host = new ScreenHost({
+    helper: { spawn: helper.spawn },
+    transport,
+    tuning: { idleMs: 25, ...o.tuning },
+    ...(o.now !== undefined ? { now: o.now } : {}),
+    helperTimeouts: { readyMs: 200, displaysMs: 200, startMs: 200, stopMs: 200 },
+    emit: (device, event) => events.push({ device, event }),
+    newId: (() => { let n = 0; return () => `sc_${++n}`; })(),
+  });
+  hosts.push(host);
+  transport.onStream("screen.control", (s, meta, from) => host.attachControl(s, meta, from));
+  return { helper, transport, host, events };
+}
+type Setup = ReturnType<typeof setup>;
+
+/** The helper starts a stream: its config and a keyframe go out, the way the real one's first frames do. */
+async function begin(s: Setup, device = A, display = 1, opts: { window?: number; maxKbps?: number } = {}) {
+  const out = await s.host.watch({ device, display, ...opts });
+  return out;
+}
+const lastViewerStream = (s: Setup): ViewerStream => s.transport.streams[s.transport.streams.length - 1]!;
+
+describe("a viewer watches a display", () => {
+  test("it lists the displays, watches one, gets the helper's config, keyframe and frames unchanged, acks them, and stops", async () => {
+    const s = setup();
+    const listed = await s.host.displays();
+    expect(listed.displays.map((d) => d.id)).toEqual([1, 2]);
+    expect(listed.reason).toBeUndefined();
+    expect(s.helper.spawned).toBe(1);
+
+    const watched = await begin(s, A, 1, { window: 3, maxKbps: 4000 });
+    expect(watched).toEqual({ stream: "sc_1", display: 1, window: 3 });
+    expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 4000, fps: 60, window: 8 }]);
+    const stream = lastViewerStream(s);
+    expect([stream.label, stream.priority, stream.meta]).toEqual(["screen.stream", "screenshots", { v: 1, stream: "sc_1", display: 1, acks: true, window: 3 }]);
+
+    const config = configFrame();
+    const key = frameBytes(true, 1000);
+    const delta = frameBytes(false, 2000);
+    s.helper.pieces = 5; // the wire arrives in small pieces
+    s.helper.video(config);
+    s.helper.video(key);
+    s.helper.video(delta);
+    await flush();
+    expect(stream.kinds()).toEqual(["config", "key", "delta"]);
+    // The frames are the helper's own bytes.
+    expect(stream.written).toEqual([config, key, delta]);
+
+    stream.push(encodeScreenAck(1000));
+    stream.push(encodeScreenAck(2000));
+    expect(s.helper.ops("ack").map((o) => o.timestamp)).toEqual([1000, 2000]);
+    expect(s.helper.ops("ack").every((o) => o.needKeyframe === false)).toBe(true);
+
+    s.host.stop({ device: A, stream: "sc_1" });
+    await flush();
+    expect(stream.lastEnded()).toEqual({ kind: "ended", reason: "stopped" });
+    expect(stream.ended).toBe(true);
+    await until(() => s.helper.ops("stop").length === 1);
+    // No one is watching: the helper goes after its idle time.
+    await until(() => s.helper.ops("shutdown").length === 1);
+    expect(s.host.sessions()).toEqual([]);
+  });
+
+  test("asking again for the same display from the same device answers the same session and opens no second stream", async () => {
+    const s = setup();
+    const one = await begin(s);
+    const two = await begin(s);
+    expect(two).toEqual(one);
+    expect(s.transport.streams).toHaveLength(1);
+    expect(s.helper.ops("start")).toHaveLength(1);
+  });
+
+  test("the displays list is empty with a reason when there is no helper, and a watch is refused as not on this computer yet", async () => {
+    const transport = new FakeTransport();
+    const host = new ScreenHost({ helper: { unavailable: "screen control isn't on Windows yet" }, transport });
+    hosts.push(host);
+    expect(await host.displays()).toEqual({ displays: [], reason: "screen control isn't on Windows yet" });
+    const refused = await host.watch({ device: A, display: 1 }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ScreenError);
+    expect((refused as ScreenError).code).toBe("unavailable");
+    expect((refused as ScreenError).message).toContain("not on this computer yet");
+    expect(transport.connected).toEqual([]);
+  });
+
+  test("a helper that can't be started says so in the list's reason and in the watch's refusal", async () => {
+    const s = setup();
+    s.helper.throwOnSpawn = "ENOENT";
+    const listed = await s.host.displays();
+    expect(listed.displays).toEqual([]);
+    expect(listed.reason).toContain("ENOENT");
+    const refused = await s.host.watch({ device: A, display: 1 }).catch((e: unknown) => e);
+    expect((refused as ScreenError).code).toBe("unavailable");
+    // It starts again once the program is there.
+    s.helper.throwOnSpawn = undefined;
+    expect((await s.host.displays()).displays).toHaveLength(2);
+  });
+
+  test("a helper that never says ready is let go of with a reason", async () => {
+    const s = setup();
+    s.helper.silent = true;
+    const listed = await s.host.displays();
+    expect(listed.displays).toEqual([]);
+    expect(listed.reason).toContain("didn't start");
+  });
+
+  test("a display this computer doesn't have is refused before anything is opened", async () => {
+    const s = setup();
+    const refused = await s.host.watch({ device: A, display: 9 }).catch((e: unknown) => e);
+    expect((refused as ScreenError).code).toBe("no_display");
+    expect(s.transport.streams).toEqual([]);
+    expect(s.helper.ops("start")).toEqual([]);
+  });
+
+  test("a capture that can't start (no permission, no encoder) refuses the watch with the helper's words and leaves nothing behind", async () => {
+    const s = setup();
+    s.helper.failStart = "capture could not start: the user declined";
+    const refused = await s.host.watch({ device: A, display: 1 }).catch((e: unknown) => e);
+    expect((refused as ScreenError).code).toBe("failed");
+    expect((refused as ScreenError).message).toContain("the user declined");
+    expect(lastViewerStream(s).aborted).toBeDefined();
+    expect(s.host.sessions()).toEqual([]);
+    expect(s.events).toEqual([]);
+    // A later watch, once it can start, works; the helper was never told to stop what never ran.
+    s.helper.failStart = undefined;
+    expect((await begin(s)).display).toBe(1);
+    expect(s.helper.ops("stop")).toEqual([]);
+  });
+
+  test("a device that can't be reached refuses the watch as offline and starts no capture", async () => {
+    const s = setup();
+    s.transport.offline.add(A);
+    const refused = await s.host.watch({ device: A, display: 1 }).catch((e: unknown) => e);
+    expect((refused as ScreenError).code).toBe("offline");
+    expect(s.helper.ops("start")).toEqual([]);
+  });
+
+  test("a watch for another display while one is being watched is refused, and works once its viewers have gone", async () => {
+    const s = setup();
+    await begin(s, A, 1);
+    const refused = await s.host.watch({ device: B, display: 2 }).catch((e: unknown) => e);
+    expect((refused as ScreenError).code).toBe("busy");
+    expect(s.helper.ops("start")).toHaveLength(1);
+    s.host.stop({ device: A, stream: "sc_1" });
+    expect((await s.host.watch({ device: B, display: 2 })).display).toBe(2);
+    expect(s.helper.ops("start").map((o) => o.display)).toEqual([1, 2]);
+    expect(s.helper.ops("stop")).toHaveLength(1);
+  });
+
+  test("a device can stop only its own session", async () => {
+    const s = setup();
+    await begin(s, A);
+    expect(() => s.host.stop({ device: B, stream: "sc_1" })).toThrow(/no such screen session/);
+    expect(() => s.host.stop({ device: A, stream: "sc_nope" })).toThrow(/no such screen session/);
+    expect(s.host.sessions()).toHaveLength(1);
+  });
+});
+
+describe("two viewers share one capture", () => {
+  test("the second joins the running capture: its config first, a keyframe asked of the helper, and one start only", async () => {
+    const s = setup();
+    await begin(s, A);
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1000));
+    await flush();
+    a.push(encodeScreenAck(1000));
+    await begin(s, B);
+    const b = lastViewerStream(s);
+    expect(s.helper.ops("start")).toHaveLength(1);
+    expect(b.kinds()).toEqual(["config"]);
+    expect(s.helper.ops("keyframe")).toHaveLength(1);
+    // The keyframe the helper makes for the joiner reaches both; the joiner takes its first frames from it.
+    s.helper.video(frameBytes(true, 2000));
+    s.helper.video(frameBytes(false, 3000));
+    await flush();
+    expect(b.kinds()).toEqual(["config", "key", "delta"]);
+    expect(a.kinds()).toEqual(["config", "key", "key", "delta"]);
+  });
+
+  test("a viewer that stops acking is dropped to keyframes and the other keeps every frame", async () => {
+    const s = setup();
+    await begin(s, A, 1, { window: 2 });
+    const a = lastViewerStream(s);
+    await begin(s, B, 1, { window: 2 });
+    const b = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    a.push(encodeScreenAck(1));
+    for (let ts = 2; ts <= 9; ts++) {
+      s.helper.video(frameBytes(false, ts));
+      await flush();
+      a.push(encodeScreenAck(ts));
+    }
+    expect(a.kinds()).toEqual(["config", "key", ...Array(8).fill("delta")]);
+    // B was sent two frames (its window) and then nothing but what a keyframe will start again.
+    expect(b.kinds()).toEqual(["config", "key", "delta"]);
+    // The helper heard of every frame: A acknowledged each one B was or wasn't sent.
+    expect(s.helper.ops("ack").map((o) => o.timestamp)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const slow = s.host.sessions().find((x) => x.device === B)!;
+    expect(slow.waitingForKey).toBe(true);
+    expect(slow.dropped).toBeGreaterThan(0);
+    expect(s.host.sessions().find((x) => x.device === A)!.waitingForKey).toBe(false);
+  });
+
+  test("when the slow viewer catches up it asks for a keyframe and starts again from it", async () => {
+    let now = 10_000;
+    const s = setup({ now: () => now });
+    await begin(s, A, 1, { window: 2 });
+    await begin(s, B, 1, { window: 2 });
+    const b = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    s.helper.video(frameBytes(false, 2));
+    s.helper.video(frameBytes(false, 3)); // B's window is full: dropped, B waits for a keyframe
+    await flush();
+    expect(b.kinds()).toEqual(["config", "key", "delta"]);
+    const asked = s.helper.ops("keyframe").length;
+    expect(asked).toBeGreaterThan(0);
+    now += 1500; // a keyframe asked for and not come is asked for again after a second
+    b.push(encodeScreenAck(1));
+    b.push(encodeScreenAck(2));
+    expect(s.helper.ops("keyframe").length).toBe(asked + 1);
+    s.helper.video(frameBytes(false, 4)); // a delta still waits for the keyframe
+    s.helper.video(frameBytes(true, 5));
+    await flush();
+    expect(b.kinds()).toEqual(["config", "key", "delta", "key"]);
+  });
+
+  test("a viewer whose acks stop for good has its window let go of after the timeout, and goes on from a keyframe", async () => {
+    let now = 1_000;
+    const helper = new FakeHelper();
+    const transport = new FakeTransport();
+    const host = new ScreenHost({ helper: { spawn: helper.spawn }, transport, now: () => now, tuning: { idleMs: 25, ackTimeoutMs: 5000 }, newId: () => "sc_1" });
+    hosts.push(host);
+    await host.watch({ device: A, display: 1, window: 1 });
+    const v = transport.streams[0]!;
+    helper.video(configFrame());
+    helper.video(frameBytes(true, 1));
+    await flush();
+    now += 6000; // the keyframe was never acknowledged
+    helper.video(frameBytes(false, 2)); // the window is let go of; this delta waits for a keyframe
+    helper.video(frameBytes(true, 3));
+    await flush();
+    expect(v.kinds()).toEqual(["config", "key", "key"]);
+  });
+
+  test("an ack with flags bit 0 asks for a keyframe: deltas wait, the helper is asked once per half second, the bitrate stays", async () => {
+    let now = 1_000;
+    const helper = new FakeHelper();
+    const transport = new FakeTransport();
+    const host = new ScreenHost({ helper: { spawn: helper.spawn }, transport, now: () => now, tuning: { idleMs: 25 }, newId: () => "sc_1" });
+    hosts.push(host);
+    await host.watch({ device: A, display: 1, window: 4, maxKbps: 3000 });
+    const v = transport.streams[0]!;
+    helper.video(configFrame());
+    helper.video(frameBytes(true, 1));
+    helper.video(frameBytes(false, 2));
+    await flush();
+    const before = helper.ops("keyframe").length;
+    v.push(encodeScreenAck(2, { needKeyframe: true }));
+    v.push(encodeScreenAck(2, { needKeyframe: true })); // again at once: answered once
+    expect(helper.ops("keyframe").length).toBe(before + 1);
+    helper.video(frameBytes(false, 3));
+    await flush();
+    expect(v.kinds()).toEqual(["config", "key", "delta"]);
+    now += 600;
+    v.push(encodeScreenAck(2, { needKeyframe: true }));
+    expect(helper.ops("keyframe").length).toBe(before + 2);
+    helper.video(frameBytes(true, 4));
+    await flush();
+    expect(v.kinds()).toEqual(["config", "key", "delta", "key"]);
+    expect(helper.ops("bitrate")).toEqual([]);
+  });
+
+  test("the helper's bitrate ceiling is the lowest any viewer can take", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 8000 });
+    await begin(s, B, 1, { maxKbps: 2000 });
+    expect(s.helper.ops("bitrate").at(-1)).toEqual({ op: "bitrate", kbps: 2000 });
+  });
+
+  test("a viewer's write backlog past the high water mark has its deltas dropped until it has drained", async () => {
+    const s = setup();
+    await begin(s, A, 1, { window: 8, maxKbps: 100 });
+    const a = lastViewerStream(s);
+    a.auto = false; // the link takes nothing
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1, Array(80_000).fill(9)));
+    await flush();
+    s.helper.video(frameBytes(false, 2));
+    await flush();
+    expect(a.kinds()).toEqual(["config", "key"]);
+    a.drain();
+    await flush();
+    s.helper.video(frameBytes(true, 3));
+    await flush();
+    expect(a.kinds()).toEqual(["config", "key", "key"]);
+  });
+});
+
+describe("input and the cursor on screen.control", () => {
+  test("input arrives in the display's own points and reaches the helper in global points, clamped to the display", async () => {
+    const s = setup();
+    await begin(s, A, 2); // the second display sits at (1440, 0)
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send(
+      { kind: "move", x: 100, y: 50 },
+      { kind: "down", button: "left", x: 100, y: 50 },
+      { kind: "move", x: 99999, y: -40 },
+      { kind: "wheel", dx: 0, dy: -120 },
+      { kind: "keyDown", code: 56, flags: ["shift"] },
+      { kind: "text", text: "héllo 🙂" },
+    );
+    const input = s.helper.ops("input");
+    expect(input).toEqual([
+      { op: "input", kind: "move", x: 1540, y: 50 },
+      { op: "input", kind: "down", button: "left", x: 1540, y: 50, clicks: 1 },
+      { op: "input", kind: "move", x: 1440 + SIDE.width - 1, y: 0 },
+      { op: "input", kind: "wheel", dx: 0, dy: -120 },
+      { op: "input", kind: "keyDown", code: 56, flags: ["shift"] },
+      { op: "input", kind: "text", text: "héllo 🙂" },
+    ]);
+  });
+
+  test("lines cut anywhere, and lines that aren't input, are read or ignored; a line over the cap ends the stream", async () => {
+    const s = setup();
+    await begin(s);
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    const whole = '{"kind":"move","x":3,"y":4}\n';
+    c.push(new TextEncoder().encode(whole.slice(0, 9)));
+    expect(s.helper.ops("input")).toEqual([]);
+    c.push(new TextEncoder().encode(whole.slice(9)));
+    c.send("not json", { kind: "teleport" }, { kind: "move", x: "1", y: 2 });
+    expect(s.helper.ops("input")).toEqual([{ op: "input", kind: "move", x: 3, y: 4 }]);
+    c.push(new TextEncoder().encode("x".repeat(70_000)));
+    expect(c.aborted).toBeDefined();
+  });
+
+  test("what the viewer still holds down is released when its control stream ends, and when the session does", async () => {
+    const s = setup();
+    await begin(s);
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send({ kind: "down", button: "right", x: 10, y: 20 }, { kind: "keyDown", code: 55, flags: ["command"] }, { kind: "keyDown", code: 8 }, { kind: "keyUp", code: 8 });
+    c.cut();
+    const tail = s.helper.ops("input").slice(-2);
+    expect(tail).toEqual([
+      { op: "input", kind: "up", button: "right", x: 10, y: 20, clicks: 1 },
+      { op: "input", kind: "keyUp", code: 55, flags: ["command"] },
+    ]);
+    // A second control stream for the same session is fine once the first is gone, and the end of the session releases too.
+    const c2 = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    expect(c2.aborted).toBeUndefined();
+    c2.send({ kind: "down", button: "left", x: 1, y: 2 });
+    const n = s.helper.ops("input").length;
+    s.host.stop({ device: A, stream: "sc_1" });
+    expect(s.helper.ops("input")[n]).toEqual({ op: "input", kind: "up", button: "left", x: 1, y: 2, clicks: 1 });
+    expect(c2.ended).toBe(true);
+  });
+
+  test("the cursor and its shapes go to the viewer in display points, shapes first, and a late control stream is sent the shapes known", async () => {
+    const s = setup();
+    await begin(s, A, 2);
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    s.helper.event({ ev: "cursorShape", shapeId: "arrow", png: "iVBORw0KGgo=", hotspot: { x: 1, y: 2 } });
+    s.helper.event({ ev: "cursor", x: 1540, y: 60, shapeId: "arrow" });
+    await flush();
+    expect(c.lines()).toEqual([
+      { ev: "cursorShape", shapeId: "arrow", png: "iVBORw0KGgo=", hotspot: { x: 1, y: 2 } },
+      { ev: "cursor", x: 100, y: 60, shapeId: "arrow" },
+    ]);
+    c.cut();
+    const late = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    await flush();
+    expect(late.lines().map((l) => l.ev)).toEqual(["cursorShape", "cursor"]);
+  });
+
+  test("a button or a key still held when the capture ends on its own is released, by the helper's stop and by its ended frame", async () => {
+    for (const end of ["stopped event", "ended frame"] as const) {
+      const s = setup();
+      await begin(s);
+      const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+      c.send({ kind: "down", button: "left", x: 7, y: 8 }, { kind: "keyDown", code: 55, flags: ["command"] });
+      s.helper.video(configFrame());
+      const before = s.helper.ops("input").length;
+      if (end === "stopped event") s.helper.event({ ev: "stopped", reason: "failed" });
+      else s.helper.video(encodeStreamFrame({ kind: "ended", reason: "failed", message: "the display went away" }));
+      await flush();
+      expect([end, s.host.sessions()]).toEqual([end, []]);
+      expect([end, s.helper.ops("input").slice(before)]).toEqual([end, [
+        { op: "input", kind: "up", button: "left", x: 7, y: 8, clicks: 1 },
+        { op: "input", kind: "keyUp", code: 55, flags: ["command"] },
+      ]]);
+      s.host.close();
+    }
+  });
+
+  test("a helper that dies with a button held can inject no release: the session ends as failed, the viewer is told, and nothing throws", async () => {
+    const s = setup();
+    await begin(s);
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send({ kind: "down", button: "left", x: 7, y: 8 });
+    s.helper.exit(139);
+    await flush();
+    await flush();
+    expect(s.host.sessions()).toEqual([]);
+    expect(s.events.map((x) => x.event.type)).toEqual(["screen_ended"]);
+    // No release was written to a dead helper (there is none to read it), and a new watch starts a new helper that holds nothing.
+    expect(s.helper.ops("input").filter((o) => o.kind === "up")).toEqual([]);
+    expect((await begin(s, A)).display).toBe(1);
+  });
+
+  test("a control stream for a session another device started is refused, as are an unknown session and a second stream for one session", async () => {
+    const s = setup();
+    await begin(s, A);
+    const stranger = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, B);
+    expect(stranger.aborted).toBeDefined();
+    const unknown = s.transport.openFromViewer("screen.control", { stream: "sc_77" }, A);
+    expect(unknown.aborted).toBeDefined();
+    const meta = s.transport.openFromViewer("screen.control", { nope: 1 }, A);
+    expect(meta.aborted).toBeDefined();
+    expect(stranger.aborted).toBe(unknown.aborted); // an id says nothing about whose it is
+    const own = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    expect(own.aborted).toBeUndefined();
+    const second = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    expect(second.aborted).toBeDefined();
+    // Nothing the refused streams said reached the helper.
+    stranger.send({ kind: "move", x: 1, y: 1 });
+    expect(s.helper.ops("input")).toEqual([]);
+  });
+});
+
+describe("the helper and the links going away", () => {
+  test("a helper that stops ends every session with a reason, tells their devices, and the next watch starts a new helper", async () => {
+    const s = setup();
+    await begin(s, A);
+    const a = lastViewerStream(s);
+    await begin(s, B);
+    const b = lastViewerStream(s);
+    s.helper.exit(139);
+    await flush();
+    for (const v of [a, b]) {
+      expect(v.lastEnded()?.reason).toBe("failed");
+      expect(v.lastEnded()?.message).toContain("stopped");
+      expect(v.ended).toBe(true);
+    }
+    expect(s.events.map((e) => [e.device, e.event.type, e.event.reason]).sort()).toEqual([[A, "screen_ended", "failed"], [B, "screen_ended", "failed"]]);
+    expect(s.host.sessions()).toEqual([]);
+    expect((await begin(s, A)).display).toBe(1);
+    expect(s.helper.spawned).toBe(2);
+  });
+
+  test("the helper ending its stream on its own ends the sessions with its own frame", async () => {
+    const s = setup();
+    await begin(s, A);
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.event({ ev: "stopped", reason: "failed" });
+    await flush();
+    expect(a.lastEnded()?.reason).toBe("failed");
+    expect(s.events.map((e) => e.event.type)).toEqual(["screen_ended"]);
+    expect(s.host.sessions()).toEqual([]);
+  });
+
+  test("a device whose link goes down loses its session, quietly; the other viewer goes on", async () => {
+    const s = setup();
+    await begin(s, A);
+    const a = lastViewerStream(s);
+    await begin(s, B);
+    const b = lastViewerStream(s);
+    s.transport.linkDown(A);
+    expect(a.aborted).toBeDefined();
+    expect(s.events).toEqual([]);
+    expect(s.host.sessions().map((x) => x.device)).toEqual([B]);
+    expect(s.helper.ops("stop")).toEqual([]);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    expect(b.kinds()).toEqual(["config", "key"]);
+  });
+
+  test("a viewer that ends its video stream leaves; a revoked device's sessions end", async () => {
+    const helper = new FakeHelper();
+    const transport = new FakeTransport();
+    let revoke: (c: { type: "revoked"; id: string }) => void = () => {};
+    const host = new ScreenHost({
+      helper: { spawn: helper.spawn }, transport, tuning: { idleMs: 25 },
+      devices: { watch: (fn: (c: never) => void) => { revoke = fn as never; return () => {}; } } as never,
+      helperTimeouts: { readyMs: 200, displaysMs: 200, startMs: 200, stopMs: 200 },
+    });
+    hosts.push(host);
+    await host.watch({ device: A, display: 1 });
+    await host.watch({ device: B, display: 1 });
+    transport.streams[0]!.cut();
+    expect(host.sessions().map((x) => x.device)).toEqual([B]);
+    revoke({ type: "revoked", id: B });
+    expect(host.sessions()).toEqual([]);
+    await until(() => helper.ops("stop").length === 1);
+  });
+
+  test("the last viewer leaving stops the capture; one that joins right after waits for the helper's word that it stopped", async () => {
+    const s = setup();
+    await begin(s, A);
+    await begin(s, B);
+    s.host.stop({ device: A, stream: "sc_1" });
+    await flush();
+    expect(s.helper.ops("stop")).toEqual([]);
+    s.host.stop({ device: B, stream: "sc_2" });
+    const again = s.host.watch({ device: A, display: 1 });
+    expect((await again).display).toBe(1);
+    expect(s.helper.ops("stop")).toHaveLength(1);
+    expect(s.helper.ops("start")).toHaveLength(2);
+    // The order the helper heard them in: start, stop, start.
+    const order = s.helper.received.map((o) => o.op).filter((o) => o === "start" || o === "stop");
+    expect(order).toEqual(["start", "stop", "start"]);
+  });
+
+  test("a watch whose viewer leaves before the helper has started stops the capture once it has", async () => {
+    const s = setup();
+    s.helper.holdStart = true;
+    const pending = s.host.watch({ device: A, display: 1 });
+    await until(() => s.helper.ops("start").length === 1);
+    s.transport.linkDown(A);
+    s.helper.event({ ev: "started", display: 1, width: 2880, height: 1800 });
+    const result = await pending.catch((e: unknown) => e);
+    expect((result as ScreenError).message).toMatch(/ended before it began/);
+    await until(() => s.helper.ops("stop").length === 1);
+    expect(s.events).toEqual([]);
+  });
+
+  test("the helper's own ended frame reaches the viewers as it is, and its device hears why", async () => {
+    const s = setup();
+    await begin(s, A);
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    const ended = encodeStreamFrame({ kind: "ended", reason: "failed", message: "the display went away" });
+    s.helper.video(ended);
+    s.helper.event({ ev: "stopped", reason: "failed" });
+    await flush();
+    expect(a.written.at(-1)).toEqual(ended);
+    expect(a.ended).toBe(true);
+    expect(s.events).toEqual([{ device: A, event: { type: "screen_ended", stream: "sc_1", display: 1, reason: "failed", message: "the display went away" } }]);
+    expect(s.host.sessions()).toEqual([]);
+  });
+
+  test("closing the host ends every session and shuts the helper down", async () => {
+    const s = setup();
+    await begin(s, A);
+    const a = lastViewerStream(s);
+    s.host.close();
+    expect(a.lastEnded()?.reason).toBe("stopped");
+    expect(s.events).toEqual([]);
+    await until(() => s.helper.ops("shutdown").length === 1);
+  });
+});
+
+describe("the helper's idle shutdown", () => {
+  test("never comes under a list of the displays that is still waiting for its answer", async () => {
+    const s = setup();
+    await s.host.displays(); // arms the idle timer (25 ms here)
+    s.helper.deaf.add("displays");
+    const waiting = s.host.displays();
+    await new Promise((r) => setTimeout(r, 70));
+    expect(s.helper.ops("shutdown")).toEqual([]);
+    s.helper.event({ ev: "displays", displays: [MAIN] });
+    expect((await waiting).displays.map((d) => d.id)).toEqual([1]);
+    // Once nothing is waiting, the helper goes after its idle time.
+    await until(() => s.helper.ops("shutdown").length === 1);
+  });
+});
+
+const STILLS_START = { op: "start", display: 1, maxKbps: 450, fps: 1, window: 8, codec: "jpeg", scale: 0.5, quality: 0.6 };
+
+/** A still: the stream's `jpeg` config, then each picture a whole JPEG and a keyframe. */
+const jpegConfig = (): Uint8Array => encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" });
+
+describe("a relayed link means stills, never video", () => {
+  test("a relayed viewer gets JPEG stills at half size, one a second, and the answer and the meta say so", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    const out = await begin(s, A, 1);
+    expect(out).toEqual({ stream: "sc_1", display: 1, window: 1, relayed: true, mode: "stills" });
+    expect(lastViewerStream(s).meta).toEqual({ v: 1, stream: "sc_1", display: 1, acks: true, window: 1, relayed: true, mode: "stills" });
+    // No video is asked of the helper: a JPEG capture, and no bitrate or encoder choice.
+    expect(s.helper.ops("start")).toEqual([STILLS_START]);
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, mode: "stills", window: 1 });
+    // What the helper then sends is passed on as it is: a jpeg config and whole pictures.
+    s.helper.video(jpegConfig());
+    s.helper.video(frameBytes(true, 1000, [0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9]));
+    await flush();
+    const chunks = lastViewerStream(s).chunks();
+    expect(chunks[0]).toMatchObject({ kind: "config", codec: "jpeg" });
+    expect(chunks[1]).toMatchObject({ kind: "frame", key: true });
+  });
+
+  test("a viewer's own window is kept on a relay, and what it asks for is held to the relay's ceiling", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    s.transport.paths.set(B, "relay");
+    expect((await begin(s, A, 1, { window: 3, maxKbps: 5000 })).window).toBe(3);
+    expect(s.host.sessions().find((x) => x.device === A)!.maxKbps).toBe(600);
+    await begin(s, B, 1, { maxKbps: 20 });
+    expect(s.host.sessions().find((x) => x.device === B)!.maxKbps).toBe(100);
+  });
+
+  test("a direct or a LAN link, and one whose path isn't known, get H.264 as they always did and say nothing of a relay", async () => {
+    for (const path of ["direct", "lan", undefined] as const) {
+      const s = setup();
+      if (path !== undefined) s.transport.paths.set(A, path);
+      const out = await begin(s, A, 1, { maxKbps: 5000 });
+      expect(Object.keys(out).sort()).toEqual(["display", "stream", "window"]);
+      expect(Object.keys(lastViewerStream(s).meta as object).sort()).toEqual(["acks", "display", "stream", "v", "window"]);
+      expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 5000, fps: 60, window: 8 }]);
+      expect(s.host.sessions()[0]).toMatchObject({ relayed: false, mode: "video" });
+      s.host.close();
+    }
+  });
+
+  test("a live session whose link falls back to a relay has its capture restarted as stills, with no ended frame, and goes on from the new config", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    expect(a.kinds()).toEqual(["config", "key"]);
+    s.transport.linkPath(A, "relay");
+    await flush();
+    expect(s.helper.ops("start")).toEqual([
+      { op: "start", display: 1, maxKbps: 6000, fps: 60, window: 8 },
+      STILLS_START,
+    ]);
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, mode: "stills" });
+    // The helper replaces the stream without ending it: nothing was told the stream ended, and the session is still there.
+    expect(a.ended).toBe(false);
+    expect(a.lastEnded()).toBeUndefined();
+    s.helper.event({ ev: "stopped", reason: "restarted" });
+    await flush();
+    expect(s.host.sessions()).toHaveLength(1);
+    // Pictures wait for the new config; then they arrive.
+    s.helper.video(frameBytes(true, 5)); // a picture before the config is not sent
+    s.helper.video(jpegConfig());
+    s.helper.video(frameBytes(true, 6, [0xff, 0xd8, 0xff, 0xd9]));
+    await flush();
+    expect(a.kinds()).toEqual(["config", "key", "config", "key"]);
+    expect(a.chunks()[2]).toMatchObject({ kind: "config", codec: "jpeg" });
+    // A repeated watch now says stills.
+    expect(await begin(s, A, 1)).toEqual({ stream: "sc_1", display: 1, window: 2, relayed: true, mode: "stills" });
+    // A path that goes back to direct changes nothing.
+    s.transport.linkPath(A, "direct");
+    await flush();
+    expect(s.helper.ops("start")).toHaveLength(2);
+    expect(s.host.sessions()[0]).toMatchObject({ mode: "stills" });
+  });
+
+  test("a restart that the helper can't make ends the session with a reason", async () => {
+    const s = setup();
+    await begin(s, A, 1);
+    const a = lastViewerStream(s);
+    s.helper.failStart = "the jpeg encoder couldn't start";
+    s.transport.linkPath(A, "relay");
+    await until(() => a.lastEnded() !== undefined);
+    expect(a.lastEnded()?.reason).toBe("failed");
+    expect(s.events.map((e) => e.event.type)).toEqual(["screen_ended"]);
+    expect(s.host.sessions()).toEqual([]);
+  });
+
+  test("a relayed viewer joining a running video capture whose restart fails: every viewer is told (screen_ended), the join is refused", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    s.transport.paths.set(B, "relay");
+    s.helper.failStart = "the jpeg encoder couldn't start";
+    const refused = await s.host.watch({ device: B, display: 1 }).catch((e: unknown) => e);
+    expect((refused as ScreenError).code).toBe("failed");
+    expect(a.lastEnded()?.reason).toBe("failed");
+    expect(s.events.filter((x) => x.device === A).map((x) => x.event.type)).toEqual(["screen_ended"]);
+    expect(s.host.sessions()).toEqual([]);
+  });
+
+  test("a config of the old mode still in the pipe at a restart is dropped: the viewers wait for the new stream's own", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    s.transport.linkPath(A, "relay");
+    await flush();
+    const before = a.kinds().length;
+    s.helper.video(configFrame()); // an h264 config of the stream that was replaced
+    s.helper.video(frameBytes(true, 2));
+    await flush();
+    expect(a.kinds().length).toBe(before);
+    s.helper.video(jpegConfig());
+    s.helper.video(frameBytes(true, 3, [0xff, 0xd8, 0xff, 0xd9]));
+    await flush();
+    expect(a.kinds().slice(before)).toEqual(["config", "key"]);
+  });
+
+  test("a relayed viewer joining a running video capture turns it to stills for both, and the direct one's pictures say so in the config", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    s.transport.paths.set(B, "relay");
+    const out = await begin(s, B, 1);
+    expect(out).toEqual({ stream: "sc_2", display: 1, window: 1, relayed: true, mode: "stills" });
+    expect(s.helper.ops("start")).toHaveLength(2);
+    expect(s.host.sessions().map((x) => [x.device, x.mode, x.relayed])).toEqual([[A, "stills", false], [B, "stills", true]]);
+    s.helper.video(jpegConfig());
+    s.helper.video(frameBytes(true, 9, [0xff, 0xd8, 0xff, 0xd9]));
+    await flush();
+    const b = lastViewerStream(s);
+    expect(b.kinds()).toEqual(["config", "key"]);
+    expect(a.kinds()).toEqual(["config", "key", "config", "key"]);
+  });
+
+  test("a direct viewer joining a capture that is already stills is told so (mode, no relayed) and gets them too", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    await begin(s, A, 1);
+    const out = await begin(s, B, 1);
+    expect(out).toEqual({ stream: "sc_2", display: 1, window: 2, mode: "stills" });
+    expect(s.helper.ops("start")).toHaveLength(1);
+    expect(lastViewerStream(s).meta).toEqual({ v: 1, stream: "sc_2", display: 1, acks: true, window: 2, mode: "stills" });
+  });
+
+  test("a slow relayed viewer only waits for the newest picture: with its window of one full, pictures are dropped, not queued", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    await begin(s, A, 1);
+    const a = lastViewerStream(s);
+    s.helper.video(jpegConfig());
+    s.helper.video(frameBytes(true, 1, [0xff, 0xd8, 0xff, 0xd9]));
+    await flush();
+    a.push(encodeScreenAck(1)); // the first ack: the window now applies
+    s.helper.video(frameBytes(true, 2, [0xff, 0xd8, 0xff, 0xd9]));
+    s.helper.video(frameBytes(true, 3, [0xff, 0xd8, 0xff, 0xd9])); // the window is full: this one is not sent
+    s.helper.video(frameBytes(true, 4, [0xff, 0xd8, 0xff, 0xd9]));
+    await flush();
+    expect(a.chunks().filter((c) => c.kind === "frame").map((c) => (c as { timestamp: number }).timestamp)).toEqual([1, 2]);
+    a.push(encodeScreenAck(2));
+    s.helper.video(frameBytes(true, 5, [0xff, 0xd8, 0xff, 0xd9]));
+    await flush();
+    expect(a.chunks().filter((c) => c.kind === "frame").map((c) => (c as { timestamp: number }).timestamp)).toEqual([1, 2, 5]);
+  });
+
+  test("the bitrate is not steered in stills: no bitrate op reaches the helper", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    s.transport.paths.set(B, "relay");
+    await begin(s, A, 1);
+    await begin(s, B, 1, { maxKbps: 200 });
+    expect(s.helper.ops("bitrate")).toEqual([]);
+  });
+});
+
+// Keeps the two displays' geometry honest for the rows above.
+test("the fake displays are the geometry the rows assume", () => {
+  expect([MAIN.x, MAIN.y, SIDE.x, SIDE.y, SIDE.width]).toEqual([0, 0, 1440, 0, 1920]);
+});

@@ -28,8 +28,8 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
 | Where the Linux repositories are hosted | `REPO_BASE_URL` and `REPO_BUCKET` in `scripts/release/linux-repo.ts` (R2 bucket, `wrangler` signed in on the Mac) | placeholders pending the owner's choice |
 | The hosted OAuth client document | the Worker in `infra/winter-oauth-client/`, served at the URL the SDK names as the client id; `bun scripts/check-cimd-live.ts` compares the live document with the committed one | deployed under its old name (live infrastructure keeps its name); the owner confirms it is live before a release |
 | The production sign-in project's values | the public `authUrl` and `anonKey` in `PRODUCTION_ACCOUNT_SETTINGS` (`packages/core/src/identity/account-config.ts`): a release build ignores the environment | set on 2026-12-09: `https://vdxauezsjjjpxsovmzjg.supabase.co` (waifucave.com's project: Discord, Google and email sign-in on) and its publishable key; the key's kind is pinned by `publicSignInKeyProblem`'s row in `account-config.test.ts`. The project's Redirect URLs must allow the app's loopback return, `http://127.0.0.1:*/callback**` |
-| The Homebrew tap | a repository `waifucave/homebrew-moss` | the owner copies the two casks in |
-| winget | a pull request to `microsoft/winget-pkgs` per app (`waifucave.MOSS`, `waifucave.MOSSCode`); the first one is reviewed by hand, later ones can use `wingetcreate` | the owner submits |
+| The Homebrew tap | a repository `waifucave/homebrew-moss` | the owner writes the tap folder (step 7 and "The tap and winget, on release day") and pushes it with git |
+| winget | a pull request to `microsoft/winget-pkgs` per app (`waifucave.MOSS`, `waifucave.MOSSCode`), from the owner's own account, only after the release is published (the installer URL must work); the first one is reviewed by hand, later ones can use `wingetcreate` | the owner submits; see "The tap and winget, on release day" |
 | Windows code signing (later) | `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `MOSS_WIN_PUBLISHER` | not for the first release |
 
 ## The steps, in order
@@ -51,12 +51,36 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
    sealed core's proof); add `--create-draft` to sign each update file with the feed key and create the draft release `v<version>`. Read it,
    publish it on GitHub: that is the moment it reaches anyone.
 6. Linux repositories: `scripts/release/linux-repo.ts sign`, then `upload` (see its header); re-sign with `refresh` inside 30 days.
-7. Casks into the tap: `bun scripts/publish-tap.ts --from <out>` (step 4's `--render-to` folder) is a DRY RUN by default: it prints each cask and the
-   path it would commit to in `waifucave/homebrew-moss` (`Casks/moss-code.rb`, `Casks/moss.rb`), checks each says VERSION's version, and calls
-   nothing. Only `--publish`, run by the owner on their Mac with `gh` signed in, commits them. The script is still on the held list
-   (`scripts/held-scripts.ts`, and CLAUDE.md says never to run it before C7): the owner lifts that hold himself, by removing its `tap:publish`
-   entry and call, when he is ready for the first tap commit. The winget manifests go into a pull request to `microsoft/winget-pkgs` by hand.
+7. The tap and winget folders: `bun scripts/release/package-manifests.ts --version <v> --release-date <YYYY-MM-DD> --from <dirs> --out <new folder>`
+   writes `tap/` (both casks and the tap's README) and `winget-pkgs/manifests/...` (three files per app) from the published release's own files;
+   nothing is downloaded, pushed or submitted. The owner pushes and submits them by hand, as "The tap and winget, on release day" lists below.
+   (`scripts/publish-tap.ts` is another, optional way to commit the casks through the GitHub API; it stays on the held list in
+   `scripts/held-scripts.ts` and is not part of these steps.)
 8. A beta is promoted with `publish.ts --promote <version>`.
+
+## The tap and winget, on release day
+
+Do this only after the release is published on GitHub (step 5): the casks and the installer URLs point at its files. Both apps are checked
+for format by the `package-manifests` workflow, but only a real release shows that Homebrew and winget accept the files.
+
+1. Make the folders: `bun scripts/release/package-manifests.ts --version <v> --release-date <YYYY-MM-DD> --from <the folders holding the release's files> --out ~/moss-package-manifests-<v>`
+   (or `--sums <listing>` with a `shasum -a 256` listing of the release's files). It refuses a non-empty `--out`.
+2. Open `<out>/tap/Casks/moss.rb` and `moss-code.rb`: each says `version "<v>"` and a 64-digit `sha256`.
+3. Clone the tap: `git clone https://github.com/waifucave/homebrew-moss`.
+4. Copy `<out>/tap/Casks/` and `<out>/tap/README.md` into the clone, `git add Casks README.md`, commit ("moss <v>"), and `git push`.
+5. Check it: `brew install --cask waifucave/moss/moss-code` on a Mac you can spare (never the one that holds your bots).
+6. winget: sign in to GitHub as the owner's own account. The first pull request asks you to sign Microsoft's Contributor License Agreement
+   (the `microsoft-github-policy-service` comment links to https://cla.opensource.microsoft.com/); sign it once and comment `@microsoft-github-policy-service agree`.
+7. Fork `https://github.com/microsoft/winget-pkgs` and clone the fork (it is large: `git clone --depth 1`), then `git checkout -b waifucave.MOSS-<v>`.
+8. Copy `<out>/winget-pkgs/manifests/w/waifucave/MOSS/<v>/` to `manifests/w/waifucave/MOSS/<v>/` in the clone (the same path, three files).
+9. On a Windows PC (a Windows Sandbox is best): `winget validate --manifest manifests\w\waifucave\MOSS\<v>`. Fix and render again if it fails.
+10. Commit ("New version: waifucave.MOSS version <v>"), push the branch, and open one pull request to `microsoft/winget-pkgs`: ONE pull request per app per version.
+11. Repeat steps 7 to 10 for `MOSSCode` with its own branch (`waifucave.MOSSCode-<v>`) and its own pull request.
+12. Watch both pull requests. Their checks run on their own: the manifest is validated against the schema, the installer URL is fetched and its SHA-256 compared,
+    the installer is scanned, and it is installed on a test machine. A failing check names the label to fix (a wrong hash, a URL that does not work, an installer
+    that does not run silently); fix it by pushing to the same branch. A moderator then reviews and merges; the first submission of a package takes longest.
+13. After a merge, `winget install waifucave.MOSS` and `winget install waifucave.MOSSCode` work from the next index refresh. Turn on `release.winget` and `release.homebrew` in
+    `services/site/site.json` when each is live.
 
 ## The Linux repositories' key
 

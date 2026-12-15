@@ -142,6 +142,27 @@ class EngineFlowTests: XCTestCase {
         try await eventually("the reply") { conversation.messages.contains { $0.text == expected } }
         XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "Hello from the phone" })
 
+        if app == .moss {
+            // A reply with interface, through the real engine: the bot echoes an openui-lang block, the phone draws it
+            // (a "Tuesday" button, not code), and a press of it is the person's next message, which the bot echoes.
+            let pick = "Pick one\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])\n```"
+            conversation.draft = pick
+            let asked = await conversation.send()
+            XCTAssertTrue(asked, conversation.errorText ?? "")
+            try await eventually("the echo with its block") { conversation.messages.contains { $0.role == .bot && $0.text.hasPrefix("Reply: Pick one") } }
+            let echo = try XCTUnwrap(conversation.messages.last { $0.role == .bot && $0.text.hasPrefix("Reply: Pick one") })
+            let drawn = VisualAnswers.drawnBlocks(in: echo.text)
+            XCTAssertEqual(drawn.count, 1, "the echoed block is drawn, not shown as code: \(echo.text)")
+            let labels = drawn.first.map(VisualAnswers.pressLabels(in:)) ?? []
+            XCTAssertEqual(labels, ["Monday", "Tuesday"])
+            print("VISUAL engine echo drawn: buttons \(labels)")
+            try await eventually("the turn over") { conversation.canPress }
+            let pressed = await conversation.sendPress("Tuesday")
+            XCTAssertTrue(pressed, conversation.errorText ?? "")
+            try await eventually("the press echoed") { conversation.messages.contains { $0.role == .bot && $0.text == "Reply: Tuesday" } }
+            print("VISUAL engine press: 'Reply: Tuesday' came back")
+        }
+
         // A file goes only where the composer offers one, and then rides the next message.
         let offers = try XCTUnwrap(conversation.offers)
         print("IW offers: pictures \(offers.pictures) files \(offers.files) limit \(offers.fileLimit ?? -1)")
@@ -202,6 +223,34 @@ class EngineFlowTests: XCTestCase {
             let listed = try await client.bots()
             XCTAssertTrue(listed.contains { $0.id == made.id })
         }
+
+        // The tab the bot (or the coding session) has open on the computer: the Browser button is there for it, its stream
+        // is watched (the engine's config, then each keyframe in order), every frame acknowledged, and leaving tells the
+        // engine to stop the encoder.
+        let tabOwner: [String: Any] = app == .moss ? ["bot": bot?["id"] as? String ?? ""] : ["session": codingSession ?? ""]
+        let tabId = (try await harness.run("openTab", tabOwner) as! [String: Any])["id"] as! String
+        try await eventually("the Browser button's tab") { await conversation.refreshBrowser(); return conversation.browserTab?.id == tabId }
+        let watch = try await client.watchTab(id: tabId)
+        final class Heard: @unchecked Sendable { let lock = NSLock(); var pieces: [TabPiece] = [] }
+        let heard = Heard()
+        let reader = Task {
+            while let piece = await watch.nextPiece() {
+                heard.lock.withLock { heard.pieces.append(piece) }
+                if case .frame(_, let ts, _) = piece { watch.ack(timestamp: ts) }
+            }
+        }
+        _ = try await harness.run("feedTab", ["tab": tabId, "from": 1, "count": 3])
+        try await eventually("the config and three frames") { heard.lock.withLock { heard.pieces.count } >= 4 }
+        _ = try await harness.run("feedTab", ["tab": tabId, "from": 4, "count": 1, "config": false])
+        try await eventually("a fourth frame once the first were acknowledged") { heard.lock.withLock { heard.pieces.count } >= 5 }
+        let got = heard.lock.withLock { heard.pieces }
+        XCTAssertEqual(got.first, .config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"))
+        let frames: [(Int64, Data)] = got.compactMap { if case .frame(_, let ts, let d) = $0 { return (ts, d) } else { return nil } }
+        XCTAssertEqual(frames.map(\.0), [1000, 2000, 3000, 4000])
+        XCTAssertEqual(frames.map(\.1), (1...4).map { Data([0xff, 0xd8, UInt8($0), 0xff, 0xd9]) })
+        watch.stop()
+        reader.cancel()
+        try await eventually("the engine told the app to stop the encoder") { ((try? await harness.run("tabStreams", ["tab": tabId])) as? [String])?.last == "off" }
 
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count

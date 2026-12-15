@@ -80,6 +80,24 @@ public protocol EngineClient: AnyObject, Sendable {
     /// Skips a bot's open question: no answer; the bot is told it was skipped. Only the person does this.
     func skipQuestion(session: String, question: AskQuestion) async throws
 
+    /// The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws
+    /// when the computer's engine doesn't offer it (no Browser button then).
+    func watchableTabs() async throws -> [ViewableTab]
+    /// Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
+    func watchTab(id: String) async throws -> TabWatching
+
+    /// The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when
+    /// it is. Throws `ScreenNotOffered` when the computer's engine doesn't offer it.
+    func computerDisplays() async throws -> ComputerDisplays
+    /// Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time.
+    func watchScreen(display: UInt32) async throws -> ScreenWatching
+
+    /// `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none.
+    func notices() async throws -> [EngineNotice]
+    /// `notices.seen` and `notices.dismiss`: one notice, or every one when `id` is nil.
+    func noticesSeen(id: String?) async throws
+    func noticesDismiss(id: String?) async throws
+
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
     func unpair() async
@@ -96,4 +114,11 @@ public extension EngineClient {
     func answer(card: Card, option: CardOption) async throws {
         try await answer(card: card, option: option, children: [])
     }
+    /// A client that doesn't watch screens yet offers none.
+    func computerDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// A client that doesn't know the engine's notices has none.
+    func notices() async throws -> [EngineNotice] { [] }
+    func noticesSeen(id: String?) async throws {}
+    func noticesDismiss(id: String?) async throws {}
 }

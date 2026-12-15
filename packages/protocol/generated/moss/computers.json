@@ -96,6 +96,11 @@
                 "isMain": {
                   "type": "boolean"
                 },
+                "command": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
                 "secrets": {
                   "type": "object",
                   "properties": {
@@ -338,6 +343,11 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
               },
               "secrets": {
                 "type": "object",
@@ -6479,7 +6489,7 @@
       }
     },
     "tree.grant": {
-      "doc": "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant).",
+      "doc": "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant). Tree 1.4: with `file` instead, one file's write in pieces (a plugin's), judged as a write of that file is (level, reviewer, or the person's signed yes to this computer's card naming it); one grant for the file and its temps beside it, refused when the file has other names (hard links).",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -7005,16 +7015,21 @@
             "minLength": 1,
             "maxLength": 100000
           },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^(home|bots)(\\/|$)"
+          },
+          "createDirs": {
+            "type": "boolean"
+          },
           "ttlMs": {
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 3600000
           }
-        },
-        "required": [
-          "folders",
-          "command"
-        ]
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7115,6 +7130,75 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tree.renew": {
+      "doc": "Extends a live command write grant whose command's background job still runs: asked by the computer and the session it was given to, it moves only the expiry, to now plus the holder's cap; the folder, the command and the level stay as granted, nothing is judged again and no card is shown. Any other grant (ended, expired, a file's, another computer's or session's) gets one refusal that doesn't say which. A computer whose MOSS predates it answers that it serves no `tree.renew`.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "grant": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "fence": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "holder": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "scope",
+              "epoch",
+              "holder"
+            ]
+          }
+        },
+        "required": [
+          "grant",
+          "session"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "expiresAt"
         ],
         "additionalProperties": false
       }
@@ -14632,6 +14716,11 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
               },
               "secrets": {
                 "type": "object",

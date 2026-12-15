@@ -3,7 +3,7 @@
 // (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { MossBridge, MossView, Message, PictureFrameView } from "../shared/view";
+import type { MossBridge, MossView, Message, PictureFrameView, ShowWhat } from "../shared/view";
 
 const where = location.protocol;
 
@@ -48,7 +48,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onView: (fn) => listen<[MossView]>("moss:view", fn),
     showing: (page) => ipcRenderer.send("moss:showing", page),
     pendingShow: () => ipcRenderer.invoke("moss:show-pending"),
-    onShow: (fn) => listen<[{ bot: string }]>("moss:show", fn),
+    onShow: (fn) => listen<[ShowWhat]>("moss:show", fn),
     conversation: (bot, before) => ipcRenderer.invoke("moss:conversation", { bot, ...(before !== undefined ? { before } : {}) }),
     onMessage: (fn) => listen<[string, Message]>("moss:message", fn),
     send: (bot, text, images, files) => ipcRenderer.invoke("moss:send", { bot, text, ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}) }),
@@ -85,6 +85,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setPermission: (server, tool, permission) => ipcRenderer.invoke("moss:set-permission", { server, tool, permission }),
     signIn: (pluginId, index, key) => ipcRenderer.invoke("moss:sign-in", { pluginId, index, ...(key !== undefined ? { key } : {}) }),
     signOut: (pluginId, index) => ipcRenderer.invoke("moss:sign-out", { pluginId, index }),
+    renewHere: (id) => ipcRenderer.invoke("moss:renew-here", { id }),
     accountSignIn: (provider) => ipcRenderer.invoke("moss:account-sign-in", { provider }),
     accountSignOut: () => ipcRenderer.invoke("moss:account-sign-out"),
     botRecord: (id) => ipcRenderer.invoke("moss:bot-record", { id }),
@@ -103,6 +104,21 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
     openLink: (url) => ipcRenderer.invoke("moss:open-link", { url }),
     pictureInput: (kind) => ipcRenderer.send("moss:picture-input", { kind }),
+    takeOver: {
+      tab: (pictureId) => ipcRenderer.invoke("moss:take-tab", { pictureId }),
+      onHeld: (fn) => listen<[string, boolean]>("moss:take-held", fn),
+      input: (tab, events) => ipcRenderer.send("moss:take-input", { tab, events }),
+      giveBack: (tab) => ipcRenderer.invoke("moss:take-give-back", { tab }),
+    },
+    remoteScreen: {
+      displays: (computer) => ipcRenderer.invoke("moss:screen-displays", { computer }),
+      watch: (computer, display) => ipcRenderer.invoke("moss:screen-watch", { computer, display }),
+      write: (session, bytes) => ipcRenderer.invoke("moss:screen-write", { session, bytes }),
+      consumed: (session, bytes) => ipcRenderer.send("moss:screen-consumed", { session, bytes }),
+      stop: (session) => ipcRenderer.invoke("moss:screen-stop", { session }),
+      onData: (fn) => listen<[string, Uint8Array]>("moss:screen-data", fn),
+      onEnd: (fn) => listen<[string, string]>("moss:screen-end", fn),
+    },
     models: () => ipcRenderer.invoke("moss:models"),
     setup: () => ipcRenderer.invoke("moss:setup"),
     setupProviders: () => ipcRenderer.invoke("moss:setup-providers"),
@@ -111,6 +127,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     skipSetup: () => ipcRenderer.invoke("moss:skip-setup"),
     sandbox: () => ipcRenderer.invoke("moss:sandbox"),
     setUpSandbox: () => ipcRenderer.invoke("moss:sandbox-setup"),
+    screenGrants: () => ipcRenderer.invoke("moss:screen-grants"),
+    askScreenGrants: () => ipcRenderer.invoke("moss:screen-ask"),
     relay: () => ipcRenderer.invoke("moss:relay"),
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
     noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),

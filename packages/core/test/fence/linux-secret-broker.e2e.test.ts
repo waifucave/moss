@@ -281,15 +281,18 @@ describe.skipIf(!ready)("linux: the credential broker inside the real fence", ()
   }, 120_000);
 
   test("with grants but no session bus in the engine, the run is refused, never run without them", async () => {
-    const saved = process.env.DBUS_SESSION_BUS_ADDRESS;
+    // No address, and no bus socket where the user's own session keeps one ($XDG_RUNTIME_DIR/bus is looked at when the address is unset).
+    const saved = { dbus: process.env.DBUS_SESSION_BUS_ADDRESS, xdg: process.env.XDG_RUNTIME_DIR };
     delete process.env.DBUS_SESSION_BUS_ADDRESS;
+    process.env.XDG_RUNTIME_DIR = join(root, "no-bus-here");
     try {
       const r = await run("echo ran-without-the-credentials", GRANTS);
       expect(r.kind).toBe("refused");
       expect(outOf(r)).toContain("credentials were granted, but this computer has no session bus to read them from");
       expect(outOf(r)).not.toContain("ran-without-the-credentials");
     } finally {
-      process.env.DBUS_SESSION_BUS_ADDRESS = saved;
+      process.env.DBUS_SESSION_BUS_ADDRESS = saved.dbus;
+      if (saved.xdg === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = saved.xdg;
     }
   }, 120_000);
 

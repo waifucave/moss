@@ -76,13 +76,18 @@ export function listEntries(zip: Uint8Array, decodeName?: (raw: Uint8Array, utf8
   return entries;
 }
 
-/** One entry's bytes. */
-export function entryData(zip: Uint8Array, entry: ZipEntry, crc32: (data: Uint8Array) => number, maxBytes?: number): Uint8Array {
+/** One entry's stored bytes, as they lie in the archive (compressed when its `method` is 8). */
+export function entryRaw(zip: Uint8Array, entry: ZipEntry): Uint8Array {
   const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   const p = entry.localOffset;
   if (dv.getUint32(p, true) !== LOCAL) throw new Error(`bad local header for ${entry.name}`);
   const start = p + 30 + dv.getUint16(p + 26, true) + dv.getUint16(p + 28, true);
-  const raw = zip.subarray(start, start + entry.compressedSize);
+  return zip.subarray(start, start + entry.compressedSize);
+}
+
+/** One entry's bytes. */
+export function entryData(zip: Uint8Array, entry: ZipEntry, crc32: (data: Uint8Array) => number, maxBytes?: number): Uint8Array {
+  const raw = entryRaw(zip, entry);
   let data: Uint8Array;
   if (entry.method === 0) data = raw;
   else if (entry.method === 8) data = maxBytes === undefined ? inflateRawSync(raw) : inflateRawSync(raw, { maxOutputLength: maxBytes });

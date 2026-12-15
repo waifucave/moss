@@ -99,6 +99,9 @@ export const BackendModelOption = z.object({
   name: Text,
   efforts: z.array(utf16(32, 1)).max(16),
   defaultEffort: utf16(32, 1).optional(),
+  /** A faster mode of another of the backend's models (the catalog row's `variant`, for MOSS's coding agent): the base
+   *  model's id and the provider's own word for the mode. */
+  variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
 });
 export type BackendModelOption = z.infer<typeof BackendModelOption>;
 

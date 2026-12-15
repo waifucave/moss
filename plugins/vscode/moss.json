@@ -1,0 +1,97 @@
+{
+  "manifest": 1,
+  "id": "vscode",
+  "name": "MOSS Editor",
+  "description": "MOSS Editor, a build of Code - OSS (VS Code's open-source editor), in a panel beside a code session, on the session's folder. It runs a small server of its own on this computer, started when you open the panel and stopped when you have not had one open for 15 minutes.",
+  "icon": "assets/icon.svg",
+  "version": "0.1.0",
+  "license": "MIT",
+  "homepage": "https://github.com/waifucave/moss-editor",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own",
+    "outside": {
+      "servers": [
+        {
+          "name": "editor-darwin-arm64",
+          "program": "download:editor-darwin-arm64/node"
+        },
+        {
+          "name": "editor-linux-x64",
+          "program": "download:editor-linux-x64/node"
+        },
+        {
+          "name": "editor-linux-arm64",
+          "program": "download:editor-linux-arm64/node"
+        },
+        {
+          "name": "editor-windows-x64",
+          "program": "download:editor-windows-x64/node.exe"
+        }
+      ]
+    }
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  },
+  "capabilities": [
+    "sessions.read"
+  ],
+  "downloads": {
+    "editor-darwin-arm64": {
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-darwin-arm64-web.tar.gz",
+      "sha256": "757c4879c6f50fd2e3d0bcc85fb6316c80551f9ba88e145c2637abc2fbb289a6",
+      "size": 88215177,
+      "unpack": "tar.gz",
+      "root": "moss-editor-server-darwin-arm64-web",
+      "title": "MOSS Editor server",
+      "platform": "darwin-arm64"
+    },
+    "editor-linux-x64": {
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-linux-x64-web.tar.gz",
+      "sha256": "acac3b6aa06d3344268c11ac82baf20555009f7b80d9e3e55b84d389ae5f5e3e",
+      "size": 94149795,
+      "unpack": "tar.gz",
+      "root": "moss-editor-server-linux-x64-web",
+      "title": "MOSS Editor server",
+      "platform": "linux-x64"
+    },
+    "editor-linux-arm64": {
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-linux-arm64-web.tar.gz",
+      "sha256": "d86f04c14fb2bfcb6731b005cde9d683942b38d45892b8b35fe23596246ac55b",
+      "size": 91906671,
+      "unpack": "tar.gz",
+      "root": "moss-editor-server-linux-arm64-web",
+      "title": "MOSS Editor server",
+      "platform": "linux-arm64"
+    },
+    "editor-windows-x64": {
+      "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-win32-x64-web.zip",
+      "sha256": "6da4b6661e00a2bdbd7d23ccf672facf932314cc7c5a3a97149867d1dacfa19d",
+      "size": 86893907,
+      "unpack": "zip",
+      "root": "moss-editor-server-win32-x64-web",
+      "title": "MOSS Editor server",
+      "platform": "windows-x64"
+    }
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "vscode",
+        "key": "vscode",
+        "title": "MOSS Editor",
+        "icon": "assets/icon.svg",
+        "component": "EditorPanel",
+        "when": {
+          "session": "coding"
+        }
+      }
+    ]
+  }
+}

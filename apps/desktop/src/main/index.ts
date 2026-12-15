@@ -32,11 +32,12 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, cliLauncher, installEngineCopy, locateDaemonBinary, startEngineThroughOs } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
 import { quitQuestion, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
+import { requestUserSend } from "./ui/engine-send";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
 import { FileGrants, answersFor } from "./ui/file-grants";
 import { OptionalCalls } from "./pair/optional-calls";
@@ -49,6 +50,7 @@ import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
@@ -71,16 +73,17 @@ import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileA
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, mountPlan, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
+import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
 import { RemoteViews } from "./browser/remote-view";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
-import { TabFrameSender } from "./browser/frame-sender";
+import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
 import { SURFACE_MOUNTS, type HostState, type MountList } from "@waifucave/moss-protocol";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
-import type { TrayState } from "./tray-menu";
+import { pairStatusLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -95,8 +98,9 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
-import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
+import { sealedTermsText } from "./sealed-terms";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
@@ -251,6 +255,9 @@ function log(line: string): void {
   process.stdout.write(`[moss-app] ${line}\n`);
   appLog.write(rawFileLines ? line : fileLine(line));
 }
+// Where the start's seconds go: one line per step with its milliseconds since the process started (start-time.ts).
+const startClock = new StartClock(log);
+startClock.at("main process running");
 
 // A packaged app never shows Electron's "A JavaScript error occurred in the main process" box: an uncaught exception or
 // an unhandled rejection is one line in the process's output with its stack (the file gets its kind only, `fileLine`), and the app goes on. A test-marked or acceptance build
@@ -335,6 +342,9 @@ const installs = new InstallGate({
 });
 
 if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+} else if (args.quit) {
+  // A first launch that only says "quit": nothing is running to quit, and nothing is opened.
   app.exit(0);
 } else {
   gpuGuard.ownStart();
@@ -426,6 +436,7 @@ async function microphoneProblem(): Promise<string | undefined> {
 }
 
 async function ready(): Promise<void> {
+  startClock.at("ready");
   // The acceptance run's end-of-run report reads these: the app started muted, and no page made sound unmuted.
   if (visibleXvfb.line !== undefined) log(visibleXvfb.line);
   if (silent) log(app.commandLine.hasSwitch("mute-audio") ? "audio: muted (a headless run or a test build)" : "audio: NOT muted in a headless run or a test build");
@@ -446,6 +457,7 @@ async function ready(): Promise<void> {
   await hardenSession(session.defaultSession, log);
   const ui = session.fromPartition(UI_PARTITION);
   await hardenSession(ui, log);
+  startClock.at("session hardened");
   // The microphone (ui/microphone.ts): a frame whose own layer holds `microphone` may open it, for audio alone, by one rule
   // for every layer. `hardenSession` refused every permission to
   // every frame; these two handlers (the request and the check, Chromium asks both) are the only exception, for this session
@@ -694,8 +706,9 @@ async function ready(): Promise<void> {
       const placed = cardOfPress === undefined ? undefined : enginePlaces.get(cardOfPress);
       // lane HS (B1): the app's own card takes a press only in the program the placement names.
       if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()) }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, hostGaveUp)))) {
-        log(`sealed: answer refused (a press ${source === "island" ? "on the island" : "in the window"} for a card the router placed ${placed?.kind === "island" ? "on the island" : "in the window"})`);
-        return { accepted: false, reason: placed?.kind === "island" ? "this card is on the island now" : "this card is in MOSS's window now" };
+        const refusal = pressRefusal(source, placed);
+        log(refusal.log);
+        return { accepted: false, reason: refusal.reason };
       }
       // R12 (lane RT): no window of any app lies over the button, read from the OS's own window list (overlap.ts).
       const cover = osCoverOf(sealed.pressWindowOf(token), pressPoints.pointOf(token, press));
@@ -755,12 +768,24 @@ async function ready(): Promise<void> {
     // A sealed frame's page reports its own visibility (IOv2). When a card's approve and deny buttons both show,
     // the fallback's timer is disarmed (§5.5: only show the fallback when no plugin has both buttons visible within
     // 2 s). When either stops being visible, the timer starts again.
-    sealedVisible: (token: string, visible: boolean) => {
+    sealedVisible: (token: string, visible: boolean, terms?: unknown) => {
       sealed.markVisible(token, visible === true);
       const cardId = sealed.cardOf(token);
       if (cardId === undefined) return;
       // Each change of a frame's own visibility verdict, once (ids and the surface's name only): what armed a fallback card, or kept
       // a press from being ready, is then in the log, not a guess.
+      // A button frame never seen visible says the terms its page read (numbers only), at every report, and once more on the first that says
+      // visible; at most 6 a token (5 before it shows, the 6th is the first visible). Read before `sealedEverSeen` takes the token.
+      const element = sealed.elementOf(token);
+      if (element?.startsWith("button:") === true && !sealedEverSeen.has(token)) {
+        const n = sealedTermsLogged.get(token) ?? 0;
+        const text = sealedTermsText(terms);
+        if (text !== undefined && (visible === true ? n < 6 : n < 5)) {
+          sealedTermsLogged.set(token, n + 1);
+          if (sealedTermsLogged.size > 256) sealedTermsLogged.delete(sealedTermsLogged.keys().next().value!);
+          log(`sealed: ${cardId} ${element} reads in ${surfaceName(sealed.windowOf(token))}: ${text}`);
+        }
+      }
       if (visible === true) {
         sealedEverSeen.add(token);
         if (sealedEverSeen.size > 512) sealedEverSeen.delete(sealedEverSeen.values().next().value!);
@@ -853,12 +878,8 @@ async function ready(): Promise<void> {
         await sends.settle(windowId);
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
-      try {
-        return await client.request<{ seq?: number }>("user.send", { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, 30_000);
-      } catch (err) {
-        log(`send: the core refused user.send (${why(err)})`);
-        throw err;
-      }
+      // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
+      return requestUserSend(client, { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     windowDrag: (windowId, shell) => {
       const win = BrowserWindow.fromId(windowId);
@@ -1047,14 +1068,28 @@ async function ready(): Promise<void> {
   // lane HS: the host is no app of its own: it records nothing and puts no engine under the home.
   if (program === "code" && (app.isPackaged || typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { program: "code", bundlePath: ownBundle, release: ownRelease }, log);
   const bundledEngine = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  // It runs beside the first dial (below): an engine that already answers is connected at once, and the pair's login commands wait for it.
   if (program === "code" && bundledEngine !== undefined && app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string") {
-    const placed = await adoptHomeEngine(identity.profile, {
-      install: () => installEngineCopy({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle }),
-      launcherFor: (binary) => cliLauncher({ binary, home, profile: identity.profile }),
-      log,
+    // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
+    adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle, signal: prepareStop.signal })).then(async (prep) => {
+      // Quitting: the placement finished in the engine's own run; nothing more is asked of the OS for an app that leaves.
+      if (prepareStop.signal.aborted) return;
+      const placed = prep !== undefined
+        ? (prep.placed === undefined ? undefined : { ...prep.placed, reregistered: prep.reregistered, status: prep.status })
+        : await adoptHomeEngine(identity.profile, {
+          install: () => startClock.time("engine install", () => installEngineCopy({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle })),
+          launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile: identity.profile })),
+          log,
+        });
+      // Kept for the first OS start only while not yet connected (a dial that connected meanwhile needs neither).
+      if (pair === undefined || !engineAnswered(pair.state.kind)) {
+        adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
+        adoptedStart.put(prep?.start);
+        adoptedNoUnit.put(identity.profile === "dev" && preparedNoLoginUnit(prep));
+      }
+      if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
+      else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
     });
-    if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
-    else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
   }
   pair = makePair();
   setMenu();
@@ -1072,7 +1107,7 @@ async function ready(): Promise<void> {
   if (program === "code" && !headless && !preview && typeof __MOSS_TEST_BUILD__ !== "string") {
     // The app's own updates (updater.ts): packaged builds only, never a headless or test run (no network from those).
     void startUpdater({
-      packaged: app.isPackaged,
+      packaged: app.isPackaged, home,
       resourcesPath: process.resourcesPath,
       log,
       onReady: (version) => {
@@ -1088,6 +1123,7 @@ async function ready(): Promise<void> {
   }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
   if (start.by === "user" || headless) void openMainWindow();
+  startClock.at("first dial");
   await pair.start();
   if (args.smoke) await smoke();
 }
@@ -1124,6 +1160,8 @@ let signedDevice: string | undefined;
 const sealedSeen = new Map<string, boolean>();
 /** The sealed frames whose page has said "visible" at least once (watchSealedDraw redraws only a page that never has). */
 const sealedEverSeen = new Set<string>();
+/** How many "reads in" lines (the page's visibility terms) each sealed button frame has logged. */
+const sealedTermsLogged = new Map<string, number>();
 /** 2 s; times the acceptance run's scale on a test or source build (`test-scale.ts`), never on a released app. */
 const FALLBACK_DELAY_MS = 2_000 * testTimeScale(process.env, app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string" && typeof __MOSS_ACCEPTANCE_BUILD__ !== "string");
 /** Each pending card's own-card timer or window (fallback-net.ts); the window is made by `showFallbackCard`. */
@@ -1425,6 +1463,8 @@ function restack(): void {
   if (next !== undefined) { expiryRestack = setTimeout(restack, Math.min(Math.max(0, next - Date.now()) + 50, 2 ** 31 - 1)); expiryRestack.unref?.(); }
 }
 let expiryRestack: ReturnType<typeof setTimeout> | undefined;
+/** Holds the setup guide's read-again message back until the engine's sign-in events pause. */
+let guideKeysTimer: ReturnType<typeof setTimeout> | undefined;
 /** The setup guide steps aside while a card waits in this window (or the old home's copy does), and is back after. */
 let guideAsideNow = false;
 function tellGuideAside(): void {
@@ -1565,9 +1605,20 @@ function showInvisible(win: BrowserWindow): void {
 
 /** The engine binary under the home (`engine install`'s answer), which the login item and every start use when there is one. */
 let installedEngine: string | undefined;
+/** The engine's placement under the home (`adoptHomeEngine`), run beside the first dial: every login command waits for it. */
+let adopted: Promise<void> = Promise.resolve();
+/** The login item's status the placement read: the first OS start uses it instead of asking the binary again. */
+const adoptedStatus = new TakeOnce<AutostartStatus>();
+/** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
+const adoptedStart = new TakeOnce<LoginResult>();
+/** Stopped once the app really quits (`will-quit`: a quit the person called off doesn't count): an `engine prepare` still running is told to start nothing (its SIGTERM). */
+const prepareStop = new AbortController();
+app.on?.("will-quit", () => prepareStop.abort());
+/** The dev profile's `engine prepare` found no login unit: the pair's first `autostart enable` is skipped (it registers none there). */
+const adoptedNoUnit = new TakeOnce<boolean>();
 
 function makePair(): Pair {
-  const binary = installedEngine ?? locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
   const p = new Pair({
     endpoint: daemonEndpoint(home),
     hello: () => {
@@ -1578,7 +1629,8 @@ function makePair(): Pair {
     // A test-marked build never registers a login item or starts the daemon through the OS (its core is started by
     // the test itself): no launcher.
     // lane HS: the host never starts the engine (the engine starts it; an app opening starts the engine, §3.1).
-    ...(binary !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: cliLauncher({ binary, home, profile: identity.profile }) } : {}),
+    // The home's copy once the placement beside the first dial is done (`afterAdopt`), else this app's own.
+    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }), () => adoptedStatus.take(), () => adoptedStart.take(), () => adoptedNoUnit.take() === true)) } : {}),
     // The token goes only to this user's own daemon, which proves it holds it (lane C's protocol.prove): on Windows a
     // pipe's name is in a namespace every user shares.
     prove: { pid: process.pid },
@@ -1597,7 +1649,10 @@ function makePair(): Pair {
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
       keyRegistration?.stop();
+      // Its first try reads the key from the OS's store before its first await: the time that takes is this step's.
+      const keyBegan = Date.now();
       keyRegistration = new KeyRegistration(answerKey(), client, hello.device, () => pair.client === client, log);
+      startClock.took("answer key read and signed", Date.now() - keyBegan);
       signedDevice = hello.device;
       // The pending cards, and their outcomes as they come: subscribed first, then listed (`subscribeThenListCards`: listed
       // first, a card raised the moment the core's parts came up was told to no connection, the upgrade pair's step 2).
@@ -1632,6 +1687,7 @@ function makePair(): Pair {
       });
     },
     onState: (s) => stateChanged(s),
+    onStep: (step, ms) => startClock.took(`pair ${step}`, ms),
     onDaemonQuit: (reason) => {
       log(`the daemon asked the app to quit (${reason})`);
       exitApp();
@@ -1741,6 +1797,16 @@ function makePair(): Pair {
       } else log("pair: ignored a ui_settings_changed event that isn't one");
     }
     // The engine's notices changed: the window's small pill reads them again (the main window only; the host draws none).
+    // A key's origin or a sign-in changed (key sync: the engine announces each sign-in once after a quiet moment): the setup
+    // guide's rows read again, once however many arrive.
+    if (type === "plugin_auth_changed" && program === "code") {
+      if (guideKeysTimer !== undefined) clearTimeout(guideKeysTimer);
+      guideKeysTimer = setTimeout(() => {
+        guideKeysTimer = undefined;
+        if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-keys" });
+      }, 250);
+      (guideKeysTimer as { unref?: () => void }).unref?.();
+    }
     if (type === "notice_changed" && program === "code" && mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-notices" });
     if (type === "release_changed") {
       const parsed = ReleaseChangedEvent.safeParse(params);
@@ -2051,6 +2117,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
+  startClock.at("layers listed");
   const again = (ms: number, what: string): void => {
     registryRetry = setTimeout(() => {
       const c = pair.client;
@@ -2152,6 +2219,9 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
 }
 
 function stateChanged(s: PairState): void {
+  // What the placement read at launch is for the first start only: once an engine answered (connected, ahead or behind: an update's
+  // engine swap comes through the last two), a later start asks the OS afresh.
+  if (engineAnswered(s.kind)) { adoptedStatus.clear(); adoptedStart.clear(); adoptedNoUnit.clear(); }
   // Through a release switch the engine goes away and the new one comes up: watched (release.ts `BringWatch.connection`).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
@@ -2162,12 +2232,13 @@ function stateChanged(s: PairState): void {
     openingRetryMs = 250;
   }
   log(`pair: ${s.kind}${s.kind === "unavailable" ? ` (${s.reason})` : ""}`);
+  startClock.at(`pair ${s.kind}`);
   // lane HV: an engine on the other end (on its release, or older and serving the release door only) is the host's engine.
   engineWatch?.connected(s.kind === "connected" || s.kind === "ahead");
   // The root draws "Starting MOSS…" until the shell comes; once the pair has gone a long time with no daemon (and
   // again when one comes), it is asked to draw again, so it says so instead.
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "respot" });
-  const status = s.kind === "behind" ? "Updating MOSS Code…" : s.kind === "ahead" ? "Waiting to switch to a newer MOSS…" : s.kind === "reconnecting" ? "Reconnecting to MOSS…" : s.kind === "unavailable" ? "MOSS Code isn't running" : s.kind === "starting-daemon" ? "Starting MOSS…" : s.kind === "unverified" ? "Can't verify the MOSS daemon" : undefined;
+  const status = pairStatusLine(s, pair.stuck !== undefined);
   tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(status !== undefined ? { status } : {}) });
 }
 
@@ -2386,6 +2457,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     dark,
     solid: dark ? "#202020" : "#F5F5F5",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
   const win = new BrowserWindow(plan.options);
@@ -2396,6 +2468,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   runtime.setWindowWidth(id, win.getContentBounds().width);
   win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
   if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
+  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
   win.on("closed", () => {
     runtime.closeWindow(id);
     if (mainWindow === win) mainWindow = undefined;
@@ -2411,6 +2484,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   win.on("focus", () => runtime.focusReturned(id));
   win.webContents.on("before-input-event", (event, input) => shortcut(event, input, win));
   win.once("ready-to-show", () => showMainWindow(win));
+  win.once("ready-to-show", () => startClock.at("window ready to show"));
   // The preview says what it is: its title stays as set (the page's own title never replaces it), and one small plain line sits at the
   // window's bottom right, on top of the page and deaf to the mouse, so it can never be taken for the installed app.
   if (typeof __MOSS_PREVIEW_BUILD__ === "string" && previewBanner !== undefined) {
@@ -2490,8 +2564,9 @@ function startFrontSeam(): void {
 }
 
 /** A test-marked build's stand-in for the user closing and reopening the main window (the background part's row): the file named
- *  by MOSS_TEST_WINDOW_FILE holds `close <n>`, `open <n>` or `move <x> <y>`, read every 100 ms; a new line closes the main window, opens it
- *  again (as the tray's Open does) or puts it at a place. Compiled out of a release (the marker gate's TEST_ONLY_APP_STRINGS checks it). */
+ *  by MOSS_TEST_WINDOW_FILE holds `close <n>`, `open <n>`, `move <x> <y>` or `state <n>`, read every 100 ms; a new line closes the main window,
+ *  opens it again (as the tray's Open does), puts it at a place, or says in the log how Electron has it. Compiled out of a release (the
+ *  marker gate's TEST_ONLY_APP_STRINGS checks it). */
 function startWindowSeam(): void {
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_WINDOW_FILE) {
     const file = process.env.MOSS_TEST_WINDOW_FILE;
@@ -2511,6 +2586,18 @@ function startWindowSeam(): void {
         // so the drag reads it in the window's own coordinates, right only with the window at the screen's origin).
         const m = /^move (-?\d+) (-?\d+)(?: \d+)?$/.exec(word);
         if (m !== null && mainWindow !== undefined && !mainWindow.isDestroyed()) { mainWindow.setPosition(Number(m[1]), Number(m[2])); log(`window: the test seam moves the main window to (${m[1]}, ${m[2]})`); }
+      } else if (word.startsWith("state")) {
+        // `state <n>`: the main window as Electron has it, in one line, read only (a press row whose page never reads itself visible
+        // prints it). Painting and the frame rate are an offscreen window's own; a window drawn on the screen says n/a for both.
+        const w = mainWindow;
+        const yes = (v: boolean): string => (v ? "yes" : "no");
+        if (w === undefined || w.isDestroyed()) log("window: the test seam reads the main window: none");
+        else {
+          const b = w.getBounds();
+          const d = screen.getDisplayMatching(b);
+          const off = w.webContents.isOffscreen();
+          log(`window: the test seam reads the main window: shown ${yes(w.isVisible())}, minimized ${yes(w.isMinimized())}, focused ${yes(w.isFocused())}, offscreen ${yes(off)}, painting ${off ? yes(w.webContents.isPainting()) : "n/a"}, frame rate ${off ? w.webContents.getFrameRate() : "n/a"}, throttled ${yes(w.webContents.getBackgroundThrottling())}, bounds ${b.x},${b.y} ${b.width}x${b.height}, display ${d.bounds.width}x${d.bounds.height} at ${d.bounds.x},${d.bounds.y} scale ${Math.round(d.scaleFactor * 100) / 100}`);
+        }
       }
     }, 100).unref?.();
   }
@@ -2852,6 +2939,8 @@ function syncSurfaces(): void {
       if (mouse.type === "mouseMove" || mouse.type === "mouseEnter") s.clicks.move({ x: mouse.x, y: mouse.y });
       else if (mouse.type === "mouseLeave") s.clicks.move(undefined);
     });
+    // Only notes when a key last went to this window (island-key.ts); it never stops one.
+    win.webContents.on("before-input-event", () => { lastKeyAt.set(win.id, Date.now()); });
     surfaces.set(w.ref, s);
     const id = win.id;
     runtime.openWindow(id, { material: "none", surface: { id: w.id, ref: w.ref } });
@@ -2890,6 +2979,7 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
   const wayland = session_ === "wayland";
   // A whole place on the screen, kept on its display (on Wayland the compositor may ignore where).
   const display = surfaceDisplay();
+  const sizeBefore = s.win.getSize();
   const bounds = request.bounds === undefined ? undefined : surfaceBounds(request.bounds, display, trusted);
   if (bounds !== undefined) {
     s.win.setBounds(bounds);
@@ -2908,6 +2998,19 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
   if (typeof request.visible === "boolean") s.wantsVisible = request.visible;
   if (typeof request.visible === "boolean") applyVisibility(s);
   else clickThrough(s);
+  handKeyBackAfterShrink(s, sizeBefore);
+}
+
+/** Last key event per surface window (island-key.ts). */
+const lastKeyAt = new Map<number, number>();
+/** A focusable island that shrank while key with no card pending hands key back (off macOS; island-key.ts). */
+function handKeyBackAfterShrink(s: Surface, before: number[]): void {
+  if (s.win.isDestroyed()) return;
+  const [w, h] = s.win.getSize();
+  const act = islandKeyHandBack({ platform: process.platform, isIsland: s.cards, focused: s.win.isFocused(), pendingHere: islandHoldsCard() || sealed.pendingHeldIn(s.win.id).length > 0, shrank: boundsShrank({ width: before[0]!, height: before[1]! }, { width: w!, height: h! }), msSinceKey: Date.now() - (lastKeyAt.get(s.win.id) ?? Number.NEGATIVE_INFINITY) });
+  if (act === "none") return;
+  const back = focusBack.hiding(s.win.id, true);
+  giveKeyBack(s.win, back === undefined ? undefined : BrowserWindow.fromId(back), s.ref, log);
 }
 
 /** The OS-wide half of the overlap check (overlap.ts, R12): which of our programs' windows lies over the place the person
@@ -3338,7 +3441,7 @@ function startBrowser(): void {
     hold: (id, held) => send("browser.hold", { id, held }),
     assets: { preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) },
     // lane HS: a tab's pictures to the engine (host.tab.frame, one in flight, the newest waiting), for its windows' views.
-    streamData: (stream, chunk) => tabFrames.chunk(stream, chunk),
+    streamData: tabStreamData(tabFrames, (params) => pair?.client?.request("browser.stream.data", params, 10_000) ?? Promise.resolve()),
     streamAssets: { preload: join(here, "..", "..", BROWSER_ASSETS.streamPreload.out), html: join(here, "..", "..", BROWSER_ASSETS.streamHtml.out) },
   });
   void browser.start().catch((err) => log(`browser: start failed: ${why(err)}`));

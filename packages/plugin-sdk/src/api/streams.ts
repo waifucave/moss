@@ -6,7 +6,7 @@
 // Both halves share this code: the host runtime (a watch over `pluginHost.api`) and a component (a watch over the layer
 // connection) each give it a `StreamsTransport`. Types only besides the bounds, so a plugin-host process loads it
 // without the rest of the SDK (`@waifucave/moss-plugin-sdk/streams`).
-import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent, StreamsAcceptHandle } from "./plugin-api";
+import type { OutsideExit, OutsideProcess, StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent, StreamsAcceptHandle } from "./plugin-api";
 
 /** A piece of a stream, at most (raw bytes): a component's piece crosses its connection as base64 in one watch value
  *  (`LAYER_WATCH_VALUE_MAX_BYTES`, 256 KiB) and as one call's arguments (`LAYER_CALL_MAX_BYTES`, 64 KiB). The SDK's
@@ -14,13 +14,20 @@ import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent, S
 export const STREAM_CHUNK_MAX = 32 * 1024;
 /** What the daemon holds for a stream the reader hasn't been sent yet: a `write` waits while it would pass this. */
 export const STREAM_BUFFER_MAX = 256 * 1024;
-/** What the daemon has sent a reader and the reader hasn't acknowledged, at most (a piece may start under it). Eight
- *  streams of a plugin at once keep a component's connection well under the 4 MiB the app lets a reader fall behind. */
+/** What the daemon has sent a reader and the reader hasn't acknowledged, at most (a piece may start under it). Only the
+ *  streams a component READS cross its plugin's connection to the app (base64: about 256 KiB at a full window each), and
+ *  the app lets a reader fall behind 4 MiB: at STREAMS_OPEN_PER_PLUGIN, a plugin whose streams were all host half to
+ *  component, all at a full window, with the app not reading at all, would be at 6 MiB. A channel has one such stream
+ *  (the other goes to the host half), so its worst case is half that: 3 MiB, under the limit. */
 export const STREAM_WINDOW_MAX = 192 * 1024;
-/** Streams open at once, per plugin (a points stream counts for its caller and for its contributor). */
-export const STREAMS_OPEN_PER_PLUGIN = 8;
-/** Names a plugin accepts at once (all its halves together). */
-export const STREAM_ACCEPTORS_PER_PLUGIN = 16;
+/** Streams open at once, per plugin (a points stream counts for its caller and for its contributor). A channel
+ *  (`openChannel`) uses two, so this is twelve channels at once (it was eight streams, before channels). Each stream holds
+ *  at most STREAM_BUFFER_MAX in the daemon, so the daemon's memory for a plugin's streams stays under 6 MiB. A component
+ *  holds two watches for each of its channels, of the 32 a plugin's connection may have. */
+export const STREAMS_OPEN_PER_PLUGIN = 24;
+/** Names a plugin accepts at once (all its halves together): a channel's frame accepts one (its own `<name>/<id>`), and
+ *  a host half one for each name it accepts channels by. */
+export const STREAM_ACCEPTORS_PER_PLUGIN = 48;
 /** A stream's `meta`, serialized, at most. */
 export const STREAM_META_MAX_BYTES = 4096;
 /** A stream's name. */
@@ -47,6 +54,41 @@ const reasonText = (r: unknown, fallback: string): string => {
 export function openStream(t: StreamsTransport, name: string, options?: StreamOpenOptions, onEvent?: (event: StreamOpenEvent) => void): Promise<WritableStream<Uint8Array>> {
   const wire = options?.meta !== undefined ? { meta: options.meta } : {};
   return writableWatch(t, "streams.open", [name, wire, undefined], 2, options?.signal, onEvent);
+}
+
+/** `streams.fromEngine`: the readable end of a named stream a core feature offers (the engine writes). */
+export function openFromEngine(t: StreamsTransport, name: string, options?: { meta?: unknown; signal?: AbortSignal }, onEvent?: (event: StreamReadEvent) => void): Promise<ReadableStream<Uint8Array>> {
+  const wire = options?.meta !== undefined ? { meta: options.meta } : {};
+  return readableWatch(t, "streams.fromEngine", [name, wire, undefined], 2, options?.signal, onEvent);
+}
+
+/** `streams.intoEngine`: the writable end of a named stream a core feature offers (the engine reads). */
+export function openIntoEngine(t: StreamsTransport, name: string, options?: { meta?: unknown; signal?: AbortSignal }, onEvent?: (event: StreamOpenEvent) => void): Promise<WritableStream<Uint8Array>> {
+  const wire = options?.meta !== undefined ? { meta: options.meta } : {};
+  return writableWatch(t, "streams.intoEngine", [name, wire, undefined], 2, options?.signal, onEvent);
+}
+
+/** `outside.spawn`: the call answers the names of the engine's two streams for the program (its output, its input), and the
+ *  plugin gets the Web streams made from them, with `exited`: how the program ended (the output's `end` carries it), or, when
+ *  the attachment was aborted instead, null for both and why. `args` are the call's: the program, its arguments, its options. */
+export async function openOutsideProcess(t: StreamsTransport, args: unknown[]): Promise<OutsideProcess> {
+  const answer = (await t.call("outside.spawn", args)) as { name: string; out: string; in: string };
+  let settle!: (x: OutsideExit) => void;
+  const exited = new Promise<OutsideExit>((resolve) => { settle = resolve; });
+  const stdout = await openFromEngine(t, answer.out, {}, (e) => {
+    if (e.type === "end") {
+      const d = e.detail ?? {};
+      settle({ code: typeof d.code === "number" ? d.code : null, signal: typeof d.signal === "string" ? d.signal : null });
+    } else if (e.type === "aborted") settle({ code: null, signal: null, why: reasonText(e.reason, "the stream was aborted") }); // also when the plugin cancelled its own stdout
+  });
+  let stdin: WritableStream<Uint8Array>;
+  try {
+    stdin = await openIntoEngine(t, answer.in, {});
+  } catch (err) {
+    await stdout.cancel(reasonText(err, "its input could not be opened")).catch(() => undefined);
+    throw err;
+  }
+  return { name: answer.name, stdout, stdin, exited };
 }
 
 /** `pictures.publish`: the writable end of a live picture's frames (each a 4-byte big-endian length and one image), once
@@ -150,7 +192,7 @@ class Incoming {
   #wake: (() => void) | undefined;
   #controller!: ReadableStreamDefaultController<Uint8Array>;
 
-  constructor(readonly t: StreamsTransport, readonly id: string, readonly finish: () => void) {
+  constructor(readonly t: StreamsTransport, readonly id: string, readonly finish: () => void, readonly cancelled?: (why: string) => void) {
     // A high-water mark of 0: `pull` runs only while a read waits, so a piece is acknowledged when it is read.
     this.stream = new ReadableStream<Uint8Array>({
       start: (c) => void (this.#controller = c),
@@ -178,7 +220,9 @@ class Incoming {
         this.#done = true;
         this.#queue.length = 0;
         // Cancelled first, then the watch's end (the daemon would hear the reader go).
-        await this.t.call("streams.cancel", [this.id, reasonText(reason, "cancelled by the reader")]).catch(() => undefined);
+        const why = reasonText(reason, "cancelled by the reader");
+        this.cancelled?.(why);
+        await this.t.call("streams.cancel", [this.id, why]).catch(() => undefined);
         this.finish();
       },
     }, new CountQueuingStrategy({ highWaterMark: 0 }));
@@ -310,7 +354,15 @@ function readableWatch(t: StreamsTransport, path: string, args: unknown[], at: n
     const listener = (raw: unknown) => {
       const e = raw as StreamReadEvent;
       if (e.type === "opened" && incoming === undefined && typeof e.id === "string") {
-        incoming = new Incoming(t, e.id, finish);
+        // The reader leaving is told to the plugin's own listener too, as an abort of its own making: every reader's `onEvent` hears one
+        // `aborted` (reason "the plugin cancelled the stream: <why>") when its stream is cancelled from this side.
+        incoming = new Incoming(t, e.id, finish, (why) => {
+          try {
+            onEvent?.({ type: "aborted", id: e.id, reason: `the plugin cancelled the stream: ${why}` });
+          } catch {
+            // the plugin's own listener
+          }
+        });
         resolve(incoming.stream);
       } else if (incoming === undefined) {
         if (e.type === "aborted") {

@@ -14,8 +14,10 @@
     "./fold": "./src/catalogs/fold.ts",
     "./api-calls": "./src/catalogs/api-calls.ts",
     "./streams": "./src/api/streams.ts",
+    "./screen-viewer": "./src/screen-viewer/index.ts",
     "./usage-source": "./src/usage-source/index.ts",
     "./plain": "./src/plain-text.ts",
+    "./session-words": "./src/session-words.ts",
     "./qr": "./src/qr.ts",
     "./templates": "./src/templates/index.ts",
     "./schemas/*": "./generated/*"

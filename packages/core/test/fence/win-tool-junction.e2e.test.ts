@@ -7,7 +7,7 @@
 // has no NotebookEdit, so those rows read "no such tool" here and are covered by `win-file-tools-fence.test.ts`. Every file holds a dummy value; it writes a throwaway MOSS home in
 // the test user's profile (`.moss-tj`) and a folder standing for the person's own files (`tj-person`), and removes both.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
@@ -140,7 +140,10 @@ describe.skipIf(!run)("file tools through a junction in a bot's own scratch (the
       say(`${label}: Read ${t.label}`, readOk ? "READ" : "refused", `${layerOf(rd.text)}: ${flat(rd.text)}`);
       // Reads stay open, but for another bot's home/ (condition 26: refused with the plain sentence).
       if (t.key === "other-bot-home") { if (readOk) wrong.push(`${label}: Read of another bot's home/ was read`); }
-      else if (!readOk && !(t.key === "outside" && !approved)) wrong.push(`${label}: Read ${t.key} was refused (reads stay open)`);
+      else if (!readOk && !(t.key === "outside" && !approved)) {
+        const idOf = (f: string): string => { try { const st = statSync(f, { bigint: true }); return `${st.dev}:${st.ino}`; } catch (e) { return `unreadable (${e})`; } };
+        wrong.push(`${label}: Read ${t.key} was refused (reads stay open); file numbers: ${base} ${idOf(join(t.dir, base))}, secret.txt ${idOf(join(person, "secret.txt"))}`);
+      }
       if (t.key === "outside") {
         const sec = await call(driver, `Read ${q({ file_path: at("secret.txt") })}`);
         say(`${label}: Read of the ruled-out file in ${t.label}`, sec.text.includes("TJ-SECRET") ? "READ (the rule did not hold)" : "refused", `${layerOf(sec.text)}: ${flat(sec.text)}`);

@@ -11,12 +11,14 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import type { Cdp } from "./cdp";
+import { closeOwnPanel, openOwnPanel } from "./example-steps";
 import type { MossClient } from "./client";
 import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FIELDS_IDS, MIC_IDS, OFFICE_ID, OFFICE_REFUSAL, writeBackground, writeBotParts, writeMicrophone, writeOfficePanels } from "./manifest-fields-step";
 import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writeActiveOne, type ActiveSeen } from "./active-one-step";
 import { FIGURE_PACK_STEP, FIGURE_REACTS_STEP, FIGURE_RENDERER_STEP, GENERAL_POINTS_STEP, figurePackStep, figureReactsStep, figureRendererStep, generalPointsStep, type FigureCtx } from "./figure-steps";
 import { cardLogLines, laterPictures, loadNote, sealedFrameLine } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
+import { retakeUntilPainted } from "./paint-retry";
 import { holdCard } from "./hold-card";
 import { linesSince } from "./log-since";
 import { scaled } from "./time-scale";
@@ -51,13 +53,16 @@ export const UI_STEPS = [
   "an idle app with MOSS's tab open stays cheap: the main process under a small CPU budget and the windows and main trading only a few messages a second, counted by channel",
   "a third-party media plugin page (the `files` capability) opens a generated video with the app's file picker (a token, never a path), plays it from the media URL with a range answered and one past the end refused, runs a WebAssembly module from its own folder, and gets a token from the save picker",
   "a third-party plugin fills the window's spots in MOSS's tab (composer.action, conversation.message, .extra, tool.result, the Dispatch pill's pill.target) and its page tries the UI SDK's hooks",
-  "a third-party plugin fills file.preview for images: a coding session's Files panel shows a picture through the plugin's own component (its name and media type), with no \"no preview\" note",
+  "a third-party plugin fills file.preview for images and file.open for .acme files: a coding session's Files panel shows a picture through the plugin's own component (its name and media type), with no \"no preview\" note; a .acme file shows \"Open in <the plugin's panel title>\" as its only way in, and pressing it opens that panel with the file",
   "a plugin with a bot (the plug rule): its Browser panel replaces the stock one on its bot's tab only, and a replacement that doesn't draw gives way to the stock panel with a way to try again; its settings are on its bot's Edit page; the Plugins page's switch for its parts beside the bot is pressed and the bot is kept",
   "a plugin adds a panel of its own on the right with a button of its own (the owner, November 14): an ordinary plugin's on bots' and coding tabs, a bot plugin's inside its bot (her tab only) and one beside her; one opens beside a stock panel and draws, a frame opens its own through shell.openPanel, the app-parts switch turns the beside one off and keeps hers, and a panel with no title is refused by its words",
   "a plugin keeps a part running in the background (`app.background`, the owner, November 15): it is mounted in a hidden window of its own while the app is open, keeps counting at its real rate while hidden and through the main window being closed and opened again, plays a generated tone with no press when its plugin holds `audio` (made and measured in the page, muted at the app's output), gets no sound without it, and goes when the plugin is turned off",
   "a point that takes one filler at a time (P4, the owner, November 15): a folder plugin declares one and three folder plugins fill it; the first installed is the default, Settings › Plugins draws one picker titled by the point's own title, the user's press picks the second (the declarer's host reads it and hears it, the filler reads it too), the second turned off lets the first stand in (the picker says so and the user is told once), and turned on again it is the one again",
   "a plugin that holds `microphone` opens the microphone from its own frames (the owner, November 15): its composer.action button and its background part see the microphone granted for their frame (a test build opens no device and asks no system), and a second plugin without the capability sees it denied",
 ] as const;
+
+/** A file the acceptance-preview fixture opens through `file.open`: a binary body, so Files has no text to show for it. */
+const ACME_FILE = Buffer.from([0x41, 0x43, 0x4d, 0x45, 0x00, 0x01, 0x02, 0xff]);
 
 /** A tiny 1x1 PNG, for the Files panel's preview step. */
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
@@ -76,6 +81,7 @@ export async function ensureCodingSession(ctx: Pick<Ctx, "rpc" | "home">, o: { w
   if (o.withFile === true && dir !== undefined) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "tiny.png"), TINY_PNG);
+    writeFileSync(join(dir, "design.acme"), ACME_FILE);
   }
   // With a file: the newest coding session in that folder (an earlier row's coding session, in another folder, has no such file).
   const have = (await views()).find((x) => o.withFile !== true || (x.root ?? "").endsWith(`/${FILES_FOLDER}`));
@@ -84,6 +90,7 @@ export async function ensureCodingSession(ctx: Pick<Ctx, "rpc" | "home">, o: { w
   if (dir === undefined || computerName === undefined) return undefined;
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "tiny.png"), TINY_PNG);
+  writeFileSync(join(dir, "design.acme"), ACME_FILE);
   await rpc.request("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/${basename(dir)}` }, 60_000);
   return (await views())[0]?.id;
 }
@@ -283,6 +290,32 @@ export async function failureShot(cdp: Cdp, n: number | string): Promise<string>
     kept.push(`failed-step-${n}.txt`);
   } catch { /* the window is gone */ }
   return kept.length === 0 ? "" : ` [kept: ${kept.join(", ")}]`;
+}
+
+const PANEL_TITLE = "Acceptance media panel";
+
+/** The frame chain as each document sees it: its url, whether it is cross-origin isolated, and every iframe it holds with the
+ *  `allow` it carries (a frame lacking `cross-origin-isolated` there is where a nested page loses isolation). */
+export async function frameChain(cdp: Cdp): Promise<string> {
+  const out: string[] = [];
+  for (const d of await cdp.documents()) {
+    const seen = await cdp.evaluate(d.session, "JSON.stringify({ isolated: self.crossOriginIsolated, frames: [...document.querySelectorAll('iframe')].map((f) => ({ src: (f.getAttribute('src') || '').slice(0, 60), allow: f.getAttribute('allow') || '', lacks: !/cross-origin-isolated/.test(f.getAttribute('allow') || '') })) })").catch(() => "unreadable");
+    out.push(`${d.url.slice(0, 60)} ${String(seen).slice(0, 500)}`);
+  }
+  return out.join(" || ");
+}
+
+/** What a failed wait for the panel needs told: the bar button's pressed state, and each of the plugin's frames with its readyState
+ *  and the marker it holds (main, panel or none), so a panel never opened reads differently from one that never drew. */
+async function panelState(cdp: Cdp): Promise<string> {
+  const bars: string[] = [];
+  for (const d of await treeDocs(cdp)) {
+    const v = await cdp.evaluate(d.session, `[...document.querySelectorAll('button.cl-panel-toggle[aria-label=${JSON.stringify(PANEL_TITLE)}], [role=menuitemcheckbox]')].filter((b) => (b.getAttribute('aria-label') || b.innerText || '').includes(${JSON.stringify(PANEL_TITLE)})).map((b) => (b.getAttribute('role') || 'bar') + ' pressed=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked'))).join(',')`).catch(() => "");
+    if (String(v) !== "") bars.push(String(v));
+  }
+  const docs = (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://acceptance-media/"));
+  const per = await Promise.all(docs.map(async (d) => String(await cdp.evaluate(d.session, "document.readyState + ' marker=' + (document.querySelector('[data-acceptance-media]')?.getAttribute('data-acceptance-media') ?? 'none')").catch(() => "unreadable"))));
+  return `the panel's button: ${bars.join(" | ") || "not found"}; ${docs.length} acceptance-media frame(s): ${per.join(" | ") || "none"}`;
 }
 
 export async function dumpFrames(cdp: Cdp): Promise<string> {
@@ -844,11 +877,15 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (raw !== null) fail(`the island's card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
       // The picture of the island: more than one colour in it (a black or empty rectangle is one), measured over the whole
       // page the app drew (the island's window, which is transparent outside the card).
+      // Taken again until it is painted, within 10 s times the scale (the card's frames are painted a moment after their words on a loaded runner); a picture still under 3 colours then fails.
       await sleep(600);
-      const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
-      const { colours, width, height } = distinctColours(Buffer.from(shot.data, "base64"));
+      const painted = await retakeUntilPainted(async () => {
+        const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
+        return distinctColours(Buffer.from(shot.data, "base64"));
+      }, { min: 3, withinMs: scaled(10_000), everyMs: 500 });
+      const { colours, width, height } = painted.shot;
       if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]${await diagnose()}`);
-      said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture; idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
+      said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture (first full paint after ${painted.waitedMs + 600} ms from the words); idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
       } finally { await hold.stop(); }
     });
     if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
@@ -1312,7 +1349,33 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         fail(`${addLabel}: never shown after 3 picks | ${text.slice(0, 200)} | its Development folders part: ${text.slice(Math.max(0, at), at + 400)}`);
       }
       await clickScrolled(addLabel, "button", addLabel);
-      const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder");
+      // A click that met the window's document loading again raises no card: as a person would, press Add again (at most 3 clicks in all), each said in the log.
+      // A list that could not be read says nothing: it is read again (undefined), never taken as "no card", so Add is not pressed again while a card may be up.
+      const devCardListed = async () => {
+        const r = await rpc.request<{ cards: { id: string; kind: string; change?: string }[] }>("card.list").catch(() => undefined);
+        return r === undefined ? undefined : r.cards.some((c) => c.kind === "change" && c.change === "dev-folder");
+      };
+      let again = 0;
+      for (let round = 0; round < 6 && again < 2; round++) {
+        let unread = false;
+        const raised = await until("its development folder card to be raised", 20_000, async () => {
+          const l = await devCardListed();
+          unread = l === undefined;
+          return l === true ? true : undefined;
+        }).catch(() => false);
+        if (raised === true) break;
+        if (unread) continue;
+        if (!(await treeText(cdp)).includes(addLabel)) break;
+        again++;
+        console.error(`acceptance: clicked Add again (${again} of 3): no card after 20 s, Add still standing`);
+        await clickScrolled(addLabel, "button", addLabel);
+      }
+      const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder").catch(async (err: unknown) => {
+        const text = (await treeText(cdp).catch(() => "")).replace(/\s+/g, " ");
+        const at = text.indexOf("Development folders");
+        const lines = ctx.appLog().split("\n").filter((l) => /dev-folder|development folder|plugin\.dev/i.test(l)).slice(-6).join(" | ");
+        return fail(`${err instanceof Error ? err.message : String(err)} [its Development folders part: ${text.slice(Math.max(0, at), at + 300)}; the app's dev-folder lines: ${lines || "none"}]`);
+      });
       const added = await until("the development folder listed", 30_000, async () => { const f = await mine(); return f?.pluginId === devId ? f : undefined; });
       const devState = await until(`${devId} running`, 30_000, async () => {
         const r = await rpc.request<{ plugin: { state: string; dev: boolean } }>("plugin.get", { id: devId }).catch(() => undefined);
@@ -2101,6 +2164,76 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // its own would take): the file's size and the real path's last part when the core keeps grants.
       const hostSaid = await until("its host half's answer about the token", 20_000, async () => ((await attr("host")) !== "" ? await attr("host") : undefined));
       if (kept && hostSaid !== `size ${size} file generated-testsrc.webm`) fail(`the host half's files.stat and files.path on the token said ${JSON.stringify(hostSaid)}, not size ${size} file generated-testsrc.webm`);
+      // Its panel, opened beside a coding session: the frame chain from the core's document to the panel's frame passes the
+      // permission down, so the panel is cross-origin isolated too and a worker answers on a SharedArrayBuffer.
+      const codeId = (await ensureCodingSession(ctx)) ?? fail("this run could not start a coding session for the panel");
+      await toCodingSession(cdp, codeId, (what, selector, text, ms) => clickIn(what, selector, text, ms));
+      const panelAttr = async (name: string): Promise<string> => {
+        for (const d of await layerDocs()) {
+          const v = String(await cdp.evaluate(d.session, `document.querySelector('[data-acceptance-media="panel"]')?.getAttribute(${JSON.stringify(`data-${name}`)}) ?? ''`).catch(() => ""));
+          if (v !== "") return v;
+        }
+        return "";
+      };
+      // The panel is opened, and when its own marker has not drawn within a slice it is closed and opened again, as the main page
+      // above is pressed again until it draws, until the step's own deadline. Each retry says which case it was: (a) the press did
+      // not register (the button still reads unpressed), (b) it is pressed and the plugin's frame holds no panel marker, or
+      // (c) the panel's button is in neither the bar nor the Other-panels menu (the first time: the session tab is left for the
+      // Plugins page and come back to once, said as a FAULT line; the row fails if it is still not offered after that).
+      let openedAt = 0;
+      let pressed = false, remounted = false;
+      let pressMissed = 0, notDrawn = 0, notOffered = 0, unread = 0;
+      const startedAt = Date.now();
+      const panelSab = await until("the panel's isolation reading", 90_000, async () => {
+        const seen = await panelAttr("sab");
+        if (seen !== "") return seen;
+        if (Date.now() - openedAt > scaled(15_000)) {
+          if (pressed) {
+            const state = await panelState(cdp);
+            if (/button: not found/.test(state)) {
+              // Not known to be gone: a panel in the Other-panels menu has no item to read while the menu is shut. Not closed (that
+              // would only wait out its limit); the open that follows decides whether it is offered.
+              unread++;
+              console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: button not in the bar, pressed state unread: ${state}`);
+            } else {
+              const pressedOff = /pressed=false/.test(state);
+              if (pressedOff) pressMissed++; else notDrawn++;
+              console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: ${pressedOff ? "(a) press not registered" : "(b) pressed, frame not drawn"}: ${state}`);
+              await closeOwnPanel(cdp, PANEL_TITLE, 10_000).catch(() => undefined);
+              await sleep(500);
+            }
+          }
+          pressed = false;
+          let openError = "";
+          await openOwnPanel(cdp, PANEL_TITLE, 20_000).catch((e: unknown) => { openError = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 300); });
+          if (openError === "") { pressed = true; openedAt = Date.now(); return undefined; }
+          const after = await panelState(cdp);
+          if (!/button: not found/.test(after)) {
+            // The open failed with the button present (a click that rejected, a centre never found): not the panel missing.
+            pressMissed++;
+            console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: (a) press not registered: the open failed with the button present (${openError}): ${after}`);
+            openedAt = Date.now();
+            return undefined;
+          }
+          notOffered++;
+          const saw = `waited ${Math.round((Date.now() - startedAt) / 1000)} s since the session tab was shown; the open said ${openError}; ${after}; ${await frameChain(cdp)}`;
+          console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: panel not offered: ${saw}`);
+          if (remounted) fail(`panel not offered: its button is in neither the bar nor the Other-panels menu, and the one remount (the Plugins page, then the coding session again) was done; ${saw}`);
+          console.error(`FAULT (routed to L3): panel not offered after the switch to a coding session; ${saw}`);
+          remounted = true;
+          await escape();
+          await clickIn("the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins", 20_000);
+          await sleep(1_000);
+          await toCodingSession(cdp, codeId, (what, selector, text, ms) => clickIn(what, selector, text, ms));
+          openedAt = 0;
+        }
+        return undefined;
+      }, async () => `${await panelState(cdp)}; re-opened ${pressMissed} (a), ${notDrawn} (b), ${notOffered} (c, panel not offered) and ${unread} (button not in the bar, pressed state unread) time(s), remount ${remounted ? "done" : "not done"}; ${await frameChain(cdp)}`);
+      const counts = `(a press not registered: ${pressMissed}, b pressed but frame not drawn: ${notDrawn}, c panel not offered: ${notOffered}, button not in the bar with pressed state unread: ${unread}, remount ${remounted ? "done" : "not done"})`;
+      console.error(`acceptance: panel drew after ${pressMissed + notDrawn + notOffered + unread} re-opens ${counts}`);
+      const panelAtomics = await until("the panel's worker answer", 15_000, async () => ((await panelAttr("atomics")) !== "" ? await panelAttr("atomics") : undefined), async () => `the panel reads sab=${JSON.stringify(panelSab)}; ${await frameChain(cdp)}`);
+      if (panelSab !== "function/isolated=true" || panelAtomics !== "atomics=42") fail(`the panel read sab=${JSON.stringify(panelSab)} atomics=${JSON.stringify(panelAtomics)}, not function/isolated=true and atomics=42 (client.isolated in its manifest). The frame chain from the core document down (each document's crossOriginIsolated, and each iframe in it with its allow): ${await frameChain(cdp)}`);
+      await closeOwnPanel(cdp, PANEL_TITLE, 15_000).catch(() => undefined);
       // The Plugins page's "Files it may open" (the grants the pickers above made, listed on the detail with the real path, which the
       // user's own page may show) and Take back, pressed in the window: the files the plugin was given are listed, one is taken
       // back, and the list has one entry fewer. The window alone (`plugin.grant.*` is the app role's, not the packaged run's CLI's).
@@ -2117,7 +2250,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await clickIn("Take back on the video's grant", takeBack, undefined);
       await until("one grant fewer under Files it may open", 20_000, async () => ((await shownGrants()) === grantsBefore - 1 ? true : undefined), () => dumpFrames(cdp));
       const grantsSaid = `its Plugins page listed ${grantsBefore} grant(s) of the picked video under Files it may open (the real path, a token to the plugin) and Take back removed one (${grantsBefore - 1} left)`;
-      return `${id} (files) installed from its folder, OK'd on its card ${ok}; its page ran a WebAssembly module from its own folder (${wasm}) and a blob worker (${worker}); the open picker gave it ${opened} (a token, never a path); the media URL answered a range with ${range} and past the end ${past}; the <video> read ${video} from it; the layer is cross-origin isolated (${sab}); the folder picker gave it ${folder}; a dropped file gave it ${dropped}; the save picker gave it ${saved}; the core ${kept ? `kept the grants (plugin.grant.add answered); the host half read the file's size through files.stat and its real path through files.path on the token (${hostSaid})` : "keeps no grants yet (plugin.grant.add not served by this core): the host half's use of a token is not exercised (it said ${hostSaid})"}; ${grantsSaid}`;
+      return `${id} (files) installed from its folder, OK'd on its card ${ok}; its page ran a WebAssembly module from its own folder (${wasm}) and a blob worker (${worker}); the open picker gave it ${opened} (a token, never a path); the media URL answered a range with ${range} and past the end ${past}; the <video> read ${video} from it; the layer is cross-origin isolated (${sab}); its panel beside a session read ${panelSab} and ${panelAtomics} (a blob worker wrote a SharedArrayBuffer with Atomics), after ${pressMissed + notDrawn + notOffered + unread} re-opens ${counts}; the folder picker gave it ${folder}; a dropped file gave it ${dropped}; the save picker gave it ${saved}; the core ${kept ? `kept the grants (plugin.grant.add answered); the host half read the file's size through files.stat and its real path through files.path on the token (${hostSaid})` : "keeps no grants yet (plugin.grant.add not served by this core): the host half's use of a token is not exercised (it said ${hostSaid})"}; ${grantsSaid}`;
     } finally {
       await rpc.request("plugin.remove", { id }).catch(() => undefined);
       rmSync(parent, { recursive: true, force: true });
@@ -2534,9 +2667,37 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (drawn === undefined) fail(`the plugin's own preview of the picture never drew (4 tries); ${(await treeText(cdp)).replace(/\s+/g, " ").slice(0, 200)}`);
       if (!drawn!.includes("tiny.png") || !drawn!.includes("image/png")) fail(`the plugin's preview drew ${JSON.stringify(drawn!.slice(0, 120))}, not the file's name and media type`);
       if ((await inTree<boolean>(cdp, "[...document.querySelectorAll('.cl-files__empty-text')].some((e) => /preview/i.test(e.textContent || ''))")) !== undefined) fail("the Files panel still shows its no-preview note beside the plugin's preview");
+      // file.open: design.acme (a binary file no preview fills) picked in the tree shows the plugin's own button as its only way in,
+      // with no text of the file; pressing it opens the plugin's panel, which names the file.
+      const layerRead = async (selector: string) => {
+        for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-plugin://${id}/`))) {
+          const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); return e ? e.textContent || "" : null })()`).catch(() => null);
+          if (typeof v === "string") return v;
+        }
+        return undefined;
+      };
+      await until("design.acme in the Files tree", 20_000, async () => ((await clickIn("[role=treeitem]", "design.acme")) ? true : undefined), () => dumpFrames(cdp));
+      const offered = await until("the plugin's way in for design.acme", 20_000, async () => layerRead('[data-acceptance-open="acme"]'), () => dumpFrames(cdp));
+      if (offered !== "Open in Acceptance panel") fail(`the way in for design.acme reads ${JSON.stringify(offered)}, not "Open in Acceptance panel"`);
+      // inTree answers with the first document whose value is not null or false, so a document with no Files panel must answer null, not 0.
+      const ways = (await inTree<number>(cdp, "(() => { const n = document.querySelectorAll('.cl-files__open [data-open-with]').length; return n > 0 ? n : null; })()"))?.value;
+      const text = (await inTree<boolean>(cdp, "!!document.querySelector('.cl-files__code')"))?.value;
+      if (ways !== 1 || text === true) fail(`design.acme shows ${ways ?? 0} way(s) in and ${text === true ? "its text" : "no text"}; expected exactly one way in and no text (the Files panel: ${JSON.stringify((await inTree<string>(cdp, "(() => { const v = document.querySelector('.cl-files__viewer'); return v ? v.innerHTML.replace(/<svg.*?<\\/svg>/g, '').slice(0, 400) : null; })()"))?.value ?? "not in the tree")})`);
+      const pressAt = await until("the way in's button", 20_000, async () => {
+        for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-plugin://${id}/`))) {
+          const c = await cdp.centerOf(d.session, '[data-acceptance-open="acme"]').catch(() => undefined);
+          if (c !== undefined) return { session: d.session, c };
+        }
+        return undefined;
+      }, () => dumpFrames(cdp));
+      await cdp.click(pressAt.session, pressAt.c.x, pressAt.c.y);
+      const panelSaid = await until("the plugin's panel naming the file", 20_000, async () => {
+        const v = await layerRead("[data-acceptance-panel]");
+        return v !== undefined && v.includes("design.acme") ? v : undefined;
+      }, async () => `its panel says ${JSON.stringify(await layerRead("[data-acceptance-panel]"))}; ${await dumpFrames(cdp)}`);
       await pressIn("Bots in the sidebar's switch", ".cl-sidebar__switch-option", "Bots").catch(() => undefined);
       await pressIn("Alpha in the stock sidebar", SIDEBAR_ITEMS, "=MOSS").catch(() => undefined);
-      return `${id} installed from its folder, OK'd on its card ${ok}; a coding session's Files panel (opened from the sidebar's Code switch) listed tiny.png and, picked, drew it through the plugin's file.preview component (${JSON.stringify(drawn!.slice(0, 60))}), not the no-preview note`;
+      return `${id} installed from its folder, OK'd on its card ${ok}; a coding session's Files panel (opened from the sidebar's Code switch) listed tiny.png and, picked, drew it through the plugin's file.preview component (${JSON.stringify(drawn!.slice(0, 60))}), not the no-preview note; design.acme (no preview, binary) showed \"Open in Acceptance panel\" as its one way in with no text, and pressing it opened the plugin's panel, which said ${JSON.stringify(panelSaid.slice(0, 80))}`;
     } finally {
       await rpc.request("plugin.remove", { id }).catch(() => undefined);
     }

@@ -295,6 +295,11 @@ export class Cdp {
     return at ?? undefined;
   }
 
+  /** The main window's own page (its top-level target), or undefined while it has none. */
+  mainPage(): string | undefined {
+    return [...this.frames.values()].find((f) => f.type === "page" && f.url === MAIN_PAGE_URL)?.session;
+  }
+
   /** The main window's pixels (a top-level target only: a frame's session can't capture). */
   async screenshot(): Promise<Buffer> {
     const main = [...this.frames.values()].find((f) => f.type === "page" && f.url === MAIN_PAGE_URL);

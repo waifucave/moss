@@ -340,6 +340,7 @@ async function runStatus(ctx: CommandCtx): Promise<void> {
   ctx.appendNote([
     `moss-core v${s.version} up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}`,
     `provider: ${provider} · sessions: ${s.sessionsCount} · plugins: ${s.pluginsCount}`,
+    ...(s.unhandledErrors !== undefined ? [`Unhandled errors since start: ${s.unhandledErrors}`] : []),
   ].join("\n"));
 }
 

@@ -23,6 +23,8 @@ import {
   NOTES,
   NOW,
   OTHER_CARDS,
+  AGENT_CARD,
+  AGENT_EDIT,
   QUESTION_FREE,
   QUESTION_MULTI,
   QUESTION_SINGLE,
@@ -541,6 +543,30 @@ describe("approvals", () => {
     expect(screen.queryByText(/Denied in/)).toBeNull();
     // The call it holds says it is waiting, not that it ran.
     expect(screen.getByText("Waiting to run a command")).toBeTruthy();
+  });
+
+  test("a coding agent's card reads as a tool card: title, line, preview, the always line, and the rest behind one control", async () => {
+    const { container } = await renderSettled({ items: AGENT_EDIT });
+    const card = sealedCardIn(container, AGENT_CARD)!;
+    expect(card).toBeTruthy();
+    // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
+    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(card.querySelector('[data-slot="source"]')).toBeNull();
+    expect(card.querySelector('[data-slot="paths"]')).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Show everything this approves" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fireEvent.click(toggle); await settle(6); });
+    const opened = sealedCardIn(container, AGENT_CARD)!;
+    expect(framesOf(opened, "field")).toEqual(["title", "summary", "preview", "source", "what", "paths", "command", "computer", "risk", "reason", "always", "expires"]);
+    // Never the call's raw input, open or shut.
+    expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("a plugin's confirm and a sign-in link have no such control", async () => {
+    const { container } = await renderSettled({ items: OTHER_CARDS });
+    expect(container.querySelector(".cl-conv-approval__show-all")).toBeNull();
   });
 
   test("with no options known, it places the card's first deny and first approve", async () => {

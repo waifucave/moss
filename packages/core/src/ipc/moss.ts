@@ -500,9 +500,10 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     if (!p.success) throw new MossRpcError(ERR.INVALID_PARAMS, `invalid params for ${method}`);
     // The device's single answer key is MOSS Code's (lane RT, ruling C): another program registers its own key with
     // `device.programKey.set`, never this one.
-    // The person's window alone (`windowOnly`): an app connection of a program with windows, never the host's (also an
-    // app, also the user) nor any other role.
-    if (spec.windowOnly === true && !isWindowConn(conn)) {
+    // `windowOnly`: among `app` connections, only a program's window (MOSS's or MOSS Code's), never the host's (also an app,
+    // also the user). It judges `app` connections alone: another role is the method's role list's to refuse or admit (the
+    // notices admit the paired phone, role `remote`, there).
+    if (spec.windowOnly === true && conn.role === "app" && !isWindowConn(conn)) {
       throw new MossRpcError(MOSS_ERR.NOT_THE_USER, `${method} is the person's window's: ${conn.program === "host" ? "the host draws only on the screen" : "this connection is no program's window"}`);
     }
     if (method === "device.answerKey.set" && conn.program !== undefined && conn.program !== "code") {
@@ -785,7 +786,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
         const linkPid = deps.linkPid?.();
         // The peer check names the program it found (macOS): the door holds the hello's surface to it (lane RT).
         const namesProgram: AppPeerPolicy = appPeer === "none" ? "none" : (p) => {
+          const began = performance.now();
           const r = appPeer(p);
+          deps.log?.(`[moss] app peer check took ${Math.round(performance.now() - began)} ms`);
           if (typeof r === "string") signed = r;
           return r;
         };

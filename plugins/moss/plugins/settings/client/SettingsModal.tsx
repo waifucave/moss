@@ -3,12 +3,13 @@
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
 import { OpenSourceRow } from "./OpenSource";
 import { qrEncode, qrPath } from "./qr";
 import { SandboxRow } from "./SandboxRow";
+import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
@@ -38,10 +39,11 @@ export function sectionsMatching(query: string): SettingsSection[] {
 const marks = (item: string | undefined, id: string) =>
   ({ "data-item": id, ...(item === id ? { "data-marked": true, "aria-current": true } : {}) }) as const;
 
-function Row({ label, detail, mark, children }: { label: string; detail?: string; mark?: ReturnType<typeof marks>; children: ReactNode }) {
+/** `stacked`: the control goes on its own line under the label and detail, the row's full width (a list of options too long to sit beside them). */
+function Row({ label, detail, mark, stacked, children }: { label: string; detail?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; children: ReactNode }) {
   const id = useId();
   return (
-    <div className="cl-settings__row" role="group" aria-labelledby={id} {...mark}>
+    <div className={stacked ? "cl-settings__row cl-settings__row--stacked" : "cl-settings__row"} role="group" aria-labelledby={id} {...mark}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>
           {label}
@@ -153,8 +155,10 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
   return (
     <>
       <h3 className="cl-settings__subhead">{S.toolsTitle}</h3>
-      <p className="cl-settings__note">{S.toolsDetail}</p>
       {tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) && <p className="cl-settings__note">{S.toolsOfferedDetail}</p>}
+      <p className="cl-settings__note">{S.toolsDetail}</p>
+      <p className="cl-settings__note">{S.toolsReadsDetail}</p>
+      <p className="cl-settings__note">{S.toolsAlwaysDetail}</p>
       {tools.plugins.length === 0 && <p className="cl-settings__note">{S.toolsNone}</p>}
       {tools.plugins.map((p) => {
         const every = p.tools.every((t) => t.permission === p.tools[0]!.permission) ? p.tools[0]!.permission : undefined;
@@ -221,14 +225,27 @@ function Toggle({ label, on, onChange, path }: { label: string; on: boolean; onC
   );
 }
 
-function Choice<T extends string>({ label, value, options, labels, onChange, path }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; onChange: (value: T) => void; path?: string }) {
+/** The arrow keys move between the options of a group of buttons; choosing is the press (Enter or Space) on the one focused. */
+function moveAmong(e: KeyboardEvent<HTMLElement>): void {
+  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+  if (step === 0) return;
+  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  const at = all.indexOf(document.activeElement as HTMLButtonElement);
+  if (all.length === 0 || at < 0) return;
+  e.preventDefault();
+  all[(at + step + all.length) % all.length]!.focus();
+}
+
+/** A choice drawn in the page as buttons (never a native menu: a gated setting goes on the press of the option itself, not on the
+ *  pick in a popup, which is not a press in this page). `wrap` lets a long list (the theme plugins) wrap and scroll in the page. */
+function Choice<T extends string>({ label, value, options, labels, onChange, path, wrap, disabled, requested }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; onChange: (value: T) => void; path?: string; wrap?: boolean; disabled?: boolean; requested?: string | undefined }) {
   const save = useSave(path);
   return (
     <span className="cl-settings__control">
       {save.failed && <SaveFailed label={label} />}
-      <div className="cl-settings__segmented" role="radiogroup" aria-label={label} aria-busy={save.busy || undefined}>
+      <div className={wrap ? "cl-settings__segmented cl-settings__segmented--wrap" : "cl-settings__segmented"} role="radiogroup" aria-label={label} aria-busy={save.busy || undefined} aria-disabled={disabled || undefined} data-requested={requested} onKeyDown={moveAmong}>
         {options.map((o) => (
-          <button key={o} type="button" role="radio" aria-checked={o === value} className="cl-settings__segment" onClick={() => { if (!save.busy) onChange(o); }}>
+          <button key={o} type="button" role="radio" aria-checked={o === value} disabled={disabled} className="cl-settings__segment" onClick={() => { if (!save.busy && o !== value) onChange(o); }}>
             {labels[o]}
           </button>
         ))}
@@ -397,9 +414,7 @@ function Relay({ props }: { props: SettingsModalProps }) {
         </button>
         {saved && held?.mode === mode && <span className="cl-settings__detail" role="status">{S.relaySaved}</span>}
       </div>
-      {(props.relayPlugins ?? []).map((r) => (
-        <p key={r.id} className="cl-settings__note" data-relay-plugin={r.id}>{S.relayPluginNote(r.name, r.why)}</p>
-      ))}
+      {(props.relayPlugins ?? []).length > 0 && <p className="cl-settings__note" data-relay-plugins="">{S.relayPluginNote}</p>}
     </section>
   );
 }
@@ -470,14 +485,8 @@ function Page({ props }: { props: SettingsModalProps }) {
           <Row label={S.theme} detail={S.themeDetail}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
-          <Row label={S.themePlugin} detail={S.themePluginDetail}>
-            <select className="cl-settings__select" aria-label={S.themePlugin} value={values.theme} onChange={(e) => onChange("theme", e.target.value)}>
-              {values.themes.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+          <Row stacked label={S.themePlugin} detail={S.themePluginDetail}>
+            <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
           </Row>
           <Row label={S.textSize}>
             <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
@@ -555,32 +564,18 @@ function Page({ props }: { props: SettingsModalProps }) {
       return (
         <>
           <h3 className="cl-settings__subhead">{S.levels}</h3>
-          <p className="cl-settings__note">{S.levelsDetail}</p>
+          <p className="cl-settings__note">{props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed}</p>
           {values.levels.map((l) => {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
             return (
-              <Row key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
-                <select
-                  className="cl-settings__select"
-                  aria-label={S.levelFor(l.computer)}
-                  value={l.level}
-                  data-requested={asked}
-                  disabled={!props.onRequestLevel}
-                  onChange={(e) => {
-                    // A pick only asks: the select stays at the level that holds until the card is answered.
-                    if (e.target.value !== l.level) props.onRequestLevel?.(l.computer, e.target.value);
-                  }}
-                >
-                  {values.levelOptions.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+              <Row stacked key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+                {/* A pick only asks: the level that holds stays marked until the card is answered. */}
+                <Choice wrap label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} disabled={!props.onRequestLevel} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
               </Row>
             );
           })}
+          {!props.onRequestLevel && <p className="cl-settings__note">{S.levelsElsewhere}</p>}
         </>
       );
     case "devices":
@@ -604,6 +599,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           ))}
           {(props.onPairBegin || props.onPairJoin) && <Pairing props={props} />}
           {props.onSetRelay && <Relay props={props} />}
+          {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
         </>
       );
     default:

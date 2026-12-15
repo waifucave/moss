@@ -33,6 +33,8 @@ export interface HostSupervisionInput {
   busy(): readonly string[];
   /** The MOSS Browser's tabs on this computer, as the person sees them. */
   tabs(): readonly TabView[];
+  /** Gives a held tab back to its bot (the browser's `hold(id, false)`): a window that leaves a tab it held does it through the door. */
+  releaseTab?(id: string): void;
   /** Stops the engine (and with it, by `app.quit`, the apps) after the host was told to go. */
   quitEverything(): void;
   /** The newest app that carries the host (lane RL's `hostSource`); default: the world's own read of the records. */
@@ -107,6 +109,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     endHost: (pid) => { process.kill(pid); },
     midWork: () => midWorkOf(input.busy()),
     tab: (id) => input.tabs().find((t) => t.id === id),
+    ...(input.releaseTab !== undefined ? { releaseTab: (id: string) => input.releaseTab!(id) } : {}),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
     botsShownIn: () => (botSource(input.env) === "plugins" ? "code" : "moss"),
     openApp: async (program) => {

@@ -31,11 +31,13 @@ import { systemDirectory } from "../secrets/private-file";
 import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, type Stats } from "node:fs";
 import { RESERVED_ENV } from "@waifucave/moss-plugin-sdk";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE, toolFence, type ProjectAccess } from "./plugin-fence";
+import type { PluginHelperAccess } from "./plugin-helper";
 import { PLUGIN_BUN_FILE, pluginBunRequirement } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { resolveMossProfile } from "../profile";
 import { checkRunFiles, sha256Hex, writeRunFile, type RunFileCheck } from "../plugin-host/run-file";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { blocking } from "../loop-watch";
 
 /** MOSS's bunfig for plugin processes: nothing installed at run time. */
 export const PLUGIN_BUNFIG = `# MOSS's own config for plugin processes; a plugin's bunfig.toml never applies.\n[install]\nauto = "disable"\n`;
@@ -359,8 +361,8 @@ export function checkPluginBun(o: { path: string; folder: string; core: string; 
  *  elsewhere its SHA-256 (`sha256:<hex>`). Undefined when the signature doesn't verify. */
 export function pluginBunDigest(path: string, platform: NodeJS.Platform = process.platform): string | undefined {
   if (platform !== "darwin") return `sha256:${sha256File(path)}`;
-  if (spawnSync("/usr/bin/codesign", ["--verify", "--strict", path], { stdio: "ignore" }).status !== 0) return undefined;
-  const shown = spawnSync("/usr/bin/codesign", ["-dvvv", path], { encoding: "utf8" });
+  if (blocking("codesign verify (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", path], { stdio: "ignore" })).status !== 0) return undefined;
+  const shown = blocking("codesign details (child process)", () => spawnSync("/usr/bin/codesign", ["-dvvv", path], { encoding: "utf8" }));
   const m = /^CDHash=([0-9a-f]{40,64})$/m.exec(`${shown.stdout ?? ""}\n${shown.stderr ?? ""}`);
   return m === null ? undefined : `cdhash:${m[1]}`;
 }
@@ -371,7 +373,7 @@ function sha256File(path: string): string {
 
 /** macOS: whether the signature verifies (`--strict`) and meets `requirement`. */
 function codesignSatisfies(path: string, requirement: string): boolean {
-  return spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { stdio: "ignore" }).status === 0;
+  return blocking("codesign requirement check (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { stdio: "ignore" })).status === 0;
 }
 
 /** Whether a command asks for Bun (`bun`, or a path to one): the manifest chooses Bun or not, never which Bun. */
@@ -400,6 +402,10 @@ export interface PluginRunGuard {
   /** The files and folders the user picked for a plugin (`PluginGrants.fencePaths`): its processes read the open picks
    *  and read and write the save picks and export folders. Absent: none. */
   picked?: (pluginId: string) => { read: readonly string[]; write: readonly string[] };
+  /** The helper a plugin may use (§5.2, `plugin-helper.ts`: its own, or the one whose owner lists it): its stdio servers
+   *  connect to its socket, read its data folder, and hold a lease on it while they run. Absent, or undefined for a
+   *  plugin: it may use none. */
+  helper?: (pluginId: string) => PluginHelperAccess | undefined;
 }
 
 const lockedFolders = new Set<string>();
@@ -410,7 +416,7 @@ function lockFolderToUser(folder: string): void {
   if (lockedFolders.has(folder)) return;
   const sid = currentUserSid();
   if (sid === null) throw new Error(`plugin processes can't start: no user SID to lock ${folder} to`);
-  const r = spawnSync(`${systemDirectory()}\\icacls.exe`, [folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true });
+  const r = blocking("icacls.exe (child process)", () => spawnSync(`${systemDirectory()}\\icacls.exe`, [folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true }));
   if (r.status !== 0) throw new Error(`plugin processes can't start: icacls refused to lock ${folder} to this user`);
   // And look: the guard's whole Windows case is this ACL, so what icacls said is not taken for what is there. The owner must be the
   // user, Administrators or SYSTEM and nobody else allowed (the Windows sandbox's own check, fence/win-sandbox.ts).
@@ -581,7 +587,7 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   if (guard.fence !== false && pluginFenceAvailable()) {
     const open = pluginId !== undefined && guard.openNetwork?.(pluginId) === true;
     const proxy = pluginId !== undefined && !open ? guard.proxyFor?.(pluginId) : undefined;
-    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}) });
+    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...helperReach(guard, pluginId) });
     Object.assign(env, toolEnv, proxy?.env ?? {});
     // Started by the runtime, in the folder it chooses; the trampoline makes it its own TCC-responsible process.
     const spawned = fencedSpawn({ cmd: [command, ...(entry.args ?? [])], env, fence, files: guard.files });
@@ -589,6 +595,12 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
     return { ...entry, command: cmd!, args, env: spawned.env };
   }
   return { ...entry, command, env };
+}
+
+/** A plugin's helper's socket and data folder, for its stdio server's fence (§5.2); none for a plugin without one. */
+function helperReach(guard: PluginRunGuard, pluginId: string | undefined): { helper?: { socket: string; data: string } } {
+  const h = pluginId !== undefined ? guard.helper?.(pluginId) : undefined;
+  return h !== undefined ? { helper: { socket: h.socket, data: h.data } } : {};
 }
 
 /** The packages a plugin may load from MOSS's own install (the plugin SDK and what it imports), as folders. */

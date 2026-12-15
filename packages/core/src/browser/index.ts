@@ -8,4 +8,7 @@ export * from "./peers";
 export * from "./peer-owner";
 export * from "./daemon";
 export * from "./stream";
+export * from "./remote-take";
+export * from "./input-cdp";
 export * from "./methods";
+export * from "./phone";

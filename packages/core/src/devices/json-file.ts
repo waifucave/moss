@@ -3,6 +3,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomBytes, toHex } from "../identity/bytes";
+import { blocking } from "../loop-watch";
 
 export function readJsonFile<T>(path: string): T | undefined {
   let text: string;
@@ -21,7 +22,7 @@ export function writeJsonFile(path: string, value: unknown): void {
   const fd = openSync(tmp, "w", 0o600);
   try {
     writeSync(fd, `${JSON.stringify(value, null, 2)}\n`);
-    fsyncSync(fd);
+    blocking("device file flush", () => fsyncSync(fd));
   } finally {
     closeSync(fd);
   }

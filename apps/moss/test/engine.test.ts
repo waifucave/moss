@@ -30,7 +30,7 @@ const until = async (what: () => boolean, ms = 2_000): Promise<void> => {
   }
 };
 
-async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }> } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
+async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>; models?: readonly unknown[] } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
   const h = mkdtempSync(join(tmpdir(), "ma-"));
   homes.push(h);
   const e = await startFakeEngine({ home: h, drop, ...(still ?? {}), ...more });
@@ -160,6 +160,26 @@ describe("the pages' data (Plugins, Settings, a bot's Edit view)", () => {
     expect(s.signIns.length).toBeGreaterThan(0);
     for (const r of s.signIns) expect(typeof r.name).toBe("string");
     expect(s.signIns.map((r) => r.name)).toContain("Fish Audio");
+  });
+
+  test("models carry their effort levels and default, read defensively: only non-empty strings, a default only when it is a level", async () => {
+    const m = (id: string, extra: Record<string, unknown>) => ({ id, name: id, provider: "p", providerName: "P", plugin: "moss/model-p", signedIn: true, ...extra });
+    const { engine } = await setup([], undefined, { models: [
+      m("p/good", { efforts: ["low", "high"], defaultEffort: "high" }),
+      m("p/stray-default", { efforts: ["low"], defaultEffort: "max" }),
+      m("p/junk", { efforts: ["", 3, null, "medium"], defaultEffort: "medium" }),
+      m("p/none", { efforts: [], defaultEffort: "high" }),
+      m("p/missing", {}),
+      m("p/not-a-list", { efforts: "high", defaultEffort: "high" }),
+    ] });
+    const rows = await engine.models();
+    if ("waiting" in rows) throw new Error("waiting");
+    const by = (id: string) => rows.find((r) => r.id === id)!;
+    expect(by("p/good")).toMatchObject({ efforts: ["low", "high"], defaultEffort: "high" });
+    expect(by("p/stray-default").efforts).toEqual(["low"]);
+    expect(by("p/stray-default").defaultEffort).toBeUndefined();
+    expect(by("p/junk")).toMatchObject({ efforts: ["medium"], defaultEffort: "medium" });
+    for (const id of ["p/none", "p/missing", "p/not-a-list"]) { expect(by(id).efforts).toBeUndefined(); expect(by(id).defaultEffort).toBeUndefined(); }
   });
 
   test("tools with their declared default, the person's value and permission; models; a bot's record; edits", async () => {
@@ -346,6 +366,17 @@ describe("a bot's record: an event always wins over an answer taken before it", 
     answers[0]!({ bots: [nova] });
     expect(await page).toEqual({ waiting: true });
     expect(engine.view().bots).toEqual([]);
+  });
+
+  test("a bot's visual answers switch comes through as the engine's record has it, and is left out when the record has none", async () => {
+    const { client, nova } = heldRecords();
+    const engine = new MossEngine(new SealedFrames("moss"));
+    await engine.attach(client);
+    expect(await engine.botRecord("nova")).not.toHaveProperty("visualAnswers");
+    const off = { request: async <T,>(method: string): Promise<T> => (method === "bot.records" ? ({ bots: [{ ...nova, visualAnswers: false }] } as T) : client.request<T>(method)) };
+    const engine2 = new MossEngine(new SealedFrames("moss"));
+    await engine2.attach(off);
+    expect(await engine2.botRecord("nova")).toMatchObject({ id: "nova", visualAnswers: false });
   });
 
   test("a read that fails (an engine too busy to answer in time) shows the record the events keep (the editor row's flake)", async () => {
@@ -537,7 +568,9 @@ describe("a bot's question (AskUserQuestion)", () => {
     e.say("kite", { type: "user_message", answersQuestion: "h2", text: `I skipped your question "${ask}". Carry on without an answer.`, clientName: "d", threadId: "t" });
     const page = await engine.conversation("kite");
     const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
-    expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Answered: ${evil}`, ask], ["Skipped the question", ask]]);
+    expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Q: ${ask}\nA: ${evil}`, ask], [`Q: ${ask}\nA: Skipped`, ask]]);
+    // The bubble says which call it answers, so only that call's settled card is left out.
+    expect(users.map((m) => m.answers)).toEqual(["h1", "h2"]);
     // A card whose record isn't the engine's own open-card answer (no `toBot`) never turns a message into an answer bubble: the typed words stay.
     e.say("kite", { type: "question_asked", callId: "h3", questions: [{ question: ask, header: "Pick", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] });
     e.say("kite", { type: "question_resolved", callId: "h3", answers: { [ask]: "a" }, by: "user" });
@@ -548,6 +581,22 @@ describe("a bot's question (AskUserQuestion)", () => {
     expect(typed?.quoted).toBeUndefined();
     // Without the mark, a message is drawn as typed.
     expect(messageOf({ type: "user_message", seq: 3, sessionId: "s", ts: 1, text: "I skipped your question" }, () => ({ text: "x" }))).toMatchObject({ text: "I skipped your question" });
+  });
+
+  test("a card with several questions is one bubble with a Q line and an A line for each; a skip says Skipped for each; what the bot reads is not changed", async () => {
+    const { e, engine } = await setup();
+    const q1 = "Which one?";
+    const q2 = "Which folder?";
+    const opts = [{ label: "a" }, { label: "b" }];
+    e.say("kite", { type: "question_asked", callId: "m1", questions: [{ question: q1, header: "One", options: opts, multiSelect: false }, { question: q2, header: "Two", options: opts, multiSelect: false }] });
+    e.say("kite", { type: "question_resolved", callId: "m1", answers: { [q1]: "a", [q2]: "b" }, by: "user", toBot: true });
+    e.say("kite", { type: "user_message", answersQuestion: "m1", text: "My answer to your questions", clientName: "d", threadId: "t" });
+    e.say("kite", { type: "question_asked", callId: "m2", questions: [{ question: q1, header: "One", options: opts, multiSelect: false }, { question: q2, header: "Two", options: opts, multiSelect: false }] });
+    e.say("kite", { type: "question_resolved", callId: "m2", answers: {}, by: "user", skipped: true, toBot: true });
+    e.say("kite", { type: "user_message", answersQuestion: "m2", text: "I skipped your questions", clientName: "d", threadId: "t" });
+    const page = await engine.conversation("kite");
+    const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
+    expect(users.map((m) => m.text)).toEqual([`Q: ${q1}\nA: a\nQ: ${q2}\nA: b`, `Q: ${q1}\nA: Skipped\nQ: ${q2}\nA: Skipped`]);
   });
 
   test("Stop interrupts the bot's one conversation", async () => {

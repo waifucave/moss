@@ -5,7 +5,10 @@
 //   * a plugin reaches the window only while one of its own bots shows its tab (a bot's id begins with its plugin's id), so a plugin that draws a bot's
 //     bar or sidebar changes nothing while another bot's tab shows, and reads nothing of where the user is the rest of the time; the one
 //     exception is `go` to the start page or to a session's tab (spec revision 20, §9.5), which any plugin holding `shell.control` may do,
-//     with no bot tab, since it shows a place the person's own window already has and reads nothing;
+//     with no bot tab, since it shows a place the person's own window already has and reads nothing; the other is opening,
+//     closing or toggling a panel the calling plugin adds itself (a bare key, `<plugin id>#<key>`), which any plugin
+//     holding `shell.control` may do from its own frame on the person's own press, with no bot tab: never a stock panel
+//     and never another plugin's;
 //   * an act counts only inside the user's own key press or click in the calling frame, one call per gesture (the Plugins page's rule); `dragWindow`
 //     is the user's press on a region the main process itself saw, so it takes no gesture here (the drag's own rules in window-drag.ts apply);
 //   * an act is data the shell applies to its own state: a place to show, a panel view, the sidebar's fold; never a conversation, a card or a file.
@@ -74,6 +77,16 @@ export function routeShell(i: ShellCallInput): ShellCall {
   const m = method as ShellMethod;
   // `go` to the start page or a session's tab: a place every window has, so no bot tab is needed (still the user's own press).
   const toOwn = m === "go" && ((): boolean => { try { const t = target(obj(i.args).target); return "session" in t || ("page" in t && t.page === "start"); } catch { return false; } })();
+  // A panel the calling plugin adds, named by its bare key: its own, so no bot tab is needed (still the user's own press).
+  const ownPanel = (m === "openPanel" || m === "closePanel" || m === "togglePanel") && ((): boolean => {
+    const v = obj(i.args).view;
+    return typeof v === "string" && VIEW.test(v) && !STOCK_PANEL_KEYS.includes(v);
+  })();
+  if (ownPanel) {
+    if (!i.takeGesture()) throw new Error("a shell call counts only inside the user's own key press or click");
+    const view = `${i.plugin.id}#${obj(i.args).view as string}`;
+    return { kind: "act", act: m === "togglePanel" ? { kind: "panel", view } : { kind: "panel", view, to: m === "openPanel" ? "open" : "closed" } };
+  }
   if (!toOwn && !ownsShownBot(i.plugin.id, i.window?.state)) throw new Error("the window answers only while one of this plugin's bots shows its tab");
   const win = i.window!;
   if (m === "state") return { kind: "answer", value: win.state };

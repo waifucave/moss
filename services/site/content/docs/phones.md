@@ -31,16 +31,30 @@ A paired phone is a remote control for your computer. From it you can:
 - make a bot, with a name and a model;
 - send a file to a bot or a session, up to 50 MiB a file and 10 files a message;
 - see activity, routines and usage;
-- change a computer's approval level, choose which computer is the main one, and rename or remove your devices;
+- lower a computer's approval level, so it asks more (a phone can't raise one: do that on the computer), choose which computer is the main one, and rename or remove your devices (choosing the main computer and removing a device each raise a card);
 - watch a bot's browser.
 
 It can't delete or edit a bot, pair a new device, install plugins or change MOSS's other settings.
 
 **Anyone holding your paired, unlocked phone can do all of this.** Keep the phone locked.
 
+## Watching and controlling a computer
+
+A paired phone can also watch a computer's screen and drive it, with touches and the keyboard. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
+
+On a Mac, macOS may ask again about once a month to keep allowing screen viewing; until someone clicks Allow at that Mac, viewing from the phone stops and says why.
+
+The computer can also be a Windows or a Linux one. What it needs:
+
+- **Windows:** nothing. There is nothing to allow, and the row **Screen viewing** in Settings says so. Windows' own protected windows can't be controlled: the windows of programs run as administrator, the prompt that asks to allow a program, and the lock and sign-in screens.
+- **Linux on X11:** nothing; the row says there is nothing to allow.
+- **Linux on Wayland:** the desktop's own dialog, which asks someone at that computer to allow it. **Allow…** in Settings asks ahead of time; where the desktop keeps the choice, a later watch from your phone needs no one there. Until then the phone says it is waiting for someone at the computer. A desktop built on wlroots, such as Sway or Hyprland, can be watched but not controlled.
+
+On a Windows or Linux computer, holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, a computer with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows computer's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
+
 ## Notifications
 
-When something needs you, the phone gets a push that says only how many things are waiting: *You have 3 updates*. It never carries what they are. The app then connects to your computer itself to fetch them, so the push service never sees your bots' words.
+**Not in this release yet:** the push service isn't running. When it is, this is how it works. When something needs you, the phone gets a push that says only how many things are waiting: *You have 3 updates*. It never carries what they are. The app then connects to your computer itself to fetch them, so the push service never sees your bots' words.
 
 ## If you lose a phone
 

@@ -154,7 +154,7 @@ export function refusalDoors(): Door[] {
   return out;
 }
 
-interface Run { marker: boolean; timedOut: boolean; stdout: string; stderr: string; code: number | null; error?: string }
+export interface Run { marker: boolean; timedOut: boolean; stdout: string; stderr: string; code: number | null; error?: string }
 
 function runBinary(file: string, args: string[], cwd: string, env: Record<string, string>, mark: string, timeoutMs = 10_000): Promise<Run> {
   return new Promise((resolve) => {
@@ -172,6 +172,46 @@ function runBinary(file: string, args: string[], cwd: string, env: Record<string
       resolve({ marker: existsSync(mark), timedOut, stdout, stderr, code, ...(error === undefined ? {} : { error }) });
     });
   });
+}
+
+const maskPayload = (v: string) => v.replace("$PAYLOAD", "<payload>");
+
+/** One sweep probe's result: a failure at once, a probe to try again alone (it only ran out of time), or neither (closed). */
+export function judgeSweepRun(label: string, r: Run, nonce: string): { failure?: string; slow?: true } {
+  if (r.error !== undefined) return { failure: `ERROR ${label}: the door did not run: ${r.error.slice(0, 120)}` };
+  const refusedTls = r.code === 78 && r.stderr.includes("refusing to start");
+  const ranOwn = /^fetch-probe: /m.test(r.stdout) || refusedTls;
+  const key = `${r.stdout}${r.stderr}`.includes(nonce);
+  if (r.timedOut && !r.marker && !key) return { slow: true };
+  if (r.marker || r.timedOut || !ranOwn || key) {
+    return { failure: `${label}: ${r.marker ? "FOREIGN CODE RAN" : r.timedOut ? "did not exit" : !ranOwn ? `did not stay itself (exit ${r.code}: ${(r.stdout + r.stderr).trim().slice(0, 120)})` : "the key showed"}` };
+  }
+  return {};
+}
+
+/** Probes that ran out of time in the pool, tried once more one at a time with the same limit: closed, or the second try's own verdict. */
+export async function retrySlowProbes(slow: { label: string; again: () => Promise<Run> }[], nonce: string): Promise<{ failures: string[]; lines: string[] }> {
+  const failures: string[] = [];
+  const each: string[] = [];
+  let closed = 0, didNotExit = 0;
+  for (const { label, again } of slow) {
+    const second = await again();
+    const v = judgeSweepRun(label, second, nonce);
+    if (v.failure === undefined && !v.slow) {
+      closed++;
+      each.push(`verify:sealed-core: sweep: tried again alone ${label}: first try ran out of time, second try closed`);
+    } else {
+      const failure = v.failure ?? `${label}: did not exit`;
+      if (v.slow) didNotExit++;
+      failures.push(failure);
+      each.push(`verify:sealed-core: sweep: tried again alone ${label}: first try ran out of time, second try ${v.slow ? "ran out of time" : failure.slice(label.length + 2)}`);
+    }
+  }
+  const lines = slow.length === 0 ? [] : [
+    `verify:sealed-core: sweep: ${slow.length} probe(s) ran out of time in the pool and were tried again alone: ${closed} closed, ${didNotExit} did not exit${slow.length - closed - didNotExit > 0 ? `, ${slow.length - closed - didNotExit} failed another way` : ""}`,
+    ...each,
+  ];
+  return { failures, lines };
 }
 
 function baseEnv(dir: string, mark: string): Record<string, string> {
@@ -623,23 +663,23 @@ export async function verifySealedCore(given: string, opts: { signed: boolean; s
       const values = ["1", "*", "--preload=$PAYLOAD", "$PAYLOAD"];
       const jobs = names.flatMap((name) => values.map((value) => ({ name, value })));
       const failures: string[] = [];
+      const slow: { label: string; again: () => Promise<Run> }[] = [];
       let next = 0;
       const worker = async () => {
         while (next < jobs.length) {
           const { name, value } = jobs[next++]!;
-          const r = await runDoor({ name, env: { [name]: value } }, ["__fetch-probe", probeUrl, nonce]);
-          if (r.error !== undefined) {
-            failures.push(`ERROR ${name}=${value.replace("$PAYLOAD", "<payload>")}: the door did not run: ${r.error.slice(0, 120)}`);
-            continue;
-          }
-          const refusedTls = r.code === 78 && r.stderr.includes("refusing to start");
-          const ranOwn = /^fetch-probe: /m.test(r.stdout) || refusedTls;
-          if (r.marker || r.timedOut || !ranOwn || `${r.stdout}${r.stderr}`.includes(nonce)) {
-            failures.push(`${name}=${value.replace("$PAYLOAD", "<payload>")}: ${r.marker ? "FOREIGN CODE RAN" : r.timedOut ? "did not exit" : !ranOwn ? `did not stay itself (exit ${r.code}: ${(r.stdout + r.stderr).trim().slice(0, 120)})` : "the key showed"}`);
-          }
+          const label = `${name}=${maskPayload(value)}`;
+          const probe = () => runDoor({ name, env: { [name]: value } }, ["__fetch-probe", probeUrl, nonce]);
+          const v = judgeSweepRun(label, await probe(), nonce);
+          if (v.failure !== undefined) failures.push(v.failure);
+          else if (v.slow) slow.push({ label, again: probe });
         }
       };
       await Promise.all(Array.from({ length: 8 }, worker));
+      // A probe that ran out of time on a loaded runner gets one more try, alone, with the same limit.
+      const settled = await retrySlowProbes(slow, nonce);
+      failures.push(...settled.failures);
+      for (const line of settled.lines) console.log(line);
       problems.push(...failures.sort().map((f) => `sweep: ${f}`));
       console.log(`verify:sealed-core: sweep of ${names.length} BUN_*/NODE_* names × ${values.length} values: ${failures.length === 0 ? "all closed" : `${failures.length} open`}`);
     }

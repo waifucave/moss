@@ -43,6 +43,17 @@ describe("the conversation stylesheet", () => {
     expect(host.declarations.map((d) => d.property)).toEqual(expect.arrayContaining(["unicode-bidi", "direction", "color", "font-size"]));
   });
 
+  test("a link in a reply is the text colour with an underline, not a chip", () => {
+    const rule = parseCss(css).find((r) => /^\.cl-conv-md a,/.test(r.prelude.trim()))!;
+    const value = (property: string) => rule.declarations.find((d) => d.property === property)?.value;
+    expect(value("text-decoration")).toBe("underline");
+    expect(value("text-underline-offset")).toBeDefined();
+    expect(value("color")).toBe("var(--moss-color-text)");
+    expect(value("background")).toBeUndefined();
+    expect(value("padding")).toBeUndefined();
+    expect(value("border-radius")).toBeUndefined();
+  });
+
   test("holds no colour literals: every colour is a token", () => {
     const offenders = parseCss(css).flatMap((rule) =>
       rule.declarations.filter((d) => COLOR_LITERAL.test(d.value)).map((d) => `${rule.prelude} { ${d.property}: ${d.value} }`),
@@ -100,6 +111,19 @@ describe("the window's title bar over the view", () => {
   test("the reading column and the jump button follow the frame's axis shift, inside the scrolling area", () => {
     expect(decl(".cl-conv__viewport", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
     expect(decl(".cl-conv__footer", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
+  });
+
+  test("a refused press's notice starts where the messages start (the reading column's width and side space, the axis shift) and reads as the composer's refused send does", () => {
+    expect(decl(".cl-conv__notice", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
+    expect(decl(".cl-conv__notice > p", "max-width")).toBe(decl(".cl-conv__column", "max-width"));
+    expect(decl(".cl-conv__notice > p", "margin")).toBe("0 auto");
+    expect(decl(".cl-conv__notice > p", "padding")).toMatch(/ 36px$/);
+    expect(decl(".cl-conv__column", "padding")).toMatch(/ 36px /);
+    // The composer's own rule (plugins/moss/plugins/composer/client/styles.css `.cl-composer__error`): the same colour and size.
+    const composer = parseCss(readFileSync(join(import.meta.dir, "../../composer/client/styles.css"), "utf8"));
+    const composerError = (property: string) => composer.find((r) => r.prelude === ".cl-composer__error")?.declarations.find((d) => d.property === property)?.value;
+    expect(decl(".cl-conv__notice > p", "color")).toBe(composerError("color")!);
+    expect(decl(".cl-conv__notice > p", "font-size")).toBe(composerError("font-size")!);
   });
 
   test("the content starts below the bar, and anything scrolled into view stops below it", () => {

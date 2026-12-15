@@ -93,6 +93,12 @@
       "warns": false
     },
     {
+      "name": "screen.remote",
+      "lets": "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>/<viewer>`, the viewer token its own window was given): the picture of that computer's display, and the clicks and keys sent to it",
+      "ok": "watches the screens of your other computers and clicks and types on them for you",
+      "warns": true
+    },
+    {
       "name": "files",
       "lets": "Read and write files through the folder tree, inside the fence",
       "ok": "reads and writes files on your computers",
@@ -268,8 +274,8 @@
     },
     {
       "name": "network:public",
-      "lets": "Reach any public host through the core's fetch, with its web floors: public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, size and time caps, no key, and the audit log; its components reach no host from it",
-      "ok": "connects to any public website, through MOSS's web safeguards, so what you or your bots give it can leave your computer",
+      "lets": "Reach any public host, from its code through the core's fetch and from its programs through its proxy, with the web floors: ports 443 and 80, public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, no key, and the audit log",
+      "ok": "connects to any public website, from its code and from the programs it runs, through MOSS's web safeguards, so what you or your bots give it can leave your computer",
       "warns": true
     },
     {
@@ -1900,6 +1906,69 @@
       }
     },
     {
+      "name": "file.open",
+      "shape": "list",
+      "declaredBy": "file-view",
+      "botsOffer": false,
+      "doc": "A way to open a file in a plugin's own panel, for the file extensions it names (`extensions`: lower case, no dot, such as `ai` or `docx`). A list, not keyed: several plugins may open one extension and the Files panel offers each of them. `title` is the title of the plugin's own panel: the Files panel draws each matching entry's component with the file's `path` and `extension`, and the component draws \"Open in <title>\", opens the panel and hands it the file (as a `file.preview` component does). A file with no preview and a binary body shows its entries where the preview would be; a plugin whose own `file.preview` already draws for the file is not offered twice.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "extensions": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "extensions"
+        ]
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "extension"
+        ]
+      }
+    },
+    {
       "name": "island.tab",
       "shape": "list",
       "declaredBy": "island",
@@ -2185,31 +2254,31 @@
     {
       "name": "color.accent",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#4180E3",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The accent as the OS gives it: focus, marks, a checkbox, small controls. Filled controls take `color.accent.fill`."
     },
     {
       "name": "color.accent.fill",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#3570D8",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "Filled controls: primary actions, the send button, a toggle's on state. The accent darkened in its own hue until white text reads at 4.5:1."
     },
     {
       "name": "color.accent.text",
       "type": "color",
-      "default": "#1F5FCC",
-      "dark": "#A7C4E6",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
       "doc": "The accent carrying text, at 4.5:1 or more on the content plane."
     },
     {
       "name": "color.accent.soft",
       "type": "color",
-      "default": "#E8F0FC",
-      "dark": "#1F2633",
+      "default": "#00000012",
+      "dark": "#FFFFFF1F",
       "doc": "A wash of the accent: a chosen chip, a highlighted mention."
     },
     {
@@ -2319,8 +2388,8 @@
     {
       "name": "color.focus",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#4180E3",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The keyboard focus ring."
     },
@@ -2454,8 +2523,8 @@
     {
       "name": "card.approve.background",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#3570D8",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The approve button."
     },
@@ -2785,7 +2854,7 @@
     {
       "name": "island.accept",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "follows": "system",
       "doc": "The ✓ circle."
     },
@@ -2811,7 +2880,7 @@
     {
       "name": "island.working",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "doc": "The working bolt."
     },
     {
@@ -2919,7 +2988,7 @@
     {
       "name": "pill.accept",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "follows": "system",
       "doc": "The ✓ circle on a pill card."
     },
@@ -2963,19 +3032,19 @@
     {
       "name": "pill.plume.tail",
       "type": "color",
-      "default": "#0D54FF",
+      "default": "#4A4A4A",
       "doc": "The working plume where it cools."
     },
     {
       "name": "pill.plume.body",
       "type": "color",
-      "default": "#298CFF",
+      "default": "#B5B5B5",
       "doc": "The working plume's body."
     },
     {
       "name": "pill.plume.hot",
       "type": "color",
-      "default": "#CCEDFF",
+      "default": "#FFFFFF",
       "doc": "The working plume at the nozzle."
     }
   ],
@@ -3025,6 +3094,15 @@
     },
     "outside.run": {
       "where": "host"
+    },
+    "outside.serve": {
+      "where": "own"
+    },
+    "outside.stop": {
+      "where": "own"
+    },
+    "outside.spawn": {
+      "where": "own"
     },
     "ui.send": {
       "where": "host"
@@ -3200,6 +3278,18 @@
       "capability": "files",
       "where": "both"
     },
+    "files.writeBegin": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writePiece": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writeEnd": {
+      "capability": "files",
+      "where": "both"
+    },
     "files.list": {
       "capability": "files",
       "where": "both"
@@ -3289,6 +3379,10 @@
       "where": "ui"
     },
     "browser.onCdpEvent": {
+      "capability": "browser",
+      "where": "ui"
+    },
+    "browser.giveBack": {
       "capability": "browser",
       "where": "ui"
     },
@@ -3428,6 +3522,12 @@
     "streams.accept": {
       "where": "both"
     },
+    "streams.fromEngine": {
+      "where": "both"
+    },
+    "streams.intoEngine": {
+      "where": "both"
+    },
     "streams.write": {
       "where": "both"
     },
@@ -3481,6 +3581,27 @@
       "where": "both"
     },
     "pictures.publish": {
+      "where": "host"
+    },
+    "downloads.status": {
+      "where": "both"
+    },
+    "downloads.fetch": {
+      "where": "both"
+    },
+    "downloads.list": {
+      "where": "both"
+    },
+    "downloads.read": {
+      "where": "host"
+    },
+    "downloads.program": {
+      "where": "own"
+    },
+    "downloads.import": {
+      "where": "ui"
+    },
+    "tools.currentCaller": {
       "where": "host"
     }
   },

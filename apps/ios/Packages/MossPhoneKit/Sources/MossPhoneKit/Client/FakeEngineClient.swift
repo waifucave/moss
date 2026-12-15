@@ -33,6 +33,8 @@ public actor FakeEngineClient: EngineClient {
         case longCardChat
         /// Paired; a card taller than the screen at the foot of Alpha's conversation.
         case tallCardChat
+        /// Paired; a card with 120 paths (one cut list) at the foot of Alpha's conversation: opening it cannot show the rest at once.
+        case hugeCardChat
         /// This phone has already made the day's 5 bots: the next `createBot` is refused.
         case botLimit
         /// Paired; Alpha asks a question with four options, and a few seconds after it is first read a question with two
@@ -40,6 +42,19 @@ public actor FakeEngineClient: EngineClient {
         case questionSwitch
         /// Paired; two plugin OKs wait: three checkboxes (one unticked), and twelve (cut at eight).
         case pluginOK
+        /// Paired; Alpha has a tab open on the computer that the phone may watch (the Browser button).
+        case browserTab
+        /// Paired; Alpha's conversation (and MOSS Code's session c2) holds replies with interface: the desktop
+        /// gallery's table and chart, form, calculator and a block that can't be drawn, and last a choice to press.
+        case visualReply
+        /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
+        case approvals
+        /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
+        case delivery
+        /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
+        case screenShare
+        /// Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more").
+        case notices
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -50,6 +65,7 @@ public actor FakeEngineClient: EngineClient {
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
     private var sessionList: [SessionRow]
     private var cardList: [Card]
+    private var noticeList: [EngineNotice] = []
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private let clock: @Sendable () -> Int64
@@ -64,6 +80,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var stopped: [String] = []
     public private(set) var answered: [(card: String, option: String)] = []
     public private(set) var markedRead: [String] = []
+    /// What the client was asked to do to the engine's notices: `("seen", id)` or `("dismiss", id)`, a nil id meaning all.
+    public private(set) var noticeCalls: [(call: String, id: String?)] = []
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
@@ -117,11 +135,37 @@ public actor FakeEngineClient: EngineClient {
         case .tallCardChat:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.tallCard]
+        case .hugeCardChat:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.hugeListCard]
         case .questionSwitch:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .pluginOK:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.pluginOKCard, SampleData.manyChildrenCard]
+        case .browserTab:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+        case .visualReply:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.visualConversation(role: .bot)
+            conversations["c2"] = SampleData.visualConversation(role: .agent)
+        case .approvals:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.approvalConversation()
+        case .delivery:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.deliveryConversation(role: .bot)
+            conversations["c2"] = SampleData.deliveryConversation(role: .agent)
+        case .screenShare:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+        case .notices:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            noticeList = SampleData.notices
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }
@@ -169,6 +213,18 @@ public actor FakeEngineClient: EngineClient {
             summaryList[i].unread = false
             emit(.botSummaryChanged(summaryList[i]))
         }
+    }
+
+    // MARK: Notices
+
+    public func notices() async throws -> [EngineNotice] { try await maybeFail(); return noticeList }
+    public func noticesSeen(id: String?) async throws {
+        noticeCalls.append(("seen", id))
+        for i in noticeList.indices where id == nil || noticeList[i].id == id { noticeList[i].seen = true }
+    }
+    public func noticesDismiss(id: String?) async throws {
+        noticeCalls.append(("dismiss", id))
+        noticeList.removeAll { id == nil || $0.id == id }
     }
 
     // MARK: Sessions
@@ -224,7 +280,7 @@ public actor FakeEngineClient: EngineClient {
             let row = sessionList.first { $0.id == session }
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
-            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: $0.variantOf) }
             let current = models[session] ?? row?.model ?? choices.first?.id
             let levels = choices.first { $0.id == current }?.efforts ?? choices.first?.efforts ?? []
             return ComposerOffers(pictures: true, commands: [PluginCommand(id: "tests.run", title: "Run the tests"), PluginCommand(id: "review.diff", title: "Review the diff")],
@@ -260,7 +316,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
         try await maybeFail()
-        let models = SampleData.options(for: "moss-code").models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+        let models = SampleData.options(for: "moss-code").models.map(\.choice)
         return NewBotOptions(models: models, defaultModel: models.first?.id)
     }
     /// How many bots this phone has made today; the engine allows 5 a day per device and says so in its own words.
@@ -284,6 +340,77 @@ public actor FakeEngineClient: EngineClient {
         return bot
     }
     public func runCommand(session: String, command: String) async throws { try await maybeFail(); commandsRun.append(command) }
+
+    // MARK: Watching a tab
+
+    /// What a watch of the tab brings (set by a test; the default is a JPEG stream of three pictures).
+    private var tabScript: [TabPiece]?
+    public func setTabScript(_ pieces: [TabPiece]?) { tabScript = pieces }
+    /// The next watches are over a slow relay (stills only).
+    private var relayedWatches = false
+    public func setRelayed(_ on: Bool) { relayedWatches = on }
+    /// The next watches refuse a take-over.
+    private var takeRefused = false
+    public func setTakeRefused(_ on: Bool) { takeRefused = on }
+    /// The watches started, in order: tests read what each was acknowledged with.
+    public private(set) var watches: [FakeTabWatch] = []
+    /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
+    public private(set) var offersWatching = true
+    public func setOffersWatching(_ on: Bool) { offersWatching = on }
+
+    /// How many times the tabs were listed.
+    public private(set) var watchableCalls = 0
+    public func watchableTabs() async throws -> [ViewableTab] {
+        watchableCalls += 1
+        // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
+        guard offersWatching else { throw Failure("no such door") }
+        if case .unreachable = connection { throw Failure("unreachable") }
+        return scenario == .browserTab ? [SampleData.alphaTab] : []
+    }
+    public func watchTab(id: String) async throws -> TabWatching {
+        try await maybeFail()
+        guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
+        let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
+        w.refusesTake = takeRefused
+        watches.append(w)
+        return w
+    }
+    // MARK: Watching the computer's screen
+
+    /// What a watch of a display brings (set by a test; the default is two still pictures).
+    private var screenScript: [TabPiece]?
+    public func setScreenScript(_ pieces: [TabPiece]?) { screenScript = pieces }
+    /// The next screen watches are over a slow relay (stills only).
+    private var screenRelayed = false
+    public func setScreenRelayed(_ on: Bool) { screenRelayed = on }
+    /// The next screen watches can be watched but not controlled (no control stream).
+    private var screenControl = true
+    public func setScreenControl(_ on: Bool) { screenControl = on }
+    /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
+    private var offersScreen = true
+    public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The computer refuses the next watches in these words (empty: with none).
+    private var screenRefusal: String?
+    public func setScreenRefusal(_ words: String?) { screenRefusal = words }
+    /// The screen watches started, in order: tests read what each was sent and acknowledged.
+    public private(set) var screenWatches: [FakeScreenWatch] = []
+
+    public func computerDisplays() async throws -> ComputerDisplays {
+        guard offersScreen else { throw ScreenNotOffered() }
+        try await maybeFail()
+        guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this computer yet") }
+        return ComputerDisplays(displays: FakeScreenSamples.displays)
+    }
+    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+        guard offersScreen else { throw ScreenNotOffered() }
+        try await maybeFail()
+        if let words = screenRefusal { throw ScreenRefused(words: words) }
+        guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
+        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl)
+        screenWatches.append(w)
+        return w
+    }
+
     /// The switch scenario's second question has taken the first one's place.
     private var switched = false
     private var switchArmed = false
@@ -292,8 +419,8 @@ public actor FakeEngineClient: EngineClient {
         if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
             if !switchArmed {
                 switchArmed = true
-                // Long enough for a slow runner to launch, show it and tap an option first (a test waits for the switch).
-                Task { try? await Task.sleep(for: .seconds(15)); await self.switchQuestion(session) }
+                // Long enough for a loaded runner to launch, show it and tap an option first (a test waits for the switch).
+                Task { try? await Task.sleep(for: .seconds(45)); await self.switchQuestion(session) }
             }
             let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
             return answeredQuestions.contains(q.callId) ? nil : q
@@ -327,7 +454,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         stopped.append(session)
         statusLines[session] = nil
-        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: "Interrupted", at: clock())
+        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: DeliveryWords.interrupted, at: clock())
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))
         emit(.statusLine(subject: session, line: nil))
@@ -444,5 +571,74 @@ public actor FakeEngineClient: EngineClient {
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+}
+
+/// A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped.
+public final class FakeTabWatch: TabWatching, @unchecked Sendable {
+    private let lock = NSLock()
+    private var iterator: AsyncStream<TabPiece>.Iterator
+    private let continuation: AsyncStream<TabPiece>.Continuation
+    private var _acked: [Int64] = []
+    private var _stopped = false
+    private var _keyframeRequests = 0
+    private var _held = false
+    private var _inputs: [TabInput] = []
+    private var _takes = 0
+    private var _giveBacks = 0
+    /// The next `take` is refused.
+    public var refusesTake = false
+    /// Whether this scripted watch is over a slow relay.
+    public let relayed: Bool
+
+    public init(pieces: [TabPiece], relayed: Bool = false) {
+        self.relayed = relayed
+        let (stream, c) = AsyncStream<TabPiece>.makeStream()
+        iterator = stream.makeAsyncIterator()
+        continuation = c
+        for p in pieces { c.yield(p) }
+    }
+    /// What was acknowledged, in order.
+    public var acked: [Int64] { lock.withLock { _acked } }
+    public var stopped: Bool { lock.withLock { _stopped } }
+    /// How many times a keyframe was asked for.
+    public var keyframeRequests: Int { lock.withLock { _keyframeRequests } }
+    public func requestKeyframe() { lock.withLock { _keyframeRequests += 1 } }
+
+    private var takeGate: AsyncStream<Void>.Continuation?
+    private var takeWaiting: AsyncStream<Void>?
+    /// The next `take` waits until `releaseTake()` (the computer is slow to answer).
+    public func gateTake() {
+        let (s, c) = AsyncStream<Void>.makeStream()
+        lock.withLock { takeWaiting = s; takeGate = c }
+    }
+    public func releaseTake() { let c = lock.withLock { takeGate }; c?.yield(); c?.finish() }
+
+    public struct TakeRefused: Error, Equatable { public init() {} }
+    public struct NotHeld: Error, Equatable { public init() {} }
+    public var held: Bool { lock.withLock { _held } }
+    public var takes: Int { lock.withLock { _takes } }
+    public var giveBacks: Int { lock.withLock { _giveBacks } }
+    /// The input sent while held, in order.
+    public var inputs: [TabInput] { lock.withLock { _inputs } }
+    public func take() async throws {
+        if let waiting = lock.withLock({ takeWaiting }) { lock.withLock { takeWaiting = nil }; for await _ in waiting { break } }
+        if refusesTake { throw TakeRefused() }
+        lock.withLock { _held = true; _takes += 1 }
+    }
+    public func giveBack() async throws { lock.withLock { if _held { _giveBacks += 1 }; _held = false } }
+    public func sendInput(_ event: TabInput) throws {
+        try lock.withLock { guard _held else { throw NotHeld() }; _inputs.append(event) }
+    }
+
+    public func nextPiece() async -> TabPiece? { await iterator.next() }
+    /// The computer says the page isn't taking the input.
+    public func failInput(_ message: String, code: String = "input_failed") { continuation.yield(.inputFailed(message: message, code: code)) }
+    /// The computer ends the watch (the tab closed, ...): the next piece is the end.
+    public func end(_ reason: TabEndReason) { continuation.yield(.ended(reason: reason, message: nil)) }
+    public func ack(timestamp: Int64) { lock.withLock { _acked.append(timestamp) } }
+    public func stop() {
+        lock.withLock { _stopped = true }
+        continuation.finish()
+    }
 }
 #endif

@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.client
 import android.os.Bundle
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.SessionRow
+import com.waifucave.moss.phone.model.ViewableTab
 import com.waifucave.moss.phone.ui.AppLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.ComposerPreset
@@ -29,12 +30,12 @@ data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scen
         fun of(
             screen: Screen = Screen.home,
             scenario: FakeEngineClient.Scenario = FakeEngineClient.Scenario.idle,
-            startNew: Boolean = false, confirmUnpair: Boolean = false, scrollTop: Boolean = false, openID: String? = null,
+            startNew: Boolean = false, confirmUnpair: Boolean = false, scrollTop: Boolean = false, scrollTo: String? = null, openID: String? = null,
             composer: FakeComposer = FakeComposer(), newBotName: String? = null,
         ): FakeLaunch {
             val sample = SampleComputer(scenario, screen)
             return FakeLaunch(
-                AppLaunch(screen, startNew, confirmUnpair, scrollTop, openID, composer.preset(), newBotName = newBotName, sample = sample),
+                AppLaunch(screen, startNew, confirmUnpair, scrollTop, scrollTo, openID, composer.preset(), newBotName = newBotName, sample = sample),
                 scenario,
             )
         }
@@ -45,7 +46,7 @@ data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scen
             return of(
                 screen = b.getString("screen")?.let { s -> Screen.entries.firstOrNull { it.name == s } } ?: Screen.home,
                 scenario = b.getString("scenario")?.let { s -> FakeEngineClient.Scenario.entries.firstOrNull { it.name == s } } ?: FakeEngineClient.Scenario.idle,
-                startNew = b.getBoolean("startNew"), confirmUnpair = b.getBoolean("confirmUnpair"), scrollTop = b.getBoolean("scrollTop"),
+                startNew = b.getBoolean("startNew"), confirmUnpair = b.getBoolean("confirmUnpair"), scrollTop = b.getBoolean("scrollTop"), scrollTo = b.getString("scrollTo"),
                 openID = b.getString("open"),
                 composer = FakeComposer(b.getString("draft"), b.getBoolean("focus"), b.getBoolean("picker"), b.getBoolean("file"), b.getBoolean("bigFile")),
                 newBotName = b.getString("newBotName"),
@@ -69,4 +70,5 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
     override val pairCode: String = "moss-pair:sample"
     override val unpaired: Boolean = screen == Screen.pairScan || screen == Screen.pairWords || scenario == FakeEngineClient.Scenario.unpaired
     override val sendsOnOpen: String? = if (scenario == FakeEngineClient.Scenario.sendFails) "Can you also look at the invoice?" else null
+    override val browserTab: ViewableTab? = if (scenario == FakeEngineClient.Scenario.browserTab) SampleData.alphaTab else null
 }

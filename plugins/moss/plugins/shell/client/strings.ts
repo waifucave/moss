@@ -1,4 +1,5 @@
 // Every string the window frame shows, in one place, for the move to `moss.` keys (plan, F-M3).
+import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
@@ -25,6 +26,13 @@ export const S = {
   otherPanels: "Other panels",
   close: (title: string) => `Close ${title}`,
   expand: (title: string) => `Expand ${title}`,
+  /** The question before a panel with unsaved work closes. */
+  unsavedClose: (title: string) => `Close ${title}? It has changes that aren't saved.`,
+  /** The question before a tab switch that would drop a panel with unsaved work. */
+  unsavedLeave: (title: string) => `Leave this tab? ${title} has changes that aren't saved.`,
+  leaveAnyway: "Leave anyway",
+  keepOpen: "Keep open",
+  closeAnyway: "Close anyway",
   panel: "Panel",
   empty: (title: string) => `No plugin shows the ${title.toLowerCase()} here yet`,
   emptyDetail: "Each panel comes from a plugin of its own. Install one that fills this panel, and it opens here.",
@@ -63,8 +71,8 @@ export const S = {
     prompting: "Working",
     cancelling: "Stopping",
     idle: "Waiting for you",
-    stopped: "Stopped",
-    failed: "Failed",
+    stopped: END_LABEL.stopped,
+    failed: END_LABEL.failed,
   } as Record<string, string>,
   interrupt: "Interrupt",
   stop: "Stop",

@@ -13,6 +13,7 @@ import { peerPidOf } from "../bridge/peer";
 import { BRIDGE_ENV } from "../bridge/server";
 import { BridgeTokens } from "../bridge/tokens";
 import { BRIDGE_OWN_TOOLS } from "../bridge/tools";
+import { deliveryOutcome } from "../bridge/messenger";
 import { waitFor } from "./world";
 
 // Real processes: generous on a loaded CI runner.
@@ -78,6 +79,27 @@ describe.skipIf(!posix)("the kernel names a socket's caller", () => {
 });
 
 describe.skipIf(!posix)("the bridge process", () => {
+  test("SendMessage from an agent in its own process answers what became of the message (the daemon's `said`), never a bare \"Sent.\"", async () => {
+    const tokens = new BridgeTokens();
+    const said: string[] = [];
+    // The manager's answers, for each way a message lands (`deliveryOutcome`'s words).
+    const outcomes = [deliveryOutcome("folded"), deliveryOutcome("turn"), deliveryOutcome("queued"), deliveryOutcome(undefined, "Studio")];
+    let n = 0;
+    const { ep } = endpointWith({ sendMessage: async () => ({ said: `Sent to the conversation of Alpha: ${outcomes[n++]!}.` }) }, tokens, "b-said.sock");
+    const token = tokens.mint("agent_said");
+    const { child, mcp } = agentWithBridge({ [BRIDGE_ENV.token]: token, [BRIDGE_ENV.session]: "agent_said", [BRIDGE_ENV.socket]: ep.socketPath });
+    tokens.bind("agent_said", child.pid!);
+    await mcp.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    for (let i = 0; i < outcomes.length; i++) {
+      const r = (await mcp.request("tools/call", { name: "SendMessage", arguments: { message: `update ${i}` } })) as { content: { text: string }[]; isError: boolean };
+      expect(r.isError).toBe(false);
+      expect(r.content[0]!.text).toBe(`Sent to the conversation of Alpha: ${outcomes[i]!}.`);
+      said.push(r.content[0]!.text);
+    }
+    console.log(`[bridge-said] the agent's tool results: ${said.join(" | ")}`);
+    ep.close();
+  });
+
   test("MCP's legacy handshake, server/discover refused, the daemon's tools, and SendMessage reaching the daemon", async () => {
     const tokens = new BridgeTokens();
     const { ep, sent } = endpointWith({}, tokens, "b1.sock");

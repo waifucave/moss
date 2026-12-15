@@ -268,8 +268,10 @@ export interface PlumePalette {
 
 const rgb = (r: number, g: number, b: number): Rgb => [r, g, b];
 
-/** Dispatch's own plume is blue; each child agent's pill gets one of the others, never repeating on a row. */
+/** Dispatch's own plume is the neutral one (`blue` stays for a plugin that picks it by name); each child agent's pill gets one of the others, never repeating on a row. */
 export const PALETTES = {
+  /** Dispatch's own plume in the plain neutral theme (no blue): grey cooling to white. */
+  neutral: { tail: rgb(0.29, 0.29, 0.29), body: rgb(0.71, 0.71, 0.71), hot: rgb(1.0, 1.0, 1.0) },
   blue: { tail: rgb(0.05, 0.33, 1.0), body: rgb(0.16, 0.55, 1.0), hot: rgb(0.8, 0.93, 1.0) },
   violet: { tail: rgb(0.36, 0.12, 0.92), body: rgb(0.64, 0.4, 1.0), hot: rgb(0.93, 0.87, 1.0) },
   mint: { tail: rgb(0.0, 0.5, 0.46), body: rgb(0.15, 0.84, 0.7), hot: rgb(0.82, 1.0, 0.94) },
@@ -288,7 +290,7 @@ export function childPalette(index: number): PlumePalette {
 }
 
 /** The plume's colour for a heat: the tail at 0, the body through the middle, the hot stop at the nozzle. */
-export function plumeColor(heat: number, palette: PlumePalette = PALETTES.blue): Rgb {
+export function plumeColor(heat: number, palette: PlumePalette = PALETTES.neutral): Rgb {
   const stops: [number, Rgb][] = [
     [0, palette.tail],
     [0.55, palette.body],

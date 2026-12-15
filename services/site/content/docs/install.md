@@ -17,7 +17,7 @@ Each app has its own installer for each system. Install MOSS, MOSS Code, or both
 
 ## macOS
 
-You need macOS 27 or later on a Mac with Apple silicon.
+You need macOS 26 or later on a Mac with Apple silicon.
 
 1. Open the `.dmg`.
 2. Drag MOSS (or MOSS Code) into Applications.
@@ -34,6 +34,8 @@ You need Windows 11 on an x64 PC.
 
 At first the installer isn't code-signed, so Windows may warn that it doesn't know the publisher.
 
+**Install Git for Windows too**, from its makers' site, git-scm.com, for bots' commands. A bot's **Bash** on Windows is Git for Windows' bash, and MOSS doesn't install it. Without it, every Bash command a bot runs is refused with *Git for Windows' bash isn't installed*; its **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, quit MOSS and open it again so its engine finds it. [The command sandbox](/docs/sandbox/) has more.
+
 ## Linux
 
 MOSS supports Ubuntu 26.04 LTS and current Fedora, on x64 and arm64.
@@ -43,6 +45,8 @@ MOSS supports Ubuntu 26.04 LTS and current Fedora, on x64 and arm64.
 - Anywhere else, the `.AppImage` runs as it is.
 
 The `.deb` and `.rpm` are the ones to prefer: they also install the security profile that the app's sandbox needs on Ubuntu, which an AppImage can't. Only they give a bot the [folders of your other computers](/docs/computers/) in its commands. On Wayland, the island that shows cards at the top of the screen is an ordinary window, since Wayland doesn't let a window stay on top.
+
+On Ubuntu 24.04 and later, which limit what programs may do in a user namespace, the `.deb` and `.rpm` also install two more AppArmor profiles, removed with the last MOSS package: `moss-bwrap` lets the bots' sandbox (`bwrap`) set itself up while everything it starts runs without special privileges (remove it with `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap`), and `moss-browser` lets only the bots' headless browser under `~/.moss/browser/run/` keep Chromium's own sandbox on and limits nothing else (remove it with `sudo apparmor_parser -R /etc/apparmor.d/moss-browser && sudo rm /etc/apparmor.d/moss-browser`).
 
 An AppImage needs FUSE. On a system without it, start the AppImage with `--appimage-extract-and-run`: MOSS itself works, but its background helper, the part that shows the island, can't start. MOSS tries a few times, stops, and tells you once that the island couldn't start; a bot's cards then show in the window while it is in front.
 

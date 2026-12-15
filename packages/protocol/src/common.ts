@@ -321,3 +321,17 @@ export const MOSS_ERR = {
 /** The most child plugins a tree has (§5.6): the plugin SDK refuses a tree with more, so every list of a plugin's children
  *  is bounded by it. MOSS's own bundled tree has a few hundred (259 at the time of writing). */
 export const MAX_CHILD_PLUGINS = 1024;
+
+/** Where a synced key's current value was written (lead L12's key sync): the computer's tree name and when, on the shared
+ *  clock. Absent on a row whose value was written on this computer. Never a value. */
+export const KeyFromView = z.object({ computer: ComputerName, at: z.number().int().min(0) });
+export type KeyFromView = z.infer<typeof KeyFromView>;
+
+/** A synced sign-in's record id (`named:<slot>`, `plugin:<plugin id>:<secret>`): its name, never a value. */
+export const SignInRecordId = z.string().min(7).max(600).regex(/^(named|plugin):\S+$/);
+export type SignInRecordId = z.infer<typeof SignInRecordId>;
+
+/** Which computer renews a synced sign-in, whether that is this one, and `waiting: "off"` when it can't be reached and no
+ *  main lease lets this computer take over; then also `id`, the sign-in's record id `signins.renewHere` takes. */
+export const KeyRenewsOnView = z.object({ computer: ComputerName, self: z.boolean(), waiting: z.literal("off").optional(), id: SignInRecordId.optional() });
+export type KeyRenewsOnView = z.infer<typeof KeyRenewsOnView>;

@@ -104,18 +104,23 @@ const protectedPart = (part: string): boolean => part.startsWith(".") || part.en
  *  saying how many it holds. */
 export function shortenPath(path: string): string {
   if (path.length <= PATH_COLUMNS) return path;
-  const parts = path.split("/");
-  if (parts.length <= 5) return path;
-  const head = parts.slice(0, 3);
+  // The separator is the path's own shape (a drive letter, a UNC name, or backslashes and no slash), never this computer's: a card can name another one.
+  const unc = path.startsWith("\\\\");
+  const sep = unc || /^[A-Za-z]:\\/.test(path) || (!path.includes("/") && path.includes("\\")) ? "\\" : "/";
+  const parts = path.split(sep);
+  // A UNC path keeps `\\server\share` whole as its head (two empty parts, then the two names).
+  const keep = unc ? 4 : 3;
+  if (parts.length <= keep + 2) return path;
+  const head = parts.slice(0, keep);
   const tail = parts.slice(-2);
   const out = [...head];
   let run = 0;
   const flush = () => { if (run > 0) out.push(`…(${run} ${run === 1 ? "folder" : "folders"})`); run = 0; };
-  for (const part of parts.slice(3, -2)) {
+  for (const part of parts.slice(keep, -2)) {
     if (protectedPart(part)) { flush(); out.push(part); } else run++;
   }
   flush();
-  return [...out, ...tail].join("/");
+  return [...out, ...tail].join(sep);
 }
 
 /** The start of a Browser acting card's `what`, from the core (`browserKnown`). */
@@ -155,7 +160,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     : rule.kind === "tool" ? `every ${rule.target} call, whatever it touches`
     : rule.kind === "plugin-tool" ? `every call to ${rule.target}, whatever it is given`
     : `this exact request (${clip(rule.target.replace(/\s+/g, " "))})`;
-  const who = rule.bot === "" ? "requests that name no bot" : botName ?? nameFromId(rule.bot);
+  const who = rule.bot === "" ? "your own sessions" : botName ?? nameFromId(rule.bot);
   const where = rule.computers.length === 0 ? "no computer" : rule.computers.join(", ");
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
@@ -166,6 +171,43 @@ export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>
   const rule = ruleOf(card);
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
 }
+
+/** What a card without a line of the app's own asks about, by the fields it holds: the ONE thing it asks (the files, else
+ *  the site and the link, else the command (with its rows), else what it asks), then the warning when it has one: `risk` and
+ *  `reason` are never behind "Show everything this approves", on every kind of card, so a warning is seen at first look
+ *  ("Give shell commands write access" for a network share). The title and the place are the card's head and the rest
+ *  sits behind that control. */
+export function mainFieldNames(has: (name: string) => boolean): readonly string[] {
+  const main = ((): readonly string[] => {
+    if (has("paths")) return ["paths"];
+    if (has("host") && has("command")) return ["host", "command"];
+    // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
+    if (has("command") && has("detail")) return ["command", "detail"];
+    for (const name of ["host", "command", "what", "detail", "source"]) if (has(name)) return [name];
+    return [];
+  })();
+  return [...main, ...["risk", "reason"].filter(has)];
+}
+
+/** A main item as the card shows it first, as a tool preview shows its own: the files shortened the way a preview shortens a
+ *  path (the first folders and the file name stay) and a long list cut to its first few; a command, or any other code (a bot's
+ *  whole instructions), cut to `PREVIEW_LINES` lines of `PREVIEW_COLUMNS` characters. Anything else is shown whole. `cut` says
+ *  something was shortened or left out, so the card says so and keeps the whole of it under "Show everything this approves". */
+export function mainView(name: string, value: SealedValue): { value: SealedValue; cut: boolean } {
+  if (value.type === "code" && name !== "paths") {
+    const h = head(value.code);
+    return { value: { ...value, code: h.lines.join("\n") }, cut: h.hidden > 0 || h.cut };
+  }
+  if (name !== "paths" || (value.type !== "list" && value.type !== "code")) return { value, cut: false };
+  // The core seals a tool card's files as a list, a bot's own tool card's as code, one to a line.
+  const all = value.type === "list" ? value.items : value.code.split("\n").filter((l) => l !== "");
+  const shown = all.slice(0, PREVIEW_LINES).map(shortenPath);
+  const cut = all.length > PREVIEW_LINES || shown.some((p, i) => p !== all[i]);
+  return { value: value.type === "list" ? { type: "list", items: shown } : { type: "code", code: shown.join("\n") }, cut };
+}
+
+/** The start of the sentence a held command's card ends its reason with (the core's `CARD_SENTENCE`, bots/deferred-commands.ts). */
+const HELD_COMMAND_REASON = "The bot didn't wait for this";
 
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
 export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
@@ -260,6 +302,9 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
     case "Monitor": {
       const text = command ?? str(input?.command);
       const out: CardSummary = { ...base, verb: "run a command", shortened: false };
+      // A bot's command the core held without making the bot wait: its card's reason says so at the end. The line that rides
+      // with the ask says it at first look, since every field sits behind "Show everything" on a summarised card.
+      if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = "The bot isn't waiting: allowing sends it a message to run this once.";
       if (text !== undefined) {
         const h = head(text);
         out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true };

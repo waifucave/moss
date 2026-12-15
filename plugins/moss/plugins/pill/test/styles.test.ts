@@ -63,3 +63,10 @@ describe("the manifest", () => {
     expect(manifest.client?.entry).toBeDefined();
   });
 });
+
+describe("the focus ring", () => {
+  test("one :focus-visible rule gives the part's own text colour as the ring, never the browser's blue one", () => {
+    expect(PILL_CSS).toMatch(/:where\(\.clp-stage\) :focus-visible \{\s*outline: 2px solid var\(--moss-pill-text, #FFFFFF\);/);
+    expect(PILL_CSS).not.toMatch(/focus-ring-color|outline: auto/);
+  });
+});

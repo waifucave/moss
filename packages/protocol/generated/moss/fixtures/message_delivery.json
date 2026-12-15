@@ -1,0 +1,12 @@
+{
+  "type": "message_delivery",
+  "seq": 19,
+  "sessionId": "s_alpha",
+  "ts": 1781270007000,
+  "messages": [
+    12,
+    15
+  ],
+  "state": "not_delivered",
+  "why": "its turn failed"
+}

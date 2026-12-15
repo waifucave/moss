@@ -8,7 +8,7 @@
 // Prints the checks and the macOS runners the run would start; `--list` also names every job.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { acceptanceUnits, areasFor, CI_AREA_NAMES, type CiArea } from "../ci-changes";
+import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, type CiArea } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 
 export type PlanEvent = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
@@ -139,5 +139,7 @@ if (import.meta.main) {
   const parkedDiff = parkedBase === undefined ? undefined : (() => { try { return execFileSync("git", ["diff", "--name-only", "--no-renames", parkedBase, "HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean); } catch { return "all" as const; } })();
   const p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, argv.includes("--parked") ? "all" : parkedDiff);
   console.log(`${p.checks} checks start (${p.macos} on macOS, ${p.windows} on Windows), ${p.skipped.length} jobs skipped; areas: ${p.areas.join(" ") || "none"}; acceptance units: ${p.units.length} of ${ON_GITHUB.length}`);
+  const also = alsoDispatchFor(changed ?? (Array.isArray(parkedDiff) ? parkedDiff : undefined), ROOT);
+  if (also.length > 0) console.log(`also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`);
   if (argv.includes("--list")) for (const j of p.jobs) console.log(`  ${j.id}\t${j.checks}\t${j.macos} macOS`);
 }

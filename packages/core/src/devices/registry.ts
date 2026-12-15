@@ -281,7 +281,10 @@ export interface FileDeviceRegistryOptions {
      *  existing registry keeps the app it has, whatever is passed here. Only a phone has one. */
     app?: PhoneApp };
   clock: Pick<Clock, "now">;
-  /** For a revocation's rotation list: the synced items in the secret store (names only, never values). */
+  /** For a revocation's rotation list: the synced items this computer holds, by owner and name only, never values
+   *  (key sync's `rotationItems`, sync/key-items.ts). `setRotationItems` replaces it while running. */
+  rotationItems?: () => Promise<RotationRecord["items"]>;
+  /** The older form, when `rotationItems` isn't given: the synced items of a contract secret store. */
   syncedSecrets?: () => Promise<SecretMeta[]>;
 }
 
@@ -290,14 +293,16 @@ export class FileDeviceRegistry implements DeviceRegistry {
   readonly #clock: Pick<Clock, "now">;
   readonly #listeners = new Listeners<DeviceChange>();
   readonly #programListeners = new Listeners<ProgramKeyChange>();
-  readonly #syncedSecrets: FileDeviceRegistryOptions["syncedSecrets"];
+  #rotationItems: FileDeviceRegistryOptions["rotationItems"];
   #state: FileShape;
 
   private constructor(path: string, state: FileShape, opts: FileDeviceRegistryOptions) {
     this.#path = path;
     this.#state = state;
     this.#clock = opts.clock;
-    this.#syncedSecrets = opts.syncedSecrets;
+    const synced = opts.syncedSecrets;
+    this.#rotationItems = opts.rotationItems ?? (synced === undefined ? undefined : async () => (await synced()).filter((m) => m.synced)
+      .map((m) => ({ owner: m.ref.owner.kind === "plugin" ? `plugin:${m.ref.owner.pluginId}` : m.ref.owner.kind, name: m.ref.name })));
   }
 
   /** Opens the registry, writing it with this device as its first entry if it isn't there yet. A registry written
@@ -379,6 +384,11 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return { ...record };
   }
 
+  /** Where a revocation's rotation list comes from from now on (the key sync, once it is up). */
+  setRotationItems(fn: FileDeviceRegistryOptions["rotationItems"]): void {
+    this.#rotationItems = fn;
+  }
+
   async revoke(id: string, reason?: string): Promise<void> {
     if (id === this.#state.self) throw new ContractError("refused", "this device can't revoke itself");
     const d = this.#find(id);
@@ -395,12 +405,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
     }
     for (const p of this.#state.pairs) if (p.peer === id && p.endedAt === undefined) p.endedAt = d.revokedAt;
     if (this.#state.group) delete this.#state.group.members[id];
-    const synced = this.#syncedSecrets ? await this.#syncedSecrets().catch(() => []) : [];
-    if (synced.length > 0) {
-      this.#state.rotations.push({
-        device: id, startedAt: d.revokedAt,
-        items: synced.filter((m) => m.synced).map((m) => ({ owner: m.ref.owner.kind === "plugin" ? `plugin:${m.ref.owner.pluginId}` : m.ref.owner.kind, name: m.ref.name })),
-      });
+    const items = this.#rotationItems ? await this.#rotationItems().catch((): RotationRecord["items"] => []) : [];
+    if (items.length > 0) {
+      this.#state.rotations.push({ device: id, startedAt: d.revokedAt, items: items.map((i) => ({ owner: i.owner, name: i.name })) });
     }
     this.#save();
     // A card waiting on one of its keys is withdrawn.

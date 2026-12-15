@@ -98,13 +98,13 @@ export class FakeBrowser implements BrowserApi {
     this.record("tabs", [filter]);
     return this.tabsList
       .filter((t) => filter.owner === undefined || JSON.stringify(t.owner) === JSON.stringify(filter.owner))
-      .filter((t) => filter.computer === undefined || t.computer === filter.computer)
+      // The core's tool path takes `computer` as a check, not a filter: a tool gets its own tabs wherever they are.
       .map((t) => ({ ...t }));
   }
 
   async open(opts: { owner: TabOwner; url?: string; show?: { view: string; viewport: Viewport }; computer?: string }): Promise<TabView> {
     this.record("open", [opts]);
-    const t = tabView(`tab_${++this.seq}`, opts.owner, { url: opts.url ?? "about:blank", title: opts.url === undefined ? "" : "Opened" });
+    const t = tabView(`tab_${++this.seq}`, opts.owner, { url: opts.url ?? "about:blank", title: opts.url === undefined ? "" : "Opened", ...(opts.computer !== undefined ? { computer: opts.computer } : {}) });
     this.tabsList.push(t);
     return { ...t };
   }
@@ -113,6 +113,12 @@ export class FakeBrowser implements BrowserApi {
     this.record("close", [tab]);
     this.notHeld(this.find(tab));
     this.tabsList = this.tabsList.filter((t) => t.id !== tab);
+  }
+
+  /** The person's give-back of a held tab (a component's call; the Browser tool never makes it). */
+  async giveBack(tab: string): Promise<void> {
+    this.record("giveBack", [tab]);
+    this.find(tab).heldByUser = false;
   }
 
   async navigate(tab: string, url: string): Promise<TabView> {

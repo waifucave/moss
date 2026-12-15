@@ -50,8 +50,10 @@ const IMPORT_MAP_HASH = `'sha256-${createHash("sha256").update(IMPORT_MAP_TEXT).
 /** The layer's own declared hosts (none until lane B's registry hands them over). `wasm`: WebAssembly may be compiled in the
  *  layer's document (a third-party plugin's own tools: a codec, ffmpeg.wasm). It is not `'unsafe-eval'`: strings still never
  *  become code, and the module's bytes come from a script-src source, the plugin's own folder (`/_p/`, fetched under
- *  `connect-src 'self'`). The bundled `moss` layer never gets it. */
-export function layerCsp(hosts: readonly string[] = [], wasm = false): string {
+ *  `connect-src 'self'`). The bundled `moss` layer never gets it. `servesPages`: the layer is a plugin's that declares
+ *  servers of its own (`host.outside.servers`), and its frames may show the pages they serve on this computer
+ *  (`SERVER_FRAME_SOURCES`); every other layer's policy is exactly as without it. */
+export function layerCsp(hosts: readonly string[] = [], wasm = false, servesPages = false): string {
   const net = hosts.join(" ");
   return [
     "default-src 'none'",
@@ -66,13 +68,17 @@ export function layerCsp(hosts: readonly string[] = [], wasm = false): string {
     "worker-src 'self' blob:",
     // A part from another layer is a frame from that layer's origin; the core checks every frame's token and parent.
     // The sealed frames settle their card's fields and buttons (§5.5); a card is never on a web page.
-    `frame-src ${LAYER_SCHEME}: ${SEALED_SCHEME}:`,
+    `frame-src ${LAYER_SCHEME}: ${SEALED_SCHEME}:${servesPages ? ` ${SERVER_FRAME_SOURCES.join(" ")}` : ""}`,
     `frame-ancestors ${CORE_SCHEME}: ${LAYER_SCHEME}:`,
     "form-action 'none'",
     "object-src 'none'",
     "base-uri 'none'",
   ].join("; ");
 }
+
+/** Where a plugin's own servers serve their pages (`api.outside.serve`, loopback only): the frame sources a layer that
+ *  declares servers adds. */
+export const SERVER_FRAME_SOURCES: readonly string[] = ["http://127.0.0.1:*", "http://localhost:*"];
 
 /** A layer's origin label as the allowlist may name it: a plugin id's characters only, never a pattern. */
 const LAYER_LABEL = /^[a-z0-9][a-z0-9-]*$/;
@@ -82,9 +88,11 @@ const LAYER_LABEL = /^[a-z0-9][a-z0-9-]*$/;
  *  its parent's list (`ERR_NETWORK_ACCESS_REVOKED` otherwise), and each such frame is checked by its token, its parent
  *  and CSP. The sealed frames' own origin rides along always (E-M3): a part's sealed iframes navigate there, gated by
  *  their single-use tokens. Never a `*` host: the list also gates the document's DNS lookups, by host alone. */
-export function connectionAllowlist(hosts: readonly string[] = [], layers: readonly string[] | undefined = undefined): string {
+export function connectionAllowlist(hosts: readonly string[] = [], layers: readonly string[] | undefined = undefined, servesPages = false): string {
   const frames = (layers ?? []).filter((l) => LAYER_LABEL.test(l)).map((l) => JSON.stringify(`${LAYER_SCHEME}://${l}/*`));
-  return `(${[...hosts.map((h) => JSON.stringify(`${h}/*`)), ...frames, JSON.stringify(`${SEALED_SCHEME}://card/*`), "response-origin"].join(" ")})`;
+  // A document of a layer that declares servers frames their pages, so its list names them too (by host, any port).
+  const servers = servesPages && layers !== undefined ? SERVER_FRAME_SOURCES.map((s) => JSON.stringify(`${s}/*`)) : [];
+  return `(${[...hosts.map((h) => JSON.stringify(`${h}/*`)), ...frames, ...servers, JSON.stringify(`${SEALED_SCHEME}://card/*`), "response-origin"].join(" ")})`;
 }
 
 /** The sealed frames' own headers: the pages come from the app's own scheme, and their scripts and styles are
@@ -169,13 +177,13 @@ export function webHeaders(): Record<string, string> {
 }
 
 /** The headers of a response on a layer's origin. A document (`text/html`) names the installed layers it may frame. */
-export function layerHeaders(contentType: string, hosts: readonly string[] = [], layers: readonly string[] = [], wasm = false, microphone: boolean | MicrophonePolicy = false): Record<string, string> {
+export function layerHeaders(contentType: string, hosts: readonly string[] = [], layers: readonly string[] = [], wasm = false, microphone: boolean | MicrophonePolicy = false, servesPages = false): Record<string, string> {
   // `true`: `(self)`; a policy string as `layerMicrophone` makes it. A frame still needs its `allow` (root.ts, the SDK's Spot) and
   // main's permission handler.
   const h: Record<string, string> = { ...(typeof microphone === "string" ? withMicrophone(commonHeaders(), microphone) : microphone ? withMicrophone(commonHeaders(), "(self)") : commonHeaders()), "Content-Type": contentType };
   const doc = contentType.startsWith("text/html");
-  if (doc) h["Content-Security-Policy"] = layerCsp(hosts, wasm);
-  if (doc || contentType.startsWith("text/javascript")) h["Connection-Allowlist"] = connectionAllowlist(hosts, doc ? layers : undefined);
+  if (doc) h["Content-Security-Policy"] = layerCsp(hosts, wasm, servesPages);
+  if (doc || contentType.startsWith("text/javascript")) h["Connection-Allowlist"] = connectionAllowlist(hosts, doc ? layers : undefined, servesPages);
   return h;
 }
 

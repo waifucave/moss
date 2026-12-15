@@ -30,10 +30,10 @@ describe("the settings window", () => {
     const nav = screen.getByRole("navigation", { name: "Sections" });
     expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length);
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Levels",
+      "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Approval level",
     ]);
     expect(within(nav).getByRole("button", { name: "Appearance" }).getAttribute("aria-current")).toBe("page");
-    fireEvent.click(within(nav).getByRole("button", { name: "Levels" }));
+    fireEvent.click(within(nav).getByRole("button", { name: "Approval level" }));
     expect(h.onSection).toHaveBeenCalledWith("levels");
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(h.onClose).toHaveBeenCalledTimes(1);
@@ -54,12 +54,44 @@ describe("the settings window", () => {
     const h = setup();
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
     expect(h.onChange).toHaveBeenLastCalledWith("appearance.theme", "dark");
-    fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), { target: { value: "alpha-tab" } });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Alpha's tab" }));
     expect(h.onChange).toHaveBeenLastCalledWith("theme", "alpha-tab");
     cleanup();
     const n = setup({ section: "notifications" });
     fireEvent.click(screen.getByRole("switch", { name: "Sounds" }));
     expect(n.onChange).toHaveBeenLastCalledWith("notifications.sounds", true);
+  });
+
+  test("a gated choice is buttons in the page, never a select: it goes at the press, whenever the control was shown", () => {
+    const realNow = Date.now;
+    let at = realNow();
+    Date.now = () => at;
+    try {
+      const h = setup();
+      expect(document.querySelector("select")).toBeNull();
+      at += 5_000; // well past a second since the control was drawn
+      const group = screen.getByRole("radiogroup", { name: "Theme" });
+      expect(within(group).getAllByRole("radio").map((r) => r.tagName)).toEqual(within(group).getAllByRole("radio").map(() => "BUTTON"));
+      fireEvent.click(within(group).getByRole("radio", { name: "Alpha's tab" }));
+      expect(h.onChange.mock.calls.filter((c) => c[0] === "theme")).toEqual([["theme", "alpha-tab"]]);
+      // The one that holds is marked; pressing it again sends nothing.
+      const current = within(group).getByRole("radio", { checked: true });
+      fireEvent.click(current);
+      expect(h.onChange.mock.calls.filter((c) => c[0] === "theme")).toHaveLength(1);
+      // Keys: an arrow moves between the options; the press (Enter or Space is the button's click) chooses.
+      (current as HTMLElement).focus();
+      fireEvent.keyDown(group, { key: "ArrowRight" });
+      expect(document.activeElement).not.toBe(current);
+      expect(document.activeElement?.getAttribute("role")).toBe("radio");
+      cleanup();
+      const l = setup({ section: "levels" });
+      expect(document.querySelector("select")).toBeNull();
+      at += 5_000;
+      fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" }));
+      expect(l.onRequestLevel.mock.calls).toEqual([["Studio", "automatic"]]);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   test("plugins show their state, their OKs and their logs (spec §5.8)", () => {
@@ -76,13 +108,24 @@ describe("the settings window", () => {
 
   test("each computer has its level; a pick is a request, the old level standing until its card is answered", () => {
     const h = setup({ section: "levels" });
-    const studio = screen.getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement;
-    expect(studio.value).toBe("ask-risky");
-    fireEvent.change(studio, { target: { value: "automatic" } });
+    const studio = screen.getByRole("radiogroup", { name: "Studio's level" });
+    expect(within(studio).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
+    fireEvent.click(within(studio).getByRole("radio", { name: "Fully automatic" }));
     expect(h.onRequestLevel).toHaveBeenCalledWith("Studio", "automatic");
-    const laptop = screen.getByRole("combobox", { name: "Laptop's level" }) as HTMLSelectElement;
-    expect(laptop.value).toBe("ask");
-    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Accept edits asked for");
+    const laptop = screen.getByRole("radiogroup", { name: "Laptop's level" });
+    expect(within(laptop).getByRole("radio", { checked: true }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
+  });
+
+  test("a level that cannot be changed here says where it can; one that can says nothing of the kind", () => {
+    const h = setup({ section: "levels", onRequestLevel: undefined });
+    expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("A change raises a card");
+    cleanup();
+    setup({ section: "levels", onRequestLevel: h.onRequestLevel });
+    expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
+    expect(screen.queryByText(/open MOSS/)).toBeNull();
   });
 
   test("nothing of the reference app's own features: no code page, no desktop page", () => {
@@ -198,7 +241,30 @@ describe("the Tools tab", () => {
     const row = screen.getByRole("radiogroup", { name: "What every tool of Reel may do" });
     expect(within(row).getAllByRole("radio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
     expect(screen.getByText("New: asks until you set it")).toBeTruthy();
-    expect(screen.getAllByText(/runs without asking, whatever it is given|Always allow means the tool runs without asking, whatever it is given/)).toHaveLength(1);
+    expect(screen.getAllByText(/Always allow runs a tool without asking/)).toHaveLength(1);
+  });
+
+  test("the page explains its controls in two short plain lines, and the second shows only when a tool has the offered control", () => {
+    const PERMISSION = "Always allow runs a tool without asking; Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.";
+    const OFFERED = "Off hides a tool and refuses calls to it; On demand lets bots look it up when they need it; Always on gives it to them from the start. The plugin's own choice is marked default.";
+    setup({ section: "tools", tools });
+    expect(screen.getByText(PERMISSION)).toBeTruthy();
+    expect(screen.queryByText(OFFERED)).toBeNull();
+    cleanup();
+    const withSetting = { plugins: [{ pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
+      { name: "Export", permission: "ask" as const, availability: "on-demand" as const, declared: "on-demand" as const, cardRules: [] },
+    ] }] };
+    setup({ section: "tools", tools: withSetting, onSetAvailability: mock(() => undefined) });
+    expect(screen.getByText(PERMISSION)).toBeTruthy();
+    expect(screen.getByText(OFFERED)).toBeTruthy();
+    const page = document.body.textContent ?? "";
+    for (const word of ["Glossary", "tool search", "still offered", "whatever it is given"]) expect(page).not.toContain(word);
+  });
+
+  test("two short lines say what the controls leave out: a tool that only reads, and an always-allowed tool in routines and after an update (the same words as MOSS's Plugins page)", () => {
+    setup({ section: "tools", tools });
+    expect(screen.getByText("A tool that only reads may run without a card at Ask.")).toBeTruthy();
+    expect(screen.getByText("An always-allowed tool also runs in routines, and after its plugin is updated or edited.")).toBeTruthy();
   });
 
   test("each tool also has whether it is offered: off, on demand or always on, the plugin's own default marked, and it never reads as Always block", () => {

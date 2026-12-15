@@ -167,9 +167,12 @@ export function familyListingFromCatalog(): ModelFamilyListing {
   const catalog = activeCatalog();
   const families = catalog.families.map((family) => {
     const inFamily = catalog.models.filter((m) => m.modelFamily === family.id);
-    const canonicalIds = [...new Set(inFamily.map((m) => m.canonicalModelId))];
+    // A faster mode's row (its `variant` field) shares its base's canonical id, but it is a model of its own here: a
+    // request for the base never lands on the mode, a request for the mode never on the base, and a slot means the base.
+    const entryIdOf = (m: (typeof inFamily)[number]): string => (m.variant === undefined ? m.canonicalModelId : `${m.canonicalModelId}#${m.variant.value.label}`);
+    const canonicalIds = [...new Set(inFamily.map(entryIdOf))];
     const models = canonicalIds.map((canonicalModelId) => {
-      const rows = inFamily.filter((m) => m.canonicalModelId === canonicalModelId);
+      const rows = inFamily.filter((m) => entryIdOf(m) === canonicalModelId);
       const listedRows = rows.map((r) => ({
         key: r.key, providerId: r.providerId, status: r.status, pricingBasis: "unknown", servable: "unknown" as const,
       }));

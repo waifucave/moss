@@ -16,18 +16,22 @@ import type { CardMeta } from "@waifucave/moss-protocol";
 import type { TokenValue } from "../catalogs/tokens";
 import { cssProperty } from "../catalogs/tokens";
 import { COMPONENT_CALLS, fromLayerWire, listenerArgOf, toLayerWire } from "../catalogs/layer-calls";
+import { fetchUntilReady, importFromDownload } from "../api/downloads";
 import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
-import { acceptStreams, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
+import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
 import type {
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod } from "./bridge";
+import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import { agentMark, type AgentMarkProps, type BotFaceProps } from "./marks";
 import { FaceCanvas, makeBot } from "./faces";
 
 export * from "./bridge";
+// A channel to this plugin's host half (`openChannel`): messages and requests of any size, in order (src/channel/).
+export * from "../channel/index";
+export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
@@ -263,6 +267,17 @@ function findComponent(mod: ClientModule | undefined, name: string): UiComponent
 /** Renders one entry's component in its part. */
 function EntryView({ part, component, props, stopped }: { part: Part; component: UiComponent<EntryProps<any>>; props: unknown; stopped?: ReactNode }) {
   const C = component as (p: EntryProps<any>) => ReactNode;
+  const { pluginId } = part.entry;
+  const { mount } = part;
+  useEffect(() => {
+    const mounts = mountedParts.get(pluginId) ?? new Set<string>();
+    mountedParts.set(pluginId, mounts);
+    mounts.add(mount);
+    return () => {
+      mounts.delete(mount);
+      if (mounts.size === 0 && mountedParts.get(pluginId) === mounts) mountedParts.delete(pluginId);
+    };
+  }, [pluginId, mount]);
   return (
     <PartContext.Provider value={part}>
       <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
@@ -452,7 +467,15 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   // A panel's `when.session` (and what a conversation's spots need to read: a code session is read with `sessions.read`) is the kind of session the shell shows it for: the `moss` layer says so in the props it gives the spot (the main process heeds it from that layer only).
   const propKind = name === "panel" || name === "conversation" || name === "session.corner" ? (props as { sessionKind?: unknown } | undefined)?.sessionKind : undefined;
   const session = hints.session ?? (typeof propKind === "string" ? propKind : undefined);
+  /** The newest ask's number (an older answer never writes over a newer one: it would show places the core let go, or none), and the
+   *  wait for another try after a failed ask (the schedule of the calls above), taken back with the next ask and when the part goes. */
+  const latest = useRef(0);
+  const tries = useRef(0);
+  const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const resolve = useCallback(() => {
+    if (again.current !== undefined) clearTimeout(again.current);
+    again.current = undefined;
+    const mine = ++latest.current;
     const h = { instance, ...(session !== undefined ? { session } : {}), ...(entry !== undefined ? { entry } : {}), ...(forBot !== undefined ? { bot: forBot } : {}) };
     void r.bridge.resolve(part.mount, name, spotKey, h)
       .then((v) => {
@@ -461,15 +484,32 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           if (v.items.length > 0) r.bridge.release(v.items.map((i) => i.mount));
           return;
         }
+        // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
+        if (mine !== latest.current) return;
+        tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
         setView((old) => (sameView(old, v) ? old : v));
-      }, () => { if (mounted.current) setView(undefined); });
+      }, (err: unknown) => {
+        if (!mounted.current || mine !== latest.current) return;
+        setView(undefined);
+        // Asked while the document was loading again (not bound yet): asked again; any other refusal stays as it was.
+        if (tries.current < RETRY_TRIES && entriesNotReady(err)) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+      });
   }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
   useEffect(() => {
+    tries.current = 0;
     resolve();
-    return onLayerMessage((m) => {
-      if (m.type === "respot") resolve();
+    const off = onLayerMessage((m) => {
+      if (m.type === "respot") {
+        tries.current = 0;
+        resolve();
+      }
     });
+    return () => {
+      off();
+      if (again.current !== undefined) clearTimeout(again.current);
+      again.current = undefined;
+    };
   }, [resolve]);
   // Parts no longer shown are released, with everything under them.
   const shown = useRef<string[]>([]);
@@ -641,6 +681,8 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
   const [drawnUrl, setDrawnUrl] = useState<string | undefined>(undefined);
   const urlNow = useRef(item.url);
   const [gone, setGone] = useState<string | undefined>(undefined);
+  /** The document (or a frame under it) holds unsaved work (`useHoldAwake`): it is not put to sleep while it does. */
+  const [held, setHeld] = useState(false);
   const toldProps = useRef<string | undefined>(undefined);
   const [el, setEl] = useState<Element | null>(null);
   const near = useNear(el);
@@ -654,10 +696,15 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       setHeight(m.height);
       setDrawnUrl(urlNow.current);
     }
-    if (m.type === "child-gone" && m.child === item.mount) setGone(m.reason);
+    if (m.type === "child-gone" && m.child === item.mount) {
+      setGone(m.reason);
+      setHeld(false);
+    }
+    if (m.type === "child-hold" && m.child === item.mount) setHeld(m.held);
     if (m.type === "child-reload" && m.child === item.mount) {
       setGone(undefined);
       setAsleep(false);
+      setHeld(false);
       setUrl(m.url);
     }
   }), [item.mount]);
@@ -675,13 +722,16 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
         live = false;
       };
     }
-    if (near) return;
+    // Near the screen, or holding unsaved work: no timer. Letting go starts the usual one.
+    if (near || held) return;
     const timer = setTimeout(() => {
-      r.bridge.sleep(item.mount);
-      setAsleep(true);
+      // The core answers `false` for a frame that began to hold unsaved work just now: it is left awake.
+      void Promise.resolve(r.bridge.sleep(item.mount)).then((slept) => {
+        if (slept !== false) setAsleep(true);
+      }, () => setAsleep(true));
     }, r.sleepAfterMs);
     return () => clearTimeout(timer);
-  }, [near, asleep, gone, item.mount, r]);
+  }, [near, held, asleep, gone, item.mount, r]);
   useEffect(() => {
     const fns = new Map<string, (...args: unknown[]) => unknown>();
     let n = 0;
@@ -782,12 +832,92 @@ const subscribed = new Map<string, Set<string>>();
 /** Cards this document heard resolved (the last 512), so a pending list read before the answer doesn't bring one back. */
 const resolvedCards = new Set<string>();
 
-function subscribe(mount: string, pluginId: string, area: string): void {
+/** The mounts of each plugin's parts that are on this document now (an `EntryView` is in each), so a retry that is still
+ *  waiting for the core knows whether anyone is left to hear its answer, and which mount to ask through. */
+const mountedParts = new Map<string, Set<string>>();
+
+/** How a call the core could not take yet (its plugin's connection not open yet at a part's first paint, or dropped) is
+ *  asked again: after 1 s, 2 s, 4 s, 8 s and 16 s, then every 30 s (the cap), and at most 10 times after the first ask
+ *  (1+2+4+8+16 s and five waits of 30 s: 181 s, about 3 minutes in all). It stops at an answer, when the tries run out (a
+ *  console warning says so, once), or when no part of the plugin is mounted in this document any more. An area
+ *  `subscribe()` asks for has one such schedule per plugin and area, however many parts ask; a later `subscribe()` of the
+ *  same area, after the tries ran out, starts it again.
+ *
+ *  Only "not open yet" and a dropped connection are asked again (`notOpenYet`, an allowlist of the link's own words); any
+ *  other answer, a clear refusal of the core (a missing path, a refused permission, an unknown method), fails at once. */
+const RETRY_TRIES = 10;
+const retryWaitMs = (retry: number): number => (retry < 5 ? 1_000 * 2 ** retry : 30_000);
+/** The messages of a plugin's connection that is not open yet or has dropped, matched anywhere in the message (Electron's
+ *  invoke prefixes it with "Error invoking remote method ..."). Each is a string of the app's own link, at its source:  */
+const NOT_OPEN_YET: readonly RegExp[] = [
+  /\bshows no UI now\b/, // apps/desktop/src/main/layer-links.ts:125 `${pluginId} shows no UI now` (the plugin has no layer connection yet)
+  /MOSS Code isn't running/, // apps/desktop/src/main/layer-links.ts:152 and :155 (the pair's connection, or the dial, gave none)
+  /\bit gave no proof\b/, // apps/desktop/src/main/layer-links.ts:159 "the endpoint isn't this user's daemon (${why})", why from pair/pair.ts:127 "it gave no proof: ..." (a refused prove clears on a fresh connection, pair.ts:279; a wrong proof or another process says other words and is not retried)
+  /\b(?:protocol\.hello|layer\.token) took longer than \d+ ms/, // apps/desktop/src/main/protocol/client.ts:157 `${method} took longer than ${timeoutMs} ms` for the connection-opening steps layer-links.ts:167 (hello) and :153 (layer.token); a timeout of any other call names that call and is not retried
+  /\bthe connection (?:is )?closed\b/, // apps/desktop/src/main/protocol/client.ts:87 "the connection closed" (a call waiting when the socket closed) and :152 "the connection is closed"
+];
+const notOpenYet = (err: unknown): boolean => {
+  const why = err instanceof Error ? err.message : String(err);
+  return NOT_OPEN_YET.some((re) => re.test(why));
+};
+/** A spot read made while the window's document is bound to no mount yet (it is loading again): the main process's own words
+ *  for it (apps/desktop/src/main/ui/runtime.ts `requireDoc` "this document isn't bound to a mount" and `partIn` "that part isn't in
+ *  this document"), besides the link's. */
+const NOT_BOUND_YET: readonly RegExp[] = [/this document isn't bound to a mount/, /that part isn't in this document/];
+const entriesNotReady = (err: unknown): boolean => {
+  const why = err instanceof Error ? err.message : String(err);
+  return notOpenYet(err) || NOT_BOUND_YET.some((re) => re.test(why));
+};
+
+interface AreaAsk { retries: number; failed: boolean; readonly mount: string; readonly waiters: Set<() => void> }
+/** The areas being asked for (not yet answered), by plugin and area. */
+const asking = new Map<string, AreaAsk>();
+
+/** Asks the core to send this plugin's connection the events of `area`. `onLate` is called when the answer comes only after
+ *  a failed ask (what the area carries may have been missed meanwhile); the returned function takes it back. */
+function subscribe(mount: string, pluginId: string, area: string, onLate?: () => void): () => void {
   const areas = subscribed.get(pluginId) ?? new Set<string>();
   subscribed.set(pluginId, areas);
-  if (areas.has(area)) return;
-  areas.add(area);
-  void rt().bridge.api(mount, "events.subscribe", { areas: [area] }).catch(() => areas.delete(area));
+  const nothing = (): void => undefined;
+  if (areas.has(area)) return nothing;
+  const key = `${pluginId}\n${area}`;
+  const joined = asking.get(key);
+  if (joined !== undefined) {
+    if (onLate === undefined) return nothing;
+    joined.waiters.add(onLate);
+    return () => void joined.waiters.delete(onLate);
+  }
+  const ask: AreaAsk = { retries: 0, failed: false, mount, waiters: new Set(onLate !== undefined ? [onLate] : []) };
+  asking.set(key, ask);
+  const send = (via: string): void => {
+    void rt().bridge.api(via, "events.subscribe", { areas: [area] }).then(() => {
+      asking.delete(key);
+      areas.add(area);
+      if (ask.failed) for (const w of [...ask.waiters]) w();
+    }, (err: unknown) => {
+      if (!notOpenYet(err)) {
+        // A refusal: as before the retries, the area is not kept; a later ask asks again.
+        asking.delete(key);
+        return;
+      }
+      if (ask.retries >= RETRY_TRIES) {
+        asking.delete(key);
+        console.warn(`${pluginId}: the core did not take its "${area}" events after ${RETRY_TRIES + 1} asks; they will not arrive until a part asks again`);
+        return;
+      }
+      ask.failed = true;
+      setTimeout(() => {
+        // Through the mount that asked while it is still there (an area may be judged per mount: `browser` is refused from a
+        // background part); another mount of the plugin only when the asker's is gone.
+        const mounts = mountedParts.get(pluginId);
+        const via = mounts?.has(ask.mount) ? ask.mount : mounts?.values().next().value;
+        if (via === undefined) asking.delete(key);
+        else send(via);
+      }, retryWaitMs(ask.retries++));
+    });
+  };
+  send(mount);
+  return onLate === undefined ? nothing : () => void ask.waiters.delete(onLate);
 }
 
 /** `terminal` (components of the bundled `moss` tree): what reaches a terminal the core derives from the trusted
@@ -872,6 +1002,7 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
   const ended = new Promise<string>((resolve) => { endedWith = resolve; });
   type ApiEvent = { type?: unknown; pluginId?: unknown; watch?: unknown; value?: unknown; ended?: { reason?: unknown } };
   const early: ApiEvent[] = [];
+  let opening = false;
   const deliver = (e: ApiEvent) => {
     if (e.ended !== undefined) {
       off();
@@ -884,27 +1015,46 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
     const e = params as ApiEvent | undefined;
     if (method !== "core.event" || e?.type !== "plugin_api_event" || e.pluginId !== pluginId) return;
     if (id === undefined) {
-      if (early.length < 256) early.push(e);
+      // Kept only while the open call is in flight (the core's first values can reach this connection before its answer
+      // does); during a retry's wait they belong to no watch of this one and are dropped.
+      if (opening && early.length < 256) early.push(e);
       return;
     }
     if (e.watch === id) deliver(e);
   });
   const unwatch = (watch: string) => void rt().bridge.api(mount, "plugin.layer.unwatch", { watch }).catch(() => undefined);
   // A watch refused only for the page's calls-per-second cap (many parts mounting at once) is opened again a moment
-  // later, a few times, so a listener isn't lost to a busy second.
-  const open = (tries: number): Promise<void> => (rt().bridge.api(mount, "plugin.layer.watch", { call: path, args: toLayerWire(sent) }) as Promise<{ watch: string }>).then((r) => {
+  // later, a few times, so a listener isn't lost to a busy second. Any other failure (the plugin's connection not open
+  // yet at first paint) is opened again on the schedule above, until it opens, the tries run out, or the watch is stopped.
+  const open = (busy: number, retries: number): Promise<void> => {
+    opening = true;
+    return (rt().bridge.api(mount, "plugin.layer.watch", { call: path, args: toLayerWire(sent) }) as Promise<{ watch: string }>).then((r) => {
+    opening = false;
     id = r.watch;
     if (stopped) return unwatch(r.watch);
     for (const e of early.splice(0)) if (e.watch === id) deliver(e);
   }, (err: unknown) => {
-    const why = err instanceof Error ? err.message : String(err);
-    if (!stopped && tries < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(tries + 1).then(resolve, reject), WATCH_BUSY_RETRY_MS));
-    off();
+    opening = false;
     early.length = 0;
-    endedWith(why);
-    throw err;
+    const why = err instanceof Error ? err.message : String(err);
+    if (!stopped && busy < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), WATCH_BUSY_RETRY_MS));
+    const giveUp = (): never => {
+      off();
+      early.length = 0;
+      endedWith(why);
+      throw err;
+    };
+    if (stopped || retries >= RETRY_TRIES || !notOpenYet(err)) return giveUp();
+    return new Promise<void>((resolve, reject) => setTimeout(() => {
+      if (stopped) {
+        try { giveUp(); } catch (e) { reject(e); }
+        return;
+      }
+      open(busy, retries + 1).then(resolve, reject);
+    }, retryWaitMs(retries)));
   });
-  const opened = open(0);
+  };
+  const opened = open(0, 0);
   const stop = Object.assign(() => {
     if (stopped) return;
     stopped = true;
@@ -1077,6 +1227,16 @@ export function usePluginApi(): PluginApi {
     if (fake !== undefined) return fake;
     const call = <T,>(method: string, params: unknown) => rt().bridge.api(part.mount, method, params) as Promise<T>;
     return layOver(catalogMembers(part.mount, part.entry.pluginId), {
+      // A page's fetch outlives one layer call: it resolves when the download is ready (`fetchUntilReady`).
+      downloads: {
+        fetch: (name: string) => fetchUntilReady((path, args) => layerCall(part.mount, path, args), name),
+        // Made here, in the layer, on its own origin: the core serves the files (`/_x/`), never this call.
+        import: (name: string, path: string, opts?: { frame?: HTMLIFrameElement }) => importFromDownload((p, args) => layerCall(part.mount, p, args), name, path, {
+          origin: location.origin, document,
+          load: (url) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>,
+          ...(opts?.frame !== undefined ? { frame: opts.frame } : {}),
+        }),
+      } as unknown as Partial<PluginApi["downloads"]>,
       turns: {
         take: (name: string, opts?: { limitMs?: number; note?: string; signal?: AbortSignal }, onEvent?: (e: unknown) => void) => layerTurnTake(part.mount, part.entry.pluginId, name, opts, onEvent),
       } as unknown as Partial<PluginApi["turns"]>,
@@ -1085,6 +1245,8 @@ export function usePluginApi(): PluginApi {
       streams: {
         open: (name: string, opts?: StreamOpenOptions, onEvent?: (e: StreamOpenEvent) => void) => openStream(layerStreams(part.mount, part.entry.pluginId), name, opts, onEvent),
         accept: (name: string, onStream: (s: ReadableStream<Uint8Array>, meta: StreamMeta) => void) => acceptStreams(layerStreams(part.mount, part.entry.pluginId), name, onStream),
+        fromEngine: (name: string, opts?: { meta?: unknown; signal?: AbortSignal }) => openFromEngine(layerStreams(part.mount, part.entry.pluginId), name, opts),
+        intoEngine: (name: string, opts?: { meta?: unknown; signal?: AbortSignal }) => openIntoEngine(layerStreams(part.mount, part.entry.pluginId), name, opts),
       } as unknown as Partial<PluginApi["streams"]>,
       // A live picture's frames a component reads are a Web stream made from a watch; publishing is a host half's.
       pictures: {
@@ -1153,6 +1315,7 @@ export function usePluginApi(): PluginApi {
         navigate: (tab: string, url: string) => call<{ tab: unknown }>("browser.navigate", { id: tab, url }).then((r) => r.tab),
         show: (tab: string, view: string, viewport: unknown) => call<{ tab: unknown }>("browser.show", { id: tab, view, viewport }).then((r) => r.tab),
         hide: (tab: string) => call<{ tab: unknown }>("browser.hide", { id: tab }).then((r) => r.tab),
+        giveBack: (tab: string) => call<unknown>("browser.giveBack", { id: tab }).then(() => undefined),
         screenshot: (tab: string, opts?: { format?: string; quality?: number }) => call<unknown>("browser.screenshot", { id: tab, ...(opts ?? {}) }),
         cdp: (tab: string, method: string, params?: unknown, opts?: { viewport?: unknown }) =>
           call<{ result: unknown }>("browser.cdp", { id: tab, method, ...(params !== undefined ? { params } : {}), ...(opts?.viewport !== undefined ? { viewport: opts.viewport } : {}) }).then((r) => r.result),
@@ -1412,17 +1575,39 @@ export function useSpotEntries(name: string, spotKey?: string, forProps?: string
   const listeners = useRef(new Set<() => void>());
   useEffect(() => {
     let live = true;
-    const load = () => void rt().bridge.entries(part.mount, name, spotKey, forBot, kind).then((e) => {
-      if (!live) return;
-      setEntries((old) => (JSON.stringify(old) === JSON.stringify(e) ? old : e));
-      setAnswered(asked);
-    }, () => { if (live) setAnswered(asked); });
+    // The newest ask's number: an answer or failure of an older ask is not heard (it would write over a newer list), and a wait
+    // for another try is taken back when a newer ask starts, the question changes or the part goes.
+    let latest = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
+    const load = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      const mine = ++latest;
+      void rt().bridge.entries(part.mount, name, spotKey, forBot, kind).then((e) => {
+        if (!live || mine !== latest) return;
+        retries = 0;
+        setEntries((old) => (JSON.stringify(old) === JSON.stringify(e) ? old : e));
+        setAnswered(asked);
+      }, (err: unknown) => {
+        if (!live || mine !== latest) return;
+        // A read made while the document was loading again (its connection not open yet) is asked again, on the schedule of the
+        // calls above, and is no answer meanwhile (a first read stays not loaded; a later one keeps its list as it was); any other
+        // refusal, or the tries run out, keeps the entries it has and counts as answered.
+        if (retries < RETRY_TRIES && entriesNotReady(err)) timer = setTimeout(load, retryWaitMs(retries++));
+        else setAnswered(asked);
+      });
+    };
     load();
     const off = onLayerMessage((m) => {
-      if (m.type === "respot") load();
+      if (m.type === "respot") {
+        retries = 0;
+        load();
+      }
     });
     return () => {
       live = false;
+      if (timer !== undefined) clearTimeout(timer);
       off();
     };
   }, [part.mount, name, spotKey, forBot, kind, asked]);
@@ -1493,7 +1678,7 @@ function shellApi(mount: string): NonNullable<PluginApi["shell"]> {
 }
 
 /** For the `moss` shell: tells the core where the window is, for the plugin frames that read it (`shell.state`). */
-export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount }) => void {
+export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView }) => void {
   const part = usePart();
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }
@@ -1769,6 +1954,25 @@ export function onDragRegion(target: EventTarget | null, style: (el: Element) =>
   return false;
 }
 
+/** How many parts of this document hold unsaved work now: the frame holds (`bridge.holdAwake`) from the first to the last. */
+let holding = 0;
+
+/** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
+ *  sleep for being away from the screen (scrolled away, in a hidden tab, in a minimized or hidden window) meanwhile, so
+ *  its document isn't dropped and built again without what the page kept only in memory. False, or the part gone, lets
+ *  the usual timer apply again. It keeps a part that is still shown awake; it does not keep a closed part (that still
+ *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together. */
+export function useHoldAwake(held: boolean): void {
+  useEffect(() => {
+    if (!held) return;
+    const bridge = rt().bridge;
+    if (holding++ === 0) bridge.holdAwake?.(true);
+    return () => {
+      if (--holding === 0) bridge.holdAwake?.(false);
+    };
+  }, [held]);
+}
+
 /** The shell's window moves by its title areas (`-webkit-app-region: drag` in its CSS): Chromium honors the CSS only in
  *  a window's main frame, and the shell is a frame, so a press on a drag region is told to the core, which moves the
  *  window itself, from the press and the cursor it saw (window-drag.ts). The core refuses it from any other part.
@@ -1804,24 +2008,45 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
   const part = usePart();
   const mount = part.mount;
   const pluginId = part.entry.pluginId;
-  useEffect(() => subscribe(mount, pluginId, "approvals"), [mount, pluginId]);
   const [cards, setCards] = useState(() => rt().cards);
   // The cards already pending when this part mounts (a document loaded again, a part placed after a card was raised):
   // the events only bring what comes next. Refused without the `approvals` capability, which leaves the list as it is.
+  // A read that fails (the plugin's connection not open at first paint) is asked again on the schedule above while the
+  // part is mounted, and the list is read again when the `approvals` subscription is taken only after a failed ask:
+  // the cards raised meanwhile were told to no one.
   useEffect(() => {
     let live = true;
-    void rt().bridge.api(mount, "card.pending", {}).then((r) => {
-      const now = (r as { cards?: unknown } | undefined)?.cards;
-      if (!live || !Array.isArray(now)) return;
-      const known = new Set(rt().cards.map((c) => c.id));
-      const added = (now as CardMeta[]).filter((c) => typeof c?.id === "string" && !known.has(c.id) && !resolvedCards.has(c.id));
-      if (added.length > 0) rt().cards = [...rt().cards, ...added];
-      // Every part's list is the layer's now: one that mounted beside another (whose read added the cards first) heard
-      // nothing of them otherwise, and drew a pending card as answered.
-      setCards((old) => (old.length === rt().cards.length && old.every((c, i) => c === rt().cards[i]) ? old : [...rt().cards]));
-    }, () => undefined);
-    return () => { live = false; };
-  }, [mount]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
+    const read = (): void => {
+      if (!live) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      void rt().bridge.api(mount, "card.pending", {}).then((r) => {
+        const now = (r as { cards?: unknown } | undefined)?.cards;
+        if (!live || !Array.isArray(now)) return;
+        const known = new Set(rt().cards.map((c) => c.id));
+        const added = (now as CardMeta[]).filter((c) => typeof c?.id === "string" && !known.has(c.id) && !resolvedCards.has(c.id));
+        if (added.length > 0) rt().cards = [...rt().cards, ...added];
+        // Every part's list is the layer's now: one that mounted beside another (whose read added the cards first) heard
+        // nothing of them otherwise, and drew a pending card as answered.
+        setCards((old) => (old.length === rt().cards.length && old.every((c, i) => c === rt().cards[i]) ? old : [...rt().cards]));
+      }, (err: unknown) => {
+        if (live && retries < RETRY_TRIES && notOpenYet(err)) timer = setTimeout(read, retryWaitMs(retries++));
+      });
+    };
+    const leave = subscribe(mount, pluginId, "approvals", () => {
+      if (!live) return;
+      retries = 0;
+      read();
+    });
+    read();
+    return () => {
+      live = false;
+      if (timer !== undefined) clearTimeout(timer);
+      leave();
+    };
+  }, [mount, pluginId]);
   const listeners = useRef(new Set<() => void>());
   useEffect(() => onLayerMessage(() => setCards([...rt().cards])), []);
   useEffect(() => { for (const l of listeners.current) l(); }, [cards]);

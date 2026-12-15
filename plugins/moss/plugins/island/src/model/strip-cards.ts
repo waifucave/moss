@@ -1,6 +1,6 @@
 // The island's strip from the pending cards' metas (lane E's wrapper maps them; the island draws them): what the
 // core may show a plugin, in the island's own card shape. Elicitation draws as a link, every other sealed kind as an
-// approval, with ids, computers and option kinds but never words. Empty options fall back to the island's own
+// approval (a tool call, and a coding agent's, which has the same shape, in the app's line and preview), with ids, computers and option kinds but never words. Empty options fall back to the island's own
 // approve-and-deny pair. Question text stays with the core (a question for B), so only sealed kinds map.
 //
 // No imports at all: a pending card's meta is read structurally (what `useApprovals()` hands a part), so a copy of the island
@@ -32,6 +32,6 @@ export function islandCards(cards: readonly CardMeta[]): IslandStripCard[] {
       ...options,
     };
     if (c.kind === "elicitation") return { ...base, kind: "link" as const };
-    return { ...base, kind: "approval" as const, ...(c.kind === "tool" ? { tool: true } : {}) };
+    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}) };
   });
 }

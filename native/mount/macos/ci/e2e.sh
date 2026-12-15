@@ -238,5 +238,75 @@ for v in plain minimal; do
   down
   say "cost.readOnly.$v.delay20ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
 done
+# Print only: `ls -la` of a 5,000-entry folder (the NFS client reads it in many READDIRPLUS pages), first then again,
+# on a mount with nothing watched (as in production), and the fake holder's calls for that session alone. At 20 ms
+# only: at 150 ms the listing before one walk served every page took 35 to 39 minutes of the job's 100.
+# MOSS_MOUNT_STATS=1: the helper says at its end how many names it answered "not there", and how many were AppleDouble.
+for d in 20; do
+  export MOSS_MOUNT_STATS=1
+  up --delay-ms "$d" --watch none
+  r=$(cd "$M" && t=$(ms); n=$(ls -la big5000 | wc -l | tr -d ' '); a=$(( $(ms) - t ))
+    t=$(ms); ls -la big5000 >/dev/null; b=$(( $(ms) - t ))
+    echo "lsLaCold=${a}ms(${n} lines) lsLaAgain=${b}ms")
+  down
+  unset MOSS_MOUNT_STATS
+  say "cost.lsLa5000.watch-none.delay${d}ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1) $(grep -o 'misses=[0-9]* appleDouble=[0-9]*' "$W/helper.err" | tail -1)"
+done
+# Print only: each cold case alone in a session of its own, its time and the fake holder's calls for it alone (the
+# sessions above sum several cases; these tell which one a change moved). MOSS_MOUNT_STATS=1: the helper's measures
+# for each (stats.go: its link calls and how they overlapped, the kernel's NFS procedures, its listing counters), and
+# for the grep and read-only cases the timeline of its calls, printed as they are.
+calls_of() { grep -o 'calls {.*}' "$W/holder.log" | tail -1; }
+stats_of() { # <label> [trace]: the measures of the session that just ended
+  grep '^moss-mount stats:' "$W/helper.err" | sed "s/^moss-mount stats: /[mac] stats.$1 /"
+  if [ "${2:-}" = trace ]; then grep '^moss-mount trace:' "$W/helper.err" | sed "s/^moss-mount trace: /[mac] trace.$1 /"; fi
+  return 0
+}
+export MOSS_MOUNT_STATS=1
+for d in 20 150; do
+  for w in mount none; do
+    far_index
+    up --delay-ms "$d" --watch "$w"
+    r=$(cd "$M" && t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; echo "gitCold=$(( $(ms) - t ))ms")
+    down
+    say "case.gitCold.watch-$w.delay${d}ms" "$UP $r $(calls_of)"
+    stats_of "case.gitCold.watch-$w.delay${d}ms"
+    up --delay-ms "$d" --watch "$w"
+    r=$(cd "$M" && t=$(ms); grep -r -l needle small >/dev/null; echo "grepCold=$(( $(ms) - t ))ms")
+    down
+    say "case.grepCold.watch-$w.delay${d}ms" "$UP $r $(calls_of)"
+    stats_of "case.grepCold.watch-$w.delay${d}ms" trace
+  done
+done
+for v in plain minimal; do
+  far_index
+  up --delay-ms 20 --watch mount --read-only
+  if [ $v = minimal ]; then ga="-c core.checkStat=minimal -c core.trustctime=false"; else ga=""; fi
+  r=$(cd "$M/repo" && t=$(ms); git $ga status --porcelain >/dev/null 2>&1; echo "git1=$(( $(ms) - t ))ms")
+  down
+  say "case.readOnly.$v.git1.delay20ms" "$UP $r $(calls_of)"
+  stats_of "case.readOnly.$v.git1.delay20ms" trace
+done
+# Print only: the grep and read-only cases whose single-session times move most from run to run, 5 more sessions
+# each (taken in turn, so a slow stretch of the runner falls on all of them alike): a run's spread beside one number.
+for i in 1 2 3 4 5; do
+  for c in none.20 none.150 mount.150 plain; do
+    if [ "$c" = plain ]; then
+      far_index
+      up --delay-ms 20 --watch mount --read-only
+      r=$(cd "$M/repo" && t=$(ms); git status --porcelain >/dev/null 2>&1; echo "git1=$(( $(ms) - t ))ms")
+      label="readOnly.plain.git1.delay20ms"
+    else
+      w=${c%.*}; d=${c#*.}
+      up --delay-ms "$d" --watch "$w"
+      r=$(cd "$M" && t=$(ms); grep -r -l needle small >/dev/null; echo "grepCold=$(( $(ms) - t ))ms")
+      label="grepCold.watch-$w.delay${d}ms"
+    fi
+    down
+    say "rep$i.$label" "$UP $r $(calls_of)"
+    stats_of "rep$i.$label"
+  done
+done
+unset MOSS_MOUNT_STATS
 say leftAtEnd "$(ours) mounts"
 exit 0

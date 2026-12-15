@@ -1,0 +1,57 @@
+/* The question before a panel with unsaved work closes (close-guard.tsx): a small plain box over a scrim. */
+.cl-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--moss-space-xl);
+  background: var(--moss-plugin-moss-scrim);
+  -webkit-app-region: no-drag;
+}
+
+.cl-confirm__box {
+  box-sizing: border-box;
+  max-width: 340px;
+  padding: var(--moss-space-l);
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+}
+
+.cl-confirm__text {
+  margin: 0 0 var(--moss-space-l);
+  font-size: var(--moss-font-size-control);
+  line-height: 1.4;
+}
+
+.cl-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--moss-space-s);
+}
+
+.cl-confirm__button {
+  padding: 5px 12px;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-label);
+  cursor: pointer;
+}
+
+.cl-confirm__button:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-confirm__button[data-default] {
+  background: var(--moss-color-selected);
+}
+
+.cl-confirm__button:focus-visible {
+  outline: 2px solid var(--moss-color-text-secondary);
+  outline-offset: 1px;
+}

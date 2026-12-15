@@ -1,12 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { engineSidecars } from "../packages/core/src/bundled-identities";
+import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../packages/core/src/bundled-identities";
+import { SCREEN_APP_NAME } from "../packages/core/src/screen/binary";
+import { WINFSP_PIN } from "../packages/core/src/mount/winfsp-pin";
 import { RESOURCE_BINARIES } from "./release/lib";
-import { BUNDLED_IDENTIFIERS, bundledBinaryProblems, bundledFiles, CORE_IDENTIFIERS, HOLDER_FILE, holderCompileArgs, PLUGIN_BUN, PLUGIN_BUN_ENTITLEMENTS, pluginBunZip, unpackPluginBun, zipEntry } from "./bundled-binaries";
+import {
+  BUNDLED_IDENTIFIERS, buildScreenApp, bundledBinaryProblems, bundledFiles, bundledFolders, chmodStaged, CORE_IDENTIFIERS, HOLDER_FILE, holderCompileArgs, layOutScreenApp, PLUGIN_BUN, PLUGIN_BUN_ENTITLEMENTS,
+  findSwift, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
+} from "./bundled-binaries";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -31,12 +37,13 @@ describe("the binaries beside the core", () => {
     // (the engine would run from the home without it) or placed and not shipped (the copy would refuse every bundle).
     const signed = RESOURCE_BINARIES.filter((b) => b.identifier !== CORE_IDENTIFIERS[0]);
     expect(engineSidecars("darwin").map((s) => s.file).sort()).toEqual(signed.map((b) => b.file).sort());
+    expect(engineSidecars("darwin").at(-1)).toEqual({ file: "MOSS Screen.app", identifier: { dist: "com.waifucave.moss.screen", dev: "com.waifucave.moss.screen.dev" }, optional: true, folder: true });
     for (const s of engineSidecars("darwin")) expect(signed.find((b) => b.file === s.file)?.identifier as string | undefined).toBe(s.identifier.dist);
     // The dev identifiers are the dist ones with `.dev`, which the dev daemon signs its own copies under.
     for (const s of engineSidecars("darwin")) expect(s.identifier.dev).toBe(`${s.identifier.dist}.dev`);
-    // Windows and Linux ship the plugin Bun and the link sidecar, not the holder.
-    expect(engineSidecars("linux").map((s) => s.file)).toEqual(["moss-plugin-bun", "moss-link"]);
-    expect(engineSidecars("win32").map((s) => s.file)).toEqual(["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"]);
+    // Windows and Linux ship the plugin Bun and the link sidecar, not the holder; Linux also lists the optional screen helper.
+    expect(engineSidecars("linux").map((s) => s.file)).toEqual(["moss-plugin-bun", "moss-link", "moss-screen"]);
+    expect(engineSidecars("win32").map((s) => s.file)).toEqual(["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "moss-screen.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file]);
   });
 
   test("each has its own identifiers, none of them the core's", () => {
@@ -64,8 +71,9 @@ describe("the package gate", () => {
   test("one signed as the core fails, and a release wants exactly its own identifier", () => {
     put(HOLDER_FILE);
     expect(bundledBinaryProblems(dir, "darwin-arm64", { identifierOf: (p) => (p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core" : "com.waifucave.moss.core.plugin-bun") })).toEqual([`${HOLDER_FILE} is signed as the core (com.waifucave.moss.core): the Keychain items would trust it`]);
-    expect(bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: (p) => (p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "bun") })).toEqual(["moss-plugin-bun is signed as bun, not com.waifucave.moss.core.plugin-bun"]);
-    expect(bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: (p) => (p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "com.waifucave.moss.core.plugin-bun") })).toEqual([]);
+    expect(bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: (p) => (p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "bun") })).toEqual(["moss-plugin-bun is signed as bun, not com.waifucave.moss.core.plugin-bun", requiredScreenProblem(dir, "darwin-arm64")!]);
+    // Without a kind the screen app is not looked at (a plain gate asks for the files only); a release's gate asks for it (below).
+    expect(bundledBinaryProblems(dir, "darwin-arm64", { identifierOf: (p) => (p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "com.waifucave.moss.core.plugin-bun") })).toEqual([]);
     expect(bundledBinaryProblems(dir, "darwin-arm64", { identifierOf: () => undefined })).toHaveLength(2);
   });
   test("Linux and Windows need plugin Bun beside the core", () => {
@@ -76,10 +84,12 @@ describe("the package gate", () => {
 });
 
 describe("plain Bun's zip", () => {
+  // Rows that reach the fetcher say so in their env: a download on purpose.
+  const downloads = { MOSS_BUN_DOWNLOAD: "1" };
   test("a download that doesn't match the pinned SHA-256 is refused and never cached", async () => {
     const cache = mkdtempSync(join(tmpdir(), "moss-bun-cache-"));
     try {
-      await expect(pluginBunZip("linux-x64", async () => new TextEncoder().encode("not bun"), cache)).rejects.toThrow("nothing staged");
+      await expect(pluginBunZip("linux-x64", async () => new TextEncoder().encode("not bun"), cache, downloads)).rejects.toThrow("nothing staged");
       expect(() => readFileSync(join(cache, PLUGIN_BUN.version, "zips", "bun-linux-x64.zip"))).toThrow();
     } finally {
       rmSync(cache, { recursive: true, force: true });
@@ -95,10 +105,29 @@ describe("plain Bun's zip", () => {
       const zip = join(cache, PLUGIN_BUN.version, "zips", `${pinned.asset}.zip`);
       await Bun.write(zip, bytes);
       let fetched = 0;
-      await expect(pluginBunZip("linux-x64", async () => { fetched++; return bytes; }, cache)).rejects.toThrow(createHash("sha256").update(bytes).digest("hex"));
+      await expect(pluginBunZip("linux-x64", async () => { fetched++; return bytes; }, cache, downloads)).rejects.toThrow(createHash("sha256").update(bytes).digest("hex"));
       expect(fetched).toBe(1);
     } finally {
       rmSync(cache, { recursive: true, force: true });
+    }
+  });
+  test("a cache miss with a throwaway HOME and MOSS_BUN_CACHE naming an empty folder is refused, naming the existing cache folder, and nothing is fetched", async () => {
+    if (process.platform === "win32") return; // Windows is not asked: the rule is for the Unix cache folders
+    const cache = mkdtempSync(join(tmpdir(), "moss-bun-cache-"));
+    const home = mkdtempSync(join(tmpdir(), "moss-bun-home-"));
+    try {
+      // The passwd home, as the shell's `~name` reads it (not os.userInfo(), which follows $HOME under Bun).
+      const account = spawnSync("sh", ["-c", 'eval "echo ~$(id -un)"'], { encoding: "utf8", env: { ...process.env, HOME: "/nonexistent" } }).stdout.trim();
+      let fetched = 0;
+      const env = { HOME: home, MOSS_BUN_CACHE: cache };
+      await expect(pluginBunZip("linux-x64", async () => { fetched++; return new Uint8Array(); }, cache, env)).rejects.toThrow(
+        `MOSS_BUN_CACHE (${cache}) does not hold the plugin Bun ${PLUGIN_BUN.version} zip (bun-linux-x64.zip): set MOSS_BUN_CACHE to your existing cache folder (${account}/${process.platform === "linux" ? ".cache" : "Library/Caches"}/moss-bun), or MOSS_BUN_DOWNLOAD=1 to download on purpose`,
+      );
+      expect(fetched).toBe(0);
+      expect(existsSync(join(cache, PLUGIN_BUN.version))).toBe(false);
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });
@@ -192,5 +221,184 @@ describe("plain Bun's zip is unpacked in-process (no tar: Git Bash's GNU tar rea
     const cd = z.length - 22 - (46 + "a/bun".length);
     v.setUint32(cd + 24, 3, true);
     expect(() => zipEntry(z, "a/bun")).toThrow("doesn't inflate to its stated size (3 bytes)");
+  });
+});
+
+const MACHO = new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]);
+
+describe("MOSS Screen.app", () => {
+  const root = mkdtempSync(join(tmpdir(), "moss-screen-app-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  let n = 0;
+  const fresh = (): string => { const d = join(root, `t${n++}`); mkdirSync(d, { recursive: true }); return d; };
+  /** A stand-in for the built helper: a file that starts like a Mach-O. */
+  const fakeExe = (dir: string): string => { const exe = join(dir, "moss-screen-built"); writeFileSync(exe, MACHO); return exe; };
+  const sh = (cmd: string[], cwd: string) => ({ status: 0, stdout: "", stderr: "", cmd, cwd });
+
+  test("the engine's lookup and the release build name one folder; the identifiers are the agreed ones, dev is dist plus .dev", () => {
+    expect(SCREEN_APP_FILE).toBe(SCREEN_APP_NAME);
+    expect(SCREEN_APP_FILE).toBe("MOSS Screen.app");
+    expect(SCREEN_IDENTIFIER).toEqual({ dist: "com.waifucave.moss.screen", dev: "com.waifucave.moss.screen.dev" });
+    expect(screenAppNames("dist")).toEqual({ identifier: "com.waifucave.moss.screen", name: "MOSS Screen" });
+    expect(screenAppNames("dev")).toEqual({ identifier: "com.waifucave.moss.screen.dev", name: "MOSS Screen Dev" });
+    expect(Object.values(SCREEN_IDENTIFIER).every((id) => !(CORE_IDENTIFIERS as readonly string[]).includes(id))).toBe(true);
+    // Only a Mac on Apple silicon ships it, as a folder; the file lists are unchanged.
+    expect(bundledFolders("darwin-arm64")).toEqual(["MOSS Screen.app"]);
+    for (const t of ["linux-x64", "linux-arm64", "windows-x64"] as const) expect(bundledFolders(t)).toEqual([]);
+  });
+
+  test("the Info.plist: the identifier, the name, the executable, the version from VERSION, no Dock icon, macOS 14", () => {
+    const version = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
+    const plist = screenInfoPlist(version, "dist");
+    const key = (k: string) => new RegExp(`<key>${k}</key>\\s*(?:<string>([^<]*)</string>|<(true|false)/>)`).exec(plist);
+    expect(key("CFBundleIdentifier")![1]).toBe("com.waifucave.moss.screen");
+    expect(key("CFBundleName")![1]).toBe("MOSS Screen");
+    expect(key("CFBundleExecutable")![1]).toBe("moss-screen");
+    expect(key("CFBundlePackageType")![1]).toBe("APPL");
+    expect(key("CFBundleShortVersionString")![1]).toBe(version);
+    expect(key("CFBundleVersion")![1]).toBe(version);
+    expect(key("LSUIElement")![2]).toBe("true");
+    expect(key("LSMinimumSystemVersion")![1]).toBe("14.0");
+    expect(plist.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
+    const dev = screenInfoPlist("1.2.3", "dev");
+    expect(dev).toContain("<string>com.waifucave.moss.screen.dev</string>");
+    expect(dev).toContain("<key>CFBundleName</key><string>MOSS Screen Dev</string>");
+    expect(dev).not.toContain("<string>com.waifucave.moss.screen</string>");
+    // A version that is not a release number is never written into a plist.
+    for (const bad of ["", "1.2", "1.2.3<", "x"]) expect(() => screenInfoPlist(bad, "dist")).toThrow("not a version");
+  });
+
+  test("the build line: release, arm64 only, the package's one product, no builder paths in it; the binary is found for the same configuration", () => {
+    expect(screenBuildArgs()).toEqual(["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", "native/screen/macos", "--product", "moss-screen", "-Xswiftc", "-gnone", "-Xlinker", "-S", "-Xlinker", "-x"]);
+    expect(screenBinPathArgs()).toEqual(["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", "native/screen/macos", "--show-bin-path"]);
+  });
+
+  test("the app is laid out as a bundle around the built helper, replacing any earlier one", () => {
+    const dir = fresh();
+    const app = join(dir, "daemon", SCREEN_APP_FILE);
+    mkdirSync(join(app, "Contents", "Stale"), { recursive: true });
+    layOutScreenApp(app, fakeExe(dir), "1.2.3", "dist");
+    expect(existsSync(join(app, "Contents", "Stale"))).toBe(false);
+    expect([...readFileSync(join(app, "Contents", "MacOS", "moss-screen"))]).toEqual([...MACHO]);
+    expect(statSync(join(app, "Contents", "MacOS", "moss-screen")).mode & 0o777).toBe(0o755);
+    expect(readFileSync(join(app, "Contents", "Info.plist"), "utf8")).toBe(screenInfoPlist("1.2.3", "dist"));
+  });
+
+  test("signing: ad hoc under the profile's identifier with the hardened runtime and no entitlements, the whole bundle at once; dev's re-sign uses the dev identity without a timestamp", () => {
+    expect(screenAdhocSignArgs("/o/MOSS Screen.app", "dist")).toEqual(["codesign", "--force", "--options", "runtime", "--identifier", "com.waifucave.moss.screen", "--sign", "-", "/o/MOSS Screen.app"]);
+    expect(screenAdhocSignArgs("/o/MOSS Screen.app", "dev").slice(4, 6)).toEqual(["--identifier", "com.waifucave.moss.screen.dev"]);
+    expect(screenDevSignArgs("/o/MOSS Screen.app", "A".repeat(40))).toEqual(["codesign", "--force", "--sign", "A".repeat(40), "--options", "runtime", "--timestamp=none", "--identifier", "com.waifucave.moss.screen.dev", "/o/MOSS Screen.app"]);
+    for (const a of [screenAdhocSignArgs("x", "dist"), screenDevSignArgs("x", "A".repeat(40))]) expect(a).not.toContain("--entitlements");
+    expect(() => screenDevSignArgs("x", "Apple Development: Someone")).toThrow("SHA-1");
+  });
+
+  test("swift counts as there only when the developer tools are: the stub on the PATH is not enough", () => {
+    const tools = (status: number) => () => ({ status, stdout: "", stderr: "" });
+    expect(findSwift({ which: () => null, run: () => { throw new Error("must not run"); } })).toBeNull();
+    expect(findSwift({ which: () => "/usr/bin/swift", run: tools(2) })).toBeNull();
+    expect(findSwift({ which: () => "/usr/bin/swift", run: tools(0) })).toBe("/usr/bin/swift");
+    const asked: string[][] = [];
+    findSwift({ which: () => "/usr/bin/swift", run: (cmd) => { asked.push(cmd); return { status: 0, stdout: "", stderr: "" }; } });
+    expect(asked).toEqual([["xcode-select", "-p"]]);
+  });
+
+  test("a path of the builder's in the executable is seen (the release's name scan would refuse it)", () => {
+    const bytes = new TextEncoder().encode("\0abc\0/Users/someone/checkout/native/screen/macos/Sources/main.swift\0");
+    expect(holdsPath(bytes, "/Users/someone/checkout")).toBe(true);
+    expect(holdsPath(bytes, "/Users/other")).toBe(false);
+    expect(holdsPath(bytes, "")).toBe(false);
+  });
+
+  test("buildScreenApp: swift missing is said in one line and leaves no earlier app behind; a failing build is an error, never a skip", () => {
+    const dir = fresh();
+    const out = join(dir, SCREEN_APP_FILE);
+    layOutScreenApp(out, fakeExe(dir), "1.0.0", "dist");
+    const skipped = buildScreenApp({ root: dir, out, version: "1.2.3", kind: "dist", swift: null, run: () => { throw new Error("must not run"); } });
+    expect(skipped).toEqual({ ok: false, reason: "swift isn't installed on this machine" });
+    expect(existsSync(out)).toBe(false);
+    expect(() => buildScreenApp({ root: dir, out, version: "1.2.3", kind: "dist", swift: "/usr/bin/swift", run: (cmd, cwd) => ({ ...sh(cmd, cwd), status: 1, stderr: "error: boom" }) })).toThrow("swift build failed");
+  });
+
+  test("buildScreenApp: builds, finds the binary with --show-bin-path, lays the app out and signs it ad hoc; commands run from the repository root", () => {
+    const dir = fresh();
+    const bin = join(dir, ".build", "arm64-apple-macosx", "release");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "moss-screen"), MACHO);
+    const out = join(dir, "dist", SCREEN_APP_FILE);
+    const seen: { cmd: string[]; cwd: string }[] = [];
+    const result = buildScreenApp({
+      root: dir, out, version: "1.2.3", kind: "dev", swift: "/usr/bin/swift",
+      run: (cmd, cwd) => { seen.push({ cmd, cwd }); return { ...sh(cmd, cwd), stdout: cmd.includes("--show-bin-path") ? `${bin}\n` : "" }; },
+    });
+    expect(result).toEqual({ ok: true, holdsBuilderPath: false });
+    expect(seen.map((s) => s.cmd)).toEqual([screenBuildArgs(), screenBinPathArgs(), screenAdhocSignArgs(out, "dev")]);
+    expect(seen.every((s) => s.cwd === dir)).toBe(true);
+    expect(readFileSync(join(out, "Contents", "Info.plist"), "utf8")).toBe(screenInfoPlist("1.2.3", "dev"));
+    expect([...readFileSync(join(out, "Contents", "MacOS", "moss-screen"))]).toEqual([...MACHO]);
+    // An executable that names the checkout says so.
+    writeFileSync(join(bin, "moss-screen"), Buffer.concat([Buffer.from(MACHO), Buffer.from(`${dir}/native/screen/macos/Sources/main.swift\0`)]));
+    expect(buildScreenApp({ root: dir, out, version: "1.2.3", kind: "dev", swift: "/usr/bin/swift", run: (cmd, cwd) => ({ ...sh(cmd, cwd), stdout: cmd.includes("--show-bin-path") ? `${bin}\n` : "" }) })).toEqual({ ok: true, holdsBuilderPath: true });
+    writeFileSync(join(bin, "moss-screen"), MACHO);
+  });
+
+  test("staging takes files and folders from the build folder; a folder's links stay links, a missing entry is skipped, the chmod pass leaves folders alone", () => {
+    const built = fresh(), staged = fresh();
+    writeFileSync(join(built, "moss-plugin-bun"), "bun");
+    writeFileSync(join(built, "moss-process-holder"), "holder");
+    layOutScreenApp(join(built, SCREEN_APP_FILE), fakeExe(built), "1.2.3", "dist");
+    symlinkSync("Info.plist", join(built, SCREEN_APP_FILE, "Contents", "link"));
+    expect(stageBuilt(built, staged, "darwin-arm64")).toEqual(["moss-plugin-bun", "moss-process-holder", "MOSS Screen.app"]);
+    expect(readFileSync(join(staged, "moss-plugin-bun"), "utf8")).toBe("bun");
+    expect([...readFileSync(join(staged, SCREEN_APP_FILE, "Contents", "MacOS", "moss-screen"))]).toEqual([...MACHO]);
+    expect(statSync(join(staged, SCREEN_APP_FILE, "Contents", "MacOS", "moss-screen")).mode & 0o777).toBe(0o755);
+    expect(lstatSync(join(staged, SCREEN_APP_FILE, "Contents", "link")).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(staged, SCREEN_APP_FILE, "Contents", "link"))).toBe("Info.plist");
+    chmodSync(join(staged, "moss-plugin-bun"), 0o600);
+    chmodStaged(staged);
+    expect(statSync(join(staged, "moss-plugin-bun")).mode & 0o777).toBe(0o755);
+    expect(statSync(join(staged, "moss-process-holder")).mode & 0o777).toBe(0o755);
+    expect(existsSync(join(staged, SCREEN_APP_FILE, "Contents", "Info.plist"))).toBe(true);
+    // A build folder without the app stages the files only (a dev build without swift).
+    const none = fresh(), into = fresh();
+    writeFileSync(join(none, "moss-plugin-bun"), "bun");
+    expect(stageBuilt(none, into, "darwin-arm64")).toEqual(["moss-plugin-bun"]);
+    expect(stageBuilt(none, fresh(), "linux-x64")).toEqual(["moss-plugin-bun"]);
+  });
+
+  test("a macOS release refuses a stage without the app, naming it; other targets don't ask", () => {
+    const dir = fresh();
+    expect(requiredScreenProblem(dir, "darwin-arm64")).toBe(`MOSS Screen.app is missing from ${dir} (the screen helper's app: a macOS release is never built without it; build it with scripts/build-daemon.ts on a Mac with swift)`);
+    layOutScreenApp(join(dir, SCREEN_APP_FILE), fakeExe(dir), "1.2.3", "dist");
+    expect(requiredScreenProblem(dir, "darwin-arm64")).toBeUndefined();
+    expect(requiredScreenProblem(fresh(), "linux-x64")).toBeUndefined();
+    expect(requiredScreenProblem(fresh(), "windows-x64")).toBeUndefined();
+  });
+
+  test("the package gate checks the app for a release: present, a Mach-O, the dist identifier in its Info.plist and in its signature", () => {
+    const dir = fresh();
+    for (const f of ["moss-plugin-bun", HOLDER_FILE]) writeFileSync(join(dir, f), "x");
+    const ids = (screen: string | null) => (p: string) => (p.endsWith(SCREEN_APP_FILE) ? screen ?? undefined : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "com.waifucave.moss.core.plugin-bun");
+    const gate = (screen: string | null = "com.waifucave.moss.screen") => bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: ids(screen) });
+    expect(gate()).toEqual([requiredScreenProblem(dir, "darwin-arm64")!]);
+    const app = join(dir, SCREEN_APP_FILE);
+    layOutScreenApp(app, fakeExe(dir), "1.2.3", "dist");
+    expect(gate()).toEqual([]);
+    expect(gate(null)).toEqual([`${SCREEN_APP_FILE} is not signed`]);
+    expect(gate("com.waifucave.moss.core")).toEqual([`${SCREEN_APP_FILE} is signed as the core (com.waifucave.moss.core): the Keychain items would trust it`]);
+    expect(gate("com.waifucave.moss.screen.dev")).toEqual([`${SCREEN_APP_FILE} is signed as com.waifucave.moss.screen.dev, not com.waifucave.moss.screen`]);
+    // Its Info.plist names the dev identifier: not the release's app.
+    writeFileSync(join(app, "Contents", "Info.plist"), screenInfoPlist("1.2.3", "dev"));
+    expect(gate()).toEqual([`${SCREEN_APP_FILE}'s Info.plist names com.waifucave.moss.screen.dev, not com.waifucave.moss.screen`]);
+    writeFileSync(join(app, "Contents", "Info.plist"), screenInfoPlist("1.2.3", "dist"));
+    // The executable is not a Mach-O, or is missing.
+    writeFileSync(join(app, "Contents", "MacOS", "moss-screen"), "#!/bin/sh\n");
+    expect(gate()).toEqual([`${SCREEN_APP_FILE}/Contents/MacOS/moss-screen is not a Mach-O executable`]);
+    rmSync(join(app, "Contents", "MacOS", "moss-screen"));
+    expect(gate()).toEqual([`${SCREEN_APP_FILE}/Contents/MacOS/moss-screen is missing`]);
+    // The dev kind wants the dev identifier.
+    layOutScreenApp(app, fakeExe(dir), "1.2.3", "dev");
+    expect(bundledBinaryProblems(dir, "darwin-arm64", { kind: "dev", identifierOf: (p) => (p.endsWith(SCREEN_APP_FILE) ? "com.waifucave.moss.screen.dev" : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder.dev" : "com.waifucave.moss.core.plugin-bun.dev") })).toEqual([]);
+    // Linux and Windows have none, and ask for none.
+    expect(bundledBinaryProblems(dir, "linux-x64", { kind: "dist" })).toEqual([]);
   });
 });

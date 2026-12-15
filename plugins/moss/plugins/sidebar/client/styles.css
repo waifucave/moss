@@ -362,7 +362,9 @@
   background: transparent;
 }
 
-.cl-sidebar__dot[data-status="failed"] {
+.cl-sidebar__dot[data-status="failed"],
+.cl-sidebar__dot[data-status="crashed"],
+.cl-sidebar__dot[data-status="sign-in"] {
   background: var(--moss-color-danger);
 }
 
@@ -381,7 +383,9 @@
   color: var(--moss-color-attention-text);
 }
 
-.cl-sidebar__state[data-status="failed"] {
+.cl-sidebar__state[data-status="failed"],
+.cl-sidebar__state[data-status="crashed"],
+.cl-sidebar__state[data-status="sign-in"] {
   color: var(--moss-color-danger);
 }
 

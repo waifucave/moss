@@ -55,9 +55,10 @@ if (isRoot || isLayer) {
     setProps: (child, props) => ipcRenderer.send("moss:props", { child, props }),
     callback: (id, args) => ipcRenderer.send("moss:callback", { id, args }),
     reportSize: (height) => ipcRenderer.send("moss:size", { height }),
+    holdAwake: (held) => ipcRenderer.send("moss:hold", { held }),
     release: (mounts) => ipcRenderer.send("moss:release", { mounts: [...mounts] }),
     reload: (child) => ipcRenderer.invoke("moss:reload", { child }),
-    sleep: (child) => ipcRenderer.send("moss:sleep", { child }),
+    sleep: (child) => ipcRenderer.invoke("moss:sleep", { child }),
     wake: (child) => ipcRenderer.invoke("moss:wake", { child }),
     rectReply: (id, rect) => ipcRenderer.send("moss:rect-reply", { id, rect }),
     menu: (mount, items, x, y) => ipcRenderer.invoke("moss:menu", { mount, items, x, y }),
@@ -125,7 +126,7 @@ if (isRoot || isLayer) {
   document.addEventListener("DOMContentLoaded", () => page.apply());
   contextBridge.exposeInMainWorld("mossSealed", {
     answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
-    visible: (visible: boolean) => void ipcRenderer.send("moss:sealed-visible", { token, visible }),
+    visible: (visible: boolean, terms?: unknown) => void ipcRenderer.send("moss:sealed-visible", { token, visible, terms }),
     // The report a press asked for (a new observer made at the press): whether the button showed whole and uncovered right then, and how
     // long the report took. The answer that follows is taken only on this.
     fresh: (seen: boolean, ms: number, press?: unknown) => void ipcRenderer.send("moss:sealed-fresh", { token, seen, ms, press }),

@@ -70,6 +70,7 @@ export function describeDevDaemonPlan(plan: DevDaemonPlan): string[] {
     lines.push(`  build    (in packages/cli) ${plan.build.command}`);
     lines.push(`  seal     scripts/seal-bun-doors.ts: Bun's BUN_BE_BUN, BUN_OPTIONS, BUN_INSPECT*, BUN_CONFIG_VERBOSE_FETCH and NODE_PATH doors closed (not on Windows), then the byte check`);
     if (plan.os === "macos") lines.push(`  beside   ${dirname(plan.binary)}/moss-process-holder, signed under its own .dev identifier (scripts/bundled-binaries.ts); plugin Bun's dev copy goes in the dev home's bin/, where pluginBun() checks it`);
+    if (plan.os === "macos") lines.push(`  beside   ${dirname(plan.binary)}/MOSS Screen.app, built with swift under its own .dev identifier and name (scripts/bundled-binaries.ts); without the developer tools the dev daemon runs without it, saying so`);
     lines.push(plan.build.sign
       ? `  sign     codesign as ${DEV_DAEMON_IDENTIFIER} with MOSS's team, then the __keychain-ffi-probe, then rename to ${plan.binary}`
       : `  sign     none (the dev binary is unsigned on ${plan.os}); rename to ${plan.binary}`);

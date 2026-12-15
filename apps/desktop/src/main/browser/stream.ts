@@ -78,6 +78,8 @@ interface Stream {
   stats: StreamStats;
   /** JPEG: the config went out at this size. */
   jpegSize?: { w: number; h: number };
+  /** JPEG: pictures wider than this are scaled down to it (stills for a relayed link). */
+  maxWidth?: number;
   lastJpegAt: number;
 }
 
@@ -102,7 +104,7 @@ export class TabStreamer {
   constructor(private readonly opts: { assets: StreamPageAssets; send(stream: string, chunk: StreamChunk): void }) {}
 
   /** `stream` on. Resolves once the encoder page is up; the config and the first keyframe follow as chunks. */
-  async start(tab: BrowserTab, cmd: { stream: string; maxKbps?: number; codecs?: StreamCodec[] }): Promise<void> {
+  async start(tab: BrowserTab, cmd: { stream: string; maxKbps?: number; codecs?: StreamCodec[]; maxWidth?: number }): Promise<void> {
     if (this.streams.has(cmd.stream)) throw new Error(`there's already a stream ${cmd.stream}`);
     const codecs = cmd.codecs !== undefined && cmd.codecs.length > 0 ? [...new Set(cmd.codecs)] : undefined;
     const kbps = Math.max(50, Math.round(cmd.maxKbps ?? DEFAULT_STREAM_KBPS));
@@ -112,7 +114,7 @@ export class TabStreamer {
     if (this.streams.has(cmd.stream)) throw new Error(`there's already a stream ${cmd.stream}`);
     const source = this.sourceFor(tab);
     const stream: Stream = {
-      id: cmd.stream, source, mode: jpegOnly ? "jpeg" : "video", ...(codecs !== undefined ? { codecs } : {}), kbps,
+      id: cmd.stream, source, mode: jpegOnly ? "jpeg" : "video", ...(codecs !== undefined ? { codecs } : {}), ...(jpegOnly && cmd.maxWidth !== undefined ? { maxWidth: cmd.maxWidth } : {}), kbps,
       stats: { stream: cmd.stream, tab: tab.id, kbps, frames: 0, keyframes: 0, bytes: 0 }, lastJpegAt: 0,
     };
     this.streams.set(stream.id, stream);
@@ -277,8 +279,10 @@ export class TabStreamer {
 
   /** A JPEG stream (a receiver that decodes no video): the whole picture, each one a keyframe, as often as the
    *  bitrate allows and at most 15 a second. */
-  private jpeg(stream: Stream, image: NativeImage): void {
+  private jpeg(stream: Stream, whole: NativeImage): void {
     const now = Date.now();
+    const full = whole.getSize();
+    const image = stream.maxWidth !== undefined && full.width > stream.maxWidth ? whole.resize({ width: stream.maxWidth, quality: "good" }) : whole;
     const { width, height } = image.getSize();
     if (stream.jpegSize === undefined || stream.jpegSize.w !== width || stream.jpegSize.h !== height) {
       stream.jpegSize = { w: width, h: height };

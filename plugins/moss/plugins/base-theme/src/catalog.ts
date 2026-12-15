@@ -258,13 +258,13 @@ export const LABEL_INK = "#000000";
 /** Lane B's catalog values for the accent tokens: what a `"system"` falls back to with nothing beneath it but the
  *  catalog (the base theme's own case) and no OS reading. */
 export const CATALOG_ACCENTS: Readonly<Record<string, { readonly light: string; readonly dark: string }>> = {
-  // Lane F's measured control blue (a step darker under the approve button's white text in dark).
-  "color.accent": { light: "#2F6FDF", dark: "#4180E3" },
-  "color.accent.fill": { light: "#2F6FDF", dark: "#3570D8" },
-  "color.focus": { light: "#2F6FDF", dark: "#4180E3" },
-  "card.approve.background": { light: "#2F6FDF", dark: "#3570D8" },
-  "island.accept": { light: "#4180E3", dark: "#4180E3" },
-  "pill.accept": { light: "#4180E3", dark: "#4180E3" },
+  // The owner's plain neutral theme (no blue): black in light, near-white in dark, the same as MOSS's `--primary`.
+  "color.accent": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "color.accent.fill": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "color.focus": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "card.approve.background": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "island.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
+  "pill.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
 };
 
 export interface AutoInk {

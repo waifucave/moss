@@ -13,7 +13,7 @@
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
-import type { CardSummary, PreviewBlock } from "./card-summary";
+import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
 
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:
@@ -326,6 +326,8 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
     const enough = e.target instanceof HTMLElement && e.target.getBoundingClientRect().width >= 24 && e.target.getBoundingClientRect().height >= 24;
     return whole === true && e.isVisible === true && enough === true;
   };
+  // What the entry read, as numbers for the log (diagnostic only: it decides nothing, and a reading it cannot make is left out).
+  const termsOf = (e) => { try { return { ratio: e.intersectionRatio, vis: e.isVisible === true ? 1 : 0, bw: e.boundingClientRect.width, bh: e.boundingClientRect.height, iw: e.intersectionRect.width, ih: e.intersectionRect.height, fw: innerWidth, fh: innerHeight, dpr: devicePixelRatio }; } catch (x) { return undefined; } };
   const io = new IntersectionObserver((entries) => {
     const e = entries[entries.length - 1];
     if (e === undefined) return;
@@ -335,7 +337,7 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
       if (seen && !visible) visibleAt = Date.now();
       visible = seen;
       // Report visibility to the main process so it can disarm the fallback once all of a card's buttons show (S1).
-      if (b !== undefined) b.visible?.(seen);
+      if (b !== undefined) b.visible?.(seen, termsOf(e));
     }
     if (freshWatch !== null) freshWatch(entries);
   }, { threshold: [0, 0.25, 0.5, 0.75, 1], trackVisibility: true, delay: 200 });
@@ -470,8 +472,7 @@ export function ownCardPage(input: {
     const v = input.fields[name] as SealedValue | undefined;
     return v !== undefined && typeof v === "object" && typeof v.type === "string";
   });
-  const bits = fields.map((name) => {
-    const value = input.fields[name] as SealedValue;
+  const bit = (name: string, value: SealedValue, extra = ""): string => {
     const sealedNow = (text: string): string => sealedEscape(text);
     const body = value.type === "text"
       ? `<p class="text">${esc(sealedNow(value.text))}</p>`
@@ -480,8 +481,9 @@ export function ownCardPage(input: {
         : value.type === "list"
           ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
           : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-    return `<section class="field" data-name="${esc(name)}"><h3 class="fname">${esc(FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
-  }).join("\n");
+    return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(name === "detail" && value.type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
+  };
+  const bits = fields.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n");
   // Deny first, then an "always" approve, then the plain approve last, where the eye ends.
   const kids = drawChildren(input.children);
   // A card whose boxes can't be drawn whole is never approved from here: its Deny stays (a no grants nothing).
@@ -509,11 +511,24 @@ export function ownCardPage(input: {
   const head = input.summary !== undefined
     ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
     : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : "A request"}</p>${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
-  // A summarised card keeps its fields behind one control; any other card shows them.
+  // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
+  // (`mainFieldNames`: the files, the link, the command, what it asks) and its buttons; every other field sits behind the
+  // same control, and a main item that was cut for the first look is there whole. Its title and place are already in the
+  // head, so a card with nothing else has no control.
+  const present = new Set<string>(fields);
+  const mains = input.summary !== undefined ? [] : mainFieldNames((name) => present.has(name));
+  const views = new Map(mains.map((name) => [name, mainView(name, input.fields[name] as SealedValue)] as const));
+  const anyCut = [...views.values()].some((v) => v.cut);
+  const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);
+  // The title and the place the head already says whole are not a reason for a control of their own.
+  const saidInHead = (name: string): boolean => (name === "title" && titleField?.type === "text") || (name === "computer" && input.computer != null && textOfField(input.fields.computer) === input.computer);
+  const worthOpening = behind.some((name) => !saidInHead(name) || views.has(name));
+  const shortenedNote = anyCut ? `<p class="more shortened">Shortened here. Show everything to see all of it before you decide.</p>` : "";
+  const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, " main")).join("\n")}</div>`;
   const all = input.summary !== undefined
     ? `<details class="all"><summary>Show everything this approves</summary>\n${bits}\n</details>`
-    : bits;
-  const preview = input.summary !== undefined ? previewHtml(input.summary) : "";
+    : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n")}\n</details>`;
+  const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(REVIEW_BUTTON_TEXT)}</button><span class="review-note">${esc(REVIEW_NOTE_TEXT)}</span></div><h3 class="review-head" hidden>${esc(REVIEW_HEAD_TEXT)}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
@@ -688,6 +703,14 @@ const FIELD_TITLES: Record<string, string> = {
   paths: "Files", detail: "Everything it sends", expires: "Expires",
 };
 
+/** A card's `detail` is a tool call's whole input as code ("Everything it sends"); any other card's is the core's own rows or list ("Details"). */
+const DETAIL_ROWS_TITLE = "Details";
+
+const textOfField = (v: unknown): string | undefined => {
+  const f = v as SealedValue | undefined;
+  return f?.type === "text" ? f.text : undefined;
+};
+
 const SHIELD = `<svg class="shield" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 1.5l5 1.8v4.2c0 3-2.1 5.2-5 6.5-2.9-1.3-5-3.5-5-6.5V3.3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
 
 /** What a card says when its answer didn't go through (the core refused it, or this desktop's answer key isn't
@@ -777,17 +800,20 @@ const PAGE_CSS = `
 :root {
   color-scheme: light dark;
   --seal-surface: #FFFFFF; --seal-raised: #F7F7F7; --seal-hairline: #DCDCDC; --seal-text: #1F1F1F; --seal-muted: #6B6B6B;
-  --seal-control: #EDEDED; --seal-accent: #4180E3; --seal-accent-text: #FFFFFF;
+  --seal-control: #EDEDED; --seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;
   --seal-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 /* The scheme is the app's word (data-scheme, sealed-scheme.ts); the media query is only the guess before it arrives. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; }
+  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; }
 }
 :root[data-scheme="dark"] { color-scheme: dark }
 :root[data-scheme="light"] { color-scheme: light }
-:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; }
+:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; }
 html, body { margin: 0; background: transparent; }
+:root { accent-color: var(--seal-text); }
+/* Two-tone, inside the frame (the page is iframed and a button fills it): the outline, and beside it a band of the surface colour, so the ring shows on a button filled with the accent as on one on the surface. */
+:focus-visible { outline: 2px solid var(--seal-text); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--seal-surface); }
 body {
   font-family: var(--moss-card-font-family, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif);
   font-size: var(--moss-card-font-size, 14px);
@@ -802,7 +828,7 @@ body {
 .ask { margin: 0; font-weight: 600 }
 .ask .target { font-weight: 700 }
 .ask .by { font-weight: 700 }
-.always { margin: 0 0 8px; font-size: 0.92em; line-height: 1.35 }
+.always { margin: 0 0 8px; font-size: 0.85em; line-height: 1.35 }
 .ask .note, .always { color: var(--moss-card-muted, var(--seal-muted)); font-weight: 500 }
 .diff, .codeblock, .plainblock, .rowsblock { margin: 0; font-family: var(--seal-mono); font-size: 0.93em; line-height: 1.45; border-radius: 8px; padding: 6px 8px; background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent); }
 .plainblock { font-family: inherit }

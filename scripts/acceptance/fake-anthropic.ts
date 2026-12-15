@@ -68,7 +68,7 @@ export interface FakeRequest {
   model?: string;
   stream: boolean;
   tools: string[];
-  /** The `model` and `model_id` properties of the offered Agent tool's input schema (what the model is told it takes), when Agent was offered. */
+  /** The `model`, `model_id`, `backend` and `worker` properties of the offered Agent tool's input schema (what the model is told it takes), when Agent was offered. */
   agentModel?: unknown;
   lastUserText: string;
   /** The last tool result's text, whether it was an error, and how many images came with it (an `image` block). */
@@ -227,7 +227,7 @@ export function netCommandCall(said: string): { tool: string; input: Record<stri
   const routine = /ACCEPTANCE-ROUTINE-NETCMD (\S+)/.exec(said);
   if (routine !== null) return { tool: "Routine", input: { name: "Outside probe", instructions: `ACCEPTANCE-NETCMD-OUTSIDE ${routine[1]}`, schedule: "0 3 1 1 *" } };
   const agent = /ACCEPTANCE-AGENT-NETCMD (\S+) (\S+)/.exec(said);
-  if (agent !== null) return { tool: "Agent", input: { agent: "alpha:study-buddy", backend: "moss-code", root: agent[1], description: "Outside probe", prompt: `ACCEPTANCE-NETCMD-OUTSIDE ${agent[2]}` } };
+  if (agent !== null) return { tool: "Agent", input: { agent: "alpha:study-buddy", worker: "moss-code", root: agent[1], description: "Outside probe", prompt: `ACCEPTANCE-NETCMD-OUTSIDE ${agent[2]}` } };
   const outside = /ACCEPTANCE-NETCMD-OUTSIDE (\S+)/.exec(said);
   if (outside !== null) return { tool: "Bash", input: { command: netCommand(outside[1]!), description: "Fetch the probe page", dangerouslyDisableSandbox: true } };
   const inside = /ACCEPTANCE-NETCMD (\S+)/.exec(said);
@@ -286,7 +286,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       record.beta = req.headers.get("anthropic-beta");
       record.stream = body.stream === true;
       record.tools = (body.tools ?? []).map((t) => String(t.name ?? ""));
-      { const props = ((body.tools ?? []).find((t) => t.name === "Agent") as { input_schema?: { properties?: Record<string, unknown> } } | undefined)?.input_schema?.properties; record.agentModel = props === undefined ? undefined : { model: props.model, model_id: props.model_id }; }
+      { const props = ((body.tools ?? []).find((t) => t.name === "Agent") as { input_schema?: { properties?: Record<string, unknown> } } | undefined)?.input_schema?.properties; record.agentModel = props === undefined ? undefined : { model: props.model, model_id: props.model_id, backend: props.backend, worker: props.worker }; }
       const messages = body.messages ?? [];
       // Tools added mid-conversation (a plugin installed after the first turn) come as `tool_addition` blocks in a
       // `role: "system"` message, by definition or by reference to a deferred `tools` entry, not in `tools` (the cached
@@ -538,7 +538,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
         } else {
-          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", backend: "moss-code", root, description: "Echo probe", prompt: "ACCEPTANCE-CHILD-ECHO: call the echo tool and say what it answered." } }];
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", worker: "moss-code", root, description: "Echo probe", prompt: "ACCEPTANCE-CHILD-ECHO: call the echo tool and say what it answered." } }];
           stop = "tool_use";
           record.toolUse = tool;
         }
@@ -552,7 +552,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
         } else {
-          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", backend: "moss-code", root, description: "Study notes", prompt: "ACCEPTANCE-CHILD: read the folder and say you're done." } }];
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", worker: "moss-code", root, description: "Study notes", prompt: "ACCEPTANCE-CHILD: read the folder and say you're done." } }];
           stop = "tool_use";
           record.toolUse = tool;
         }

@@ -7,7 +7,7 @@ import { buildSite, type BuildResult } from "../src/build";
 import { checkSite } from "../src/check";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
-import { allInstallerNames, releaseUrl } from "../src/downloads";
+import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
 import { runCodeCommand } from "../../../packages/cli/src/code-cli";
@@ -220,7 +220,7 @@ describe("the commands the docs print", () => {
       const calls: { method: string; params: unknown }[] = [];
       const errors: string[] = [];
       const code = await runCodeCommand(argv, {
-        connect: async () => ({ request: async (method: string, params?: unknown) => { calls.push({ method, params }); return { session: "s1" }; }, close() {} }),
+        call: async (method: string, params?: unknown) => { calls.push({ method, params }); return { session: "s1" }; },
         log: () => {}, error: (l) => errors.push(l), cwd: home, home, env: {},
       });
       expect([line, code, errors]).toEqual([line, 0, []]);
@@ -234,7 +234,7 @@ describe("the commands the docs print", () => {
     // `moss autostart`'s subcommands, from its own usage line (the command acts on the OS, so it is read, never run, here).
     const usage = /const AUTOSTART_USAGE = "usage: moss autostart ([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8"))![1]!;
     const autostartSubs = new Set(usage.replace(/\[[^\]]*\]/g, "").split(/[\s|]+/).filter((w) => /^[a-z]+$/.test(w)));
-    expect([...autostartSubs].sort()).toEqual(["disable", "enable", "remove", "start", "status", "stop"]);
+    expect([...autostartSubs].sort()).toEqual(["disable", "enable", "refresh", "remove", "start", "status", "stop"]);
     const engineText = readFileSync(join(REPO_ROOT, "packages", "core", "src", "update", "engine-install-command.ts"), "utf8");
     const engineSubs = new Set([...engineText.matchAll(/usage: moss-core engine ([a-z]+)/g)].map((m) => m[1]!));
     expect([...engineSubs].sort()).toEqual(["install", "reset"]);
@@ -316,6 +316,14 @@ describe("the commands the docs print", () => {
     for (const c of commands) expect([c, /^moss plugin new bot\b/.test(c)]).toEqual([c, false]);
     // And none sends a reader to the bare template list, which still offers it.
     for (const c of commands) expect([c, /^moss plugin new\s*$/.test(c)]).toEqual([c, false]);
+  });
+});
+
+describe("the macOS floor", () => {
+  test("the download area and the install page both say macOS 26 on Apple silicon", () => {
+    const mac = downloads("1.0.0", base.repository)[0]!.systems.find((s) => s.key === "mac")!;
+    expect(mac.detail).toBe("macOS 26 or later, Apple silicon");
+    expect(readFileSync(join(SITE_DIR, "content", "docs", "install.md"), "utf8")).toContain("You need macOS 26 or later on a Mac with Apple silicon.");
   });
 });
 
@@ -470,7 +478,7 @@ describe("the sandbox page's network sentence", () => {
     // MOSS's own fenced process: Seatbelt denies the network, bubblewrap takes a network namespace of its own.
     expect(src("fence", "macos-profile.ts")).toContain('lines.push("(deny network*)");');
     expect(src("fence", "linux-bwrap.ts")).toContain('"--unshare-net"');
-    // Windows: only the escape account is installed network-open; a pool account's filters permit loopback and nothing else (the page says
+    // Windows: setup installs only the escape account network-open (no command runs as it now); a pool account's filters permit loopback and nothing else (the page says
     // so, and says who can reach a bot's local port), and a pool account whose filters keep loopback closed isn't ready.
     const win = src("fence", "win-sandbox.ts");
     expect(win).toContain('...(o.networkOpen === true ? ["--network-open"] : [])');

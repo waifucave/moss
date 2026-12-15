@@ -6,12 +6,14 @@
 // (`bot.pluginSettings`). A bot's voice is one of those, not a field of the bot. No control here is one plugin's.
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
+import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
 import { OpenSourceCard } from "./OpenSourceCard";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { SandboxPanel } from "../setup/SandboxPanel";
+import { ScreenCard } from "./ScreenCard";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
@@ -26,7 +28,7 @@ export const LEVELS: readonly { value: Level; label: string }[] = [
 
 type Section = { kind: "general" } | { kind: "bot"; id: string };
 
-export function SettingsPage(props: { bots: BotRow[]; strip?: ReactNode; bot?: string; onSetupGuide?: () => void; pairing?: PairingRow | undefined; devicesRev?: number }) {
+export function SettingsPage(props: { bots: BotRow[]; strip?: ReactNode; bot?: string; onSetupGuide?: () => void; onWatchScreen?: (computer: string) => void; pairing?: PairingRow | undefined; devicesRev?: number }) {
   const [section, setSection] = useState<Section>(props.bot !== undefined ? { kind: "bot", id: props.bot } : { kind: "general" });
   // Opened again on a bot (the side panel's settings button) or on the account: follow it.
   useEffect(() => { setSection(props.bot !== undefined ? { kind: "bot", id: props.bot } : { kind: "general" }); }, [props.bot]);
@@ -50,7 +52,7 @@ export function SettingsPage(props: { bots: BotRow[]; strip?: ReactNode; bot?: s
           ))}
         </nav>
         <div className="page__body ma2-body">
-          {bot !== undefined ? <BotPage key={bot.id} bot={bot} /> : <General {...(props.onSetupGuide !== undefined ? { onSetupGuide: props.onSetupGuide } : {})} pairing={props.pairing} devicesRev={props.devicesRev ?? 0} />}
+          {bot !== undefined ? <BotPage key={bot.id} bot={bot} /> : <General {...(props.onSetupGuide !== undefined ? { onSetupGuide: props.onSetupGuide } : {})} {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})} pairing={props.pairing} devicesRev={props.devicesRev ?? 0} />}
         </div>
       </div>
     </main>
@@ -83,7 +85,7 @@ const KIND_WORDS: Record<string, string> = { desktop: "Computer", laptop: "Compu
 // The account, keys and sign-ins, approval levels and devices
 // ---------------------------------------------------------------------------------------------
 
-function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | undefined; devicesRev: number }) {
+function General(props: { onSetupGuide?: () => void; onWatchScreen?: (computer: string) => void; pairing?: PairingRow | undefined; devicesRev: number }) {
   const [s, setS] = useState<SettingsView | undefined>(undefined);
   const load = (): void => { void bridge().settings().then(setS); };
   // Read again when a device came, went or was added by a pairing (the engine's `device_changed`).
@@ -115,6 +117,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
             {s.computers.map((c) => (
               <li key={c.name} data-computer={c.name}>
                 <span>{c.name}</span>
+                {props.onWatchScreen !== undefined && c.self !== true ? <button type="button" className="text-button" data-watch-screen onClick={() => props.onWatchScreen?.(c.name)}>Watch screen</button> : null}
                 <Pick
                   value={c.level} label={`${c.name}'s approval level`} button="Change" onSave={(v) => void level(c.name, v)}
                   options={[...(LEVELS.some((l) => l.value === c.level) ? [] : [{ value: c.level, label: c.level }]), ...LEVELS]}
@@ -147,6 +150,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
       <Card title="Relay" id="relay" note="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
         <RelayChoice />
       </Card>
+      <ScreenCard />
       <SandboxCard />
       <OpenSourceCard />
     </>
@@ -225,7 +229,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
                   <details className="ma2-pair__text"><summary className="muted small">The same, as text to type or paste on the other device</summary><p className="ma2-pair__code" data-pair-text><code>{p.qr}</code></p></details>
                 </>
               ) : null}
-              {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{`Works until ${new Date(p.expiresAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.`}</p> : null}
+              {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{`Works until ${new Date(p.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`}</p> : null}
             </>
           )}
           <div className="ma2-pair__row">
@@ -278,7 +282,7 @@ export function RelayChoice() {
       {option("custom", "A server of your own")}
       {mode === "custom" ? <input className="field" type="url" placeholder="https://relay.example.com" aria-label="Relay server's address" value={url} onChange={(e) => { setNote(undefined); setUrl(e.target.value); }} data-relay-url /> : null}
       {option("off", "No relay", "Devices that can't reach each other directly won't connect at all.")}
-      {(saved?.plugins ?? []).map((r) => <p key={r.id} className="muted small" data-relay-plugin={r.id}>{`${r.name}: not offered yet${r.why !== undefined ? ` (${r.why})` : ""}. The links don't take a relay plugin in this build.`}</p>)}
+      {(saved?.plugins ?? []).map((r) => <p key={r.id} className="muted small" data-relay-plugin={r.id}>{`${r.name}: Coming in a later version.${r.why !== undefined ? ` (${r.why})` : ""}`}</p>)}
       <div className="ma2-pair__row">
         <button type="button" className="text-button" data-relay-save disabled={!changed || !valid || (mode === "custom" && url.trim() === "")} onClick={() => void save()}>Save</button>
       </div>
@@ -316,10 +320,20 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
     setNote("ok" in res ? res.why : res.state === "signed-in" ? "Signed in." : "Finish signing in in your browser.");
     props.onChanged();
   };
+  // "Renew here instead": this computer renews the sign-in from now on (the renewing one is off); the row reads again.
+  const renewHere = async (id: string): Promise<void> => {
+    const b = bridge();
+    if (b.renewHere === undefined) { setNote("Renewing here isn't available in this version."); return; }
+    const res = await b.renewHere(id);
+    setNote("ok" in res ? res.why : renewedNote(res.state));
+    props.onChanged();
+  };
   const signOut = async (): Promise<void> => {
-    setNote((await bridge().signOut(r.pluginId, r.index)) ? "Look for the card to confirm signing out." : "The engine didn't take it.");
+    setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : "The engine didn't take it.");
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
+  const added = addedLine(r.from, Date.now());
+  const renews = renewsLine(r.renewsOn);
   return (
     <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method={r.method}>
       <span className="ma2-key__who">
@@ -339,8 +353,18 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
         ) : null}
         {r.method === "api-key" && signedIn && !editing ? <button type="button" className="text-button" onClick={() => setEditing(true)}>Replace key</button> : null}
         {(r.method === "oauth-pkce" || r.method === "custom") && !signedIn ? <button type="button" className="text-button text-button--solid" onClick={() => void browser()}>Sign in…</button> : null}
-        {signedIn && r.method !== "core" && !editing ? <button type="button" className="text-button" onClick={() => void signOut()}>Sign out</button> : null}
+        {signedIn && r.method !== "core" && !editing ? <button type="button" className="text-button" onClick={() => void signOut()}>{r.method === "api-key" ? "Remove key" : "Sign out"}</button> : null}
       </span>
+      {added !== undefined ? <p className="add__note ma2-key__note" data-key-from>{added}</p> : null}
+      {renews !== undefined ? (
+        <p className="add__note ma2-key__note" data-key-renews>
+          {renews.text}
+          {renews.renewHere !== undefined ? <button type="button" className="text-button" data-key-renew-here onClick={() => void renewHere(renews.renewHere!)}>Renew here instead</button> : null}
+          {renews.between}
+          {renews.signInHere === true ? <button type="button" className="text-button" data-key-sign-in-here onClick={() => void browser()}>{renews.renewHere !== undefined ? "sign in here" : "Sign in here"}</button> : null}
+          {renews.end}
+        </p>
+      ) : null}
       {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
     </li>
   );
@@ -354,11 +378,13 @@ function BotPage(props: { bot: BotRow }) {
   const id = props.bot.id;
   const [rec, setRec] = useState<BotRecordRow | "waiting" | undefined>(undefined);
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
+  const [dflt, setDflt] = useState<{ model: string; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const load = (): void => { void bridge().botRecord(id).then((r) => setRec("waiting" in r ? "waiting" : r)); };
   useEffect(() => {
     load();
     void bridge().models().then((m) => setModels("waiting" in m ? "waiting" : m));
+    void bridge().setup().then((st) => setDflt("waiting" in st ? undefined : st.default));
   }, [id]);
   const edit = async (patch: BotEdit, said: string): Promise<boolean> => {
     const ok = await bridge().editBot(id, patch);
@@ -368,6 +394,16 @@ function BotPage(props: { bot: BotRow }) {
   };
   if (rec === undefined) return <Pending />;
   if (rec === "waiting") return <Card title={props.bot.name}><Waiting what="bots" /></Card>;
+  // The model the bot runs on: its own, or the default model; the effort choice shows only when that model lists levels.
+  const runsOnId = rec.model ?? dflt?.model;
+  const runsOn = models === undefined || models === "waiting" ? undefined : models.find((m) => m.id === runsOnId);
+  const levels = runsOn?.efforts ?? [];
+  // A faster mode is its own model (`variantOf`): the Model choice lists each base model once, and Speed offers the modes
+  // of the model the bot runs on, its standard speed first.
+  const listedModels = models === undefined || models === "waiting" ? [] : models;
+  const baseOf = (model: string): string => listedModels.find((m) => m.id === model)?.variantOf?.model ?? model;
+  const runsOnBase = runsOnId === undefined ? undefined : baseOf(runsOnId);
+  const modes = runsOnBase === undefined ? [] : listedModels.filter((m) => m.variantOf?.model === runsOnBase);
   return (
     <div className="ma2-bot" data-bot-page={id}>
       <header className="ma2-bot__head" data-settings="name">
@@ -380,17 +416,65 @@ function BotPage(props: { bot: BotRow }) {
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       <Card title="Model" id="model">
         {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
-          <Pick
-            value={rec.model ?? ""} label={`${rec.name}'s model`} data="model-picker" onSave={(v) => void edit({ model: v === "" ? null : v }, "Model saved.")}
-            options={[
-              { value: "", label: "Your default model" },
-              ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
-              ...models.map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
-            ]}
-          />
+          <>
+            <Pick
+              value={rec.model === undefined ? "" : baseOf(rec.model)} label={`${rec.name}'s model`} data="model-picker"
+              onSave={(v) => {
+                // The effort stays only when the new model lists it; else the same edit clears it.
+                const next = v === "" ? dflt?.model : v;
+                const levels = models.find((m) => m.id === next)?.efforts ?? [];
+                const clear = rec.effort !== undefined && !levels.includes(rec.effort);
+                void edit({ model: v === "" ? null : v, ...(clear ? { effort: null } : {}) }, "Model saved.");
+              }}
+              options={[
+                { value: "", label: "Your default model" },
+                ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
+                ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
+              ]}
+            />
+            {modes.length > 0 && runsOnBase !== undefined && runsOnId !== undefined ? (
+              <div className="ma2-effort" data-settings="speed">
+                <span className="muted small">Speed</span>{" "}
+                <Pick
+                  value={runsOnId} label={`${rec.name}'s speed`} data="speed-picker"
+                  onSave={(v) => {
+                    if (v === runsOnId) return;
+                    // A mode is a model of its own: the pick sets the bot's model to it (or back to its standard one).
+                    const levels = models.find((m) => m.id === v)?.efforts ?? [];
+                    const clear = rec.effort !== undefined && !levels.includes(rec.effort);
+                    void edit({ model: v, ...(clear ? { effort: null } : {}) }, "Speed saved.");
+                  }}
+                  options={[{ value: runsOnBase, label: "Standard" }, ...modes.map((m) => ({ value: m.id, label: m.variantOf!.label }))]}
+                />
+              </div>
+            ) : null}
+            {levels.length > 0 ? (
+              <div className="ma2-effort" data-settings="effort">
+                <span className="muted small">Effort</span>{" "}
+                <Pick
+                  value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
+                  options={[
+                    // What the bot runs at with none picked: the person's default effort when it runs on the default model, else the model's own.
+                    { value: "", label: ((e) => e !== undefined ? `Default (${e})` : "Default")(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
+                    ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
+                    ...levels.map((l) => ({ value: l, label: l })),
+                  ]}
+                />
+              </div>
+            ) : null}
+          </>
         )}
       </Card>
       <PluginSettings bot={id} />
+      <Card title="Visual answers" id="visual-answers" note="Replies can include buttons, charts and forms.">
+        <label className="ma2-switch">
+          <input
+            type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
+            onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? "Visual answers are on." : "Visual answers are off.")}
+          />
+          <span aria-hidden="true" />
+        </label>
+      </Card>
       <Card title="Face" id="face" note="A face is made from the name. Pin any of its four traits to keep it.">
         <FacePicker name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} onPick={(face, said) => void edit({ face }, said)} />
       </Card>
@@ -402,8 +486,10 @@ function BotPage(props: { bot: BotRow }) {
         <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
       </Card>
       <Card title="Delete" id="delete" note={`Deleting is for good, on this computer. Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.`}>
+        <div className="ma2-pair__row">
         <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
         <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
+        </div>
       </Card>
     </div>
   );

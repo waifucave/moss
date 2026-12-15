@@ -31,6 +31,8 @@ public final class NewSessionModel {
     public var canStart: Bool { !backend.isEmpty && !folder.isEmpty && !starting && !loading }
     public var efforts: [String] { options?.models.first { $0.id == model }?.efforts ?? [] }
     public var modelChoices: [ModelOption] { options?.models ?? [] }
+    /// Each base model once, with its faster modes (`variantOf`) as choices inside it.
+    public var modelGroups: [ModelGroup] { ModelGroup.groups(modelChoices.map(\.choice)) }
 
     public func load() async {
         loading = true

@@ -52,7 +52,7 @@ export function PanelToggleButton({ id, kind, open, onToggle }: { id: PanelViewI
   );
 }
 
-export function PanelToggles({ kind, open, onToggle, onMore, available, skip, own }: PanelTogglesProps & { skip?: readonly string[] }) {
+export function PanelToggles({ kind, open, onToggle, onMore, available, skip, own, ownRecent, onOwnUsed }: PanelTogglesProps & { skip?: readonly string[] }) {
   const offered = VIEWS_BY_KIND[kind].filter((id) => (available === undefined || available.includes(id)) && !(skip ?? []).includes(id));
   return (
     <div className="cl-panel-toggles" data-kind={kind}>
@@ -74,7 +74,7 @@ export function PanelToggles({ kind, open, onToggle, onMore, available, skip, ow
           </button>
         );
       })}
-      {own !== undefined && own.length > 0 && <OwnPanelToggles own={own} open={open} onToggle={onToggle} />}
+      {own !== undefined && own.length > 0 && <OwnPanelToggles own={own} open={open} onToggle={onToggle} {...(ownRecent !== undefined ? { recent: ownRecent } : {})} {...(onOwnUsed !== undefined ? { onUsed: onOwnUsed } : {})} />}
       {onMore && (
         <button type="button" className="cl-panel-toggle" aria-label={S.more} title={S.more} onClick={onMore}>
           <IconMore />

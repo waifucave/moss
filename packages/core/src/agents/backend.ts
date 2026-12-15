@@ -32,6 +32,7 @@ import type { PluginParts } from "./placement";
 import type { StdioMcpServer } from "@waifucave/clover-agent-sdk/acp";
 import { AgentJob } from "../platform/win-job";
 import { programHash } from "./sandbox/oks";
+import { startablePath } from "./program-path";
 import { buildAgentEnv, launchContained, spawnPlan, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
 import type { ModelListDecl } from "./model-list";
@@ -281,7 +282,10 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
           return { ok: false, found: true, reason: `${path} doesn't answer ${u.identity.versionArgs.join(" ")} as ${u.program} does` };
         }
       }
-      set[u.env] = path;
+      // The adapter spawns this itself on MOSS's Bun, which refuses an npm `.cmd` shim: hand it what the shim runs.
+      const start = startablePath(u.program, u.env, path);
+      if (!start.ok) return { ok: false, found: true, reason: start.reason };
+      set[u.env] = start.path;
     }
     return { ok: true, env: set };
   }

@@ -86,6 +86,7 @@
 
 .cl-window__title {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -584,6 +585,52 @@ button.cl-window__title:hover {
   padding: 0;
 }
 
+/* In the title bar the session's state and its "backend on computer" line are items of the bar itself (the toggles' own
+   box would not shrink), so a narrow bar takes the room from them and not from the title: the line truncates first,
+   then the title; the state keeps a floor, and the panel toggles never shrink. */
+.cl-window__toggles:has(> .cl-agent-tab__status) {
+  display: contents;
+}
+
+.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status:has(.cl-agent-tab__where) {
+  min-width: 11em;
+}
+
+.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-panel-toggles {
+  flex: none;
+}
+
+/* A narrow bar (a side panel open) keeps the title readable: it holds about 12 characters (its floor) and the state keeps
+   about 6em, so the room runs out of the "<agent> on <computer>" line first (it goes entirely), then the state (an ellipsis
+   after its words), then the title down to its floor. The state's weight stays far above the title's, as above. */
+@container (max-width: 640px) {
+  .cl-window__bar .cl-window__title {
+    min-width: calc(12ch + 14px);
+  }
+
+  .cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status,
+  .cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status:has(.cl-agent-tab__where) {
+    min-width: 6em;
+  }
+
+  .cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__where {
+    display: none;
+  }
+
+  .cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__state {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 .cl-agent-tab__status {
   box-sizing: border-box;
   display: flex;
@@ -598,6 +645,7 @@ button.cl-window__title:hover {
 }
 
 .cl-agent-tab__dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: var(--moss-radius-round);
@@ -614,7 +662,9 @@ button.cl-window__title:hover {
 }
 
 .cl-agent-tab__state {
+  flex: none;
   color: var(--moss-color-text);
+  white-space: nowrap;
 }
 
 .cl-agent-tab__where {
@@ -1081,7 +1131,35 @@ button.cl-window__title:hover {
   height: 100% !important;
 }
 
-/* The buttons of panels plugins add, after the stock ones; the overflow menu past three. */
+/* The buttons of panels plugins add, after the stock ones: one per plugin, a plugin with several panels opening a menu of them; the
+   plugins past the bar's room are in one overflow menu, a several-panel plugin's panels grouped under its name. */
+.cl-panel-toggle--menu {
+  gap: 0;
+}
+
+.cl-panel-toggle--menu .cl-panel-toggle__mark {
+  flex: none;
+  margin-left: -2px;
+}
+
+/* The bar clips what overflows it; an open menu under a button reaches past the bar's height. */
+.cl-window__bar:has([data-own-menu][aria-expanded="true"]) {
+  overflow: visible;
+  /* And over the session tab's corner (z-index 2), which a side panel can bring under the menu's first item; still under a panel drawer (4), a floating sidebar (5) and the dialog layer (6). */
+  z-index: 3;
+}
+
+.cl-panel-toggles__group {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-panel-toggles__group-name {
+  padding: 6px 8px 2px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+}
+
 .cl-panel-toggle__image {
   width: 18px;
   height: 18px;

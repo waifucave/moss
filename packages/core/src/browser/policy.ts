@@ -41,6 +41,17 @@ export function sameOwner(a: TabOwner, b: TabOwner): boolean {
   return b.kind === "user";
 }
 
+/** The DevTools methods a component (the person's live view) may call besides the Browser tool's nine: its device
+ *  preview's, which change how the page is presented (touch input, mouse as touch, a mobile user agent) and nothing it
+ *  holds. Never the tool's (`api-handlers.ts`); the app passes them with no press only on the tab the part shows
+ *  (`apps/desktop/src/main/ui/browser-calls.ts`) and undoes them when the tab leaves the view, so a bot's next use sees
+ *  a desktop's page. */
+export const PANEL_CDP_METHODS: readonly string[] = [
+  "Emulation.setTouchEmulationEnabled",
+  "Emulation.setEmitTouchEventsForMouse",
+  "Emulation.setUserAgentOverride",
+];
+
 /** DevTools methods inside the allowed domains that the API still refuses, because they reach outside the page:
  *  files on the computer, where downloads go, or the browser's own settings. A bot hands a page a file through the
  *  browser view's file chooser, never by path. */

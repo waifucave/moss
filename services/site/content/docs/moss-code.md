@@ -39,6 +39,8 @@ If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't
 
 Press **+**, then pick the agent, its model and effort, and the folder it works in. Each is already set to what you used last, or to the default. The session opens in a tab of its own.
 
+**Faster modes.** Some providers offer a faster mode of a model, such as *fast* or *ultrafast* for some Anthropic, OpenAI and Codex models. Each mode is a model of its own. In a session on MOSS's own coding agent, the model menu in the message box lists each model once, and for a model with faster modes it adds a **Speed** section: **Standard**, then each mode by its provider's word for it. A Codex mode shows only when your Codex account's own model list offers that tier. A faster mode is never picked for you as a default.
+
 You can also start one from the command line:
 
 ```sh

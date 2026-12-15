@@ -8,7 +8,7 @@
 //
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
-import { botSenderCheck, routineSenderCheck } from "../links/bot-relay";
+import { botSenderCheck, routineSenderCheck, sessionDeliveryCheck } from "../links/bot-relay";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -19,10 +19,13 @@ import {
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
-import { verifyUserMessage } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, verifyUserMessage, type DeliveredInput } from "../contracts/session-host";
 import { StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
 import type { Clock } from "../contracts/clock";
-import { ContractError, isContractError, RPC_ERROR_OF, type Unsubscribe } from "../contracts/common";
+import { CONTRACT_ERROR_CODES, ContractError, isContractError, RPC_ERROR_OF, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
+import type { LinkTransport } from "../contracts/link-transport";
+import type { FileDeviceRegistry } from "../devices/registry";
+import { mountUserMessageRelay } from "../links/relay";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listMemory, readMemory } from "./memory";
@@ -69,6 +72,9 @@ export interface SessionsMethodsDeps {
   /** TEST SEAM: the file door's limits, smaller than the real ones so a test can reach them. */
   stageLimits?: Partial<StageLimits>;
 }
+
+/** What a side thread answers the person (`DurableSessionHost.sendUser`'s own words). */
+const sideThreadWords = "a side thread takes no messages from the user";
 
 /** How far back a bot conversation's messages are read for the staged copies they still name (never pruned). */
 const STAGED_KEEP_RECORDS = 2_000;
@@ -241,7 +247,10 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => kinds === undefined || kinds.includes(s.kind)),
     })),
 
-    [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({ session: view(id) })),
+    [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({
+      // A bot listed from its record while its conversation's copy is on the way: shown from what is known here.
+      session: host.get(id) === undefined ? bots.awaitingView(id) ?? view(id) : view(id),
+    })),
 
     // The record of links between sessions (§9.5), heard as the live `session_link` is: a plugin learns of a pair only
     // when it may read both sessions' kinds; the person (app, terminal, phone, web) hears every one.
@@ -254,11 +263,14 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // The open `AskUserQuestion`s of a session or a bot's conversation, for a phone (which would otherwise scan the newest events of a
     // busy log for one). The same session check as the other reads; the answer is `session.answer`'s.
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
+      if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
       view(id);
       return { open: openQuestionsOf(host.openQuestions(id)) };
     }),
 
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
+      // A bot listed from its record while its conversation's copy is on the way: nothing to show yet.
+      if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
       const v = view(id);
       const opts = { kind: v.kind, sealed: sealed(ctx) };
       const eventsIn = (start: number, end: number) => projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), opts);
@@ -288,28 +300,48 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // With `since`, the events after it are replayed a page of records at a time; without it, the stream starts now and
     // the backlog is `session.history`'s, so a bot's lifelong conversation is never read whole.
     [M.sessionAttach.name]: handler(M.sessionAttach, async ({ id, since }, ctx) => {
-      const v = view(id);
       const stream = ctx.stream;
+      const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
+        const opts = { kind: v.kind, sealed: sealed(ctx) };
+        if (from !== undefined) {
+          for (let after = from; after < host.length(id) - 1; after += REPLAY_PAGE) {
+            for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream!.send(event);
+          }
+        }
+        const offRecords = host.subscribe(id, (record) => {
+          const event = projectRecord(record, opts);
+          if (event) stream!.send(event);
+        });
+        const offTransient = host.onTransient(id, (event) => {
+          if (!transientFor(ctx.caller, event.type)) return;
+          stream!.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        });
+        return () => {
+          offRecords();
+          offTransient();
+        };
+      };
+      // A bot listed from its record while its conversation's copy is on the way: followed from the copy's first record
+      // once it is here.
+      if (bots.awaitingConversation(id) && host.get(id) === undefined) {
+        if (!stream) throw new MethodError(ERR.INVALID_REQUEST, "session.attach needs a connection that takes events");
+        stream.follows.get(id)?.();
+        let off: Unsubscribe | undefined;
+        const offWatch = host.watch((sv) => {
+          if (sv.id !== id || off !== undefined) return;
+          offWatch();
+          off = follow(sv, -1);
+        });
+        stream.follows.set(id, () => {
+          offWatch();
+          off?.();
+        });
+        return { lastSeq: 0 };
+      }
+      const v = view(id);
       if (!stream) throw new MethodError(ERR.INVALID_REQUEST, "session.attach needs a connection that takes events");
       stream.follows.get(id)?.();
-      const opts = { kind: v.kind, sealed: sealed(ctx) };
-      if (since !== undefined) {
-        for (let after = since; after < host.length(id) - 1; after += REPLAY_PAGE) {
-          for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream.send(event);
-        }
-      }
-      const offRecords = host.subscribe(id, (record) => {
-        const event = projectRecord(record, opts);
-        if (event) stream.send(event);
-      });
-      const offTransient = host.onTransient(id, (event) => {
-        if (!transientFor(ctx.caller, event.type)) return;
-        stream.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
-      });
-      stream.follows.set(id, () => {
-        offRecords();
-        offTransient();
-      });
+      stream.follows.set(id, follow(v, since));
       return { lastSeq: Math.max(0, host.length(id) - 1) };
     }),
 
@@ -322,9 +354,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionSend.name]: handler(M.sessionSend, async ({ id, message }, ctx) => {
       const caller = requireUser(ctx, "send a message as the user");
       refuseWhileUpdating(deps.updateGate);
-      reachable(id);
       if (message.text.trim() === "") throw new ContractError("invalid", "a message needs text");
       if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
+      // A record bot made or come here while another computer runs the bots: its conversation comes from there, waited for.
+      await bots.awaitConversation(id);
+      reachable(id);
       const images = checkedImages(caller, id, message.text, message.images);
       const attached = checkedFiles(caller, id, message.text, message.clientMessageId, message.files);
       const v = view(id);
@@ -343,6 +377,16 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           throw new MethodError(ERR.INVALID_PARAMS, "images reach only a bot whose conversation runs on this computer", { code: IMAGE_REFERENCE_INVALID });
         }
         const { seq } = await bots.sendUserTo(v.bot, input, message);
+        attached.commit();
+        return { seq };
+      }
+      // Any other session another computer runs (an agent, a coding session; here only a copy of it) is reached there, as a bot's
+      // conversation is: the message as its device sent it, its signature and id with it (§6.4). The computer running it checks it all again.
+      if (host.runsElsewhere(id)) {
+        // A side thread takes no message from the person, wherever it runs: said before where it runs.
+        if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
+        if (images !== undefined) throw new MethodError(ERR.INVALID_PARAMS, "images reach only a session that runs on this computer", { code: IMAGE_REFERENCE_INVALID });
+        const { seq } = await bots.sendUserToSession(v.computer, id, input, message);
         attached.commit();
         return { seq };
       }
@@ -421,7 +465,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionInterrupt.name]: handler(M.sessionInterrupt, async ({ id }, ctx) => {
       requireUser(ctx, "interrupt a session");
       view(id);
-      await host.interrupt(id);
+      // The person's Stop: the stopped turn's messages don't start it again (`DurableSessionHost.interrupt`).
+      await host.interrupt(id, { by: "user" });
       return { ok: true as const };
     }),
 
@@ -480,7 +525,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
 export interface PeerSessionMethodsDeps {
   bots: Pick<BotService, "has" | "botsRunHere" | "mainSession" | "computerFor">;
-  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver">;
+  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere">>;
   clock: Pick<Clock, "now">;
   /** The paired devices (lane H): whose answer key signs a user's message. Without it, no relayed message is signed. */
   devices?: Pick<DeviceRegistry, "get" | "verifyAnswer">;
@@ -500,10 +545,14 @@ export const PeerSessionDeliverParams = z.object({
   id: SessionId,
   /** The computer the message comes from; it must be the one the link authenticated. */
   computer: ComputerName,
+  /** The sender's id for this delivery, the same on every try: the host takes it once (a repeat answers the first). */
+  deliveryId: z.string().min(1).max(DELIVERY_ID_MAX).regex(/^[A-Za-z0-9_-]+$/).optional(),
   input: z.discriminatedUnion("from", [
     // `depth`: the exchange brake's count, carried across the link (sessions/exchange-depth.ts; one beyond its limit reads as the limit).
     z.object({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
     z.object({ from: z.literal("agent"), agent: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
+    // Another session's message (§9.5): judged as `link.session.deliver` judges it (`sessionDeliveryCheck`).
+    z.object({ from: z.literal("session"), session: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
     z.object({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200, 1), sideThread: SessionId, text: utf16(100_000) }),
     z.object({
       from: z.literal("task-notification"), agent: SessionId, backend: utf16(128, 1),
@@ -516,11 +565,25 @@ export const PeerSessionDeliverParams = z.object({
 export const PEER_SESSION_DELIVER = "peer.session.deliver";
 
 /** The receiving side of `peer.session.send` (§6.4): a user's message another computer relays to a session here, a bot's
- *  conversation this computer runs. It counts as the user's turn only with the sending device's good signature (N3);
+ *  conversation this computer runs or any other session it runs. It counts as the user's turn only with the sending device's good signature (N3);
  *  otherwise it still arrives, as the user's words in a turn that isn't the user's. */
 export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string, MethodHandler> {
   const P = DEVICES_METHODS.peerSessionDeliver;
   const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+  /** The session a relayed message of the person's goes to, or why not: a bot's main conversation this computer runs, or any other
+   *  session this computer runs (an agent, a coding session, a side thread, which answers as it does the person's own message here).
+   *  Never a copy of a session another computer runs. */
+  const runningSession = (id: string, method: string, relayer: string) => {
+    const v = deps.host.get(id);
+    if (!v) throw new ContractError("not_found", `no session ${id}`);
+    if (v.kind === "bot") return runningBot(id, method);
+    // Only a paired computer of the person's, not revoked: the link keeps others out, and this checks the registry again where a session other than a bot's is reached.
+    const d = deps.devices?.get(relayer);
+    if (deps.devices !== undefined && (d === undefined || d.revokedAt !== undefined || !d.runsCore)) throw new ContractError("refused", `${method} comes only from a paired computer`);
+    if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
+    if (deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", `${id} runs on ${v.computer}, not here`);
+    return v;
+  };
   /** A bot's main conversation this computer runs, or why not. */
   const runningBot = (id: string, method: string) => {
     const v = deps.host.get(id);
@@ -537,14 +600,19 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       const parsed = PeerSessionDeliverParams.safeParse(raw);
       if (!parsed.success) throw new MethodError(ERR.INVALID_PARAMS, `${PEER_SESSION_DELIVER}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ")}`);
       try {
-        const { id, computer, input } = parsed.data;
+        const { id, computer, input, deliveryId } = parsed.data;
         const linked = deps.computerOf?.(ctx.caller.device);
         if (deps.computerOf !== undefined && linked !== computer) throw new ContractError("refused", `the message names ${computer}, but it came from ${linked ?? "a device that runs no computer"}`);
         const target = runningBot(id, PEER_SESSION_DELIVER);
         // A bot's message only from the computer running that bot (#313's review): a peer can't name a sender it doesn't run.
         if (input.from === "bot") botSenderCheck(deps.bots, input, computer);
         if (input.from === "routine") routineSenderCheck(deps.routines, input, target.bot!, computer);
-        const { seq } = await deps.host.deliver(id, fromPeer(input));
+        if (input.from === "session") {
+          const here = deps.bots.computerFor(target.bot!) ?? "";
+          sessionDeliveryCheck({ host: deps.host, bots: deps.bots, computer: () => here })(id, input as DeliveredInput, { device: ctx.caller.device, computer });
+        }
+        const delivered = fromPeer(input as DeliveredInput);
+        const { seq } = await deps.host.deliver(id, deliveryId === undefined ? delivered : { ...delivered, deliveryId });
         return { seq };
       } catch (err) {
         throw toMethodError(err);
@@ -554,9 +622,9 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       if (ctx.caller.kind !== "peer") throw new MethodError(MOSS_ERR.ROLE_REFUSED, "peer.session.send comes only from another computer over the link");
       refuseWhileUpdating(deps.updateGate);
       const relayedBy = ctx.caller.device;
-      // Only a bot's main conversation this computer runs takes a relayed message: never an agent, a side thread or a
-      // coding session (review B2).
-      runningBot(id, P.name);
+      // A bot's main conversation, or any other session, this computer runs takes a relayed message of the person's, on the terms a bot's
+      // has: from a paired computer over the link, the same checks below, and this computer's own level and cards govern what it then does.
+      runningSession(id, P.name, relayedBy);
       if (message.text.trim() === "") throw new ContractError("invalid", "a message needs text");
       if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
       // Images name files on the computer they were staged on, which isn't this one.
@@ -573,4 +641,41 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       return { seq };
     }),
   };
+}
+
+/** The link's answer for what a method handler threw: a `ContractError` with the refusal's own code and detail, since the
+ *  link carries only a `ContractError`'s code (anything else crosses as `failed`, which a sender tries again). A code the
+ *  handler's error names is kept; otherwise the JSON-RPC code says it (bad params are `invalid`, an update's restart is
+ *  `busy`, a refusal is `refused`). */
+export function contractErrorOf(err: unknown): unknown {
+  if (!(err instanceof MethodError)) return err;
+  const { code: named, ...detail } = err.data ?? {};
+  const known = (CONTRACT_ERROR_CODES as readonly unknown[]).includes(named) ? (named as ContractErrorCode) : undefined;
+  const code: ContractErrorCode = known
+    ?? (detail["reason"] === "update-restarting" ? "busy"
+      : err.code === ERR.INVALID_PARAMS ? "invalid"
+      : err.code === ERR.NOT_FOUND ? "not_found"
+      : err.code === ERR.INTERNAL ? "failed"
+      : "refused");
+  return new ContractError(code, err.message, { ...detail, rpc: err.code });
+}
+
+/** `peer.session.send` as another computer's link request: the one door `peerSessionMethods` has for the person's message
+ *  to a session this computer runs (a bot's conversation, an agent, a coding session), mounted on the link. A request comes only from a paired, unrevoked
+ *  computer that runs MOSS (`mountUserMessageRelay`), and is answered by the same handler as the IPC door, with the
+ *  relaying computer as its `peer` caller; its refusals cross with their own codes (`contractErrorOf`). */
+export function mountPeerUserMessageDoor(
+  transport: Pick<LinkTransport, "handle">,
+  registry: Pick<FileDeviceRegistry, "get">,
+  methods: Record<string, MethodHandler>,
+): Unsubscribe {
+  const send = methods[DEVICES_METHODS.peerSessionDeliver.name];
+  if (send === undefined) throw new Error(`${DEVICES_METHODS.peerSessionDeliver.name} has no handler to mount`);
+  return mountUserMessageRelay(transport, registry, async (params, from) => {
+    try {
+      return (await send(params, { caller: { kind: "peer", device: from } })) as { seq: number };
+    } catch (err) {
+      throw contractErrorOf(err);
+    }
+  });
 }

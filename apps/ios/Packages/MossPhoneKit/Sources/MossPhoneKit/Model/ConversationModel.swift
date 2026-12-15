@@ -24,6 +24,8 @@ public final class ConversationModel {
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
     public private(set) var isInterrupting = false
+    /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
+    public private(set) var browserTab: ViewableTab?
     /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
@@ -35,6 +37,8 @@ public final class ConversationModel {
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private let makeID: () -> String
     @ObservationIgnored private let autoSend: String?
+    /// Whether the status line last said a turn was running (the tabs are looked at again only when this changes).
+    @ObservationIgnored private var turnRunning = false
 
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil) {
         self.autoSend = autoSend
@@ -52,6 +56,13 @@ public final class ConversationModel {
         }
     }
     public var isRunning: Bool { statusLine != nil }
+    /// A press in a reply's interface is on its way.
+    public private(set) var pressInFlight = false
+    /// Whether a press in a reply's interface may send now: as the composer could (not gone, no turn running, no
+    /// question in the composer's place) and no other press on its way.
+    public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
+    /// What a press that didn't go says under the conversation.
+    public static let pressNotSent = "Your choice wasn't sent."
     public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var placeholder: String {
         switch source {
@@ -68,7 +79,7 @@ public final class ConversationModel {
             case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
             }
             sessionID = page.session
-            messages = page.messages
+            messages = AgentReport.named(page.messages)
             hasEarlier = page.hasMore
             errorText = nil
             if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
@@ -86,7 +97,7 @@ public final class ConversationModel {
             case .bot(let b): page = try await client.conversation(bot: b.id, before: first.at, limit: 60)
             case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
             }
-            messages = page.messages + messages
+            messages = AgentReport.named(page.messages + messages)
             hasEarlier = page.hasMore
         } catch { errorText = "Can't reach your computer." }
     }
@@ -98,6 +109,7 @@ public final class ConversationModel {
             let stream = await client.events()
             await self.load()
             await self.loadComposer()
+            await self.refreshBrowser()
             if let t = self.autoSend { self.draft = t; await self.send() }
             for await event in stream { self.apply(event) }
         }
@@ -107,9 +119,16 @@ public final class ConversationModel {
     public func apply(_ event: EngineEvent) {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
-            if !messages.contains(where: { $0.id == m.id }) { messages.append(m) }
+            if !messages.contains(where: { $0.id == m.id }) { messages.append(m); messages = AgentReport.named(messages) }
+        case .delivered(let subject, let id, let mark) where subject == sessionID:
+            if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].delivery = mark }
         case .statusLine(let subject, let line) where subject == sessionID:
             statusLine = line
+            // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
+            if (line != nil) != turnRunning {
+                turnRunning = line != nil
+                Task { await self.refreshBrowser() }
+            }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:
@@ -146,6 +165,44 @@ public final class ConversationModel {
             // The words stay in the composer so nothing is lost.
             failedSend = (text, id)
             errorText = "Your message wasn't sent. It is still here."
+            return false
+        }
+    }
+
+    // MARK: Browser
+
+    /// The tab this conversation drives on the computer, if the computer offers watching and there is one (a held tab
+    /// is still watchable). Nothing to show, and no button, when it doesn't.
+    public func refreshBrowser() async {
+        guard !gone, let tabs = try? await client.watchableTabs() else { browserTab = nil; return }
+        let mine = tabs.first { t in
+            switch (source, t.owner) {
+            case (.bot(let b), .bot(let id)): return id == b.id
+            case (.session(let s), .session(let id)): return id == s.id
+            default: return false
+            }
+        }
+        if mine != browserTab { browserTab = mine }
+    }
+
+    /// The watching of the conversation's tab, for the Browser screen.
+    public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client) } }
+
+    /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
+    /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from
+    /// the engine like any message. A press that didn't go says so, and the control can be pressed again.
+    @discardableResult
+    public func sendPress(_ text: String) async -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !gone, !pressInFlight else { return false }
+        pressInFlight = true
+        defer { pressInFlight = false }
+        do {
+            try await client.send(session: sessionID, text: words, clientMessageId: makeID(), images: [], files: [])
+            if errorText == Self.pressNotSent { errorText = nil }
+            return true
+        } catch {
+            errorText = Self.pressNotSent
             return false
         }
     }

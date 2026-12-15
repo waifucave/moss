@@ -103,3 +103,28 @@ test("paused with background tasks and no stopTask: said once a minute while it 
     await session.stop();
   }
 }, 30_000);
+
+test("an answer the runtime gives on its own after a turn ended (its background work finished) is carried into the next turn's end", async () => {
+  const runtime = scriptedRuntime();
+  const gate = { mayAct: () => true, watch: () => () => {} };
+  const session = await inProcessAgentBackend({
+    home: temp("moss-a3-late-home-"), spawn: () => { throw new Error("no process here"); }, defaultModel: () => "winter-test/echo",
+    pauseGateFor: () => gate, query: runtime.query,
+  }).start(spec(temp("moss-a3-late-root-")));
+  try {
+    const first = session.prompt({ text: "start the build in the background" });
+    runtime.push({ type: "result", subtype: "success", result: "Started the build.", usage: { input_tokens: 1, output_tokens: 1 } });
+    expect((await first).text).toBe("Started the build.");
+    // The build finishes after the turn: the runtime takes the task's result up by itself.
+    runtime.push({ type: "result", subtype: "success", result: "The build passed.", usage: { input_tokens: 1, output_tokens: 1 } });
+    await Bun.sleep(20);
+    const second = session.prompt({ text: "anything new?" });
+    runtime.push({ type: "result", subtype: "success", result: "Nothing else.", usage: { input_tokens: 1, output_tokens: 1 } });
+    const end = await second;
+    expect(end.text).toContain("The build passed.");
+    expect(end.text).toContain("Nothing else.");
+  } finally {
+    runtime.end();
+    await session.stop?.();
+  }
+});

@@ -112,8 +112,12 @@ export function planRelease(
 ): ReleasePlan {
   const problems: string[] = [];
   const where = new Map<string, string>();
+  // A file the release doesn't hold may sit in several builds' folders (electron-builder's builder-debug.yml is in every
+  // build's artifact): only a file of the artifact table, or its block map, found twice is a problem.
+  const held = new Set(RELEASE_OSES.flatMap((os) => expectedArtifacts(version, os, channel)).flatMap((n) => [n, `${n}.blockmap`]));
   for (const dir of dirs) {
     for (const name of list(dir)) {
+      if (where.has(name) && where.get(name) !== dir && !held.has(name)) continue;
       if (where.has(name) && where.get(name) !== dir) problems.push(`${name} is in both ${where.get(name)} and ${dir}`);
       else where.set(name, dir);
     }
@@ -190,12 +194,29 @@ export function signFeeds(plan: ReleasePlan, read: (dir: string, name: string) =
   });
 }
 
+/** The release page's fixed section next to the download: where the source of each program MOSS bundles is, for the GPL's sake (yt-dlp) and as a courtesy
+ *  (deno, ffmpeg). The versions are the ones plugins/moss/moss.build.json pins (a test holds them together). */
+export const BUNDLED_SOURCES = { ytDlp: "2026.12.06", deno: "2.9.9", ffmpeg: "v9.1-moss.1" } as const;
+export function sourceOfBundledPrograms(version: string): string {
+  const doc = `https://github.com/waifucave/moss/blob/v${version}/plugins/moss/plugins/web/src/extract/THIRD-PARTY.md`;
+  return [
+    "## Source of bundled programs",
+    "",
+    `- yt-dlp ${BUNDLED_SOURCES.ytDlp}: source https://github.com/yt-dlp/yt-dlp/tree/${BUNDLED_SOURCES.ytDlp}, release https://github.com/yt-dlp/yt-dlp/releases/tag/${BUNDLED_SOURCES.ytDlp}. The standalone builds are GPLv3+ as a whole; the GPL text is in the app (licenses/GPL-3.0.txt). yt-dlp is a separate program that MOSS starts by command line; MOSS's own licence is unchanged. Each library packed into it, with its licence and source page, is named in ${doc}`,
+    `- deno ${BUNDLED_SOURCES.deno} (MIT): source https://github.com/denoland/deno/tree/v${BUNDLED_SOURCES.deno}; its crates' and V8's notices are in the app (licenses/deno-notices.txt).`,
+    `- ffmpeg and ffprobe, moss-ffmpeg ${BUNDLED_SOURCES.ffmpeg} (LGPL-2.1-or-later): source and build files https://github.com/waifucave/moss-ffmpeg/releases/tag/${BUNDLED_SOURCES.ffmpeg}.`,
+  ].join("\n");
+}
+
+/** The release's notes: its name line, then the section above. */
+export const releaseNotes = (version: string, channel: string): string => `MOSS ${version}${channel === "beta" ? " (beta)" : ""}.\n\n${sourceOfBundledPrograms(version)}\n`;
+
 /** `gh release create` for the plan: tagged at the builds' commit, a draft, a pre-release on beta, never marked latest
  *  until the owner publishes. */
 export function draftReleaseArgs(plan: ReleasePlan, repo: string): string[] {
   if (plan.commit === undefined) throw new Error("the plan has no commit to tag");
   return ["gh", "release", "create", `v${plan.version}`, "--repo", repo, "--target", plan.commit, "--draft", ...(plan.channel === "beta" ? ["--prerelease"] : []),
-    "--title", `MOSS ${plan.version}`, "--notes", `MOSS ${plan.version}${plan.channel === "beta" ? " (beta)" : ""}.`,
+    "--title", `MOSS ${plan.version}`, "--notes", releaseNotes(plan.version, plan.channel),
     ...plan.assets.map((a) => join(a.dir, a.name))];
 }
 
@@ -327,6 +348,20 @@ export function planListing(plan: ReleasePlan): string[] {
  * WHERE each file of the release would go, and by whose hand: the dry run's second half. Only the first line is this script's own
  * (`--create-draft`); the rest are the owner's steps, each named with the command or the place, so a dry run shows the whole release.
  */
+/** The full release's notes once a beta is promoted: no "(beta)". */
+export const promotedNotes = (version: string): string => releaseNotes(version, "latest");
+
+/** What the owner does next for the apt and dnf repositories after `--promote` (this script touches no repository): the beta tree is the
+ *  release run's own `moss-linux-repo-beta`, which the owner already has. */
+export function promoteNextSteps(version: string): string[] {
+  return [
+    `next, the apt and dnf stable suite of ${version} (a beta user on apt or dnf gets the full release only through it):`,
+    `  1. bun scripts/release/linux-repo.ts promote --from <${version}'s moss-linux-repo-beta tree> --out <new dir> --version ${version}`,
+    "  2. bun scripts/release/linux-repo.ts sign --dir <new dir>",
+    "  3. bun scripts/release/linux-repo.ts upload --dir <new dir> --yes",
+  ];
+}
+
 export function uploadListing(plan: ReleasePlan): string[] {
   const feedSigs = plan.feeds.map((f) => `${f}${SIGNATURE_SUFFIX}`);
   const debs = plan.assets.filter((x) => /\.(deb|rpm)$/.test(x.name)).map((x) => x.name);
@@ -335,6 +370,8 @@ export function uploadListing(plan: ReleasePlan): string[] {
     `Homebrew ${TAP_REPO}: ${APP_KEYS.map((k) => `Casks/${CASKS[k].token}.rb`).join(", ")}, from the release's dmgs' checksums [by hand: copy from --render-to's casks/]`,
     `winget microsoft/winget-pkgs: ${APP_KEYS.map((k) => `manifests/w/waifucave/${WINGET_PACKAGE[k].split(".")[1]}/${plan.version}/ (${WINGET_PACKAGE[k]}: version, installer and locale files)`).join("; ")} [by hand: a pull request of --render-to's winget/]`,
     `apt and dnf repositories ${REPO_BASE_URL} (R2 bucket ${REPO_BUCKET}): ${debs.length} packages (${debs.join(", ")}) [linux-repo.ts metadata, sign, upload: the owner's Mac]`,
+    // A full release also fills the beta suite (a beta user takes it); `--promote` fills stable from the beta tree.
+    `apt and dnf suites: ${plan.channel === "latest" ? "stable and beta (a full release is both)" : "beta (stable is filled by --promote, `linux-repo.ts promote`, once the owner makes it a full release)"}`,
   ];
   return lines;
 }
@@ -391,7 +428,7 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
     const unsigned = betas.filter((n) => !info.assets.some((x) => x.name === `${n}${SIGNATURE_SUFFIX}`));
     if (unsigned.length > 0) { console.error(`release/publish: ${tag} has no signature for ${unsigned.join(", ")}`); return 1; }
     console.log(`release/publish: promote ${tag}: upload ${betas.map(promotedName).join(", ")} and their signatures, then make it a full release and the latest`);
-    if (!a.yes) { console.log("release/publish: nothing done (add --yes)"); return 0; }
+    if (!a.yes) { console.log("release/publish: nothing done (add --yes)"); for (const line of promoteNextSteps(a.version)) console.log(`release/publish: ${line}`); return 0; }
     const dir = mkdtempSync(join(tmpdir(), "moss-promote-"));
     try {
       const privateKey = await signingKey(keychain);
@@ -411,9 +448,11 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
       });
       const up = gh(["gh", "release", "upload", tag, "--repo", REPO, "--clobber", ...files]);
       if (up.status !== 0) throw new Error(`the upload failed: ${up.out.trim()}`);
-      const edit = gh(["gh", "release", "edit", tag, "--repo", REPO, "--prerelease=false", "--latest"]);
+      // The body said "(beta)": the notes become the full release's.
+      const edit = gh(["gh", "release", "edit", tag, "--repo", REPO, "--prerelease=false", "--latest", "--notes", promotedNotes(a.version)]);
       if (edit.status !== 0) throw new Error(`the release edit failed: ${edit.out.trim()}`);
       console.log(`release/publish: ${tag} is the latest release`);
+      for (const line of promoteNextSteps(a.version)) console.log(`release/publish: ${line}`);
       return 0;
     } catch (err) {
       console.error(`release/publish: ${(err as Error).message}`);

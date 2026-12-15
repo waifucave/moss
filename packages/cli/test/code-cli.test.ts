@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mossCall } from "@waifucave/moss-core";
+import { makeV1CliCall } from "../src/v1-call";
 import { parseCodeArgs, runCodeCommand, treeRootOf } from "../src/code-cli";
 
 describe("moss code", () => {
@@ -23,17 +28,75 @@ describe("moss code", () => {
     const calls: [string, unknown][] = [];
     const lines: string[] = [];
     const code = await runCodeCommand(["--backend", "cursor", "--model", "m1"], {
-      connect: async () => ({ request: async (method, params) => (calls.push([method, params]), { session: "agent_abc" }), close: () => {} }),
+      call: async (method, params) => (calls.push([method, params]), { session: "agent_abc" }),
       log: (l) => lines.push(l), error: (l) => lines.push(l), cwd: "/Users/me/project1", home: "/Users/me", env: { MOSS_COMPUTER: "Studio" },
     });
     expect(code).toBe(0);
     expect(calls).toEqual([["agent.start", { backend: "cursor", computer: "Studio", root: "home/Studio/project1", model: "m1" }]]);
     expect(lines).toEqual(["Started coding session agent_abc (cursor) in home/Studio/project1."]);
     const failed = await runCodeCommand(["--backend", "cursor"], {
-      connect: async () => ({ request: async () => { throw new Error("no agent backend named cursor"); }, close: () => {} }),
+      call: async () => { throw new Error("no agent backend named cursor"); },
       log: () => {}, error: (l) => lines.push(l), cwd: "/Users/me", home: "/Users/me", env: { MOSS_COMPUTER: "Studio" },
     });
     expect(failed).toBe(1);
     expect(lines.at(-1)).toBe("moss code: no agent backend named cursor");
+  });
+});
+
+// `agent.start` is in the v1 method table only: `moss code` reaches it as a v1 `cli` client (hello at protocol version 1, then
+// the request), checked against a stand-in socket that records what it is sent; no engine runs.
+describe("moss code on the v1 cli path", () => {
+  test("a v1 hello with role cli, then agent.start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-code-v1-"));
+    const sock = join(dir, "core.sock");
+    const seen: { method: string; params: any }[] = [];
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        data(s, chunk) {
+          for (const line of Buffer.from(chunk).toString("utf8").split("\n").filter(Boolean)) {
+            const m = JSON.parse(line) as { id: number; method: string; params: any };
+            seen.push({ method: m.method, params: m.params });
+            s.write(`${JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "agent.start" ? { session: "agent_v1" } : { ok: true } })}\n`);
+          }
+        },
+      },
+    });
+    try {
+      const lines: string[] = [];
+      const code = await runCodeCommand(["--backend", "cursor", "-p", "hi"], {
+        call: makeV1CliCall("moss-code", { socketPath: () => sock, endpointAnswers: async () => true, token: async () => "dummy-token", mossCall }),
+        log: (l) => lines.push(l), error: (l) => lines.push(l), cwd: "/Users/me/p", home: "/Users/me", env: { MOSS_COMPUTER: "Studio" },
+      });
+      expect(code).toBe(0);
+      expect(seen.map((s) => s.method)).toEqual(["protocol.hello", "agent.start"]);
+      expect(seen[0]!.params).toEqual({ protocolVersion: 1, role: "cli", token: "dummy-token", clientName: "moss-code" });
+      expect(seen[1]!.params).toEqual({ backend: "cursor", computer: "Studio", root: "home/Studio/p", prompt: "hi" });
+      expect(lines).toEqual(["Started coding session agent_v1 (cursor) in home/Studio/p."]);
+    } finally {
+      server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("no engine answering is said plainly", async () => {
+    const lines: string[] = [];
+    const code = await runCodeCommand(["--backend", "cursor"], {
+      call: makeV1CliCall("moss-code", { socketPath: () => "/nowhere", endpointAnswers: async () => false, token: async () => "x", mossCall }),
+      log: () => {}, error: (l) => lines.push(l), cwd: "/Users/me", home: "/Users/me", env: { MOSS_COMPUTER: "Studio" },
+    });
+    expect(code).toBe(1);
+    expect(lines).toEqual(["moss code: MOSS isn't running on this computer: start it, then try again"]);
+  });
+
+  test("the engine is probed and the token read once, however many requests follow", async () => {
+    let probes = 0, tokens = 0;
+    const sent: string[] = [];
+    const call = makeV1CliCall("moss-task", {
+      socketPath: () => "/s", endpointAnswers: async () => (probes++, true), token: async () => (tokens++, "t"),
+      mossCall: async (_e, hello, method) => (sent.push(`${hello.role}:${hello.clientName}:${method}`), {}),
+    });
+    await call("a"); await call("b"); await call("c");
+    expect([probes, tokens, sent]).toEqual([1, 1, ["cli:moss-task:a", "cli:moss-task:b", "cli:moss-task:c"]]);
   });
 });

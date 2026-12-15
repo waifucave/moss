@@ -59,10 +59,14 @@ $rOut = [System.IO.Path]::GetTempFileName(); $rErr = [System.IO.Path]::GetTempFi
 $rsw = [Diagnostics.Stopwatch]::StartNew()
 $removeStartedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $rp = Start-Process -FilePath $Core -ArgumentList @("sandbox", "remove") -NoNewWindow -PassThru -RedirectStandardOutput $rOut -RedirectStandardError $rErr
-$markerGone = $null; $accountGone = $null
+$markerGone = $null; $accountGone = $null; $sameLook = $null
 while (-not $rp.HasExited -and $rsw.Elapsed.TotalSeconds -lt 900) {
-  if ($null -eq $markerGone -and -not (Test-Path -LiteralPath $Marker)) { $markerGone = $rsw.Elapsed.TotalSeconds }
-  if ($null -eq $accountGone -and -not (Get-LocalUser -Name $first -ErrorAction SilentlyContinue)) { $accountGone = $rsw.Elapsed.TotalSeconds }
+  # The account first, then the marker: Get-LocalUser is slow, so with the marker first both could go between the two looks and the
+  # marker read a poll late. Account gone with the marker still there at the look after it is a real ordering fault (marker > account);
+  # both seen gone in this one poll is one moment (the same time), not a fault.
+  if ($null -eq $accountGone -and -not (Get-LocalUser -Name $first -ErrorAction SilentlyContinue)) { $accountGone = $rsw.Elapsed.TotalSeconds; $sameLook = $accountGone }
+  if ($null -eq $markerGone -and -not (Test-Path -LiteralPath $Marker)) { $markerGone = if ($null -ne $sameLook) { $sameLook } else { $rsw.Elapsed.TotalSeconds } }
+  $sameLook = $null
   Start-Sleep -Milliseconds 200
 }
 if (-not $rp.HasExited) { & taskkill.exe /T /F /PID $rp.Id | Out-Null; throw "remove round 1 timed out" }

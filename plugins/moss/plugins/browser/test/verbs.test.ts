@@ -32,7 +32,7 @@ describe("tabs, open, close", () => {
     expect(text).toBe([
       "Your tabs:",
       't1: "Example Domain" at https://example.com/ (your current tab)',
-      "t2: (no title) at https://example.com/ (loading, the person is using it)",
+      "t2: (no title) at https://example.com/ (loading, the person has taken it over)",
     ].join("\n"));
   });
 
@@ -121,7 +121,7 @@ describe("screenshot", () => {
   test("works on a tab the person holds, and says to only look", async () => {
     const h = await setup([tabView("t1", ALPHA, { heldByUser: true })]);
     const text = await h.text({ verb: "screenshot" });
-    expect(text).toContain("The person is using this tab right now, so look but don't act on it yet.");
+    expect(text).toContain("The person has taken over this tab, so look but don't act on it; you'll be told when they give it back.");
   });
 
   test("a jpeg picture says image/jpeg", async () => {

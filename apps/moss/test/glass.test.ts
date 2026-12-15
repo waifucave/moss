@@ -92,7 +92,7 @@ describe("the page goes see-through only where it has a material", () => {
 
 describe("nothing is born hidden under a bar", () => {
   test("the scrolling areas start below the bar (their top padding holds it), unless a card waits", () => {
-    expect(css).toMatch(/\.messages \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 8px/);
+    expect(css).toMatch(/\.messages \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 28px/);
     expect(css).toMatch(/\.page__body \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 28px/);
     expect(pages).toMatch(/\.ma2-settings__nav \{[^}]*padding: calc\(var\(--under\) \+ 14px\)/);
     expect(css).toMatch(/--under: var\(--bar-h\)/);
@@ -114,5 +114,13 @@ describe("nothing is born hidden under a bar", () => {
     expect(css).toMatch(/\.panel__head \{[^}]*-webkit-app-region: drag/);
     expect(css).toContain(".conversation__head > *, .page__head > * { -webkit-app-region: no-drag; }");
     expect(css).toContain(".panel__head > * { -webkit-app-region: no-drag; }");
+  });
+});
+
+describe("links", () => {
+  test("a link is drawn in the text colour with an underline, in light and dark, never blue", () => {
+    for (const scheme of ["light", "dark"] as const) expect(token(scheme, "--link")).toBe("var(--text)");
+    expect(css).not.toMatch(/#0B63C5|#6CAEFF/i);
+    expect(/^a \{[^}]*color: var\(--link\);[^}]*text-decoration: underline;/m.test(css)).toBe(true);
   });
 });

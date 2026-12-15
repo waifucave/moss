@@ -74,6 +74,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
             <kit.Field name="preview" className="clv-preview" />
             {all ? (
               <>
+                <kit.Field name="source" lines={8} className="clv-more-field" />
                 <kit.Field name="paths" lines={3} className="clv-more-field" />
                 <kit.Field name="command" lines={8} className="clv-more-field" />
                 <kit.Field name="detail" lines={10} className="clv-more-field" />

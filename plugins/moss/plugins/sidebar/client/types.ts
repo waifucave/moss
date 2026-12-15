@@ -21,7 +21,7 @@ export interface NeedsYou {
 /** The two counts as one number, for a badge. */
 export const needsYouCount = (n: NeedsYou | undefined): number => (n ? n.cards + n.questions : 0);
 
-export type AgentStatus = "running" | "needs-you" | "completed" | "failed" | "stopped" | "stalled";
+export type AgentStatus = "running" | "needs-you" | "completed" | "failed" | "stopped" | "stalled" | "sign-in" | "crashed";
 
 /** A session the user can open as a live tab: a bot's background agent, or a coding session the user
  *  started directly (spec §9.3). */
@@ -120,6 +120,8 @@ export interface SidebarProps {
   onDeleteSession?: (sessionId: string) => void;
   /** Close a finished agent's or session's tab. */
   onCloseAgent?: (id: string) => void;
+  /** Which finished rows get that button (all, when absent): the host says where closing does something. */
+  canCloseAgent?: (id: string) => boolean;
   /** Projects drawn folded at first. */
   initialFoldedProjects?: string[];
   link?: LinkState;

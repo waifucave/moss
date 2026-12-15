@@ -15,13 +15,13 @@ reach, because it needs something that isn't in a test run.
   stays with the other computer that took it meanwhile. It doesn't move back (main.handOver can't move it either), so
   the computers unit's restart row stops both engines and starts the main one first.
 
-  The consequence for a person today: until that service is deployed, a pair's lease lives in no record (it is held
-  in memory by the computer that took it while it was alone). So after the main computer restarts with its peer off,
+  The consequence for a pair with no handshake service (an engine that names none): its lease lives in no record (it is
+  held in memory by the computer that took it while it was alone). So after the main computer restarts with its peer off,
   nobody takes the bots back on their own (lease/coordinator.ts, the no-scope step takes a lease only with no other
   computer paired), and the bots stop. The way out is `main.set` for that computer: Settings' Make main, or
   `moss device main set` in a terminal (the restart row uses it). From the app it raises that computer's card; from a
   terminal it does the same while an app or phone is connected, and with none it applies at once and is shown later as
-  a terminal change. Owed: the handshake service's deploy, which needs the owner's word.
+  a terminal change. The handshake service is deployed. Owed: a lease taken and handed over through the real service.
 - **The short pairing code.** The typed code (40 bits naming a rendezvous slot, 80 bits of secret,
   `links/pairing.ts`) waits in a slot the service holds. The proofs pair with the QR, which carries the host's key and
   addresses itself, so the code's round trip through a deployed rendezvous is unproven.

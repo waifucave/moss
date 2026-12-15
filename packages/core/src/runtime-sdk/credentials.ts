@@ -16,6 +16,7 @@
  */
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { CredentialRow as CredentialRowSchema } from "@waifucave/moss-protocol";
+import { NO_KEY_ORIGINS, type KeyOrigins } from "../sync/key-origin";
 import type { z } from "zod";
 import type { SecretStore } from "../auth/secret-store";
 import type { Settings } from "../settings";
@@ -181,7 +182,7 @@ async function rawPresent(store: SecretStore, name: string): Promise<Probe> {
  * can be settings-aware without changing every caller); nothing reads it today — deliberately, since
  * a row's identity must not move when a setting changes underneath a client that keyed on it.
  */
-export async function credentialRows(store: SecretStore, _home?: string, _settings?: Settings | null): Promise<CredentialRow[]> {
+export async function credentialRows(store: SecretStore, _home?: string, _settings?: Settings | null, origins: KeyOrigins = NO_KEY_ORIGINS): Promise<CredentialRow[]> {
   const byId = new Map(loadCatalog().providers.map((p) => [p.id, p]));
   const slots = credentialInventory();
   const [slotPresence, toolPresence] = await Promise.all([
@@ -202,6 +203,9 @@ export async function credentialRows(store: SecretStore, _home?: string, _settin
     // exactly the drift `keychain.test.ts`'s catalog-alignment pin exists to catch loudly.
     if (descriptor === undefined || descriptor.risk.class === "blocked") return;
     const { kind, manageable, door } = presentationFor(slot);
+    const item = { store: "named", name: slot.secretName } as const;
+    const from = origins.fromOf(item);
+    const renewsOn = origins.renewsOn(item);
     rows.push({
       providerId: slot.provider,
       displayName: descriptor.displayName,
@@ -212,6 +216,8 @@ export async function credentialRows(store: SecretStore, _home?: string, _settin
       kind,
       risk: descriptor.risk.class === "review-required" ? "review-required" : "approved",
       door,
+      ...(from !== undefined ? { from } : {}),
+      ...(renewsOn !== undefined ? { renewsOn } : {}),
     });
   });
   TOOL_ROWS.forEach((row, i) => {
@@ -220,6 +226,7 @@ export async function credentialRows(store: SecretStore, _home?: string, _settin
     // absent here, exactly as it does for a slot: an unreadable store must not conjure a row offering
     // to remove something we could not read.
     if (row.retired === true && !present) return;
+    const from = origins.fromOf({ store: "named", name: row.secretName });
     rows.push({
       providerId: row.providerId,
       displayName: row.displayName,
@@ -230,6 +237,7 @@ export async function credentialRows(store: SecretStore, _home?: string, _settin
       kind: "api-key",
       risk: "approved",
       door: "credential.set",
+      ...(from !== undefined ? { from } : {}),
     });
   });
   return rows;

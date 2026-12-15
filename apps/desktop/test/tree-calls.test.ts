@@ -491,6 +491,11 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "point.active.list": { needs: ["app.settings"], gesture: false },
   "point.active.set": { needs: ["app.settings"], gesture: true },
   "computer.list": { needs: ["computers.read"], gesture: false },
+  "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
+  "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
+  "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
+  "screen.permissions": { needs: ["app.settings"], gesture: false },
+  "screen.ask": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
   "agent.start": { needs: ["sessions.start"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
@@ -577,6 +582,11 @@ const WORST: Record<string, Worst> = {
   "plugin.grant.list": "read", // the files and folders picked for one plugin: paths only the user chose
   "command.list": "read", // each command's default key and whether it is bound, for the Plugins page's Keys lines
   "computer.list": "read", // the computers' names, to tick which a plugin's server runs on
+  "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
+  "screen.remote.watch": "user's permission press", // starts a view of another of the person's own computers' screens (the watched computer's own consent is unchanged); the person's own press on Watch
+  "screen.remote.stop": "read", // ends one's own view session; nothing is opened
+  "screen.permissions": "read", // what macOS has granted MOSS Screen: two booleans; never raises a macOS prompt
+  "screen.ask": "user's permission press", // asks macOS for the two grants (its own prompts): the person's own press on Allow… in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
@@ -707,7 +717,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      "moss/settings": ["ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut"],
+      "moss/settings": ["ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
@@ -753,6 +763,46 @@ describe("the door, table by table: what each entry needs, with what press", () 
 
 // The waifucave account's sign-in and sign-out go through the door `account.delete` does: the settings part's `data.delete`, each
 // on the person's own press; a sign-in's page is opened by main (https only) and the part never sees it.
+describe("the Screen panel's calls", () => {
+  const CALLS = ["screen.remote.displays", "screen.remote.watch", "screen.remote.stop"] as const;
+  const params = (m: string) => (m === "screen.remote.stop" ? { session: "sr_1" } : m === "screen.remote.watch" ? { computer: "Studio", display: 1 } : { computer: "Studio" });
+
+  test("the bundled Screen panel holds screen.remote and gets each of the three, the watch on a press", async () => {
+    expect(capsOf("moss/screen-view").has("screen.remote")).toBe(true);
+    for (const m of CALLS) {
+      const calls: string[] = [];
+      const { r } = route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: m, params: params(m), gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+      expect([m, await routeCall(r)]).toEqual([m, "app"]);
+      expect(calls).toEqual([m]);
+    }
+  });
+
+  test("a part without screen.remote is refused for each, and nothing reaches the app's connection", async () => {
+    for (const part of ["moss/settings", "moss/browser-view"]) {
+      for (const m of CALLS) {
+        const calls: string[] = [];
+        const { r } = route({ tree: { windowId: 1, pluginId: part }, method: m, params: params(m), gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+        await expect(routeCall(r)).rejects.toThrow("capability");
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  test("watching outside the person's press is refused; the display list and the stop need none", async () => {
+    const watch = route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: "screen.remote.watch", params: params("screen.remote.watch"), gesture: false });
+    await expect(routeCall(watch.r)).rejects.toThrow("only right after the user's own");
+    for (const m of ["screen.remote.displays", "screen.remote.stop"]) {
+      const { r } = route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: m, params: params(m), gesture: false });
+      expect([m, await routeCall(r)]).toEqual([m, "app"]);
+    }
+  });
+
+  test("the Screen panel's computer list is already in the table (computers.read), and the panel holds it", () => {
+    expect(TREE_CALLS["computer.list"]?.needs).toBe("computers.read");
+    expect(capsOf("moss/screen-view").has("computers.read")).toBe(true);
+  });
+});
+
 describe("the account's sign-in and sign-out", () => {
   const SETTINGS = { windowId: 1, pluginId: "moss/settings" };
   const go = (method: string, over: Partial<Parameters<typeof route>[0]> & { url?: unknown } = {}) => {
@@ -1365,6 +1415,35 @@ describe("a key from the bot's Edit page", () => {
       const t = key(params, gesture);
       await expect(routeCall(t.r)).rejects.toThrow();
       expect(t.opened()).toBe(0);
+    }
+  });
+});
+
+describe("the Settings row for MOSS Screen's two macOS grants", () => {
+  const CALLS = ["screen.permissions", "screen.ask"] as const;
+
+  test("the settings part holds app.settings and gets the read, and the ask only on the person's own press", async () => {
+    expect(capsOf("moss/settings").has("app.settings")).toBe(true);
+    for (const m of CALLS) {
+      const calls: string[] = [];
+      const { r } = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: m, params: {}, gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+      expect([m, await routeCall(r)]).toEqual([m, "app"]);
+      expect(calls).toEqual([m]);
+    }
+    const unpressed = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: "screen.ask", params: {}, gesture: false });
+    await expect(routeCall(unpressed.r)).rejects.toThrow("only right after the user's own");
+    const read = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: "screen.permissions", params: {}, gesture: false });
+    expect(await routeCall(read.r)).toBe("app");
+  });
+
+  test("a part without app.settings is refused for both, and nothing reaches the app's connection", async () => {
+    for (const part of ["moss/screen-view", "moss/browser-view", THIRD]) {
+      for (const m of CALLS) {
+        const calls: string[] = [];
+        const { r } = route({ tree: { windowId: 1, pluginId: part }, caps: part === THIRD ? ["files"] : undefined, method: m, params: {}, gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+        await expect(routeCall(r)).rejects.toThrow("capability");
+        expect(calls).toEqual([]);
+      }
     }
   });
 });

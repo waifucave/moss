@@ -270,6 +270,13 @@ export interface WorldOptions {
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
+  extraSessions?: SessionView[];
+  /** The computers the core lists, instead of the usual three. */
+  computers?: ComputerView[];
+  /** The engine's sentence for a refused send: every send of the user's words is then refused as the app hands it to a part
+   *  (the app's mark, then the sentence; the desktop's engine-send.ts makes it). Without it the gallery gives no send. */
+  sendRefusedBecause?: string;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -293,6 +300,9 @@ const coreHandlers: Handlers = {
       uiPluginView("midnight", [{ id: "midnight", file: "midnight.css" }], [{ lang: "de", file: "de.json" }, { lang: "fr", file: "fr.json" }]),
     ],
   }),
+  // MOSS Screen's two macOS grants, as a Mac that has allowed neither answers (Settings' Devices page shows its row with Allow…).
+  "screen.permissions": () => ({ available: true, screenRecording: false, accessibility: false }),
+  "screen.ask": () => ({ available: true, screenRecording: false, accessibility: false }),
   "plugin.settings.get": () => ({ settings: [] }),
   "plugin.auth.list": () => ({ auth: [] }),
   "plugin.index.list": () => ({ indexes: INDEXES }),
@@ -346,7 +356,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     cards = [...cards, card(id, { issuedAt: NOW })];
     for (const l of listeners) l();
   };
-  const sessions = SESSIONS.map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s));
 
   const core: CoreClient = {
     call(method, params) {
@@ -417,7 +427,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
             },
           }
         : {}),
-      ...(has("computers.read") ? { computers: { list: () => later(COMPUTERS), watch: () => () => undefined } } : {}),
+      ...(has("computers.read") ? { computers: { list: () => later(options.computers ?? COMPUTERS), watch: () => () => undefined } } : {}),
       ...(has("devices.read") ? { devices: { list: () => later(DEVICES), watch: () => () => undefined } } : {}),
       // No `approvals` area: a plugin doesn't read the cards that wait (the catalog's `notYet`); parts hear cards through
       // the runtime's own approvals (the `approvals` below).
@@ -487,6 +497,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
     tokens: () => TOKENS,
     approvals,
     sealedText,
+    ...(options.sendRefusedBecause !== undefined
+      ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }
+      : {}),
     os: "macos",
   });
 }

@@ -15,11 +15,15 @@
 // * Size and time: the body is cut at `PUBLIC_BODY_MAX_BYTES`, a head must come within `PUBLIC_HEAD_MS`, a body that
 //   sends nothing for `PUBLIC_IDLE_MS` ends, and the whole fetch, body included, ends at `PUBLIC_TOTAL_MS` (so a page
 //   that sends a byte just inside the idle limit can't hold the tool call and the fetch slot until the size cap).
+//   A download (`download: true`, a host half's request: `plugin-api.ts` passes it, never for a component's) raises
+//   only the size cap, to `PUBLIC_DOWNLOAD_MAX_BYTES`, and the total, to `PUBLIC_DOWNLOAD_TOTAL_MS`; every other
+//   rule above holds as it does for any public fetch.
 // * One audit line per fetch in `<home>/audit.jsonl`: the plugin, the host, the path's length, the status or the
 //   refusal. Never the path, the query or the fragment.
 import { ContractError } from "../../contracts/common";
 import { checkDangerousDomain } from "../../agent/tools/page-core";
 import type { PlatformFetch } from "../../plugin-host/pinned-fetch";
+import { PUBLIC_DOWNLOAD_MAX_BYTES, PUBLIC_DOWNLOAD_TOTAL_MS } from "@waifucave/moss-plugin-sdk";
 
 export const PUBLIC_URL_MAX_CHARS = 4096;
 export const PUBLIC_MAX_HOPS = 5;
@@ -41,7 +45,7 @@ export interface PublicFetchOptions {
   /** The daemon's log: a refusal's detail the model doesn't get (the private address a name resolved to). */
   log?: (line: string) => void;
   /** Tests only: shorter time limits. */
-  limits?: { headMs?: number; idleMs?: number; totalMs?: number };
+  limits?: { headMs?: number; idleMs?: number; totalMs?: number; bodyMaxBytes?: number; downloadMaxBytes?: number; downloadTotalMs?: number };
 }
 
 /** Why a URL may not be fetched as a public website, or undefined. */
@@ -61,11 +65,13 @@ export function publicUrlRefusal(raw: string, added: readonly string[] = []): st
   return undefined;
 }
 
-export function publicFetch(o: PublicFetchOptions): (pluginId: string, raw: string, init: RequestInit, options: Record<string, unknown> | undefined) => Promise<Response> {
+export function publicFetch(o: PublicFetchOptions): (pluginId: string, raw: string, init: RequestInit, options: Record<string, unknown> | undefined, download?: boolean) => Promise<Response> {
   const headMs = o.limits?.headMs ?? PUBLIC_HEAD_MS;
   const idleMs = o.limits?.idleMs ?? PUBLIC_IDLE_MS;
-  const totalMs = o.limits?.totalMs ?? PUBLIC_TOTAL_MS;
-  return async (pluginId, raw, init, options) => {
+  return async (pluginId, raw, init, options, download = false) => {
+    // `download` is the caller's say (a host half's call), never the request's own `options.download`.
+    const totalMs = download ? o.limits?.downloadTotalMs ?? PUBLIC_DOWNLOAD_TOTAL_MS : o.limits?.totalMs ?? PUBLIC_TOTAL_MS;
+    const bodyMax = download ? o.limits?.downloadMaxBytes ?? PUBLIC_DOWNLOAD_MAX_BYTES : o.limits?.bodyMaxBytes ?? PUBLIC_BODY_MAX_BYTES;
     const audit = (url: string, outcome: Record<string, unknown>) => {
       let host = "";
       let pathLength = 0;
@@ -189,10 +195,10 @@ export function publicFetch(o: PublicFetchOptions): (pluginId: string, raw: stri
           return;
         }
         total += r.value.length;
-        if (total > PUBLIC_BODY_MAX_BYTES) {
+        if (total > bodyMax) {
           end();
           void reader.cancel().catch(() => {});
-          c.error(new ContractError("invalid", `the page passed ${PUBLIC_BODY_MAX_BYTES} bytes`));
+          c.error(new ContractError("invalid", `the page passed ${bodyMax} bytes`));
           return;
         }
         c.enqueue(r.value);

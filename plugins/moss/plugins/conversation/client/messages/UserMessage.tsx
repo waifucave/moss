@@ -6,6 +6,7 @@ import { IconFile, IconImage } from "../icons";
 import { S } from "../strings";
 import type { Attachment, UserItem } from "../types";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
+import { DeliveryMark } from "./DeliveryMark";
 
 const TOKEN = /\[(Image|File) #(\d+)\]/g;
 
@@ -74,6 +75,7 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
         {otherDevice && <span>{S.fromDevice(item.device?.name ?? "")}</span>}
         {item.late && <span>{S.arrivedLate}</span>}
       </div>
+      <DeliveryMark delivery={item.delivery} />
       {plugged.length > 0 && ctx.actions.onMessageAction && (
         <div className="cl-conv-user__actions">
           <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />

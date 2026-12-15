@@ -29,8 +29,16 @@ public struct NewSessionScreen: View {
                             Text("This agent shows its models once the session starts.").font(.footnote).foregroundStyle(.secondary)
                         }
                         if !model.modelChoices.isEmpty {
-                            Picker("Model", selection: $model.model) {
-                                ForEach(model.modelChoices) { m in Text(m.name).tag(Optional(m.id)) }
+                            let groups = model.modelGroups
+                            let group = ModelGroup.group(of: model.model, in: groups)
+                            Picker("Model", selection: Binding(get: { group.map { Optional($0.base.id) } ?? model.model }, set: { model.model = $0 })) {
+                                ForEach(groups) { g in Text(g.title).tag(Optional(g.base.id)) }
+                            }
+                            if let g = group, g.hasModes {
+                                Picker("Speed", selection: $model.model) {
+                                    ForEach(g.speeds) { sp in Text(sp.label).tag(Optional(sp.choice.id)) }
+                                }
+                                .pickerStyle(.segmented)
                             }
                             if !model.efforts.isEmpty {
                                 Picker("Effort", selection: $model.effort) {

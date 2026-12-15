@@ -1,6 +1,6 @@
 /* MOSS's window (spec §6.10): a plain, neutral theme, light and dark. Neutral greys only: the bots' faces are the one
-   colour. Blue is only a link and the unread dot; red and amber are only a refusal and the "needs you" and "stuck"
-   dots. Every colour in this window's styles is a token in this block (pages.css uses them too). Built in; no plugin
+   colour. A link is the text colour with an underline (no blue); red and amber are only a refusal and the "needs you" and
+   "stuck" dots. Every colour in this window's styles is a token in this block (pages.css uses them too). Built in; no plugin
    styles reach it. */
 :root {
   --bg: #FFFFFF;
@@ -26,8 +26,8 @@
   --chip-on-text: #111111;
   --chip-off: rgba(0, 0, 0, 0.05);
   --notice-bg: rgba(0, 0, 0, 0.05);
-  --link: #0B63C5;
-  --unread: #1A73E8;
+  --link: var(--text);
+  --unread: var(--text);
   --warn: #B87400;
   --danger: #C9382A;
   --danger-bg: rgba(201, 56, 42, 0.1);
@@ -79,8 +79,7 @@
     --chip-on-text: #F2F2F2;
     --chip-off: rgba(255, 255, 255, 0.07);
     --notice-bg: rgba(255, 255, 255, 0.07);
-    --link: #6CAEFF;
-    --unread: #4C93FF;
+    --link: var(--text);
     --warn: #F0A92B;
     --danger: #FF8B7D;
     --danger-bg: rgba(255, 139, 125, 0.15);
@@ -101,9 +100,13 @@
 * { box-sizing: border-box; }
 html, body, #moss { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+/* Native controls (radio, checkbox, range, select) and the keyboard focus ring take the plain neutral, never the system's blue. An
+   open select's list is the OS's own menu: its highlight is not ours to style. */
+:root { accent-color: var(--primary); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
-a { color: var(--link); }
+a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2em; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
@@ -201,7 +204,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .conversation__who { flex: 1; min-width: 0; display: grid; }
 .conversation__who h1, .page__head h1 { margin: 0; font-size: 15px; font-weight: 650; }
 .page__head h1 { font-size: 17px; }
-.messages { flex: 1; overflow-y: auto; overflow-anchor: none; padding: calc(var(--under) + 18px) 22px 8px; display: flex; flex-direction: column; gap: 4px; }
+.messages { flex: 1; overflow-y: auto; overflow-anchor: none; padding: calc(var(--under) + 18px) 22px 28px; display: flex; flex-direction: column; gap: 4px; }
 .messages__note, .note { align-self: center; margin: 10px 0; color: var(--muted); font-size: 13px; }
 .note--failed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .bubble-row { display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }
@@ -220,7 +223,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .attachment__kind { color: var(--muted); font-size: 12px; }
 
 .card { align-self: stretch; max-width: 560px; margin: 10px 0; }
-.card__said { margin: 6px 4px 0; font-size: 13px; font-weight: 500; }
+.card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
 .card iframe { display: block; width: 100%; border: 0; border-radius: var(--radius); background: transparent; color-scheme: normal; }
 .card__wait { color: var(--muted); font-size: 13px; }
 .strip { display: grid; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--notice-bg); flex: none; max-height: 45%; overflow-y: auto; }

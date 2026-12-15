@@ -117,10 +117,20 @@ struct NewBotSheet: View {
                 Section("Model") {
                     if model.loading { ProgressView() }
                     else if let o = model.options, !o.models.isEmpty {
-                        Picker("Model", selection: Binding(get: { model.model ?? o.defaultModel ?? "" }, set: { model.model = $0 })) {
-                            ForEach(o.models) { m in Text(m.name).tag(m.id) }
+                        // Each model once; a model with faster modes offers them in a Speed choice under it.
+                        let groups = ModelGroup.groups(o.models)
+                        let current = model.model ?? o.defaultModel ?? ""
+                        let group = ModelGroup.group(of: current, in: groups)
+                        Picker("Model", selection: Binding(get: { group?.base.id ?? current }, set: { model.model = $0 })) {
+                            ForEach(groups) { g in Text(g.title).tag(g.base.id) }
                         }
                         .pickerStyle(.menu)
+                        if let g = group, g.hasModes {
+                            Picker("Speed", selection: Binding(get: { current }, set: { model.model = $0 })) {
+                                ForEach(g.speeds) { sp in Text(sp.label).tag(sp.choice.id) }
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     }
                 }
                 if let e = model.errorText {

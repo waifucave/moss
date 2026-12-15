@@ -79,6 +79,12 @@ describe("a component's calls of the catalog", () => {
     // A file's bytes may be bigger.
     await w.ui.methods[M.pluginLayerCall.name]!({ call: "files.write", args: ["grant:00000000-0000-0000-0000-000000000000", { $bytes: "A".repeat(LAYER_CALL_MAX_BYTES * 2) }] }, w.conn("luna").ctx);
     expect(w.routed.filter((r) => r.path !== "net.fetch").map((r) => r.path)).toEqual(["files.write"]);
+    // So may a pieced write's piece: the SDK's writeLarge sends a page's in pieces of 1,000,000 bytes.
+    const piece = new Uint8Array(1_000_000).fill(7);
+    await w.ui.methods[M.pluginLayerCall.name]!({ call: "files.writePiece", args: ["pw_1", { $bytes: Buffer.from(piece).toString("base64") }, 0] }, w.conn("luna").ctx);
+    const sentPiece = w.routed.at(-1)!;
+    console.log(`a page's 1,000,000-byte piece: routed as ${sentPiece.path}, ${(sentPiece.args[1] as Uint8Array).length} bytes`);
+    expect([sentPiece.path, sentPiece.args[1]]).toEqual(["files.writePiece", piece]);
     w.ui.close();
   });
 

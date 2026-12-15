@@ -14,9 +14,11 @@
 //
 // Prints `<area>=true|false` per area, `acceptance_units=<json list>` (the acceptance units the run starts) and the scope
 // (`scope=` one line, `scope_ran=` and `scope_skipped=` the areas that ran and the ones skipped as untouched), and appends
-// the same lines to $GITHUB_OUTPUT when it is set.
+// the same lines to $GITHUB_OUTPUT when it is set. When the lane's diff hits the push paths of a workflow outside ci.yml that a lane
+// starts by hand (ALSO_DISPATCH: deb mount, fedora mount), the scope line ends by naming it.
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL } from "./ci/acceptance-scope";
 import { ON_GITHUB } from "./ci/acceptance-units";
@@ -24,7 +26,7 @@ import { ON_GITHUB } from "./ci/acceptance-units";
 export type CiArea =
   | "workspaces" | "daemon" | "app" | "packages" | "installers" | "gallery" | "typecheck" | "lockfiles"
   | "extension" | "core" | "cli" | "scripts" | "scriptsmac" | "codegen" | "swift" | "verify" | "tree" | "link" | "linuxrepo" | "adapters"
-  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard";
+  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard" | "mount";
 
 /** A path pattern: `dir/` is a prefix, a `*` matches within one segment, `**` across segments, else an exact path. A `!` in front
  *  takes the paths it matches back out of the patterns before it in the same list (an area's list only). */
@@ -86,6 +88,8 @@ const READ_BY_SCRIPTSMAC: readonly Pattern[] = [
 const READ_BY_WORKSPACES: readonly Pattern[] = [
   // apps/desktop's file-log test imports the acceptance's evidence list (the one file; the steps' needle scan is a scripts test)
   "scripts/acceptance/evidence-lines.ts",
+  // the opensky plugin's tests and its fetch script use the release's build-file reader and the plugins tree's signing plan
+  "scripts/release/plugin-staging.ts", "scripts/release/plugin-signing.ts",
 ];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
 const READ_BY_EXTENSION: readonly Pattern[] = ["packages/core/src/computer-use/browser/"];
@@ -98,24 +102,26 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // every workspace package's own tests, on all four machines
   // (the iPhone apps and the phone core are no workspace packages: they have their own workflows, so they take no machine here)
   workspaces: ["packages/", "apps/desktop/", "apps/moss/", "apps/*/package.json", "plugins/", "services/", "native/*/package.json", "examples/", "spikes/", "scripts/workspaces.ts", "scripts/with-private-secret-service.sh", ...READ_BY_WORKSPACES, ...READ_BY_MACHINE],
-  daemon: [...CORE, "packages/cli/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/verify-sealed-core.ts", "scripts/moss-core.entitlements", ...READ_BY_MACHINE],
+  daemon: [...CORE, "packages/cli/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/verify-sealed-core.ts", "scripts/moss-core.entitlements", "native/screen/", ...READ_BY_MACHINE],
   // the app, and what it loads: MOSS's own plugins and the plugin SDK's UI API (E-M1)
   app: ["apps/desktop/", "apps/moss/", "plugins/moss/", "packages/plugin-sdk/", "packages/app-release/", "packages/protocol/src/card-order.ts", ...READ_BY_MACHINE],
   // the Linux packages: the app, its builder config, packaging/, the scripts that build them, and the daemon and the
   // link sidecar they carry (the job installs the deb and runs its `moss`)
   // (MOSS's packages are built beside MOSS Code's: its builder config, its host layout script and its icons)
   // (and the cross-computer mount launcher, native/mount, which the packages carry and install with its AppArmor entry)
-  packages: ["apps/desktop/", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/build-packages.ts", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/release/", ...CORE, "packages/app-release/", "packages/cli/", "native/link/", "native/mount/"],
+  packages: ["apps/desktop/", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/build-packages.ts", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/release/", ...CORE, "packages/app-release/", "packages/cli/", "native/link/", "native/mount/", "native/screen/"],
   // the macOS and Windows installers (the unsigned release build: dmg, zip, NSIS), on macOS and Windows machines: only
   // what makes them, so a code change alone doesn't spend a macOS job on them (the app and daemon jobs build those)
   installers: ["apps/desktop/electron-builder.yml", "apps/desktop/package.json", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/release/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts",
     "scripts/build-packages.ts", "packages/update-feed/",
     // the Windows installer carries the terminal's helper (moss-conpty.exe, native/conpty), built by the release build
-    "native/conpty/",
+    "native/conpty/", "native/win-launch/",
     // and the sandbox's launcher (srt-win.exe, built from the pinned source and patches, its digest checked against the pin)
     "scripts/build-srt-win.ps1", "vendor/srt-win/", "packages/core/src/fence/windows-launcher.ts",
     // the macOS installer carries the mount helper (moss-mount, native/mount/macos, Go), built by the release build
-    "native/mount/macos/"],
+    "native/mount/macos/",
+    // and the macOS installer carries the screen helper's app (MOSS Screen.app, native/screen/macos, swift), built with the daemon
+    "native/screen/"],
   // (the galleries are built against the plugin SDK and the protocol the plugins import)
   gallery: ["plugins/", "packages/plugin-sdk/", "packages/protocol/"],
   typecheck: ["packages/", "apps/desktop/", "apps/moss/", "plugins/", "services/", "examples/", "scripts/", "**/tsconfig*.json"],
@@ -143,7 +149,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // workflows build them), the brand assets, the relay's infrastructure files, the release notes and feed, and the vendored patches: the
   // scripts' tests (the brand icons, the release and packaging checks, the rename scan) read them, so a change to one runs that one Linux job.
   scripts: ["scripts/", "packages/core/", "packages/cli/", "packages/*/src/**/*", "apps/desktop/", "apps/moss/", "apps/ios/", "apps/android/", "apple/", "packaging/", "VERSION", "VERSIONS.json", ".github/",
-    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/mount/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
+    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/mount/", "native/win-launch/", "native/screen/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
   // the scripts' few macOS-only tests (scripts/**/*.darwin.test.ts, on a macOS runner): the scripts themselves only, so
   // a change under apple/ alone takes no macOS runner for them (a push to main still runs every area)
   // (not the acceptance harness and CI's own scripts: no `*.darwin.test.ts` reads them, and a macOS job per leg is the dear part of a lane's run)
@@ -164,7 +170,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
     // the secrets file on Windows (its key in Credential Manager, its ACL), and the store's door
     "packages/core/src/secrets/", "packages/core/test/secrets/", "packages/core/src/auth/secret-store.ts", "packages/core/test/fence/secrets-file-fence.test.ts",
     // the terminal's pseudo-console helper on Windows (moss-conpty): its Rust tests, its build and the terminals over it, on the Windows leg
-    "native/conpty/"],
+    "native/conpty/", "native/win-launch/"],
   // the link sidecar (moss-link) built on every OS, and the core's link tests over it: the sidecar, the links, and
   // what they import (the devices and identity the handshake and pairing use, the contracts, the clock, the protocol)
   link: ["native/link/", "packages/core/src/links/", "packages/core/src/devices/", "packages/core/src/identity/",
@@ -181,6 +187,8 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // PARKED: the Cowork Swift launcher's tests (a macOS job) and the libkrun patch queue's guards: Cowork's own sources only (the Swift
   // packages and the engine's cowork folder), on a manual run. Cowork is paused (spec §12).
   cowork: ["apple/Cowork/", "packages/core/src/cowork/"],
+  // the cross-computer mount helper's own unit tests: `cargo test` for the Linux launcher and `go test` for the macOS helper (the `mount` job); what both read is native/mount/ itself
+  mount: ["native/mount/"],
 };
 
 /** Areas that build parts the first release does not ship, on a macOS runner (the old Chrome extension's native host, Cowork's launcher):
@@ -266,6 +274,22 @@ export function acceptanceUnits(changed: readonly string[] | undefined): string[
   return acceptanceUnitsFor(changed);
 }
 
+/** The workflows outside ci.yml that a lane's diff can need and that run on their own only on pushes to lane-int and main: a lane
+ *  whose diff hits their push paths dispatches them on its head by hand and names the runs in its handover. */
+export const ALSO_DISPATCH: readonly string[] = ["deb-mount.yml", "fedora-mount.yml"];
+
+/** The names of the ALSO_DISPATCH workflows whose own `on.push.paths` take a changed path (read from each workflow, never listed
+ *  twice). No diff to go on (`undefined`): none (a run of everything is a push's, which starts them itself). */
+export function alsoDispatchFor(changed: readonly string[] | undefined, root = resolve(import.meta.dir, "..")): string[] {
+  if (changed === undefined || changed.length === 0) return [];
+  return ALSO_DISPATCH.flatMap((file) => {
+    const doc = Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { name?: string; on?: { push?: { paths?: string[] } }; true?: { push?: { paths?: string[] } } };
+    // GitHub's `dir/**` is everything under dir: here that is the prefix `dir/` (this file's `**` stands only between segments).
+    const paths = ((doc.on ?? doc.true)?.push?.paths ?? []).map((g) => g.replace(/\/\*\*$/, "/"));
+    return paths.length > 0 && changed.some((p) => matchesAny(p, paths)) ? [doc.name ?? file] : [];
+  });
+}
+
 function changedSince(base: string): string[] | undefined {
   try {
     // No rename detection: a file moved out of one area into another counts in BOTH (the old path is a change too).
@@ -323,7 +347,12 @@ if (import.meta.main) {
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
-  const { scope, ran, skipped } = scopeOf({ changed, areas, units, why, ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}), onlyAcceptance });
+  const scoped = scopeOf({ changed, areas, units, why, ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}), onlyAcceptance });
+  const { ran, skipped } = scoped;
+  // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
+  // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
+  const also = alsoDispatchFor(changed ?? parkedDiff);
+  const scope = also.length === 0 ? scoped.scope : `${scoped.scope}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
     `acceptance_units=${JSON.stringify(units)}`,

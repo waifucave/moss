@@ -39,6 +39,7 @@ import { settingsStories } from "../../settings/gallery/stories";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
 import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
+import { installPluginAssetRewrite } from "./plugin-assets";
 import { screenStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
@@ -46,6 +47,9 @@ import { NOW, whenIdle } from "./world";
 
 // The fixtures' clock (see above).
 Date.now = () => NOW;
+
+// A plugin's own picture (the speak button's) is served from the built page's own files: see plugin-assets.ts.
+installPluginAssetRewrite();
 
 export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Whole window", stories: screenStories },

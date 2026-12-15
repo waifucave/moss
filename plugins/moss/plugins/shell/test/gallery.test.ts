@@ -108,8 +108,8 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(35);
-    expect(M2_SCREENS).toHaveLength(12);
+    expect(screenStories.length).toBe(47); // with the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
+    expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of tabScreens) {
@@ -148,6 +148,8 @@ describe("the gallery", () => {
   });
 
   test("no screen shows a bot's tab (MOSS Code's window has none); a code session has the terminal, the changes and the files (the owner's scope ruling)", () => {
+    const OWN_BAR = ["screen/own-panels-900", "screen/own-panels-other-900", "screen/own-panels-1440", "screen/own-panels-menu-1440"];
+    const OWN_PLUGIN_BUTTONS = ["Office", "Creative", "Mochi Maker", "Screen", "3D", "MOSS Editor"];
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
     for (const story of screenStories) {
       const frame = root!.querySelector(`[data-story="${story.id}"]`)!;
@@ -162,12 +164,23 @@ describe("the gallery", () => {
         expect([story.id, frame.querySelector('.cl-session[data-kind="coding"]')]).toEqual([story.id, null]);
       } else if (kind === "agent") {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Avatar"]]);
+      } else if (story.id.startsWith("screen/own-panels-corner")) {
+        // The stacking stories: the session's corner and several-panel plugins (Office's story: Office and Creative; Creative's: Creative
+        // alone, as its acceptance job installs it), one side panel open at 1024 wide.
+        expect([story.id, toggles(frame).filter((t) => !["Office", "Creative"].includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
+        expect([story.id, toggles(frame).filter((t) => ["Office", "Creative"].includes(t!)).sort()]).toEqual([story.id, story.id.includes("creative") ? ["Creative"] : ["Creative", "Office"]]);
+        expect([story.id, frame.querySelector(".cl-agent-tab__corner")?.textContent]).toEqual([story.id, "Show on the canvas"]);
+      } else if (OWN_BAR.includes(story.id)) {
+        // The plugins' panel buttons beside the stock ones and the Avatar (all fit: this test has no layout; the pictures show the narrow bar).
+        const all = toggles(frame);
+        expect([story.id, all.filter((t) => !OWN_PLUGIN_BUTTONS.includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
+        expect([story.id, all.filter((t) => OWN_PLUGIN_BUTTONS.includes(t!)).sort()]).toEqual([story.id, [...OWN_PLUGIN_BUTTONS].sort()]);
       } else {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 28]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 40]);
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -233,8 +246,8 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(plugins.textContent).toContain("Stopped after three crashes in two minutes");
     // What each may do is the Plugins page's (one plugin opened), not Settings' list.
     expect(plugins.textContent).toContain("Details");
-    const levels = [...frame("settings-levels").querySelectorAll(".cl-window__dialog select")].map((s) => (s as HTMLSelectElement).value);
-    expect(levels).toEqual(["ask-risky", "ask", "automatic"]);
+    const levels = [...frame("settings-levels").querySelectorAll('.cl-window__dialog [role="radiogroup"][aria-label$="\'s level"] [aria-checked="true"]')].map((r) => r.textContent);
+    expect(levels).toEqual(["Ask before risky actions", "Ask before every action", "Fully automatic"]);
     const devices = frame("settings-devices").querySelector(".cl-window__dialog .cl-settings")!;
     // Making a computer the main one is offered (lane XC 5c), ending in that computer's own sealed card.
     expect(devices.querySelector('[aria-label="Make Laptop the main computer"]') !== null).toBe(true);
@@ -249,6 +262,40 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(frame("agent-tab").querySelector(".cl-window__toggles .cl-agent-tab__status")?.textContent).toContain("Codex on Studio");
     expect(tab.querySelector(".cl-agent-tab__status")).toBeNull();
     expect(tab.querySelector(".cl-composer")).toBeTruthy();
+  });
+
+  test("the main computer can't be reached: the real sidebar says so and names it; the other screens show no such banner", () => {
+    expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Can't reach your main computer, Studio");
+    expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Can't reach your main computer");
+  });
+
+  test("a refused send: the real composer shows the engine's own sentence under the message and keeps the words; the other screens show no such notice", async () => {
+    const f = () => frame("send-refused");
+    await until(() => f().querySelector('.cl-composer [role="alert"]') !== null, 5_000);
+    expect(f().querySelector('.cl-composer [role="alert"]')?.textContent).toBe("Not delivered: Laptop is off. Your message is still here.");
+    expect(f().querySelector<HTMLTextAreaElement>(".cl-composer textarea")?.value).toBe("Run the tests again on the new branch");
+    expect(frame("code").querySelector('.cl-composer [role="alert"]')).toBeNull();
+  });
+
+  test("a refused choice: the real conversation shows the engine's own sentence under it, the choice can be pressed again; the other screens show no such notice", async () => {
+    const f = () => frame("choice-refused");
+    const notice = () => [...f().querySelectorAll('.cl-conversation [role="status"], [role="status"]')].find((el) => el.textContent?.startsWith("Not delivered")) as HTMLElement | undefined;
+    // The screen names its choice for the picture-taker (shoot.mjs clicks it for real); here it is pressed as the conversation's own
+    // tests press a reply's button (test/openui.test.tsx: a click marked as the person's, which happy-dom lets a test make).
+    const holder = f().querySelector("[data-press-choice]");
+    expect(holder?.getAttribute("data-press-choice")).toBe("Open the pull request");
+    const choiceButton = () => [...f().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Open the pull request" && !b.closest(".cl-composer"));
+    await until(() => choiceButton() !== undefined, 5_000);
+    const button = choiceButton()!;
+    const View = (button.ownerDocument.defaultView ?? globalThis) as unknown as { MouseEvent: typeof MouseEvent };
+    const click = new View.MouseEvent("click", { bubbles: true, cancelable: true });
+    Object.defineProperty(click, "isTrusted", { value: true });
+    button.dispatchEvent(click);
+    await until(() => notice() !== undefined, 5_000);
+    expect(notice()?.textContent).toBe("Not delivered: Laptop is off. You can press it again.");
+    const choice = choiceButton();
+    expect(choice?.disabled).toBe(false);
+    expect([...frame("send-refused").querySelectorAll('[role="status"]')].some((el) => el.textContent?.startsWith("Not delivered"))).toBe(false);
   });
 
   test("add-ons: reactions under answers, a status line and an app button, beside the parts", () => {
@@ -267,9 +314,9 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
   test("levels are shown, not changed; a device can be removed or made the main from here (each card is the engine's)", async () => {
     const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
-    fireEvent.click(within(frame).getByRole("button", { name: "Levels" }));
-    await until(() => within(frame).queryByRole("combobox", { name: "Studio's level" }) !== null, 2000);
-    expect((within(frame).getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(within(frame).getByRole("button", { name: "Approval level" }));
+    await until(() => within(frame).queryByRole("radiogroup", { name: "Studio's level" }) !== null, 2000);
+    expect(within(within(frame).getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
     fireEvent.click(within(wide).getByRole("button", { name: "Devices" }));
     await until(() => within(wide).queryByText(/Laptop/) !== null, 2000);

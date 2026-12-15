@@ -50,6 +50,17 @@ describe("MOSS's hello", () => {
     c.stop();
   });
 
+  test("times the dial, the engine's proof and its answer to the hello, in that order (the start's timing lines)", async () => {
+    const e = await startFakeEngine({ home: home() });
+    engines.push(e);
+    const steps: string[] = [];
+    const c = new EngineConnection({ endpoint: daemonEndpoint(e.home), token: () => e.token, release: "0.124.0", pid: process.pid, onStep: (step, ms) => { expect(ms).toBeGreaterThanOrEqual(0); steps.push(step); } });
+    await c.start();
+    expect(c.state.kind).toBe("connected");
+    expect(steps).toEqual(["dial", "prove", "hello"]);
+    c.stop();
+  });
+
   test("answers the engine's heartbeat", async () => {
     const e = await startFakeEngine({ home: home() });
     engines.push(e);

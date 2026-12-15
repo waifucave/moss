@@ -11,7 +11,7 @@ export const S = {
   spotKey: (spot: string, key: string) => `${spot}, ${key}`,
   results: "Results",
   searching: "Searching…",
-  none: (query: string) => (query ? `Nothing in your indexes matches “${query}”.` : "Your indexes have no plugins yet."),
+  none: (query: string) => (query ? `Nothing in your indexes matches “${query}”.` : "There are no plugins to search yet. Add one from a link or a folder on the Add tab."),
   install: "Install",
   installName: (name: string) => `Install ${name}`,
   state: { asking: "Asking…", waiting: "Waiting for your OK", installed: "Installed", failed: "Couldn't install" },
@@ -44,6 +44,8 @@ export const S = {
   children: (n: number) => (n === 1 ? "1 part" : `${n} parts`),
   notYet: "Not available in this build yet",
   partlyRemoved: "Partly removed: remove again to finish",
+  /** Where the OK that turned a plugin on here came from, when it was carried from another of the person's computers. */
+  okdOn: (computer: string) => `OK'd on ${computer}`,
   notYetParts: "Parts not available in this build yet",
   notYetPartsLine: (n: number) => (n === 1 ? "1 part not available in this build yet" : `${n} parts not available in this build yet`),
   dev: "In development",

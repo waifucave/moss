@@ -21,6 +21,11 @@
 // * **Failed** (a network failure, a timeout, 408, 429, 5xx, any other answer): nothing changes, and the sign-in isn't
 //   tried again for a while (BACKOFF_MIN_MS, doubling to BACKOFF_MAX_MS), so a plugin looping on 401 can't hammer its
 //   endpoint; a renewal that works ends the wait.
+// * **Which computer renews** (lead L12's key sync, spec §8.5): with `route` (the sign-in sync's router), every renewal
+//   goes through it: on the computer that renews this sign-in it runs here; on any other one it is asked of that
+//   computer over the link and the new token arrives synced, so no second computer ever posts the refresh token. A
+//   refusal on the renewing computer first asks `adoptNewer` whether another computer holds a newer sign-in; only
+//   with none is the plugin signed out (and the removal syncs).
 import { createHash } from "node:crypto";
 import type { KeyedToken, KeyedTokenSource } from "@waifucave/clover-provider-runtime";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
@@ -80,6 +85,12 @@ export interface OAuthRenewalOptions {
   /** The fetch a plugin's token requests go through (a test seam): `pluginTokenFetch` of its record. */
   tokenFetch?: (pluginId: string) => (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
+  /** Which computer renews (the sign-in sync's `SignInRouter.routePlugin`): `here` runs the renewal on this computer.
+   *  Absent: always here. */
+  route?: (pluginId: string, secret: string, here: () => Promise<RenewResult>) => Promise<RenewResult>;
+  /** Before a refused renewal signs the plugin out: true when another computer held a newer sign-in, which is here now
+   *  (`SignInRouter.adoptNewerPlugin`). */
+  adoptNewer?: (pluginId: string, secret: string) => Promise<boolean>;
   /** A refused renewal signed the plugin out: what the user reads, to announce. */
   onSignedOut?: (pluginId: string, secret: string, reason: string) => void | Promise<void>;
   log?: (line: string) => void;
@@ -98,8 +109,12 @@ export interface OAuthRenewal {
   tokens(pluginId: string, secret: string): KeyedTokenSource;
   /** Renews now: `renewed`, `none` (nothing kept to renew with), `refused` (signed out), `failed` (try later; also
    *  while a failed one's wait lasts, without asking the endpoint). */
-  renew(pluginId: string, secret: string): Promise<"renewed" | "none" | "refused" | "failed">;
+  renew(pluginId: string, secret: string): Promise<RenewResult>;
+  /** Renews on THIS computer, past `route` (the router's own grant, when this computer renews the sign-in). */
+  renewHere(pluginId: string, secret: string): Promise<RenewResult>;
 }
+
+export type RenewResult = "renewed" | "none" | "refused" | "failed";
 
 export function createOAuthRenewal(o: OAuthRenewalOptions): OAuthRenewal {
   const now = o.now ?? Date.now;
@@ -109,7 +124,7 @@ export function createOAuthRenewal(o: OAuthRenewalOptions): OAuthRenewal {
   const refused = new Map<string, string | null>();
   /** A failed renewal's wait: no try before `until`; the next failure waits `delay` twice as long. */
   const waits = new Map<string, { until: number; delay: number }>();
-  const running = new Map<string, Promise<"renewed" | "none" | "refused" | "failed">>();
+  const running = new Map<string, Promise<RenewResult>>();
   const key = (pluginId: string, secret: string) => `${pluginId}\u0000${secret}`;
   const own = (pluginId: string, secret: string): SecretRef => ({ owner: { kind: "plugin", pluginId }, name: secret });
   const kept = async (pluginId: string, secret: string): Promise<Kept | undefined> => {
@@ -128,7 +143,7 @@ export function createOAuthRenewal(o: OAuthRenewalOptions): OAuthRenewal {
     return (typeof n === "string" ? n : n?.en) ?? pluginId;
   };
 
-  const renewOnce = async (pluginId: string, secret: string): Promise<"renewed" | "none" | "refused" | "failed"> => {
+  const renewOnce = async (pluginId: string, secret: string): Promise<RenewResult> => {
     const k = await kept(pluginId, secret);
     if (k === undefined) return "none";
     const entry = oauthEntryOf(o.registry.get(pluginId), secret);
@@ -155,6 +170,11 @@ export function createOAuthRenewal(o: OAuthRenewalOptions): OAuthRenewal {
       return "renewed";
     } catch (err) {
       if (refreshTokenDead(err)) {
+        // Another computer may hold a newer sign-in of this one (it took the renewing over): that one stands.
+        if (o.adoptNewer !== undefined && (await o.adoptNewer(pluginId, secret).catch(() => false))) {
+          waits.delete(key(pluginId, secret));
+          return "renewed";
+        }
         const e = err as TokenExchangeError;
         return signOut(`the service answered ${e.status}${e.oauthError !== undefined ? ` ${e.oauthError}` : ""}`);
       }
@@ -166,12 +186,25 @@ export function createOAuthRenewal(o: OAuthRenewalOptions): OAuthRenewal {
       return "failed";
     }
   };
-  const renew = (pluginId: string, secret: string) => {
+  /** One renewal at a time per sign-in, on this computer. */
+  const renewHere = (pluginId: string, secret: string): Promise<RenewResult> => {
     const k = key(pluginId, secret);
     let p = running.get(k);
     if (p === undefined) {
       p = renewOnce(pluginId, secret).finally(() => running.delete(k));
       running.set(k, p);
+    }
+    return p;
+  };
+  /** Through the computer that renews it (`route`), or here. */
+  const routed = new Map<string, Promise<RenewResult>>();
+  const renew = (pluginId: string, secret: string): Promise<RenewResult> => {
+    if (o.route === undefined) return renewHere(pluginId, secret);
+    const k = key(pluginId, secret);
+    let p = routed.get(k);
+    if (p === undefined) {
+      p = o.route(pluginId, secret, () => renewHere(pluginId, secret)).finally(() => routed.delete(k));
+      routed.set(k, p);
     }
     return p;
   };
@@ -207,6 +240,7 @@ export function createOAuthRenewal(o: OAuthRenewalOptions): OAuthRenewal {
       return reason ?? undefined;
     },
     renew,
+    renewHere,
     tokens(pluginId, secret) {
       const base = secretTokenSource(o.store, own(pluginId, secret), async () => { await renew(pluginId, secret); });
       const plain = async (t: Promise<{ value: { reveal(): string }; generation: number } | null>): Promise<KeyedToken | null> => {

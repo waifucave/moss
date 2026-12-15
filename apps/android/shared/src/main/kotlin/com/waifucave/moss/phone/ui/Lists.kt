@@ -38,6 +38,7 @@ fun BotsScreen(
     model: BotsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (Bot) -> Unit,
     startSearching: Boolean = false,
+    notices: NoticesModel? = null, onNotices: () -> Unit = {},
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -60,6 +61,7 @@ fun BotsScreen(
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item("top") { TopBar(cards.waitingCount, "New bot", onSettings, onBell, { searching = true }, onNew) }
+            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
             if (searching) item("search") { SearchField(query, { query = it }, "Search bots and what was said") { searching = false; query = "" } }
             if (model.loadFailed || model.connection != ConnectionState.Connected) item("unreachable") {
                 UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp))
@@ -174,6 +176,7 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
 fun SessionsScreen(
     model: SessionsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (SessionRow) -> Unit,
+    notices: NoticesModel? = null, onNotices: () -> Unit = {},
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -192,6 +195,7 @@ fun SessionsScreen(
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item("top") { TopBar(cards.waitingCount, "New session", onSettings, onBell, { searching = true }, onNew) }
+            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
             if (searching) item("search") { SearchField(query, { query = it }, "Search sessions") { searching = false; query = "" } }
             if (model.loadFailed || model.connection != ConnectionState.Connected) item("unreachable") {
                 UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp))

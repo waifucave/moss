@@ -1,0 +1,23 @@
+/* The Open and Save buttons in the 3D panel's bar: drawn like the panel's own bar buttons, with theme tokens only. */
+.moss-scene-files {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+}
+.moss-scene-files__control {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 8px;
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  font: inherit;
+  cursor: pointer;
+}
+.moss-scene-files__control:disabled { opacity: 0.5; }
+.moss-scene-files__note { color: var(--moss-color-text-muted); }
+.moss-scene-files__saves { display: inline-flex; flex-wrap: wrap; gap: 6px; }

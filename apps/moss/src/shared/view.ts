@@ -2,6 +2,8 @@
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { RemoteScreenPort } from "./remote-screen";
+import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
 export type { BotFace };
@@ -123,6 +125,19 @@ export interface SandboxRow {
   last?: { result: "done" | "declined" | "failed"; say: string };
 }
 
+/** What macOS has granted MOSS Screen, the program that shares this computer's screen (the engine's `screen.permissions`). `available` is false
+ *  where this computer has no such program, with the engine's `reason`. */
+export interface ScreenGrantsRow {
+  available: boolean;
+  reason?: string;
+  screenRecording: boolean;
+  accessibility: boolean;
+  /** Said by a Windows or Linux computer, which has no macOS grants (a Mac says neither). */
+  os?: "windows" | "linux";
+  /** Linux: X11 (nothing to allow) or Wayland. */
+  session?: "x11" | "wayland";
+}
+
 export interface SetupRow {
   ready: boolean;
   missing: ("provider" | "model" | "default-provider")[];
@@ -183,7 +198,11 @@ export interface QuestionState {
 
 export interface Message {
   id: string;
-  from: "user" | "bot" | "note" | "question";
+  from: "user" | "bot" | "note" | "question" | "report";
+  /** A report or a message from someone else (a coding agent, another bot, a session, a plugin), when `from` is `report`: a small card
+   *  with its title ("Codex finished", "From Juniper"), tinted by how it ended; `text` is its body, which may be empty (the title still
+   *  says it). Markdown unless a plugin wrote it. */
+  report?: { title: string; tone: "ok" | "bad" | "quiet"; markdown: boolean };
   /** A bot's question, when `from` is `question` (its text is empty). The same id again is the same question, changed. */
   question?: QuestionState;
   /** The person's and a note's words are drawn as text; the bot's reply as Markdown (bold, lists, code, links), never as
@@ -193,11 +212,22 @@ export interface Message {
   files?: Attachment[];
   /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
   quoted?: string;
+  /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
+  answers?: string;
   /** A note that a turn ended in an error: the conversation offers Try again while it is the last thing there. */
   failed?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
+  /** A note that answers a held command: the command's first line, shortened, drawn in mono under the words. */
+  command?: string;
+  /** The `seq` of the event this message was first shown as, which a later delivery change names. */
+  seq?: number;
+  /** How the message stands while it is not simply with the model: `queued` waits for the next turn, `not_delivered` was dropped
+   *  (with the engine's reason when it gave one). Absent: nothing to say. The same id again is the same message, changed. */
+  delivery?: MessageDelivery;
 }
+
+export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
 
 export interface ConversationPage {
   bot: string;
@@ -276,9 +306,9 @@ export interface PluginRow {
 export interface SettingsView {
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
-  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string }[] | "waiting";
+  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
-  computers: { name: string; level: string }[] | "waiting";
+  computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true }[] | "waiting";
   devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
 }
 
@@ -304,6 +334,8 @@ export interface BotRecordRow {
   name: string;
   model?: string;
   effort?: string;
+  /** The "visual answers" switch: absent reads as on. */
+  visualAnswers?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
@@ -314,6 +346,8 @@ export interface BotEdit {
   instructions?: string;
   model?: string | null;
   effort?: string | null;
+  /** `null` is on again (the switch's default). */
+  visualAnswers?: boolean | null;
   face?: BotFace | null;
 }
 
@@ -324,12 +358,22 @@ export interface ModelRow {
   provider: string;
   /** Its provider is signed in, so it can run a turn now. */
   ready: boolean;
+  /** The effort levels it lists (none: it has no effort choice). */
+  efforts?: string[];
+  /** Its own default level, one of `efforts`. */
+  defaultEffort?: string;
+  /** A faster mode of another listed model (`models.list`'s `variantOf`, the catalog row's own field): the base model's id
+   *  and the provider's own word for the mode. The bot page lists the base model once and offers its modes as Speed. */
+  variantOf?: { model: string; label: string };
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
 /** One thing picked or dropped for the composer: its name and id (never a path or bytes); `note` is one plain line to show
  *  (a picture over 10 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
+
+/** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
+export type ShowWhat = { bot: string } | { page: "settings" };
 
 export interface MossBridge {
   view(): Promise<MossView>;
@@ -338,8 +382,8 @@ export interface MossBridge {
   showing(page: { bot: string } | { page: "plugins" | "settings" | "none" }): void;
   /** A bot's conversation the engine asked this window to show (`app.show` with `what: { kind: "bot" }`, "Open in MOSS" from
    *  MOSS Code): the one waiting when the window loads, and each after it. */
-  pendingShow(): Promise<{ bot: string } | undefined>;
-  onShow(fn: (what: { bot: string }) => void): () => void;
+  pendingShow(): Promise<ShowWhat | undefined>;
+  onShow(fn: (what: ShowWhat) => void): () => void;
   conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }>;
   onMessage(fn: (bot: string, message: Message) => void): () => void;
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
@@ -381,7 +425,7 @@ export interface MossBridge {
   plugins(): Promise<PluginRow[] | { waiting: true }>;
   setAvailability(server: string, tool: string, availability: ToolAvailability): Promise<boolean>;
   /** Adds a plugin from a link, behind the normal OK card (the router draws it here); a file is picked by main. */
-  addPlugin(from: { link: string } | { file: true }): Promise<{ ok: true } | { ok: false; why: string }>;
+  addPlugin(from: { link: string } | { file: true } | { folder: true }): Promise<{ ok: true } | { ok: false; why: string }>;
   settings(): Promise<SettingsView>;
   botSettings(bot: string): Promise<BotSetting[] | { waiting: true }>;
   /** A person's change to a bot's plugin setting; main takes it only right after their own press. */
@@ -402,6 +446,9 @@ export interface MossBridge {
   signIn(pluginId: string, index: number, key?: string): Promise<{ state: string } | { ok: false; why: string }>;
   /** Signs out of one entry, after the person's yes on a sealed card the router places here. */
   signOut(pluginId: string, index: number): Promise<boolean>;
+  /** "Renew here instead" on a sign-in whose renewing computer is off (`renewsOn.id`): this computer renews it from then
+   *  on. `sign-in`: its token ended; `failed`: nothing changed. */
+  renewHere?(id: string): Promise<{ state: "renewed" | "sign-in" | "failed" } | { ok: false; why: string }>;
   /** Starts the waifucave account's sign-in with Discord or Google after the person's press: main opens the engine's page in
    *  their browser (https only; the window never sees it). A refusal comes back in the engine's own sentence. */
   accountSignIn(provider: "discord" | "google"): Promise<{ ok: true } | { ok: false; why: string }>;
@@ -440,6 +487,10 @@ export interface MossBridge {
   openLink(url: string): Promise<boolean>;
   /** The person tried to act on a bot's screen (a click, a key, a scroll): it is watch only, and main says so. */
   pictureInput(kind: "pointer" | "key" | "wheel"): void;
+  /** Taking a bot's browser tab over from the side panel (the owner's ruling of 2026-12-10). Absent: every picture is watch only. */
+  takeOver?: TabTakeOver;
+  /** Watching and driving another of the person's computers from the side panel. Absent: the panel offers no remote screen. */
+  remoteScreen?: RemoteScreenPort;
   models(): Promise<ModelRow[] | { waiting: true }>;
   /** The setup guide: the home's setup as the engine has it now, the model providers to add, a provider's terms opened in
    *  the person's browser by main, the default model picked, and the guide skipped (the engine's, for both apps). */
@@ -452,6 +503,10 @@ export interface MossBridge {
    *  (Windows asks for its one permission prompt; the answer comes at once, and `working` says the setup is going: ask again). */
   sandbox(): Promise<SandboxRow | { waiting: true }>;
   setUpSandbox(): Promise<SandboxRow | { waiting: true }>;
+  /** MOSS Screen's two macOS grants (a Settings row): what is allowed now (never a prompt), and the person's press on Allow… (macOS's own prompts;
+   *  the answer is what is allowed at that moment, which may not yet include a grant the person is still giving). */
+  screenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
+  askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;

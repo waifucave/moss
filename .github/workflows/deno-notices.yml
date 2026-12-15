@@ -1,0 +1,94 @@
+name: deno notices
+
+# Makes the third-party notices file of the deno program the release stages (plugins/moss/licenses/deno-notices.txt) from the
+# sources at the tags the build files pin, on a runner (scripts/release/deno-notices.ts). It runs when a push to a lane branch
+# changes its own files (the script or this workflow): a `workflow_dispatch` workflow is
+# dispatched only when its file is on the DEFAULT branch ("This event will only trigger a workflow run if the workflow file
+# exists on the default branch", GitHub's docs), which a lane's new file is not; once it is, `gh workflow run "deno notices"` runs it too.
+# The job prints the file in its log (gzip, then base64, between two marker lines) and its SHA-256, so it is read through the API
+# like any other row and committed; nothing is uploaded, signed or published. It reads sources only: no program is built or run.
+
+on:
+  push:
+    branches: ["lane/**"]
+    paths:
+      - scripts/release/deno-notices.ts
+      - .github/workflows/deno-notices.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notices:
+    name: deno notices (made from the sources at the pinned tags)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # The deno release the build file pins (plugins/moss/moss.build.json); scripts/release/helper-programs-check.test.ts holds the two equal.
+      DENO_TAG: v2.9.9
+      # Deno's rust-toolchain.toml names a toolchain a runner would install first; `cargo fetch` needs none of it.
+      RUSTUP_TOOLCHAIN: stable
+      # The SPDX licence list's data (the standard text of each licence the crates with no licence file name), at a fixed tag.
+      SPDX_TAG: v3.29.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Deno's sources at the pinned tag, and every crate of its Cargo.lock unpacked
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$DENO_TAG"
+          echo "deno tag: $tag"
+          git clone --depth 1 --branch "$tag" https://github.com/denoland/deno.git "$RUNNER_TEMP/deno"
+          cd "$RUNNER_TEMP/deno"
+          cargo fetch --locked
+          ls "$HOME"/.cargo/registry/src/*/ | wc -l
+
+      - name: V8's repository at the tag Cargo.lock names, with the submodules whose code V8 links
+        shell: bash
+        run: |
+          set -euo pipefail
+          v8ver=$(awk '/^name = "v8"$/{getline; gsub(/[^0-9.]/,"",$3); print $3}' "$RUNNER_TEMP/deno/Cargo.lock")
+          echo "v8 crate: $v8ver"
+          git clone --depth 1 --branch "v$v8ver" https://github.com/denoland/rusty_v8.git "$RUNNER_TEMP/rusty_v8"
+          cd "$RUNNER_TEMP/rusty_v8"
+          for p in v8 third_party/icu third_party/abseil-cpp third_party/fp16/src third_party/libc++/src third_party/libc++abi/src third_party/libunwind/src third_party/fast_float/src third_party/llvm-libc/src third_party/simdutf third_party/highway/src third_party/partition_alloc third_party/dragonbox/src; do
+            git submodule update --init --depth 1 -- "$p" || git submodule update --init -- "$p"
+          done
+          git submodule status | cut -c1-120
+
+      - name: The SPDX licence list's texts at the pinned tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$SPDX_TAG" https://github.com/spdx/license-list-data.git "$RUNNER_TEMP/spdx"
+          ls "$RUNNER_TEMP/spdx/text" | wc -l
+
+      - name: The notices file
+        shell: bash
+        run: |
+          rc=0
+          bun scripts/release/deno-notices.ts --deno "$RUNNER_TEMP/deno" --registry "$HOME/.cargo/registry/src" --v8 "$RUNNER_TEMP/rusty_v8" --spdx "$RUNNER_TEMP/spdx" --out "$RUNNER_TEMP/deno-notices.txt" || rc=$?
+          f="$RUNNER_TEMP/deno-notices.txt"
+          echo "sha256 $(sha256sum "$f" | cut -d' ' -f1)  $(wc -c < "$f") bytes, $(wc -l < "$f") lines"
+          echo "--- the groups of licence texts (the crates and folders that carry each)"
+          grep -E '^(Files|Crates): ' "$f" | cut -c1-230
+          echo "--- the crates without a licence file"
+          sed -n '/^Crates that ship no licence file/,/^The standard text of each licence/p' "$f" | cut -c1-200
+          echo "--- the Apple Public Source License files and where their source is"
+          sed -n '/^Files under the Apple Public Source License/,/^V8 and the libraries/p' "$f" | cut -c1-260
+          echo "--- the licences whose standard text is printed"
+          grep -E '^Licence: ' "$f"
+          echo "-----BEGIN DENO NOTICES-----"
+          gzip -9 -n < "$f" | base64 | fold -w 200
+          echo "-----END DENO NOTICES-----"
+          exit "$rc"

@@ -852,6 +852,12 @@
   gap: 6px;
 }
 
+.cv-panel__sub {
+  margin: 8px 0 4px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
 .cv-chip {
   display: flex;
   align-items: center;

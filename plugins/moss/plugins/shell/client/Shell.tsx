@@ -12,7 +12,7 @@
 import { fieldText } from "./local";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
@@ -24,6 +24,7 @@ import { S } from "./strings";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
 import { AgentStatus } from "./Tabs";
+import { useCloseGuard } from "./close-guard";
 
 /** An entry's ref (`<plugin id>#<entry id>`). */
 const entryRef = (e: { pluginId: string; id: string }) => `${e.pluginId}#${e.id}`;
@@ -57,7 +58,7 @@ export interface ShellProps {
   /** The essential handles a plugin's own controls offer (`shell.provide`). */
   provides?: { sidebar: boolean; drag: boolean };
   /** Where the window is, for the plugin frames that read it (`shell.state`); the app's own layer hands it to the core. */
-  report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string } }) => void;
+  report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string }; trail?: ShellTrail }) => void;
 }
 
 /** The routes a window kept from before bots left MOSS Code's window: a bot's tab and its editor. */
@@ -97,6 +98,10 @@ export function startRoute(sessions: readonly SessionView[] | undefined): ShellR
   return code !== undefined ? { route: "agent", params: { session: code.id } } : { route: "start", params: {} };
 }
 
+/** What the shell tells the main process's log besides its state (ids and fixed words only): the last bar press taken and why a panel last
+ *  left the list. `n` counts the events, so the same words twice are two lines. */
+export interface ShellTrail { n: number; kind?: string; why?: "press" | "filler" | "pushed" | "plugin"; press?: { id: string; to: "open" | "closed" } }
+
 export function Shell({ props }: EntryProps<ShellProps>) {
   const api = usePluginApi();
   // Where the user is (the route, the tab under Settings, each tab's open panels and agent) outlives a reload of this
@@ -110,11 +115,36 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const under = keptRouteOf(keptUnder);
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
   const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels ? { [tabKey(startTab)]: props.start.panels } : {}));
+  // The plugins whose added panels the person used, most recent first: the window's own memory of which plugins the bar keeps (it outlives
+  // a reload with the rest of where the user is, and is the window's, not a tab's).
+  const [ownRecent, setOwnRecent] = useKept<string[]>("shell.ownRecent", () => []);
+  const ownUsed = (pluginId: string) => setOwnRecent((r) => (r[0] === pluginId ? r : [pluginId, ...r.filter((id) => id !== pluginId)]));
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
 
   // The code sessions, read once and followed through `sessions.watch` (`sessions.read`): one started outside the window
   // (the CLI, another window, a bot's coding task) is known at once.
-  const sessions = useLiveList<SessionView>(() => api.sessions?.list?.() ?? Promise.resolve([] as SessionView[]), api.sessions?.watch ? (l) => api.sessions!.watch(l) : undefined, (a, b) => a.id === b.id, [api]);
+  const listed = useLiveList<SessionView>(() => api.sessions?.list?.() ?? Promise.resolve([] as SessionView[]), api.sessions?.watch ? (l) => api.sessions!.watch(l) : undefined, (a, b) => a.id === b.id, [api]);
+
+  // A session the route shows that the loaded list doesn't hold (a window that opened before the core answered) is asked for by id,
+  // twice at most: once the list has loaded, and once more after the list next changes. What it finds joins the list; the list's own view wins.
+  const [byId, setById] = useState<SessionView[]>([]);
+  const askedFor = useRef(new Map<string, number>());
+  const asking = useRef(false);
+  const wanted = (route?.route === "settings" ? under : route);
+  const wantedId = wanted?.route === "agent" ? wanted.params.session : undefined;
+  useEffect(() => {
+    if (wantedId === undefined || listed === undefined || listed.some((x) => x.id === wantedId) || byId.some((x) => x.id === wantedId)) return;
+    const n = askedFor.current.get(wantedId) ?? 0;
+    if (n >= 2 || asking.current) return;
+    askedFor.current.set(wantedId, n + 1);
+    asking.current = true;
+    void (async () => api.sessions?.get?.(wantedId))().then(
+      (found) => { if (found) setById((l) => (l.some((x) => x.id === found.id) ? l : [...l, found])); },
+      () => undefined,
+    ).finally(() => { asking.current = false; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedId, listed]);
+  const sessions = useMemo(() => (listed === undefined ? undefined : [...listed, ...byId.filter((x) => !listed.some((y) => y.id === x.id))]), [listed, byId]);
 
   // No route (a first start, or a kept one that named a bot): the newest code session, else the page that starts one.
   useEffect(() => {
@@ -133,19 +163,56 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const shown = dialog ? under : route;
   const session = shown?.route === "agent" ? sessions?.find((s) => s.id === shown.params.session) : undefined;
   const kind: SessionKind | undefined = shown?.route === "agent" ? (session?.kind ?? "agent") : undefined;
-  const tabSession = session?.id;
+  // Before the sessions list has loaded the route's id stands for the tab's session (a panel opened that early gets it at once); once it has, only a session the list holds does.
+  const tabSession = sessions === undefined ? (shown?.route === "agent" ? shown.params.session : undefined) : session?.id;
   const key = tabKey(shown);
   const open = panels[key] ?? [];
+  const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
   const navigate = (next: ShellRoute) => {
     if (keptRouteOf(next) === undefined) return;
+    // Another tab drops this tab's panels (their frames are released with them): a panel holding unsaved work asks first.
+    // Settings opens over the tab, which stays, so it and closing it change no tab. Even a view id the next tab has open
+    // too is asked about: whether React keeps its frame there isn't known here.
+    const target = next.route === "settings" ? shown : next;
+    if (key !== "" && tabKey(target) !== key) {
+      const heldId = open.find((id) => guard.holds(elOfView(id)));
+      if (heldId !== undefined) {
+        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next), { leave: true });
+        return;
+      }
+    }
+    go(next);
+  };
+  const go = (next: ShellRoute) => {
     if (next.route === "settings" && route?.route !== "settings") setUnder(route ?? null);
     setRoute(next);
   };
+  // The sidebar's close button on a session's tab. Only the tab shown has panels to drop: it goes to the start page, asking
+  // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
+  // nothing of this window's to drop.
+  const closeTab = (id: string): boolean => {
+    if (shown?.route !== "agent" || shown.params.session !== id) return true;
+    const away: ShellRoute = { route: "start", params: {} };
+    const heldId = open.find((v) => guard.holds(elOfView(v)));
+    if (heldId === undefined) {
+      go(away);
+      return true;
+    }
+    guard.request(titleOfView(heldId), elOfView(heldId), () => go(away));
+    return false;
+  };
   const closeDialog = () => setRoute(under ?? null);
   const setOpen = (next: string[]) => setPanels((p) => ({ ...p, [key]: next }));
+  // A panel whose frame (or one under it) holds unsaved work isn't closed without asking: closing by its toggle, by a
+  // third view pushing it out, or by a plugin's request goes through here (the panel's own close button asks in the host).
+  const guard = useCloseGuard();
+  const elOfView = (id: string): Element | null =>
+    id === "session" ? document.querySelector("[data-side-panel]") : ([...document.querySelectorAll("[data-view]")].find((e) => e.getAttribute("data-view") === id) ?? null);
+
+  const titleOfView = (id: string) => views.find((v) => v.id === id)?.title ?? S.views[id] ?? id;
 
   // Any card this window will draw: one in a session it shows (the tab's, the agent's in the panel), or one raised
   // from a dialog (a level change, removing a device), which has no session.
@@ -197,7 +264,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // is named `<plugin id>#<key>` in the window's state so two plugins' keys never collide.
   const ownEntries = entriesOf("panel", "*", panelProps("*"));
   const ownById = new Map<string, (typeof ownEntries)[number]>(kind ? ownEntries.flatMap((e) => (e.key !== undefined && fieldText(e.fields?.title) !== undefined ? [[`${e.pluginId}#${e.key}`, e] as const] : [])) : []);
-  const own: OwnPanel[] = [...ownById].map(([id, e]) => ({ id, title: fieldText(e.fields?.title)!, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }));
+  const own: OwnPanel[] = [...ownById].map(([id, e]) => ({ id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }));
   const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...PANEL_KEYS.filter((_, i) => filledList[i + 1]), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
@@ -205,7 +272,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // lists, and an open panel is not one whose filler went away.
   const closing = kind && settled && answers.every(Boolean) ? open.filter((id) => !filled.has(id)) : [];
   useEffect(() => {
-    if (closing.length > 0) setOpen(open.filter((id) => filled.has(id)));
+    if (closing.length > 0) {
+      setNote((p) => ({ n: p.n + 1, why: "filler" }));
+      setOpen(open.filter((id) => filled.has(id)));
+    }
   }, [closing.join("|"), key]);
   const views: PanelView[] = kind
     ? open
@@ -235,14 +305,27 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         .filter((v) => belongsIn(v, kind))
     : [];
 
+  /** Sets the open views; one that goes and holds unsaved work is asked about first (the first such, when two go). */
+  const setOpenAsking = (next: string[]) => {
+    const lost = open.find((id) => !next.includes(id) && guard.holds(elOfView(id)));
+    if (lost === undefined) setOpen(next);
+    else guard.request(titleOfView(lost), elOfView(lost), () => setOpen(next));
+  };
+
   const side: ReactNode = kind && open.includes("session")
-    ? <Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate }} />
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate }} /></div>
     : undefined;
 
   const toggles = kind ? (
     <>
       {session !== undefined && <AgentStatus session={session} />}
-      <PanelToggles kind={kind} open={open} onToggle={(id) => setOpen(toggleView(open, id))} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} />
+      <PanelToggles kind={kind} open={open} onToggle={(id) => {
+        const next = toggleView(open, id);
+        const to = next.includes(id) ? "open" as const : "closed" as const;
+        const pushed = open.some((v) => v !== id && !next.includes(v));
+        setNote((p) => ({ n: p.n + 1, press: { id, to }, why: to === "closed" ? "press" : pushed ? "pushed" : undefined }));
+        setOpenAsking(next);
+      }} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} ownRecent={ownRecent} onOwnUsed={ownUsed} />
     </>
   ) : undefined;
 
@@ -309,17 +392,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     });
     return () => { live = false; };
   }, [api, core, props.report === undefined]);
-  const reportKey = JSON.stringify([stateOut, appsOut, account]);
+  const reportKey = JSON.stringify([stateOut, appsOut, account, note.n]);
   const report = props.report;
   useEffect(() => {
-    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}) });
+    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}), trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
   }, [report, reportKey]);
 
   // An act a plugin asked for: once per request. Main checked it (the capability, the user's press); this only does it.
   // A target that names a bot, or the bots' side, has no place in this window and is ignored.
   const handled = useRef(props.act?.n ?? 0);
-  const latest = useRef({ navigate, open, setOpen, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) });
-  latest.current = { navigate, open, setOpen, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) };
+  const latest = useRef({ navigate, open, setOpen: setOpenAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) });
+  latest.current = { navigate, open, setOpen: setOpenAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) };
   const act = props.act;
   useEffect(() => {
     if (act === undefined || act.n === handled.current) return;
@@ -330,6 +413,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     else if (a.kind === "panel") {
       if (!l.kind || !(VIEWS_BY_KIND[l.kind].includes(a.view as PanelViewId) || l.ownIds.includes(a.view))) return;
       const has = l.open.includes(a.view);
+      if (a.to === "open" ? !has : a.to === "closed" ? has : true) setNote((p) => ({ n: p.n + 1, why: "plugin" }));
       if (a.to === "open" ? !has : a.to === "closed" ? has : true) l.setOpen(toggleView(l.open, a.view as PanelViewId));
     } else if (a.kind === "settings") l.navigate({ route: "settings", params: a.section !== undefined ? { section: a.section } : {} });
     else if (a.kind === "go") {
@@ -345,13 +429,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [act]);
 
   return (
+    <>
     <Window
       translucent={props.translucent}
       shape={shape}
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onClose: closeTab }} />}
       title={title}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}
@@ -365,5 +450,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     >
       {main}
     </Window>
+    {guard.dialog}
+    </>
   );
 }

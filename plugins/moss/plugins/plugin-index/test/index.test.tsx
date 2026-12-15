@@ -273,6 +273,23 @@ describe("the Plugins page: what is installed", () => {
     expect(core.calls.find((c) => c.method === "ui.secret")?.params).toEqual({ id: "tarot-panel", key: "TAROT_KEY" });
   });
 
+  test("a choice whose held value is not among its options still shows it, marked and not pressable; the options stay buttons", async () => {
+    const row = INSTALLED_SETTINGS["tarot-panel"]!.find((r) => r.key === "spread")! as { value: unknown };
+    const held = row.value;
+    row.value = "grand";
+    try {
+      await mount({ id: "tarot-panel" });
+      const spread = within(screen.getByRole("region", { name: "Settings" })).getByRole("radiogroup", { name: "Spread" });
+      const radios = within(spread).getAllByRole("radio");
+      expect(radios.map((r) => r.textContent)).toEqual(["grand", "three", "Celtic cross"]);
+      expect(within(spread).getByRole("radio", { checked: true }).textContent).toBe("grand");
+      expect((radios[0] as HTMLButtonElement).disabled).toBe(true);
+      expect(spread.querySelector("select")).toBeNull();
+    } finally {
+      row.value = held;
+    }
+  });
+
   test("its plain settings are edited in place: a switch and a choice on the click, text and a number on Save or Enter; one that asks says so; a bot's has no control", async () => {
     const { core } = await mount({ id: "tarot-panel" });
     const answers = settingAnswers;
@@ -282,10 +299,23 @@ describe("the Plugins page: what is installed", () => {
     fireEvent.click(within(settings).getByRole("switch", { name: "Reversed cards" }));
     await act(() => settle());
     // A choice, by its title (a language map's English).
-    const spread = within(settings).getByRole("combobox", { name: "Spread" }) as HTMLSelectElement;
-    expect(spread.value).toBe("celtic");
-    expect([...spread.options].map((o) => o.textContent)).toEqual(["three", "Celtic cross"]);
-    fireEvent.change(spread, { target: { value: "three" } });
+    const spread = within(settings).getByRole("radiogroup", { name: "Spread" });
+    expect(settings.querySelector("select")).toBeNull();
+    expect(within(spread).getAllByRole("radio").map((o) => o.textContent)).toEqual(["three", "Celtic cross"]);
+    expect(within(spread).getByRole("radio", { checked: true }).textContent).toBe("Celtic cross");
+    // Pressed whenever the page was shown (a pick in a native menu would come after the press that opened it): one call, at the press.
+    const realNow = Date.now;
+    const t0 = realNow();
+    Date.now = () => t0 + 10_000;
+    const before = sets().length;
+    try {
+      fireEvent.keyDown(spread, { key: "ArrowLeft" });
+      fireEvent.click(within(spread).getByRole("radio", { name: "three" }));
+    } finally {
+      Date.now = realNow;
+    }
+    expect(sets().length).toBe(before + 1);
+    expect(sets().at(-1)).toMatchObject({ key: "spread", value: "three" });
     await act(() => settle());
     // A number: nothing until Save; empty puts the default back (null).
     const cards = within(settings).getByRole("spinbutton", { name: "Cards a day" }) as HTMLInputElement;
@@ -362,6 +392,19 @@ describe("the Plugins page: what is installed", () => {
     expect(pane({ running: true, models: 3 })).toBe("Running, 3 models");
     expect(pane({ running: true, models: 1 })).toBe("Running, 1 model");
     expect(pane({ running: false, models: 0 })).toBe("Not running");
+    expect(pane()).toBeNull();
+  });
+
+  test("the detail says OK'd on <computer> for an OK carried from another computer, and nothing for one given here", () => {
+    const d = installedDetail("tarot-panel") as never;
+    const pane = (okFrom?: string) => {
+      const view = toDetail(okFrom === undefined ? d : ({ ...(d as object), okFrom } as never), {});
+      const r = render(<Detail plugin={view} onBack={() => undefined} onSwitch={() => undefined} onRestart={() => undefined} onRemove={() => undefined} onKey={() => undefined} onSignIn={() => undefined} onSignOut={() => undefined} />);
+      const line = r.container.querySelector("[data-ok-from]")?.textContent ?? null;
+      r.unmount();
+      return line;
+    };
+    expect(pane("Laptop")).toBe("OK'd on Laptop");
     expect(pane()).toBeNull();
   });
 

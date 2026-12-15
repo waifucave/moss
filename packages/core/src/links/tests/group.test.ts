@@ -145,6 +145,32 @@ describe("merging two groups (R18)", () => {
     expect(b.links.registry.group()!.members[c.links.key.id]?.key).toBe(cKey);
   }, 40_000);
 
+  test("a group set while a computer moves to follow its mate (a pairing's merge landing meanwhile) is kept: the move doesn't write over it", async () => {
+    const hs = service();
+    const net = new MemoryNetwork();
+    const [a, b, c, d] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server"), await daemon(net, hs, "Mini")];
+    await pair(a, b);
+    await pair(c, d);
+    const g2 = groupOf(c)!;
+    await pair(b, c);
+    await waitFor(() => d.broker.cards().some((x) => x.change === "device-add"));
+    // While the mini lets go of its old group's key (a disk wait), another group is set on it.
+    const del = d.store.delete.bind(d.store);
+    let landed = false;
+    d.store.delete = async (ref) => {
+      if (ref.name === groupKeyRef(g2).name && !landed) {
+        landed = true;
+        d.links.registry.setGroup({ id: "g-merged-meanwhile", joinedAt: Date.now(), ownKey: "k-merged-meanwhile", members: {} });
+      }
+      return del(ref);
+    };
+    await answer(d, "device-add", true, (labels) => labels);
+    await waitFor(() => landed);
+    await Bun.sleep(200);
+    expect(groupOf(d)).toBe("g-merged-meanwhile");
+    expect(d.links.registry.groupLeft(g2)).toBeUndefined();
+  }, 40_000);
+
   test("a one-voter host group's admit is its quorum: the joiner votes at once there", async () => {
     const hs = service();
     const net = new MemoryNetwork();
@@ -378,6 +404,52 @@ describe("voters and the quorum (lane I's proposal)", () => {
     await keeper.removeMember("g1", "target");
     expect(removed).toHaveLength(1);
     expect(removed[0]!.slice(0, 1).concat(removed[0]!.slice(2))).toEqual(["g1", "target"]);
+  });
+
+  test("a group set while this computer leaves its old one (a pairing's merge) keeps the new group: only the old group is let go, and no new group is founded over it", async () => {
+    const { DeviceKey } = await import("../../identity/device-key");
+    const { FileDeviceRegistry } = await import("../../devices/registry");
+    const { generateEd25519 } = await import("../../identity/keys");
+    const { GroupKeeper } = await import("../group");
+    // The old group's key is removed slowly (a disk slow to flush): the merge's group is set while it is.
+    let reached!: () => void, release!: () => void;
+    const deleting = new Promise<void>((r) => { reached = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    class SlowDelete extends MemorySecretStore {
+      override async delete(ref: Parameters<MemorySecretStore["delete"]>[0]): Promise<boolean> {
+        if (ref.name === groupKeyRef("g1").name) { reached(); await gate; }
+        return super.delete(ref);
+      }
+    }
+    const store = new SlowDelete();
+    const key = await DeviceKey.loadOrCreate(store);
+    const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-group-leave-")), key, clock, self: { name: "Studio" } });
+    const own = generateEd25519();
+    registry.setGroup({ id: "g1", joinedAt: Date.now(), ownKey: toBase64Url(own.publicKey), members: {} });
+    await store.set(groupKeyRef("g1"), own.seed(), { synced: false });
+    // The service no longer names this computer in g1 (another member removed it). Account-less: a removed computer
+    // founds a new group after leaving, unless a group was set meanwhile.
+    const created: unknown[] = [];
+    const handshake = {
+      now: () => Date.now(),
+      readGroup: async () => ({ group: "g1", members: [{ key: "another-member", joinedAt: 1 }], lease: { holder: null, epoch: 0, expiresAt: null } }),
+      createGroup: async (body: unknown) => { created.push(body); },
+    } as unknown as HandshakeClient;
+    const keeper = new GroupKeeper({
+      registry, store, handshake, clock, signedIn: () => false,
+      transport: { connect: async () => { throw new Error("no links"); }, handle: () => () => undefined, links: () => [], watch: () => () => undefined },
+    });
+    stops.push(() => keeper.close());
+    const refreshing = keeper.refresh();
+    await deleting;
+    const merged = generateEd25519();
+    registry.setGroup({ id: "g2", joinedAt: Date.now(), ownKey: toBase64Url(merged.publicKey), members: {} });
+    release();
+    await refreshing;
+    expect(registry.group()?.id).toBe("g2");
+    expect(registry.group()?.recoveredFrom).toBeUndefined();
+    expect(created).toEqual([]);
+    expect(await store.get(groupKeyRef("g1"))).toBeNull();
   });
 
   test("the removal's card lists the keys its rollback would drop; the one the user keeps stays, the other goes", async () => {

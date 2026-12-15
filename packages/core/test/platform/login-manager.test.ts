@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { launchdPlistToLoad, loginDisable, loginEnable, loginRemove, loginStatus, type LoginOsDeps, type TaskDef } from "../../src/platform/login/manager";
+import { enableWouldChangeNothing, launchdPlistToLoad, loginDisable, loginEnable, loginRefresh, loginRemove, loginStatus, type LoginOsDeps, type TaskDef } from "../../src/platform/login/manager";
 import { appUnitPath, loginUnitPath, parkedPlistPath, xdgAutostartPath, type LoginSpec } from "../../src/platform/login/render";
 
 function fakeOs() {
@@ -25,6 +25,22 @@ function spec(os: "darwin" | "linux" | "win32", app = false): LoginSpec {
 }
 
 describe("login manager", () => {
+  test("an enable that would write nothing new is said as such (macOS, Linux); a different binary, a parked item or a missing file is a change", async () => {
+    const s = spec("darwin");
+    const f = fakeOs();
+    expect(enableWouldChangeNothing(s)).toBe(false); // nothing written yet
+    await loginEnable(s, f.os);
+    expect(enableWouldChangeNothing(s)).toBe(true);
+    expect(enableWouldChangeNothing({ ...s, bin: "/elsewhere/moss-core" })).toBe(false);
+    await loginDisable(s, f.os);
+    expect(enableWouldChangeNothing(s)).toBe(false); // parked: an enable moves it back
+    const l = spec("linux", true);
+    await loginEnable(l, f.os);
+    expect(enableWouldChangeNothing(l)).toBe(true);
+    expect(enableWouldChangeNothing({ ...l, host: { bin: "/opt/moss/host" } })).toBe(false);
+    expect(enableWouldChangeNothing(spec("win32"))).toBeUndefined();
+  });
+
   test("macOS: enable writes the login item; disable parks it, so the daemon stays startable", async () => {
     const s = spec("darwin");
     const f = fakeOs();
@@ -75,6 +91,31 @@ describe("login manager", () => {
     const st = await loginStatus(s, f.os);
     expect(st.state).toBe("disabled");
     expect(st.unitPath).toBeNull();
+  });
+
+  test("refresh writes the definitions again with login start as it was, and writes nothing when none is registered", async () => {
+    const s = spec("win32");
+    const f = fakeOs();
+    expect((await loginRefresh(s, f.os)).state).toBe("not-installed");
+    expect(f.calls).toEqual([]);
+    await loginEnable(s, f.os);
+    expect((await loginRefresh(s, f.os)).state).toBe("enabled");
+    expect(f.calls.at(-1)).toMatchObject({ op: "register", loginOn: true });
+    await loginDisable(s, f.os);
+    expect((await loginRefresh(s, f.os)).state).toBe("disabled");
+    expect(f.calls.at(-1)).toMatchObject({ op: "register", loginOn: false });
+    expect(f.calls.at(-1)!.tasks![0]!.xml).toContain("<LogonTrigger><Enabled>false</Enabled>");
+  });
+
+  test("refresh on Linux writes nothing when the definitions are already the ones it would write, and writes when the host moved", async () => {
+    const s = spec("linux");
+    const f = fakeOs();
+    await loginEnable(s, f.os);
+    const n = f.calls.length;
+    expect((await loginRefresh(s, f.os)).state).toBe("enabled");
+    expect(f.calls.length).toBe(n);
+    expect((await loginRefresh({ ...s, host: { bin: "/opt/moss/resources/host/moss-host" } }, f.os)).state).toBe("enabled");
+    expect(f.calls.length).toBe(n + 1);
   });
 
   test("remove succeeds with nothing registered, and again after a remove (lane M's uninstall hooks)", async () => {

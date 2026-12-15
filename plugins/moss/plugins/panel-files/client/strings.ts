@@ -16,6 +16,7 @@ export const S = {
   hiddenMark: (code: string, name: string) => `Hidden character ${code}, ${name}`,
   loading: "Listing…",
   noPreview: (type: string) => `No preview for ${type} here.`,
+  openWith: (path: string) => `Open ${path} with`,
   preview: (path: string) => `Preview of ${path}`,
   viewer: (path: string) => `Contents of ${path}`,
   fold: (name: string) => `Fold ${name}`,

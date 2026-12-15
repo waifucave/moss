@@ -1,8 +1,9 @@
 // The binaries MOSS ships beside its core, and the code identities they are signed under: one source, shared by the
 // core's runtime checks (`registry/plugin-run.ts`'s `pluginBun`) and lane M's packaging and signing (#244), so the
 // requirement the core checks and the signature the release makes can't drift apart.
+import { WINFSP_PIN } from "./mount/winfsp-pin"; // a file of constants that imports nothing itself
 /** The Apple developer team MOSS's apps and shipped binaries are signed by (`apple/Winter/project.yml`'s
- *  `DEVELOPMENT_TEAM`). This module imports nothing, so scripts and the guard's checks read it anywhere. */
+ *  `DEVELOPMENT_TEAM`). This module imports only the WinFsp pin's constants (a file that imports nothing), so scripts and the guard's checks read it anywhere. */
 export const MOSS_TEAM_ID = "37N77U9RSZ";
 
 /** The bundle identifiers of the product's three programs per profile (spec revision 19, §3.1, item 120): MOSS Code
@@ -55,16 +56,40 @@ export const LINK_IDENTIFIER = { dist: "com.waifucave.moss.core.link", dev: "com
 export const MOUNT_FILE = "moss-mount";
 export const MOUNT_IDENTIFIER = { dist: "com.waifucave.moss.core.mount", dev: "com.waifucave.moss.core.mount.dev" } as const;
 
+/** The screen helper's app on macOS (native/screen/macos: the Swift helper `moss-screen`, wrapped as an app by `scripts/bundled-binaries.ts`):
+ *  a folder beside the core, `<engine's real folder>/MOSS Screen.app/Contents/MacOS/moss-screen`, which the engine starts through its spawn
+ *  trampoline (`screen/binary.ts`'s `SCREEN_APP_NAME`, which a test holds to this name). The one place the two macOS screen grants live. The same
+ *  folder name in both profiles; the app is signed as a bundle under this identifier by the release build (`RESOURCE_BINARIES`).
+ *  On Linux (native/screen/linux, the X11 helper) it is a plain file beside the core, `<engine's real folder>/moss-screen`; on Windows (native/screen/windows) `moss-screen.exe` beside the core. */
+export const SCREEN_APP_FILE = "MOSS Screen.app";
+/** The Linux helper's file name (a plain file beside the core). */
+export const SCREEN_LINUX_FILE = "moss-screen";
+/** The Windows helper's file name (a plain file beside the core; `screen/binary.ts`'s `screenBinaryName`, which a test holds to this). */
+export const SCREEN_WIN_FILE = "moss-screen.exe";
+export const SCREEN_IDENTIFIER = { dist: "com.waifucave.moss.screen", dev: "com.waifucave.moss.screen.dev" } as const;
+
 /** The terminal's pseudo-console helper on Windows (native/conpty), beside the core: the engine starts the terminal panel's
  *  shell through it (`tree/conpty.ts`). Windows only; the identifier is the set's shape, no macOS build carries it. */
 export const CONPTY_FILE = "moss-conpty";
 export const CONPTY_IDENTIFIER = { dist: "com.waifucave.moss.core.conpty", dev: "com.waifucave.moss.core.conpty.dev" } as const;
 
+/** The Windows sandbox's launcher beside the core (`fence/windows-launcher.ts`'s `srtWinPath` looks for it there; the first-run setup copies
+ *  it, and WinFsp's installer, from beside the running engine to the protected folder). Windows only; no signature of ours is checked on it
+ *  (its own pin is: `launcherProblem`), so the identifier is the set's shape. */
+export const SRT_WIN_FILE = "srt-win";
+export const SRT_WIN_IDENTIFIER = { dist: "com.waifucave.moss.core.srt-win", dev: "com.waifucave.moss.core.srt-win.dev" } as const;
+/** WinFsp's installer as the Windows packages carry it (`mount/winfsp-pin.ts`'s one pinned file), beside the core; the first-run setup
+ *  copies it to the protected folder. Not our signature to check: the identifier is the set's shape. */
+export const WINFSP_IDENTIFIER = { dist: "com.waifucave.moss.core.winfsp", dev: "com.waifucave.moss.core.winfsp.dev" } as const;
+
+/** One entry of the set beside the engine: a file, or (`folder`, macOS's only) a signed app bundle placed as a folder. */
+export interface SidecarSpec { file: string; identifier: { readonly dist: string; readonly dev: string }; optional?: true; folder?: true }
+
 /** The files a MOSS app bundle ships in its `daemon/` folder besides `moss-core`, each with the identifier it is signed
  *  under (dist, dev): the set the engine copy places beside the engine (`update/engine-copy.ts`) and the set
  *  `scripts/try/verify.sh` holds a build's `Resources/daemon/` to. The process holder is macOS's alone, the terminal's
  *  pseudo-console helper Windows'. `.exe` names on Windows. A file that is in the bundle and not here is a file the copy would not place: the verify check says so. */
-export function engineSidecars(platform: NodeJS.Platform = process.platform): { file: string; identifier: { readonly dist: string; readonly dev: string }; optional?: true }[] {
+export function engineSidecars(platform: NodeJS.Platform = process.platform): SidecarSpec[] {
   const exe = platform === "win32" ? ".exe" : "";
   return [
     { file: `${PLUGIN_BUN_FILE}${exe}`, identifier: PLUGIN_BUN_IDENTIFIER },
@@ -73,9 +98,28 @@ export function engineSidecars(platform: NodeJS.Platform = process.platform): { 
     // OPTIONAL for a copy (a dev build or a quick install has none: that Mac has no live folders of other computers, and
     // the engine says so); a release build can't be made without it (scripts/release/build.ts).
     ...(platform === "darwin" ? [{ file: MOUNT_FILE, identifier: MOUNT_IDENTIFIER, optional: true as const }] : []),
+    // OPTIONAL, and a FOLDER (a signed app placed as one, swapped with the set): a dev build or a quick install may carry none, and the screen calls
+    // then say the helper is unavailable; a release build can't be made without it (scripts/release/build.ts).
+    ...(platform === "darwin" ? [{ file: SCREEN_APP_FILE, identifier: SCREEN_IDENTIFIER, optional: true as const, folder: true as const }] : []),
+    // OPTIONAL, a plain file (Linux x64 packages carry it; an arm64 package or a quick install may not): the screen calls say the helper is
+    // unavailable without it.
+    ...(platform === "linux" ? [{ file: SCREEN_LINUX_FILE, identifier: SCREEN_IDENTIFIER, optional: true as const }] : []),
     // OPTIONAL: carried when the bundle has it, never a reason to refuse one without it (a bundle built before it existed, a
     // quick install, a dev build). The terminal runs its shell on pipes without it.
     ...(platform === "win32" ? [{ file: `${CONPTY_FILE}.exe`, identifier: CONPTY_IDENTIFIER, optional: true as const }] : []),
+    // OPTIONAL, a plain file (native/screen/windows; the Windows release carries it, publisher-signed): the screen calls say the helper is
+    // unavailable without it.
+    ...(platform === "win32" ? [{ file: SCREEN_WIN_FILE, identifier: SCREEN_IDENTIFIER, optional: true as const }] : []),
+    // OPTIONAL, and all looked for BESIDE THE RUNNING ENGINE, which on a real install is the home's copy (`<home>/bin/daemon/`): the
+    // sandbox's launcher (`srtWinPath`, the first-run setup), the mount helper (`windowsHelperPath`) and WinFsp's installer (the
+    // first-run setup copies it on). The Windows release carries all three; a dev or quick build lacks them and is still a whole engine.
+    ...(platform === "win32"
+      ? [
+          { file: `${SRT_WIN_FILE}.exe`, identifier: SRT_WIN_IDENTIFIER, optional: true as const },
+          { file: `${MOUNT_FILE}.exe`, identifier: MOUNT_IDENTIFIER, optional: true as const },
+          { file: WINFSP_PIN.file, identifier: WINFSP_IDENTIFIER, optional: true as const },
+        ]
+      : []),
   ];
 }
 

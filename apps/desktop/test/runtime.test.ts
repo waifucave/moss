@@ -234,14 +234,14 @@ describe("each part themed by its tab (decision 77)", () => {
     return readUiPlugins([{ pluginId: id, treeHash: `sha256:${"0".repeat(64)}`, layer: id, assetBase: dir, ui: [], themes: [{ id, file: "theme.json" }], locales: [], bots: "all", isBot: true, botTheme: id, name: id }] as never)[0]!;
   }
 
-  test("an appearance or accent change re-themes every document", () => {
+  test("an appearance change re-themes every document, and the OS accent does not recolour the neutral base", () => {
     const s = setup();
     const shell = mountShell(s);
     s.sent.length = 0;
     s.rt.setAppearance("dark", "#FF0000");
     const tokens = s.sent.find((x) => x.m.type === "tokens" && x.to === `${shell.shellFrame.processId}:${shell.shellFrame.routingId}`);
     expect(tokens).toBeDefined();
-    expect((tokens!.m as { tokens: Record<string, Record<string, unknown>> }).tokens[shell.info.mount]!["color.accent"]).toBe("#FF0000");
+    expect((tokens!.m as { tokens: Record<string, Record<string, unknown>> }).tokens[shell.info.mount]!["color.accent"]).toBe("#F2F2F2");
   });
 });
 
@@ -522,6 +522,41 @@ describe("safe mode and the registry", () => {
     s.rt.setRegistry(s.rt.registry.filter((p) => p.id !== "moss/sidebar"));
     expect(s.sent.filter((x) => x.m.type === "respot").map((x) => x.to).sort()).toEqual([`${s.rootFrame.processId}:${s.rootFrame.routingId}`, `${shell.shellFrame.processId}:${shell.shellFrame.routingId}`].sort());
     expect(s.rt.resolve(shell.shellFrame, shell.info.mount, "sidebar").items).toEqual([]);
+  });
+
+  // A panel a plugin adds after the window loaded (a plugin installed late): the shell's `panel` / `*` list must have it without a remount.
+  const lateOffice = () => readUiPlugins([{ pluginId: "office", name: "Office", treeHash: `sha256:${"5".repeat(64)}`, layer: "office", assetBase: tmpdir(), clientEntry: "c.js", ui: [{ spot: "panel", id: "sheets", key: "sheets", component: "Sheets", title: "Sheets" }], themes: [], locales: [], bots: "all" }] as never, { office: { enabledAt: 3, source: "installed" } });
+  const officeRefs = (s: ReturnType<typeof setup>, frame: FrameRef, mount: string, kind: string) => s.rt.entries(frame, mount, "panel", "*", "alpha", kind).filter((e) => e.pluginId === "office").map((e) => e.ref);
+
+  test("a plugin added late: the respot goes out after the tables hold its entries, so a read at that moment lists its panel", () => {
+    const s = setup();
+    const shell = mountShell(s);
+    expect(officeRefs(s, shell.shellFrame, shell.info.mount, "bot")).toEqual([]);
+    const atRespot: string[][] = [];
+    const push = s.sent.push.bind(s.sent);
+    s.sent.push = (...items) => {
+      for (const x of items) if (x.m.type === "respot" && x.to === `${shell.shellFrame.processId}:${shell.shellFrame.routingId}`) atRespot.push(officeRefs(s, shell.shellFrame, shell.info.mount, "bot"));
+      return push(...items);
+    };
+    s.rt.setRegistry([...s.rt.registry, ...lateOffice()]);
+    expect(atRespot).toEqual([["office#sheets"]]);
+    expect(officeRefs(s, shell.shellFrame, shell.info.mount, "code")).toEqual(["office#sheets"]);
+  });
+
+  test("a part whose frame attaches after the registry changed still resolves against the tables as they are now", () => {
+    const s = setup();
+    const view = s.rt.resolve(s.rootFrame, s.root.mount, "app.root");
+    const item = view.items[0]!;
+    if (item.kind !== "frame") throw new Error("the shell is not a frame");
+    const token = new URL(item.url).searchParams.get("mount")!;
+    // The registry changes while the shell's document has not been served yet: no frame to tell.
+    s.sent.length = 0;
+    s.rt.setRegistry([...s.rt.registry, ...lateOffice()]);
+    expect(s.sent.some((x) => x.m.type === "respot" && x.to !== `${s.rootFrame.processId}:${s.rootFrame.routingId}`)).toBe(false);
+    expect(s.rt.serveDocument("moss", token)).toBeDefined();
+    const shellFrame = frame(item.url, s.rootFrame);
+    const info = s.rt.describe(shellFrame, WIN, token);
+    expect(officeRefs(s, shellFrame, info.mount, "bot")).toEqual(["office#sheets"]);
   });
 
   test("the moss layer says what kind of session a part shows, for `when.session`", () => {
@@ -826,6 +861,47 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.describe(frame(url, shell.shellFrame), WIN, fresh)).toMatchObject({ pluginId: "fixture-composer" });
     // Only the document that placed it puts it to sleep.
     expect(() => s.rt.sleep(child, item.mount)).toThrow();
+  });
+
+  test("a frame that holds unsaved work isn't put to sleep, its parents are told, and it holds only itself", () => {
+    const { s, shell, item, child } = withFixtureFrame();
+    const to = (f: { processId: number; routingId: number }) => `${f.processId}:${f.routingId}`;
+    const told = () => s.sent.filter((x) => x.m.type === "child-hold");
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true);
+    // The page that placed it hears it, and so does the one above (a frame that sleeps takes its children with it).
+    expect(told()).toEqual([
+      { to: to(shell.shellFrame), m: { type: "child-hold", child: item.mount, held: true } },
+      { to: to(s.rootFrame), m: { type: "child-hold", child: shell.info.mount, held: true } },
+    ]);
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(false);
+    // The same again is nothing; the shell holding itself holds none of its children, and gives the root nothing new.
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true);
+    s.rt.holdAwake(shell.shellFrame, true);
+    expect(told()).toEqual([]);
+    // Letting go: the parent is told, the shell stays held for itself, and the frame sleeps again.
+    s.rt.holdAwake(child, false);
+    expect(told()).toEqual([{ to: to(shell.shellFrame), m: { type: "child-hold", child: item.mount, held: false } }]);
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
+    // A document that isn't bound to a mount holds nothing.
+    expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
+  });
+
+  test("a new document holds nothing: a reload lets the hold go, and a frame removed from its parent takes its hold with it", () => {
+    const { s, shell, item, child } = withFixtureFrame();
+    const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { type: string; child: string; held: boolean }));
+    s.rt.holdAwake(child, true);
+    s.sent.length = 0;
+    expect(s.rt.reload(shell.shellFrame, item.mount)).toBeDefined();
+    expect(told()).toEqual([{ type: "child-hold", child: item.mount, held: false }, { type: "child-hold", child: shell.info.mount, held: false }]);
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
+    // Removed from the page that placed it (released): the shell is no longer held for it.
+    const again = withFixtureFrame();
+    again.s.rt.holdAwake(again.child, true);
+    again.s.sent.length = 0;
+    again.s.rt.release(again.shell.shellFrame, [again.item.mount]);
+    expect(again.s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { type: string; child: string; held: boolean }))).toContainEqual({ type: "child-hold", child: again.shell.info.mount, held: false });
   });
 
   test("the surfaces to open: app.surface entries with a window; their roots show only their own entry", () => {

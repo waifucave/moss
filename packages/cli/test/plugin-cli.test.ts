@@ -6,7 +6,7 @@
 // covered in packages/core's test/plugins/ws21-plugins.test.ts and test/ipc/plugin-rpc.test.ts;
 // this file does not re-prove it.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync as realpathJs, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -27,6 +27,9 @@ import {
   type PluginDoor,
   type PluginRouteDeps,
 } from "../src/plugin-cli";
+
+// The native form: a Windows runner's temp folder is spelled with an 8.3 short name (RUNNER~1) that git and the product report in full.
+const realpathSync = realpathJs.native;
 
 function writeMarketplace(dir: string, plugins: Array<{ name: string; source: string; version?: string }>): void {
   mkdirSync(join(dir, ".claude-plugin"), { recursive: true });

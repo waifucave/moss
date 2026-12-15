@@ -7,6 +7,7 @@
 //
 // A host without `addApiHandlers` can't carry a code plugin's keyed fetch: no code adapter is served then, and every
 // code provider stays on the compiled path.
+import { sayStartSummary } from "../../loop-watch";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { ApiHandlers } from "../../plugin-host/api/router";
 import type { PluginRegistry } from "../../contracts/plugin-registry";
@@ -19,6 +20,7 @@ import { installedModelPlugins, installModelPlugins, modelCatalogMaybeChanged } 
 import { keychainModelPluginCredentials } from "./keychain-tokens";
 import { modelPluginApiHandlers, secretStoreCredentials, type ModelPluginApiOptions } from "./plugin-api";
 import { ModelPlugins } from "./service";
+import { registryMacKey } from "../../registry/open";
 import type { OAuthRenewal } from "./oauth-renewal";
 
 export interface StartModelPluginsOptions {
@@ -54,16 +56,27 @@ export interface StartModelPluginsOptions {
    *  proven over a real host with a fake provider wire (plugin-host/tests/code-adapters-host.test.ts). `false` keeps
    *  every code provider on this build's own compiled adapter (`mergeWithCompiled`). */
   serveCodeAdapters?: boolean;
+  /** How long the start waits for the code adapters' answers before installing the catalog it has. Default
+   *  `SETTLE_GRACE_MS`. */
+  settleGraceMs?: number;
   /** This computer's waifucave account tokens, read at each call (`net.fetch` with `auth: "waifucave"`). */
   accountTokens?: ModelPluginApiOptions["accountTokens"];
   /** Where the account token may go, when not production's waifucave.com hosts (a development profile's emulators). */
   waifucaveTarget?: ModelPluginApiOptions["waifucaveTarget"];
+  /** The secret store that holds the registry's signing key: the catalog build kept across starts is signed with it
+   *  (`kept-catalog.ts`). Absent: nothing is kept across starts. */
+  signingSecrets?: ContractSecretStore;
 }
 
 export interface StartedModelPlugins {
   plugins: ModelPlugins;
+  /** Every code adapter of the first build has answered (or been left out), and the `up` line is logged. */
+  settled: Promise<void>;
   stop(): void;
 }
+
+/** How long a start waits for the code adapters' answers before the catalog it already has is the sessions'. */
+export const SETTLE_GRACE_MS = 1_500;
 
 /** The plugin items `secretStoreCredentials` reads, through `PluginSecrets`: a plugin's own, by its id (the router's,
  *  never the call's) and name; any other owner is refused. */
@@ -99,6 +112,14 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(opts.waifucaveTarget !== undefined ? { waifucaveTarget: opts.waifucaveTarget } : {}),
   }));
   const serve = removeHandlers !== undefined && opts.serveCodeAdapters !== false;
+  let keptCatalogKey: Uint8Array | undefined;
+  if (opts.signingSecrets !== undefined) {
+    try {
+      keptCatalogKey = await registryMacKey(opts.signingSecrets);
+    } catch (err) {
+      opts.log?.(`[model-plugins] the registry's key couldn't be read (${err instanceof Error ? err.name : typeof err}); the catalog build is not kept across starts`);
+    }
+  }
   if (!serve) opts.log?.(`[model-plugins] code providers stay on the compiled path (${removeHandlers === undefined ? "the plugin host takes no model plugin handlers" : "serving their plugins' adapters is off"})`);
   const plugins = new ModelPlugins({
     registry: opts.registry,
@@ -108,10 +129,20 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     // Once installed, a rebuild that moves what the sessions are given tells them (the sessions reopen on it).
     changed: () => { if (installedModelPlugins() === plugins) modelCatalogMaybeChanged(); },
     ...(serve ? {} : { serveCodeAdapters: false }),
+    ...(keptCatalogKey !== undefined ? { keptCatalogKey } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
   });
+  // The catalog is up as soon as it is published (`ModelPlugins.whenPublished`: before any code adapter has answered, a
+  // remembered answer serving it meanwhile); answers that come within `settleGraceMs` are waited for, so a quick start
+  // publishes once. A first load that fails before then rolls back (S5); one that fails later leaves the catalog
+  // published, logged.
+  const settled = plugins.start();
   try {
-    await plugins.start();
+    await Promise.race([plugins.whenPublished(), settled]);
+    await Promise.race([settled, new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, opts.settleGraceMs ?? SETTLE_GRACE_MS);
+      (t as { unref?: () => void }).unref?.();
+    })]);
   } catch (err) {
     // S5: a failed first load leaves nothing behind: no watch, no handlers, the compiled catalog.
     plugins.stop();
@@ -119,12 +150,26 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     throw err;
   }
   installModelPlugins(plugins);
-  // One line once the sessions can run on them (the acceptance run waits for it before a turn that must).
-  const served = [...(plugins.snapshot?.served.keys() ?? [])].sort();
-  opts.log?.(`[model-plugins] up: ${plugins.active ? "the plugins' catalog" : "the compiled catalog"}, ${served.length} code adapter(s) served${served.length > 0 ? ` (${served.join(", ")})` : ""}`);
+  // The time from the engine's start (this process's) to the catalog being up, with what is still being asked.
+  const first = plugins.snapshot;
+  const describing = first?.describing ?? [];
+  opts.log?.(`[model-plugins] catalog ready ${Math.round(performance.now())} ms after the engine's start: ${first?.served.size ?? 0} code adapter(s) served${describing.length > 0 ? `, ${describing.length} still describing (${[...describing].sort().join(", ")})` : ""}`);
+  sayStartSummary();
   let stopped = false;
+  // One line once every code adapter has answered (the acceptance run waits for it before a turn that must run on a
+  // plugin's adapter).
+  const done = settled.then(
+    (snap) => {
+      if (stopped) return;
+      sayStartSummary();
+      const served = [...snap.served.keys()].sort();
+      opts.log?.(`[model-plugins] up: ${plugins.active ? "the plugins' catalog" : "the compiled catalog"}, ${served.length} code adapter(s) served${served.length > 0 ? ` (${served.join(", ")})` : ""}`);
+    },
+    (err: unknown) => { if (!stopped) opts.log?.(`[model-plugins] the code adapters' answers failed (${err instanceof Error ? err.message : String(err)}); the catalog published stays`); },
+  );
   return {
     plugins,
+    settled: done,
     stop() {
       if (stopped) return;
       stopped = true;

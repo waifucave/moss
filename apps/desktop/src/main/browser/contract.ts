@@ -69,7 +69,7 @@ export type AppTabCommand =
   | { kind: "cdp"; method: string; params?: Record<string, unknown> }
   /** Starts or stops streaming the tab as video to another device (`browser.stream`, spec §12.1): the chunks come back
    *  through the host's `streamData`, tagged with `stream`. */
-  | { kind: "stream"; stream: string; on: boolean; maxKbps?: number; codecs?: StreamCodec[] }
+  | { kind: "stream"; stream: string; on: boolean; maxKbps?: number; codecs?: StreamCodec[]; /** A JPEG stream's pictures are scaled to at most this wide (stills for a relayed link). */ maxWidth?: number }
   /** While a stream runs: a keyframe next, and/or a new target bitrate (the sender fell behind, or caught up). */
   | { kind: "stream-control"; stream: string; keyframe?: boolean; kbps?: number };
 

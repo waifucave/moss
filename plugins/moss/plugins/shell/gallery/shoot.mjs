@@ -74,7 +74,7 @@ page.on("console", (m) => {
   // gallery rows ask for it and meet the puzzle that stands in for one that does not load (that is the state shown).
   // Chromium's "Failed to load resource" line names the resource in its location, so only that route is let through.
   if (m.text().startsWith("Failed to load resource") && /\/_icon\//.test(m.location().url)) return;
-  problems.push(`console error: ${m.text()}`);
+  problems.push(`console error: ${m.text()} (${m.location().url})`);
 });
 
 await page.goto(pathToFileURL(join(site, "index.html")).href);
@@ -84,10 +84,34 @@ await page.evaluate(async () => {
 });
 
 const ids = await page.$$eval("[data-story]", (els) => els.map((e) => e.getAttribute("data-story")));
+
+// A screen that shows what happens after a press in a reply's interface names the button (`data-press-choice`): it is clicked here,
+// once, with a real click (the page's own events are not the person's, and a reply's button acts only on the person's), and the
+// screen must then show the notice under its conversation (a `status` line), or the run fails instead of shooting a screen without it.
+const presses = await page.$$eval("[data-story] [data-press-choice]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-choice")]));
+for (const [id, label] of presses) {
+  const story = page.locator(`[data-story="${id}"]`);
+  const button = story.locator("button", { hasText: label }).first();
+  try {
+    await button.waitFor({ state: "visible", timeout: 10_000 });
+    await button.scrollIntoViewIfNeeded();
+    await button.click();
+    await story.locator('[role="status"]', { hasText: "Not delivered" }).first().waitFor({ state: "visible", timeout: 10_000 });
+    console.log(`  ${id}: pressed "${label}"`);
+  } catch (e) {
+    problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+  }
+}
+// A screen whose button's menu must show open names the button (`data-press-open`): pressed with a real click just before that
+// screen's own shot, in each theme (one open menu at a time: a press anywhere else closes it), and checked to show inside the frame.
+const opens = new Map(await page.$$eval("[data-story] [data-press-open]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-open")])));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 
 for (const theme of ["light", "dark"]) {
+  // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
+  // (the conversation story's speak icon is one).
+  await page.emulateMedia({ colorScheme: theme });
   await page.evaluate((t) => {
     document.documentElement.dataset.theme = t;
   }, theme);
@@ -106,7 +130,56 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: no waiting card to check`);
       }
     }
+    if (id.startsWith("screen/own-panels")) {
+      const labels = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+      console.log(`own bar ${id} (${theme}): ${labels.join(" | ")}`);
+    }
+    if (id === "settings/levels" || id === "settings/appearance") {
+      // A choice drawn as buttons: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
+      const r = await page.locator(`[data-story="${id}"]`).first().evaluate((root) => {
+        const out = { options: 0, outside: [], covering: [] };
+        const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
+        const d = dialog.getBoundingClientRect();
+        for (const row of root.querySelectorAll(".cl-settings__row--stacked")) {
+          const label = row.querySelector(".cl-settings__text")?.getBoundingClientRect();
+          for (const b of row.querySelectorAll("[role=radio]")) {
+            const x = b.getBoundingClientRect();
+            out.options++;
+            if (x.left < d.left || x.right > d.right + 0.5 || x.top < d.top || x.bottom > d.bottom) out.outside.push(b.textContent);
+            if (label && x.left < label.right && x.right > label.left && x.top < label.bottom && x.bottom > label.top) out.covering.push(b.textContent);
+          }
+        }
+        return out;
+      });
+      if (r.options === 0) problems.push(`${theme}/${id}: no choice option buttons found to check`);
+      if (r.outside.length > 0) problems.push(`${theme}/${id}: option buttons outside the dialog: ${r.outside.join(" | ")}`);
+      if (r.covering.length > 0) problems.push(`${theme}/${id}: option buttons over the row's label: ${r.covering.join(" | ")}`);
+      if (r.options > 0 && r.outside.length === 0 && r.covering.length === 0) console.log(`  ${theme}/${id}: ${r.options} option buttons, all inside the dialog and clear of their labels`);
+    }
+    const openName = opens.get(id);
+    if (openName !== undefined) {
+      try {
+        const button = page.locator(`[data-story="${id}"] [data-own-menu][aria-label=${JSON.stringify(openName)}]`).first();
+        await button.click();
+        const menu = page.locator(`[data-story="${id}"] [role="menu"]`).first();
+        await menu.waitFor({ state: "visible", timeout: 10_000 });
+        const [m, f] = [await menu.boundingBox(), await frame.boundingBox()];
+        if (!m || !f || m.width < 20 || m.height < 20 || m.x < f.x || m.y < f.y || m.x + m.width > f.x + f.width || m.y + m.height > f.y + f.height) problems.push(`${theme}/${id}: the "${openName}" menu's box ${JSON.stringify(m)} is not inside the frame ${JSON.stringify(f)}`);
+        else if (id.startsWith("screen/own-panels-corner")) {
+          // The press at the first item's centre must reach that item (the session tab's corner once painted over it).
+          const first = page.locator(`[data-story="${id}"] [role="menu"] [data-own-panel]`).first();
+          const b = await first.boundingBox();
+          const hit = b ? await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-own-panel]")?.getAttribute("data-own-panel") ?? document.elementFromPoint(x, y)?.className ?? "nothing", [b.x + b.width / 2, b.y + b.height / 2]) : "no box";
+          const want = await first.getAttribute("data-own-panel");
+          if (hit !== want) problems.push(`${theme}/${id}: a press at the first item's centre reaches ${hit}, not ${want}`);
+          else console.log(`  ${theme}/${id}: the first item (${want}) is what a press at its centre reaches`);
+        } else console.log(`  ${theme}/${id}: the "${openName}" menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
+      } catch (e) {
+        problems.push(`${theme}/${id}: the "${openName}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
     await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (openName !== undefined) await page.keyboard.press("Escape");
     console.log(`  ${theme}/${id}`);
   }
 }

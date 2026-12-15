@@ -41,6 +41,7 @@ import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { wireModelIdFor } from "./internal-adapters";
 import { buildInternalProvider, internalWireEffortFor } from "./internal-provider";
+import type { RoutedRenewal } from "./credential-store";
 import { INTERNAL_JOBS_LOGIN_HINT } from "./internal-login-hint";
 import type { InternalProviderView } from "./internal-view";
 import { QuotaManager, withQuota } from "./quota";
@@ -247,6 +248,8 @@ export function createInternalRouter(deps: {
   quota?: QuotaManager;
   /** TEST-ONLY: a loopback base URL per provider id, threaded into `buildInternalProvider`. */
   testBackendUrl?: (providerId: string) => string | undefined;
+  /** The sign-in sync's router (lead L12): a sign-in slot's renewal goes to the computer that renews it. */
+  renewal?: RoutedRenewal;
   /** Where the router says, once per state, that a job is not running (default: stderr, the daemon's log). */
   log?: (message: string) => void;
 }): InternalRouter {
@@ -291,6 +294,7 @@ export function createInternalRouter(deps: {
       secrets: deps.secrets,
       settings,
       onSubscriptionQuota: (info) => quota.noteSubscriptionQuota(info),
+      ...(deps.renewal !== undefined ? { renewal: deps.renewal } : {}),
       ...(() => {
         const url = deps.testBackendUrl?.(providerId);
         return url === undefined ? {} : { testBackendUrl: url };

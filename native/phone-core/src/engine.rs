@@ -336,6 +336,35 @@ pub struct AskQuestion {
     pub asked_at: i64,
 }
 
+/// How a background agent ended (`agent_finished`'s `stopReason`). A value this build doesn't know is `Other`: the app
+/// says "ended" for it, never "finished".
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum AgentEnd {
+    EndTurn,
+    Refusal,
+    Cancelled,
+    Stopped,
+    Stalled,
+    SignIn,
+    Crashed,
+    Error,
+    Other { value: String },
+}
+
+fn agent_end(reason: Option<&str>) -> AgentEnd {
+    match reason {
+        Some("end_turn") => AgentEnd::EndTurn,
+        Some("refusal") => AgentEnd::Refusal,
+        Some("cancelled") => AgentEnd::Cancelled,
+        Some("stopped") => AgentEnd::Stopped,
+        Some("stalled") => AgentEnd::Stalled,
+        Some("sign-in") => AgentEnd::SignIn,
+        Some("crashed") => AgentEnd::Crashed,
+        Some("error") => AgentEnd::Error,
+        x => AgentEnd::Other { value: x.map(other).unwrap_or_default() },
+    }
+}
+
 /// What one event of a session's log is, for a conversation. Kinds a conversation doesn't draw (tool calls, deltas,
 /// status records) are `Other` with their type, never dropped silently.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -343,7 +372,8 @@ pub enum ItemKind {
     /// The person's message (`user_message`); `device` names the device it came from, when the engine says.
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
-    User { text: String, device: Option<String>, answers_question: Option<String> },
+    /// `disposition` is what the engine did with it when it arrived (`queued`: it waits for the next turn).
+    User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition> },
     /// The bot's or the agent's reply (`assistant_message`).
     Assistant { text: String },
     /// A message from another bot (`bot_message`).
@@ -352,12 +382,16 @@ pub enum ItemKind {
     FromSession { text: String },
     /// A plugin's message (`plugin_message`).
     FromPlugin { text: String },
-    /// An agent's message or its last word (`agent_message`, `agent_finished`).
-    Agent { text: String },
+    /// A background agent's message while it works (`agent_message`): `agent` is its session id. It has no end.
+    Agent { agent: Option<String>, text: String },
+    /// A background agent's end (`agent_finished`): its session id, its backend (`claude-code`, as the engine says it:
+    /// the app names it), how it ended and its report (empty when it left none).
+    AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A routine's result (`routine_result`).
     Routine { name: Option<String>, text: String },
-    /// A note (`note`).
-    Note { label: Option<String>, text: String },
+    /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
+    /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
+    Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// Something went wrong in the turn (`agent_error`).
     TurnError { text: String },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
@@ -368,7 +402,142 @@ pub enum ItemKind {
     /// `to_bot`: the answer went to the bot as the person's message; `cause`: why an aborted one ended
     /// (`engine-stopped`: the engine went away while it waited, not the person).
     QuestionResolved { call_id: String, by: Option<String>, skipped: bool, to_bot: bool, cause: Option<String>, end: QuestionEnd },
+    /// A turn started (`turn_started`): the seqs of the messages it starts with (empty on a log written before the field).
+    TurnStarted { messages: Vec<u64> },
+    /// Messages already shown changed how they stand (`message_delivery`), named by the seq each was first shown as.
+    MessageDelivery { messages: Vec<u64>, state: DeliveryState, why: Option<String> },
+    /// A bot's agent start MOSS refused before anything began (`agent_start_refused`).
+    AgentStartRefused { backend: String, reason: String },
     Other { kind: String },
+}
+
+/// How a bot's command that waited for the person stands (`CommandApprovalNote.outcome`). One this phone doesn't know
+/// (a newer engine's) is kept as `Other`.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ApprovalOutcome {
+    Allowed,
+    Declined,
+    Running,
+    Finished,
+    Stopped,
+    TimedOut,
+    CutOff,
+    NotRun,
+    Lapsed,
+    Other { value: String },
+}
+
+/// A "Command approval" note's structured outcome (`NoteEvent.approval`), as the protocol caps it: `command` is the
+/// command's first line (control characters turned into spaces, at most 200 UTF-16 units), `reason` at most 300.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct CommandApproval {
+    pub call_id: String,
+    /// `Bash` or `PowerShell`.
+    pub tool: String,
+    pub command: String,
+    pub outcome: ApprovalOutcome,
+    pub exit_code: Option<i64>,
+    /// `bot` (its TaskStop) or `pause` (the bots were paused).
+    pub stopped_by: Option<String>,
+    /// Why an allowed command didn't run (`not-run`), in the engine's own words.
+    pub reason: Option<String>,
+}
+
+impl CommandApproval {
+    fn size(&self) -> usize {
+        self.call_id.len() + self.tool.len() + self.command.len() + opt(&self.stopped_by) + opt(&self.reason) + 16
+    }
+}
+
+/// The first `max` UTF-16 units of `s`, never cutting a character.
+fn cap_units(s: &str, max: usize) -> String {
+    let mut n = 0;
+    s.chars().take_while(|c| { n += c.len_utf16(); n <= max }).collect()
+}
+
+/// A note's `approval`, or None when it has none or it isn't one the protocol writes: `callId`, `tool` (Bash or
+/// PowerShell), `command` and `outcome` must all be there. An optional field of the wrong kind is left out.
+fn command_approval(note: &Value) -> Option<CommandApproval> {
+    let a = get(note, "approval").filter(|a| a.is_object())?;
+    let call_id = call_id(a, "callId", 128)?;
+    let tool = raw_str(a, "tool").filter(|t| matches!(*t, "Bash" | "PowerShell"))?.to_string();
+    // The first line, as the desktop reads it: a control character is a space, anything else the phone can't show is sealed.
+    let first = raw_str(a, "command")?.split('\n').next().unwrap_or("");
+    // A run of control characters is one space (the desktop's `/[\u0000-\u001f\u007f]+/g`).
+    let mut flat = String::with_capacity(first.len());
+    let mut in_run = false;
+    for c in first.chars() {
+        if c < ' ' || c == '\u{7f}' {
+            if !in_run { flat.push(' '); }
+            in_run = true;
+        } else {
+            flat.push(c);
+            in_run = false;
+        }
+    }
+    let command = sealed_escape(&cap_units(&flat, 200), false).trim().to_string();
+    let outcome = match raw_str(a, "outcome").filter(|o| !o.is_empty())? {
+        "allowed" => ApprovalOutcome::Allowed,
+        "declined" => ApprovalOutcome::Declined,
+        "running" => ApprovalOutcome::Running,
+        "finished" => ApprovalOutcome::Finished,
+        "stopped" => ApprovalOutcome::Stopped,
+        "timed-out" => ApprovalOutcome::TimedOut,
+        "cut-off" => ApprovalOutcome::CutOff,
+        "not-run" => ApprovalOutcome::NotRun,
+        "lapsed" => ApprovalOutcome::Lapsed,
+        x => ApprovalOutcome::Other { value: other(x) },
+    };
+    Some(CommandApproval {
+        call_id,
+        tool,
+        command,
+        outcome,
+        exit_code: int(a, "exitCode"),
+        stopped_by: raw_str(a, "stoppedBy").filter(|s| matches!(*s, "bot" | "pause")).map(str::to_string),
+        reason: text(a, "reason", 300).filter(|r| !r.trim().is_empty()),
+    })
+}
+
+/// What the engine did with a message when it reached the session (`MessageDisposition`).
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum Disposition {
+    Turn,
+    Interrupted,
+    Folded,
+    /// It waits for the next turn, which it starts.
+    Queued,
+    Note,
+    Other { value: String },
+}
+
+/// How messages already shown stand now (`message_delivery`'s `state`): `Taken` by the model, `Waiting` for the next
+/// turn again, or `NotDelivered` (its `why` says why).
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum DeliveryState {
+    Taken,
+    Waiting,
+    NotDelivered,
+}
+
+/// The longest list of messages one `message_delivery` or `turn_started` names (the protocol's).
+const DELIVERY_MAX: usize = 1_000;
+
+fn disposition(v: &Value) -> Option<Disposition> {
+    Some(match raw_str(v, "disposition")? {
+        "turn" => Disposition::Turn,
+        "interrupted" => Disposition::Interrupted,
+        "folded" => Disposition::Folded,
+        "queued" => Disposition::Queued,
+        "note" => Disposition::Note,
+        x => Disposition::Other { value: other(x) },
+    })
+}
+
+/// The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers (the event's own shape), or a
+/// record holding one as `seq`; anything else is skipped. At most the protocol's longest list.
+fn seqs_of(v: &Value, k: &str) -> Vec<u64> {
+    arr(v, k).iter().take(DELIVERY_MAX).filter_map(|x| x.as_u64().or_else(|| get(x, "seq").and_then(Value::as_u64))).collect()
 }
 
 /// How a question closed, decided once here so every app draws it the same: from `by`, `skipped` and `cause`.
@@ -451,20 +620,31 @@ pub fn open_questions(r: &Value) -> Result<Vec<AskQuestion>, CoreError> {
     Ok(arr(r, "open").iter().take(4).filter_map(|o| ask(o, get(o, "seq").and_then(Value::as_u64)?, int(o, "askedAt").unwrap_or(0))).collect())
 }
 
+/// The session id of the agent an `agent_message` / `agent_finished` is about.
+fn agent_id(v: &Value) -> Option<String> {
+    raw_str(v, "agent").filter(|a| is_session_id(a)).map(str::to_string)
+}
+
 pub fn session_item(v: &Value) -> Option<SessionItem> {
     let kind_name = raw_str(v, "type")?;
     let session = raw_str(v, "sessionId").filter(|s| is_session_id(s))?.to_string();
     let seq = get(v, "seq").and_then(Value::as_u64)?;
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
-        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200) },
+        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")? },
         "bot_message" => ItemKind::FromBot { bot: raw_str(v, "from").filter(|b| is_bot_id(b)).map(str::to_string), text: msg("text")? },
         "session_message" => ItemKind::FromSession { text: msg("text")? },
         "plugin_message" => ItemKind::FromPlugin { text: msg("text")? },
-        "agent_message" | "agent_finished" => ItemKind::Agent { text: msg("text").unwrap_or_default() },
+        "agent_message" => ItemKind::Agent { agent: agent_id(v), text: msg("text").unwrap_or_default() },
+        "agent_finished" => ItemKind::AgentFinished {
+            agent: agent_id(v),
+            backend: value(v, "backend", 128),
+            end: agent_end(raw_str(v, "stopReason")),
+            text: msg("text").unwrap_or_default(),
+        },
         "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default() },
-        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default() },
+        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },
@@ -476,9 +656,30 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             cause: raw_str(v, "cause").map(other),
             end: question_end(raw_str(v, "by"), boolean(v, "skipped").unwrap_or(false), raw_str(v, "cause")),
         },
+        "turn_started" => ItemKind::TurnStarted { messages: seqs_of(v, "messages") },
+        "message_delivery" => {
+            let state = match raw_str(v, "state") {
+                Some("taken") => DeliveryState::Taken,
+                Some("waiting") => DeliveryState::Waiting,
+                Some("not_delivered") => DeliveryState::NotDelivered,
+                _ => return other_item(v, kind_name, session, seq),
+            };
+            let messages = seqs_of(v, "messages");
+            if messages.is_empty() { return other_item(v, kind_name, session, seq); }
+            ItemKind::MessageDelivery { messages, state, why: text(v, "why", 500).filter(|w| !w.trim().is_empty()) }
+        }
+        "agent_start_refused" => match (value(v, "backend", 128), text(v, "reason", 2000).filter(|r| !r.trim().is_empty())) {
+            (Some(backend), Some(reason)) => ItemKind::AgentStartRefused { backend, reason },
+            _ => return other_item(v, kind_name, session, seq),
+        },
         x => ItemKind::Other { kind: other(x) },
     };
     Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind })
+}
+
+/// An event this phone can't use (a kind it doesn't know, or a known one that says nothing usable): `Other`, never dropped.
+fn other_item(v: &Value, kind_name: &str, session: String, seq: u64) -> Option<SessionItem> {
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind: ItemKind::Other { kind: other(kind_name) } })
 }
 
 /// A page of a conversation's log, oldest first (`bot.conversation`, `session.history`).
@@ -558,6 +759,20 @@ pub fn backend(v: &Value) -> Option<AgentBackend> {
     })
 }
 
+/// A faster mode of another listed model (`variantOf`): `model` is the base model's id, `label` the provider's own word
+/// for the mode ("fast"). Picking the mode sets the model to the mode row's own id.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct VariantOf {
+    pub model: String,
+    pub label: String,
+}
+
+/// `variantOf` when whole: a base model id and a label, each readable and within the protocol's length.
+fn variant_of(m: &Value) -> Option<VariantOf> {
+    let v = get(m, "variantOf")?;
+    Some(VariantOf { model: value(v, "model", 200)?, label: value(v, "label", 32).filter(|l| !l.trim().is_empty())? })
+}
+
 /// A model on offer, with its effort levels.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModelOption {
@@ -565,11 +780,19 @@ pub struct ModelOption {
     pub name: String,
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
+    /// Set when this row is a faster mode of another model.
+    pub variant_of: Option<VariantOf>,
 }
 
 fn model_option(m: &Value) -> Option<ModelOption> {
     let id = value(m, "id", 200)?;
-    Some(ModelOption { name: text(m, "name", 200).unwrap_or_else(|| id.clone()), efforts: strings(m, "efforts", 32), default_effort: value(m, "defaultEffort", 32), id })
+    Some(ModelOption {
+        name: text(m, "name", 200).unwrap_or_else(|| id.clone()),
+        efforts: strings(m, "efforts", 32),
+        default_effort: value(m, "defaultEffort", 32),
+        variant_of: variant_of(m),
+        id,
+    })
 }
 
 /// What a backend may be started with (`agent.options`).
@@ -649,6 +872,8 @@ pub struct ModelEntry {
     pub default_effort: Option<String>,
     pub images: bool,
     pub signed_in: bool,
+    /// Set when this row is a faster mode of another model.
+    pub variant_of: Option<VariantOf>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -671,6 +896,7 @@ pub fn models(r: &Value) -> ModelsList {
                 default_effort: value(m, "defaultEffort", 32),
                 images: boolean(m, "images").unwrap_or(false),
                 signed_in: boolean(m, "signedIn").unwrap_or(false),
+                variant_of: variant_of(m),
                 id,
             })
         })
@@ -980,6 +1206,287 @@ pub async fn run_command(c: &impl Caller, name: &str) -> Result<(), CoreError> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Tabs a phone may watch (`browser.watchable`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Whose a tab is.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum WatchOwner {
+    /// A bot's tab.
+    Bot { id: String },
+    /// A coding session's own tab.
+    Session { id: String },
+    /// A plugin's, in its own partition.
+    Plugin { id: String },
+    /// The person's own, in their logged-in partition.
+    User,
+    Other { value: String },
+}
+
+/// A tab on a computer the person may watch (`TabView`, from `browser.watchable`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct WatchableTab {
+    /// The tab's id, as the computer gave it (handed back to `watch_tab` unchanged).
+    pub id: String,
+    pub computer: String,
+    pub owner: WatchOwner,
+    pub title: String,
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub loading: bool,
+    /// The person holds the tab in the computer's browser view: the bot's commands are refused meanwhile.
+    pub held_by_user: bool,
+}
+
+pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
+    let id = value(v, "id", 128)?;
+    let o = get(v, "owner")?;
+    let owner = match raw_str(o, "kind")? {
+        "bot" => WatchOwner::Bot { id: raw_str(o, "bot").filter(|b| is_bot_id(b))?.to_string() },
+        "session" => WatchOwner::Session { id: raw_str(o, "session").filter(|s| is_session_id(s))?.to_string() },
+        "plugin" => WatchOwner::Plugin { id: other(raw_str(o, "plugin")?) },
+        "user" => WatchOwner::User,
+        x => WatchOwner::Other { value: other(x) },
+    };
+    let vp = get(v, "viewport");
+    let side = |k: &str| vp.and_then(|p| int(p, k)).filter(|n| (1..=16_384).contains(n)).map_or(0, |n| n as u32);
+    Some(WatchableTab {
+        id,
+        computer: text(v, "computer", 63).unwrap_or_default(),
+        owner,
+        title: text(v, "title", 200).unwrap_or_default(),
+        url: text(v, "url", 500).unwrap_or_default(),
+        width: side("width"),
+        height: side("height"),
+        loading: boolean(v, "loading").unwrap_or(false),
+        held_by_user: boolean(v, "heldByUser").unwrap_or(false),
+    })
+}
+
+/// `browser.watchable`: this computer's tabs a viewer may watch; a tab whose id the phone couldn't hand back is dropped.
+pub async fn watchable(c: &impl Caller) -> Result<Vec<WatchableTab>, CoreError> {
+    let r = c.call_json("browser.watchable", json!({})).await?;
+    answer_of(&r, "browser.watchable")?;
+    Ok(arr(&r, "tabs").iter().filter_map(watchable_tab).take(200).collect())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Displays a phone may watch and drive (`screen.displays`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// One display of the computer (`ScreenDisplay`): points are the computer's layout units, pixels the display's own.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenDisplay {
+    /// The display's id, handed back to `watch_screen` unchanged.
+    pub id: u32,
+    /// Its top-left corner in the computer's layout, in points.
+    pub x: f64,
+    pub y: f64,
+    /// Its size in points: what a viewer's input and the cursor are measured in.
+    pub width: f64,
+    pub height: f64,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    /// Pixels per point (2 on a Retina display).
+    pub scale: f64,
+    pub main: bool,
+}
+
+/// `screen.displays`'s answer: the displays, and the computer's reason when the list is empty for one (no screen helper
+/// on that computer), cleaned: the computer's words.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenDisplays {
+    pub displays: Vec<ScreenDisplay>,
+    pub computers_reason: Option<String>,
+    /// The kind of computer ("macos", "windows" or "linux"): the viewer names the modifier keys by it. None: the computer didn't say (a Mac).
+    pub os: Option<String>,
+}
+
+/// `os` of a `screen.displays` answer: one of the three kinds the protocol names, or None (anything else is not read).
+pub fn screen_os(r: &Value) -> Option<String> {
+    raw_str(r, "os").filter(|s| matches!(*s, "macos" | "windows" | "linux")).map(str::to_string)
+}
+
+pub fn screen_display(v: &Value) -> Option<ScreenDisplay> {
+    let id = get(v, "id").and_then(Value::as_f64).filter(|n| n.fract() == 0.0 && (0.0..=u32::MAX as f64).contains(n))? as u32;
+    let num = |k: &str| get(v, k).and_then(Value::as_f64).filter(|n| n.is_finite());
+    let positive = |k: &str| num(k).filter(|n| *n > 0.0);
+    let pixels = |k: &str| int(v, k).filter(|n| (1..=1_000_000).contains(n)).map(|n| n as u32);
+    Some(ScreenDisplay {
+        id,
+        x: num("x")?,
+        y: num("y")?,
+        width: positive("width")?,
+        height: positive("height")?,
+        pixel_width: pixels("pixelWidth").unwrap_or(0),
+        pixel_height: pixels("pixelHeight").unwrap_or(0),
+        scale: positive("scale").unwrap_or(1.0),
+        main: boolean(v, "main").unwrap_or(false),
+    })
+}
+
+/// `screen.displays`: the computer's displays this phone may watch; one that isn't a display is dropped.
+pub async fn screen_displays(c: &impl Caller) -> Result<ScreenDisplays, CoreError> {
+    let r = c.call_json("screen.displays", json!({})).await?;
+    answer_of(&r, "screen.displays")?;
+    Ok(ScreenDisplays {
+        displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
+        computers_reason: text(&r, "reason", 256),
+        os: screen_os(&r),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The engine's notices (`notices.list`, `notice_changed`): what MOSS has to tell the person that is neither a card
+// nor a message. Shown as the desktop draws them: the engine's sentence, then the names it is about.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The most notices the engine keeps, and the most one list or event carries (`NOTICES_MAX`).
+pub const NOTICES_MAX: usize = 200;
+/// The longest a name is shown before it is cut in the middle (the desktop's `asName`).
+const NOTICE_NAME_MAX: usize = 40;
+
+/// One engine notice. `names` is the places it is about as the desktop shows them: each name (computer, folder, file,
+/// bot, in that order) in quotes and cut in the middle at 40 characters, joined by " · "; None when it names none.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Notice {
+    pub id: String,
+    /// A short stable string per source; never shown.
+    pub kind: String,
+    pub text: String,
+    pub names: Option<String>,
+    /// How many more of the same kind from the same computer were folded into this one.
+    pub more: Option<u32>,
+    pub first: i64,
+    pub at: i64,
+    /// How many times it was said (1 for once).
+    pub count: u32,
+    pub seen: bool,
+}
+
+/// `notices.list`: the notices, newest first, and how many are unseen (counted over the notices read).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NoticeList {
+    pub notices: Vec<Notice>,
+    pub unseen: u32,
+}
+
+/// The desktop's `asName`: a name as a value, in quotes, a run of control characters one space, cut in the middle past
+/// `max` characters, a backslash or quote inside it escaped; a hidden character is drawn as its escape.
+fn as_name(raw: &str, max: usize) -> String {
+    let mut plain = String::with_capacity(raw.len());
+    let mut in_run = false;
+    for c in raw.chars() {
+        let ctl = matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}');
+        if ctl {
+            if !in_run { plain.push(' '); }
+            in_run = true;
+        } else {
+            plain.push(c);
+            in_run = false;
+        }
+    }
+    let chars: Vec<char> = plain.chars().collect();
+    let cut: String = if chars.len() <= max {
+        plain
+    } else {
+        let head = (max - 1).div_ceil(2);
+        let tail = (max - 1) / 2;
+        chars[..head].iter().collect::<String>() + "\u{2026}" + &chars[chars.len() - tail..].iter().collect::<String>()
+    };
+    let shown = sealed_escape(&cut, false);
+    let mut out = String::with_capacity(shown.len() + 2);
+    out.push('"');
+    for c in shown.chars() {
+        if c == '\\' || c == '"' { out.push('\\'); }
+        out.push(c);
+    }
+    out.push('"');
+    out
+}
+
+/// One notice as the engine sent it, or None when it lacks what identifies or says it (an id, a kind, its sentence,
+/// its times). Names longer than the protocol allows are left out; no field is rewritten.
+pub fn notice(v: &Value) -> Option<Notice> {
+    let id = value(v, "id", 64)?;
+    let kind = value(v, "kind", 64)?;
+    let text = text(v, "text", 400).filter(|t| !t.trim().is_empty())?;
+    let first = int(v, "first")?;
+    let at = int(v, "at")?;
+    let names = get(v, "where").filter(|w| w.is_object()).map(|w| {
+        [("computer", 200), ("folder", 300), ("file", 300), ("bot", 128)]
+            .iter()
+            .filter_map(|(k, max)| raw_str(w, k).filter(|s| !s.is_empty() && s.encode_utf16().count() <= *max))
+            .map(|s| as_name(s, NOTICE_NAME_MAX))
+            .collect::<Vec<_>>()
+    });
+    let names = names.filter(|n| !n.is_empty()).map(|n| n.join(" \u{b7} "));
+    let more = int(v, "more").filter(|m| *m >= 1).map(|m| m.min(u32::MAX as i64) as u32);
+    let count = int(v, "count").filter(|c| *c >= 1).map_or(1, |c| c.min(u32::MAX as i64) as u32);
+    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false) })
+}
+
+/// A notice array read for display: the bad ones dropped, a repeated id kept once, at most `NOTICES_MAX`.
+pub fn notices_of(v: Option<&Value>) -> Vec<Notice> {
+    let mut out: Vec<Notice> = Vec::new();
+    for n in v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(notice) {
+        if out.len() >= NOTICES_MAX { break; }
+        if !out.iter().any(|o| o.id == n.id) { out.push(n); }
+    }
+    out
+}
+
+/// A `notice_changed` event's params: its notices (the bad ones dropped) and `gone`; None when none of them is usable.
+pub fn notice_change(params: &Value) -> Option<(Vec<Notice>, bool)> {
+    let notices = notices_of(params.get("notices"));
+    (!notices.is_empty()).then(|| (notices, boolean(params, "gone").unwrap_or(false)))
+}
+
+pub async fn notices(c: &impl Caller) -> Result<NoticeList, CoreError> {
+    let r = c.call_json("notices.list", json!({})).await?;
+    answer_of(&r, "notices.list")?;
+    let notices = notices_of(get(&r, "notices"));
+    let unseen = notices.iter().filter(|n| !n.seen).count() as u32;
+    Ok(NoticeList { notices, unseen })
+}
+
+/// A notice id the phone hands back: exactly as the engine sent it (the same rule as `notice`), or an error.
+fn need_notice(id: &Option<String>) -> Result<(), CoreError> {
+    match id {
+        Some(i) if i.is_empty() || i.encode_utf16().count() > 64 || i.chars().any(unshown) => Err(CoreError::invalid("not a notice id")),
+        _ => Ok(()),
+    }
+}
+
+fn notice_params(id: Option<String>) -> Value {
+    match id {
+        Some(i) => json!({ "id": i }),
+        None => json!({}),
+    }
+}
+
+/// `notices.seen`: one notice, or every one when `id` is None. How many changed.
+pub async fn notices_seen(c: &impl Caller, id: Option<String>) -> Result<u32, CoreError> {
+    need_notice(&id)?;
+    let r = c.call_json("notices.seen", notice_params(id)).await?;
+    Ok(int(&r, "changed").filter(|n| *n >= 0).map_or(0, |n| n.min(u32::MAX as i64) as u32))
+}
+
+/// `notices.dismiss`: one notice, or every one when `id` is None. How many were removed.
+pub async fn notices_dismiss(c: &impl Caller, id: Option<String>) -> Result<u32, CoreError> {
+    need_notice(&id)?;
+    let r = c.call_json("notices.dismiss", notice_params(id)).await?;
+    Ok(int(&r, "changed").filter(|n| *n >= 0).map_or(0, |n| n.min(u32::MAX as i64) as u32))
+}
+
+impl Notice {
+    pub fn size(&self) -> usize {
+        self.id.len() + self.kind.len() + self.text.len() + opt(&self.names) + 5 * FIELD
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Sizes, for the event queue's byte cap: every string a record holds, plus a little for the rest. Written out, so a
 // new field is counted where it is added.
 // ---------------------------------------------------------------------------------------------------------------
@@ -1068,15 +1575,22 @@ impl AskQuestion {
 impl SessionItem {
     pub fn size(&self) -> usize {
         let kind = match &self.kind {
-            ItemKind::User { text, device, answers_question } => text.len() + opt(device) + opt(answers_question),
-            ItemKind::Assistant { text } | ItemKind::FromSession { text } | ItemKind::FromPlugin { text } | ItemKind::Agent { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::User { text, device, answers_question, disposition } =>
+                text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
+            ItemKind::Assistant { text } | ItemKind::FromSession { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Agent { agent, text } => opt(agent) + text.len(),
+            ItemKind::AgentFinished { agent, backend, end, text } =>
+                opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
             ItemKind::Routine { name, text } => opt(name) + text.len(),
-            ItemKind::Note { label, text } => opt(label) + text.len(),
+            ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
             ItemKind::QuestionResolved { call_id, by, cause, end, .. } =>
                 call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
+            ItemKind::TurnStarted { messages } => messages.len() * 8,
+            ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
+            ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind

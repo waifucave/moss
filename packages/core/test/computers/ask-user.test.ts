@@ -142,6 +142,19 @@ for (const kind of ["fake", "real"] as const) {
   });
 }
 
+describe("the effect a holder's card is raised with", () => {
+  test("a file's write grant (tree 1.4) is raised as a write; a command's grant as a command", async () => {
+    const effects: string[] = [];
+    const broker = { request: async (r: { effect: string }) => { effects.push(r.effect); return { allowed: false, by: "timeout" } as never; }, get: () => undefined };
+    const ask = brokerAsker({ broker: broker as never });
+    const need = (params: Record<string, unknown>): NeedsAnswer => ({ needsAnswer: true, computer: "Studio", method: "tree.grant", card: render({ computer: "Studio", method: "tree.grant", params })! });
+    await ask(need({ file: "home/Studio/Decks/big.pptx" }), { as: { kind: "plugin", pluginId: "office" } });
+    await ask(need({ folders: ["home/Studio/proj"], command: "make" }), { as: BOT });
+    console.log(`raised with: file grant ${effects[0]}, command grant ${effects[1]}`);
+    expect(effects).toEqual(["edit", "execute"]);
+  });
+});
+
 describe("nodeParts gives the node askUser on a broker with get", () => {
   test("none without a broker, or with one that has no get", () => {
     expect(nodeParts({ computer: () => "Studio" }).askUser).toBeUndefined();

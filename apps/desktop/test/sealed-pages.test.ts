@@ -64,6 +64,28 @@ describe("a sealed button's page", () => {
     expect(p).toContain("new ResizeObserver(send).observe(r)");
   });
 
+  test("the page passes the terms it read as the second word of its visibility report, and the verdict's own function is unchanged", () => {
+    const p = buttonPage({ cardId: "card_x", token: TOKEN, option: "allow_once", label: "Allow", kind: "approve" });
+    expect(p).toContain("b.visible?.(seen, termsOf(e));");
+    const call = p.slice(p.indexOf("const termsOf = (e) =>"), p.indexOf("const io = new IntersectionObserver"));
+    for (const name of ["ratio:", "vis:", "bw:", "bh:", "iw:", "ih:", "fw:", "fh:", "dpr:"]) expect(call).toContain(name);
+    expect(call).toContain("e.intersectionRatio");
+    expect(call).toContain("e.isVisible === true");
+    expect(call).toContain("e.boundingClientRect");
+    expect(call).toContain("e.intersectionRect");
+    expect(call).toContain("innerWidth");
+    expect(call).toContain("devicePixelRatio");
+    const start = p.indexOf("const readOf = (e) => {");
+    const body = p.slice(start, p.indexOf("};", start) + 2);
+    // readOf as it was at 2bc7345311.
+    expect(body).toBe(`const readOf = (e) => {
+    const whole = e.intersectionRatio >= 1;
+    const enough = e.target instanceof HTMLElement && e.target.getBoundingClientRect().width >= 24 && e.target.getBoundingClientRect().height >= 24;
+    return whole === true && e.isVisible === true && enough === true;
+  };`);
+    expect(p).toContain("{ threshold: [0, 0.25, 0.5, 0.75, 1], trackVisibility: true, delay: 200 }");
+  });
+
   test("a deny button takes the deny's own colours, not the approve's", () => {
     const p = buttonPage({ cardId: "card_x", token: TOKEN, option: "deny", label: "Deny", kind: "deny" });
     expect(p).toContain("seal-deny");
@@ -80,7 +102,7 @@ describe("a sealed button's page", () => {
 import { ownCardPage } from "../src/main/sealed-pages";
 
 describe("the app's own fallback card page", () => {
-  test("the whole card on one page: its fields in order, the buttons, and the answers on its own tokens", () => {
+  test("the whole card on one page: the title, the main item first, the other fields behind the control in the card's order, the buttons, and the answers on its own tokens", () => {
     const p = ownCardPage({
       cardId: "card_own",
       token: TOKEN,
@@ -94,14 +116,17 @@ describe("the app's own fallback card page", () => {
         { id: "deny", kind: "deny", label: "Deny" },
       ],
     });
-    // The fields in the card's own order, and the buttons beneath.
-    const titleAt = p.indexOf('data-name="title"');
+    // The command (the one thing it asks about) first, then the risk: a warning is in the first look, never behind the control.
+    // The title is in the card's head, so nothing is left to open; the buttons are beneath.
     const commandAt = p.indexOf('data-name="command"');
     const riskAt = p.indexOf('data-name="risk"');
     const buttonsAt = p.indexOf('data-option="allow_once"');
-    expect(titleAt).toBeGreaterThan(0);
-    expect(titleAt).toBeLessThan(commandAt);
+    expect(commandAt).toBeGreaterThan(0);
     expect(commandAt).toBeLessThan(riskAt);
+    expect(p).toContain("Deletes a folder");
+    expect(p).not.toContain("<details");
+    expect(p).not.toContain("Show everything this approves");
+    expect(riskAt).toBeLessThan(buttonsAt);
     expect(buttonsAt).toBeGreaterThan(0);
     expect(p).toContain('data-option="always"');
     expect(p).toContain(">Always allow</span>");
@@ -243,5 +268,14 @@ describe("the reading's limit", () => {
     // A cover that comes during the wait spoils the press whatever the limit is: an entry that says the button doesn't show between the readings, or a last one that doesn't.
     expect(b).toContain("if (after.some((x) => !shows(x))) spoiled = true");
     expect(b).toContain("finish(seen && !spoiled)");
+  });
+});
+
+describe("a sealed page with no card tokens takes the app's plain neutral scheme", () => {
+  test("the approve button is near-black in light and near-white in dark, never a hue", () => {
+    const p = buttonPage({ cardId: "card_x", token: TOKEN, option: "yes", label: "Allow", kind: "approve" });
+    expect(p).toContain("--seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;");
+    // Both dark blocks (the OS's dark, and the app's own data-scheme) set the light button with its dark label.
+    expect(p.match(/--seal-accent: #F2F2F2; --seal-accent-text: #111111;/g)?.length).toBe(2);
   });
 });

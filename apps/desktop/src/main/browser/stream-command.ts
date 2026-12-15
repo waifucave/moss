@@ -16,8 +16,9 @@ export function streamCommandOf(params: unknown): { id: string; command: Extract
   if (c.kind === "stream") {
     if (typeof c.on !== "boolean") return undefined;
     if (c.maxKbps !== undefined && !kbps(c.maxKbps)) return undefined;
+    if (c.maxWidth !== undefined && (typeof c.maxWidth !== "number" || !Number.isInteger(c.maxWidth) || c.maxWidth < 64 || c.maxWidth > 16_384)) return undefined;
     if (c.codecs !== undefined && (!Array.isArray(c.codecs) || c.codecs.length === 0 || c.codecs.length > 4 || !c.codecs.every((x) => CODECS.includes(x as StreamCodec)))) return undefined;
-    return { id: p.id, command: { kind: "stream", stream: c.stream, on: c.on, ...(c.maxKbps !== undefined ? { maxKbps: c.maxKbps as number } : {}), ...(c.codecs !== undefined ? { codecs: c.codecs as StreamCodec[] } : {}) } };
+    return { id: p.id, command: { kind: "stream", stream: c.stream, on: c.on, ...(c.maxKbps !== undefined ? { maxKbps: c.maxKbps as number } : {}), ...(c.codecs !== undefined ? { codecs: c.codecs as StreamCodec[] } : {}), ...(c.maxWidth !== undefined ? { maxWidth: c.maxWidth as number } : {}) } };
   }
   if (c.keyframe !== undefined && typeof c.keyframe !== "boolean") return undefined;
   if (c.kbps !== undefined && !kbps(c.kbps)) return undefined;

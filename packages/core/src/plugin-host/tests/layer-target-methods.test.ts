@@ -69,6 +69,7 @@ const LAYER_TARGETS: Record<string, string> = {
   "plugin.setEnabled": "card",
   "plugin.setScope": "card",
   "plugin.setComputers": "card",
+  "plugin.setOptedOut": "card",
   "plugin.settings.set": "card",
   "plugin.pin": "card",
   "bot.setUserLayer": "card",

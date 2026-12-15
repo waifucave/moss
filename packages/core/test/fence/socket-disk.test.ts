@@ -416,7 +416,7 @@ darwinDescribe("the engine's folders made after a session's profile was drawn", 
     const H = join(base, "h"), M = join(H, ".moss"), scratch = join(M, "scratch", "luna");
     for (const d of [H, M, scratch]) mkdirSync(d, { recursive: true });
     for (const level of ["automatic", "ask-risky"] as const) {
-      const profile = readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level }), "utf8");
+      const profile = readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, temp: base }), "utf8");
       mkdirSync(join(M, "sockets"), { recursive: true }); mkdirSync(join(M, "socket-disks"), { recursive: true });
       const done = sandboxedBatch(profile, [
         { id: "image-folder", script: 'touch "$1/records.json"', args: [join(M, "socket-disks")] },

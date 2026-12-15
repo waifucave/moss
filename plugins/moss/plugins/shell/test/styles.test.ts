@@ -19,7 +19,7 @@ const POSITIONED: string[] = [
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
   ".cl-window[data-panel-over] .cl-window__panel", ".cl-chrome-drag--fallback", ".cl-chrome-fallback",
-  // The one menu for the panels plugins add beyond the third button (`OwnPanelToggles`): it opens under its button, in the bar's own width.
+  // The menus of the panels plugins add (`OwnPanelToggles`): a plugin's own, and "Other panels" for the plugins past the bar's room; each opens under its button.
   ".cl-panel-toggles__menu",
   // A session tab's top corner (the `session.corner` spot, spec revision 20): small controls over the tab's own top right, inside the tab.
   ".cl-agent-tab__corner",
@@ -97,6 +97,18 @@ describe("the frame's material and its bar", () => {
     expect(decl(".cl-window__bar", "overflow")).toBe("hidden");
   });
 
+  test("the bar, with any of its menus open, stacks above the session tab's corner and under the dialog layer; nothing between makes a context that undoes it", () => {
+    const open = '.cl-window__bar:has([data-own-menu][aria-expanded="true"])';
+    const bar = Number(decl(open, "z-index"));
+    expect(bar).toBeGreaterThan(Number(decl(".cl-agent-tab__corner", "z-index")));
+    expect(bar).toBeGreaterThan(Number(decl(".cl-window__bar", "z-index")));
+    expect(bar).toBeLessThan(Number(decl(".cl-window__dialog", "z-index")));
+    // The corner and the bar share the window's main column as their context: the tab, and the content it sits in, form none of their own.
+    for (const selector of [".cl-agent-tab", ".cl-window__content"]) {
+      for (const property of ["z-index", "isolation", "transform", "filter", "opacity", "contain", "container-type", "will-change"]) expect([selector, property, decl(selector, property)]).toEqual([selector, property, undefined]);
+    }
+  });
+
   test("the dialog layer never drags the window, and its dialog starts below the bar (review round 3)", () => {
     expect(decl(".cl-window__dialog", "-webkit-app-region")).toBe("no-drag");
     expect(decl(".cl-window__dialog", "padding")).toMatch(/^calc\(var\(--moss-plugin-moss-bar-height\) \+ /);
@@ -109,6 +121,39 @@ describe("the frame's material and its bar", () => {
     // Where the column gives way, so does the shift.
     const narrow = parseCss(css).find((r) => r.prelude === '.cl-window[data-side="open"] .cl-window__content' && r.context.some((c) => c.includes("max-width: 720px")));
     expect(narrow?.declarations).toEqual([{ property: "--cl-axis-shift", value: "0px" }]);
+  });
+});
+
+describe("the title bar's title keeps its place", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) =>
+    rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+  const inBar = ".cl-window__toggles:has(> .cl-agent-tab__status)";
+
+  test("the title may shrink and is cut with an ellipsis; the state line shrinks far faster, so the agent and computer part goes first", () => {
+    expect(decl(".cl-window__title", "flex")).toBe("0 1 auto");
+    expect(decl(".cl-window__title-text", "text-overflow")).toBe("ellipsis");
+    expect(decl(`${inBar} > .cl-agent-tab__status`, "flex")).toBe("0 100 auto");
+    expect(decl(".cl-agent-tab__where", "text-overflow")).toBe("ellipsis");
+    expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
+  });
+
+  test("in a narrow bar (a side panel open) the title keeps about 12 characters and the state drops its agent and computer line", () => {
+    const narrow = (selector: string, property: string) =>
+      rules.find((r) => r.context.some((c) => c.startsWith("@container") && c.includes("max-width: 640px")) && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+    expect(narrow(".cl-window__bar .cl-window__title", "min-width")).toBe("calc(12ch + 14px)");
+    // The state keeps a floor (about 6em), so the title's 12 characters never take all of it.
+    expect(narrow(`${inBar} > .cl-agent-tab__status:has(.cl-agent-tab__where)`, "min-width")).toBe("6em");
+    expect(narrow(".cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__where", "display")).toBe("none");
+    expect(narrow(".cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__state", "text-overflow")).toBe("ellipsis");
+  });
+
+  test("the state and its dot keep their size, and the panel toggles never shrink", () => {
+    expect(decl(".cl-agent-tab__state", "flex")).toBe("none");
+    expect(decl(".cl-agent-tab__state", "white-space")).toBe("nowrap");
+    expect(decl(".cl-agent-tab__dot", "flex")).toBe("none");
+    expect(decl(`${inBar} > .cl-panel-toggles`, "flex")).toBe("none");
+    expect(decl(inBar, "display")).toBe("contents");
   });
 });
 

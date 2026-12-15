@@ -168,8 +168,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         guard let a = answers[method] else { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
         return (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] ?? [:]
     }
+    var attachSince: [UInt64?] = []
     func attach(session: String, since: UInt64?) async throws -> UInt64 {
-        (try await call("session.attach", #"{"id":"\#(session)"}"#)["lastSeq"] as? NSNumber)?.uint64Value ?? 0
+        lock.withLock { attachSince.append(since) }
+        return (try await call("session.attach", #"{"id":"\#(session)"}"#)["lastSeq"] as? NSNumber)?.uint64Value ?? 0
     }
     func detach(session: String) async throws { _ = try await call("session.detach", #"{"id":"\#(session)"}"#) }
     func pendingCardIDs() async throws -> [String] {
@@ -209,6 +211,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1))), (4, .turnEnded)], hasMore: true)
     }
     func markRead(bot: String, at: Int64) async throws {}
+    var noticeList: [EngineNotice] = []
+    var noticeCalls: [String] = []
+    func notices() async throws -> [EngineNotice] { noticeList }
+    func noticesSeen(id: String?) async throws { lock.withLock { noticeCalls.append("seen:\(id ?? "all")") } }
+    func noticesDismiss(id: String?) async throws { lock.withLock { noticeCalls.append("dismiss:\(id ?? "all")") } }
     func createBot(name: String, model: String?) async throws -> Bot {
         creates += 1
         if createTimesOut { throw LinkError.timeout("no answer") }
@@ -231,6 +238,20 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func startSession(_ request: StartRequest) async throws -> String { "c1" }
     func models(session: String?) async throws -> NewBotOptions { NewBotOptions(models: []) }
     func runCommand(name: String) async throws {}
+    func nextPhoneItem() async -> PhoneLinkItem? { nil }
+    func sendPhoneMessage(_ json: String) throws {}
+    var tabs: [ViewableTab] = []
+    var watchOffered = false
+    var watched: [String] = []
+    func watchable() async throws -> [ViewableTab] {
+        if watchOffered { return tabs }
+        throw notOffered()
+    }
+    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
+        guard watchOffered else { throw notOffered() }
+        watched.append(id)
+        return FakeTabWatch(pieces: [.config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg")])
+    }
     func state() -> LinkState { .up }
     func networkChanged() {}
     func disconnect() {}
@@ -281,7 +302,7 @@ final class ClientTests: XCTestCase {
         let stream = await c.events()
         _ = try await c.bots()
         conn.push(.up)
-        conn.push(.sessionItem(session: "s1", seq: 4, item: .turnStarted))
+        conn.push(.sessionItem(session: "s1", seq: 4, item: .turnStarted(messages: [])))
         conn.push(.sessionItem(session: "s1", seq: 5, item: .message(ChatMessage(id: "s1#5", role: .agent, text: "Hi", at: 11))))
         conn.push(.sessionItem(session: "s1", seq: 6, item: .other))
         conn.push(.sessionItem(session: "s1", seq: 7, item: .turnEnded))
@@ -291,6 +312,76 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(seen.contains(.statusLine(subject: "s1", line: "Alpha is thinking")))
         XCTAssertTrue(seen.contains(.message(subject: "s1", ChatMessage(id: "s1#5", role: .bot, text: "Hi", at: 11))), "a bot's words are the bot's")
         XCTAssertTrue(seen.contains(.statusLine(subject: "s1", line: nil)))
+    }
+
+    /// The person's own message over the log: queued, then a turn naming it; queued then dropped by Stop; and a turn the Stop ended.
+    func testDeliveryMarksFollowTheLogsEvents() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        func user(_ seq: UInt64, queued: Bool) -> LinkItem {
+            .message(ChatMessage(id: "s1#\(seq)", role: .user, text: "m\(seq)", at: 1, delivery: queued ? .queued : nil))
+        }
+        conn.push(.sessionItem(session: "s1", seq: 3, item: user(3, queued: true)))
+        conn.push(.sessionItem(session: "s1", seq: 4, item: .turnStarted(messages: [3])))
+        conn.push(.sessionItem(session: "s1", seq: 5, item: user(5, queued: true)))
+        conn.push(.sessionItem(session: "s1", seq: 6, item: .delivery(messages: [5], change: .notDelivered, why: DeliveryWords.stoppedBeforeRunWhy)))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .turnAborted(ChatMessage(id: "s1#7", role: .note, text: DeliveryWords.interrupted, at: 2))))
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        func noted() -> Bool { seen.contains { if case .message(_, let m) = $0 { return m.id == "s1#7" }; return false } }
+        while !noted(), let e = await it.next() { seen.append(e) }
+        func message(_ id: String) -> ChatMessage? { seen.compactMap { if case .message(_, let m) = $0, m.id == id { return m }; return nil }.first }
+        XCTAssertEqual(message("s1#3")?.delivery, .queued, "it arrived queued")
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#3", mark: nil)), "the turn that started with it takes the mark off")
+        XCTAssertEqual(message("s1#5")?.delivery, .queued)
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
+        XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")
+        XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
+    }
+
+    /// The engine's notices: the list is read through the link, a `notice_changed` arrives as an event, and seen and dismiss go through.
+    func testNoticesAreListedChangedAndDismissed() async throws {
+        let conn = FakeConnection()
+        conn.noticeList = [EngineNotice(id: "n-1", text: "Two relays are on.", at: 5)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        let listed = try await c.notices()
+        XCTAssertEqual(listed.map(\.id), ["n-1"])
+        conn.push(.up)
+        conn.push(.noticeChanged([EngineNotice(id: "n-2", text: "Said twice.", at: 9, count: 2)], gone: false))
+        conn.push(.noticeChanged([EngineNotice(id: "n-1", text: "Two relays are on.", at: 5)], gone: true))
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        func gone() -> Bool { seen.contains { if case .noticesChanged(_, let g) = $0 { return g }; return false } }
+        while !gone(), let e = await it.next() { seen.append(e) }
+        XCTAssertTrue(seen.contains(.noticesChanged([EngineNotice(id: "n-2", text: "Said twice.", at: 9, count: 2)], gone: false)))
+        XCTAssertTrue(seen.contains(.noticesChanged([EngineNotice(id: "n-1", text: "Two relays are on.", at: 5)], gone: true)))
+        try await c.noticesSeen(id: nil)
+        try await c.noticesDismiss(id: "n-2")
+        XCTAssertEqual(conn.noticeCalls, ["seen:all", "dismiss:n-2"])
+    }
+
+    /// A message read again from a page without the event that settled it keeps the mark that event gave it.
+    func testAMessageReadAgainFromAnOlderPageKeepsWhatALiveEventSettled() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let queued = ChatMessage(id: "s1#5", role: .user, text: "later", at: 1, delivery: .queued)
+        conn.pages = [nil: LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .user, text: "first", at: 0))), (5, .message(queued))], hasMore: false)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        conn.push(.sessionItem(session: "s1", seq: 5, item: .message(queued)))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .delivery(messages: [5], change: .notDelivered, why: "its turn failed")))
+        var it = stream.makeAsyncIterator()
+        while let e = await it.next() { if case .delivered = e { break } }
+        let page = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertNil(page.messages.first { $0.id == "s1#3" }?.delivery)
+        XCTAssertEqual(page.messages.first { $0.id == "s1#5" }?.delivery?.label, "Not delivered: its turn failed")
     }
 
     /// An answer whose question is in a page not loaded: the client reads back for the question's words (once), so the
@@ -319,6 +410,31 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(page.messages.map(\.role), [.bot])
         XCTAssertTrue(page.hasMore)
         XCTAssertTrue(conn.calls.contains { $0.0 == "session.attach" }, "the conversation is followed live")
+    }
+
+    /// After a reconnect a followed conversation is followed again from the last event seen: the core replays what was
+    /// missed, so nothing past the newest page is lost; and the newest page is not read again over those replays.
+    func testAReconnectFollowsAgainFromTheLastEventSeen() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        conn.pages = [nil: LinkPage(session: "s1", items: [(10, .message(ChatMessage(id: "s1#10", role: .agent, text: "Hi", at: 1)))], hasMore: false)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(conn.attachSince, [nil], "first followed from now")
+        // A live event past the attach point, then the link drops and comes back.
+        conn.push(.sessionItem(session: "s1", seq: 12, item: .other))
+        conn.push(.up)
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        while let e = await it.next() {
+            if case .statusLine = e { break }
+            seen.append(e)
+        }
+        XCTAssertEqual(conn.attachSince, [nil, 12], "followed again from the last seq seen")
+        XCTAssertFalse(seen.contains { if case .message = $0 { return true }; return false }, "no page read over the replay: no message twice")
+        XCTAssertEqual(conn.pagesRead, [nil], "only the first page, read when the conversation opened")
     }
 
     func testTheEnginesReasonsAreToldApart() {
@@ -373,6 +489,22 @@ final class ClientTests: XCTestCase {
         await c.unpair()
         XCTAssertTrue(core.computers.isEmpty)
         XCTAssertTrue(flag.wiped, "the device's own keys go too")
+    }
+
+    func testWatchingATabGoesThroughTheLinkAndAnOlderEngineSaysSo() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        do { _ = try await c.watchableTabs(); XCTFail("no such door here") } catch let e as NotAvailableYet { XCTAssertEqual(e.method, "browser.watchable") }
+        do { _ = try await c.watchTab(id: "t1"); XCTFail("no such door here") } catch let e as NotAvailableYet { XCTAssertEqual(e.method, "browser.stream") }
+        conn.watchOffered = true
+        conn.tabs = [ViewableTab(id: "t1", computer: "Studio", owner: .bot("alpha"), title: "A page", url: "https://example.com")]
+        let tabs = try await c.watchableTabs()
+        XCTAssertEqual(tabs.map(\.id), ["t1"])
+        let w = try await c.watchTab(id: "t1")
+        XCTAssertEqual(conn.watched, ["t1"])
+        let first = await w.nextPiece()
+        XCTAssertEqual(first, .config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg"))
+        w.stop()
     }
 
     func testAnEngineWithoutThePhoneDoorsSaysSo() async throws {

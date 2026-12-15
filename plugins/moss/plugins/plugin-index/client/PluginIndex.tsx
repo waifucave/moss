@@ -3,6 +3,7 @@
 // sealed card; then the indexes themselves. Opened from a placeholder (a panel no plugin fills), it says what it is
 // looking for and starts with that search.
 import { IconPlugin, IconSearch } from "./icons";
+import { withCode } from "./inline-code";
 import { S } from "./strings";
 import type { IndexResult, InstallState, PluginIndexProps } from "./types";
 
@@ -36,7 +37,7 @@ function Result({ r, state, onInstall }: { r: IndexResult; state: InstallState |
         <span className="cl-plugin-index__meta">
           {[r.id, r.version, S.from(r.indexName)].filter(Boolean).join(" · ")}
         </span>
-        {r.description && <span className="cl-plugin-index__description">{r.description}</span>}
+        {r.description && <span className="cl-plugin-index__description">{withCode(r.description)}</span>}
       </div>
       <div className="cl-plugin-index__action">
         {installed && !state && <span className="cl-plugin-index__state">{newer ? S.update(r.version!) : S.installedVersion(r.installed!)}</span>}
@@ -97,19 +98,23 @@ export function PluginIndex(props: PluginIndexProps) {
           </ul>
         )}
 
-        <h2 className="cl-plugin-index__subhead">{S.indexes}</h2>
-        <p className="cl-plugin-index__note">{S.indexesDetail}</p>
-        <ul className="cl-plugin-index__indexes" aria-label={S.indexes}>
-          {indexes.map((i) => (
-            <li key={i.url} className="cl-plugin-index__index">
-              <span className="cl-plugin-index__name">{i.name ?? i.url}</span>
-              <span className="cl-plugin-index__meta">
-                {i.name ? `${i.url} · ` : ""}
-                {i.lastCheckedAt ? S.checked(whenText(i.lastCheckedAt, props.now, props.format)) : S.neverChecked}
-              </span>
-            </li>
-          ))}
-        </ul>
+        {indexes.length > 0 && (
+          <>
+            <h2 className="cl-plugin-index__subhead">{S.indexes}</h2>
+            <p className="cl-plugin-index__note">{S.indexesDetail}</p>
+            <ul className="cl-plugin-index__indexes" aria-label={S.indexes}>
+              {indexes.map((i) => (
+                <li key={i.url} className="cl-plugin-index__index">
+                  <span className="cl-plugin-index__name">{i.name ?? i.url}</span>
+                  <span className="cl-plugin-index__meta">
+                    {i.name ? `${i.url} · ` : ""}
+                    {i.lastCheckedAt ? S.checked(whenText(i.lastCheckedAt, props.now, props.format)) : S.neverChecked}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </>
   );
   // Inside the Plugins page's Find tab: its content only (the page draws the frame, the title and the tabs).

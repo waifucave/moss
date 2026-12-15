@@ -75,6 +75,12 @@ export const INSTALLED_SETTINGS: Record<string, SettingRow[]> = {
   ],
 };
 
+/** A choice with many options (long enough to wrap), one current: the picture of a plugin's choice setting. */
+export const CHOICE_SETTINGS: SettingRow[] = [
+  { key: "deck", type: "enum", title: "Card back", scope: "account", options: ["Classic", "Marseille", "Rider–Waite", "Thoth", "Visconti", "Wirth", "Etteilla", "Tarot Noir", "Sola Busca", "Mantegna", "Minchiate", "Oracle", "Moonlit"], value: "Thoth", set: true },
+  { key: "reversed", type: "boolean", title: "Reversed cards", scope: "account", value: false, set: false },
+];
+
 export const INSTALLED_LOG = ["09:12:04 started", "09:12:05 drew The Star for today", "09:40:11 journal saved"];
 
 /** What `plugin.ui` answers for the pictures: each plugin's own image, by id. */

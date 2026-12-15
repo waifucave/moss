@@ -13,6 +13,7 @@ describe("the other computers' files in the bot's prompt", () => {
     expect(line).toContain("doesn't `cd` into another computer reaches every computer's files there");
     expect(line).toContain("`cd home/…` into another computer runs on that computer");
     expect(line).toContain("only in the folder that command was let write");
+    expect(line).toContain("A job that goes on writing there after its command has returned (a plain `&` job ends with its command on Linux and Windows) is started with `run_in_background`: its write access then lasts as long as the job.");
     expect(line).not.toContain("only `cp` and `mv` move files between computers");
     expect(line).toContain("`cd home/<Computer>/x && git init`");
     expect(line).toContain("nothing you run can create, rename or remove anything directly there");

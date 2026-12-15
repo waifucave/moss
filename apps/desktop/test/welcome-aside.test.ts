@@ -134,3 +134,23 @@ describe("the guide's provider step counts a local server the engine counts (it 
     stopped.remove();
   });
 });
+
+describe("the guide's provider rows say how to get in", () => {
+  test("Sign in, API key, both, or No key needed, under the name", async () => {
+    const rows = [
+      { id: "a", name: "Alpha", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }] },
+      { id: "b", name: "Beta", auth: [{ index: 0, method: "api-key", state: "signed-out" }] },
+      { id: "c", name: "Gamma", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }, { index: 1, method: "api-key", state: "signed-out" }] },
+      { id: "d", name: "Delta", auth: [] },
+    ];
+    const host = document.createElement("div");
+    host.id = "moss-page";
+    document.body.append(host);
+    const call = async (name: string): Promise<unknown> => (name === "welcome.providers" ? { providers: rows } : name === "welcome.setup" ? { ready: false, missing: ["provider"], providers: [], dismissed: false } : {});
+    await showWelcome(host, ((key: string) => ({ "welcome.how-sign-in": "Sign in", "welcome.how-api-key": "API key", "welcome.how-none": "No key needed" })[key] ?? key) as never, call as never, () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    const how = (id: string) => host.querySelector(`[data-moss-how="${id}"]`)?.textContent;
+    expect([how("a"), how("b"), how("c"), how("d")]).toEqual(["Sign in", "API key", "Sign in · API key", "No key needed"]);
+    host.remove();
+  });
+});

@@ -148,6 +148,8 @@ export interface SettingsModalProps {
   relayPlugins?: { id: string; name: string; why?: string }[];
   /** The person's own choice of relay, applied at once by the engine. */
   onSetRelay?: (choice: RelayChoice) => void;
+  /** The core's call, for the Screen row (MOSS Screen's two macOS grants). Given by the entry; the row is drawn only where it is (the gallery's stand-alone page has no core to ask). */
+  screenCall?: (method: string) => Promise<unknown>;
   /** Show a code here for another device to enter. */
   onPairBegin?: () => void;
   /** Enter the code another device shows. */

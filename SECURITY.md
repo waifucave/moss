@@ -112,6 +112,8 @@ Stated plainly, so you know what you're auditing:
   a deliberate decision. The denials are MOSS's own run folder and credentials, and the secret places
   in the user's home (`~/.ssh`, `~/.aws`, `~/.gnupg` and others), for file tools and shell commands
   alike.
-- **Every release is signed** — with a Developer ID and notarized by Apple on macOS, with
-  Authenticode on Windows — and every update file carries an Ed25519 signature that the apps' updater
-  and the engine's own update check before they read it.
+- **Releases are signed where the release says so** — macOS apps with a Developer ID and notarized by
+  Apple; Windows installers ship without an Authenticode signature at first (SmartScreen names no
+  publisher), and Linux packages are unsigned while their repositories' metadata is signed
+  (`docs/release-by-hand.md`). Every update file carries an Ed25519 signature that the apps' updater
+  and the engine's own update check before they read it, on every system.

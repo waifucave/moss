@@ -140,7 +140,10 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
 
     // A restart: the same key and pairing, a new sidecar on a new port, and the link comes back.
     const id = b.key.id;
+    const before = await a.transport.connect(id);
     await b.close();
+    // The old connection has gone down here before the new one is waited for, so the request below never goes out on it.
+    await waitFor(() => !before.view().up, 15_000);
     b = await start(1, "Laptop");
     expect(b.key.id).toBe(id);
     expect(b.registry.get(a.key.id)?.revokedAt).toBeUndefined();
@@ -373,20 +376,54 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     wire.onRestart(() => restarts++);
     const before = a.localAddresses().direct.join();
     process.kill(procs[0]!.pid!, "SIGKILL");
-    await waitFor(() => !link.view().up, 5000);
-    await waitFor(() => restarts === 1, 10_000);
+    await at("S6.1 the link reads down after the kill", waitFor(() => !link.view().up, 5000));
+    await at("S6.1 the wire restarts the sidecar", waitFor(() => restarts === 1, 10_000));
     expect(procs.length).toBe(2);
     expect(a.wire).toBe(wire);
     expect(toHex(wire.publicKey)).toBe(toHex(a.key.publicKey));
     // The link comes back by itself (the transport re-dials), to the same device under the same key.
-    await waitFor(() => link.view().up, 15_000);
-    expect(await link.request<string>("who", null)).toBe("laptop");
+    await at("S6.1 the link reads up again", waitFor(() => link.view().up, 15_000));
+    expect(await at(() => `S6.1 the request after the link read up again (view ${JSON.stringify(link.view())})`, link.request<string>("who", null))).toBe("laptop");
     // The daemon read the net report again: the new sidecar is on another port.
-    await waitFor(() => a.localAddresses().direct.join() !== before, 5000);
+    await at("S6.1 the net report names the new port", waitFor(() => a.localAddresses().direct.join() !== before, 5000));
     // And the other side links back to it.
     const back = await b.transport.connect(a.key.id);
-    await waitFor(() => back.view().up, 10_000);
-    expect(await back.request<string>("who", null)).toBe("studio");
+    await at("S6.1 the other side's link reads up", waitFor(() => back.view().up, 10_000));
+    expect(await at("S6.1 the other side's request", back.request<string>("who", null))).toBe("studio");
+  }, 60_000);
+
+  test("a request in flight when the sidecar dies is told it can't be reached, within 5 s (S6.6)", async () => {
+    const r = await restartPair();
+    let held = false;
+    let release: () => void = () => undefined;
+    stops.push(() => release());
+    r.b.transport.handle("hold", () => new Promise<void>((resolve) => { held = true; release = resolve; }));
+    const link = await r.a.transport.connect(r.b.key.id);
+    expect(await link.request<string>("who", null)).toBe("laptop");
+    const asked = link.request("hold", null).then(() => "answered" as unknown, (e: unknown) => e);
+    await at("S6.6 the peer has the held request", waitFor(() => held, 5000));
+    const t0 = performance.now();
+    process.kill(r.procs[0]!.pid!, "SIGKILL");
+    const outcome = await Promise.race([asked, Bun.sleep(10_000).then(() => "no answer in 10 s" as unknown)]);
+    const ms = Math.round(performance.now() - t0);
+    console.log(`S6.6: the request in flight when the sidecar was killed was told so after ${ms} ms: ${outcome instanceof Error ? outcome.message : String(outcome)}`);
+    expect(isContractError(outcome, "offline")).toBe(true);
+    expect(ms).toBeLessThan(5000);
+  }, 60_000);
+
+  test("a request asked after the kill and before the link is back is answered once it is back (S6.7)", async () => {
+    const r = await restartPair();
+    const link = await r.a.transport.connect(r.b.key.id);
+    expect(await link.request<string>("who", null)).toBe("laptop");
+    process.kill(r.procs[0]!.pid!, "SIGKILL");
+    await at("S6.7 the link reads down after the kill", waitFor(() => !link.view().up, 5000));
+    const t0 = performance.now();
+    const outcome = await link.request<string>("who", null).then((v) => ({ v }), (e: unknown) => ({ e }));
+    const ms = Math.round(performance.now() - t0);
+    const said = "e" in outcome ? `refused: ${outcome.e instanceof Error ? outcome.e.message : String(outcome.e)}` : `answered ${outcome.v}`;
+    console.log(`S6.7: a request asked while the link was down (${r.procs.length} link process(es) started so far) was ${said} after ${ms} ms`);
+    expect(outcome).toEqual({ v: "laptop" });
+    expect(ms).toBeLessThan(20_000);
   }, 60_000);
 
   test("the controller is BBR with its window sized to each path, and control messages get through during a bulk transfer (S6.5)", async () => {
@@ -461,6 +498,11 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
         await Bun.sleep(25);
       }
     })();
+    // The two loops are awaited only after the transfer. From the moment they run each has a handler, so a link that drops
+    // mid-transfer fails the row once, with the write's error below, and is not also reported as a rejection nobody handled:
+    // each loop's own failure still comes back at the `Promise.all` after it.
+    asking.catch(() => undefined);
+    sampling.catch(() => undefined);
     await writing;
     done = true;
     await Promise.all([asking, sampling]);
@@ -477,6 +519,44 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     expect((await c.wire.stats()).sidecar.congestion).toBe("cubic");
   }, 90_000);
 });
+
+/** Two paired computers whose first one runs its own sidecar process (`procs`, the first of which a row may kill), each
+ *  answering "who". The link is not made yet. */
+async function restartPair() {
+  const procs: SidecarProcess[] = [];
+  const spawn = (argv: readonly string[]) => {
+    const p = spawnSidecar(argv);
+    procs.push(p);
+    return p;
+  };
+  const where = new Map<string, DeviceLinks>();
+  const directory = { target: (id: string) => { const p = where.get(id); return p ? { key: p.key.publicKey, direct: p.localAddresses().direct } : undefined; } };
+  const start = async (name: string, own: boolean) => {
+    const l = await startDeviceLinks({
+      home: mkdtempSync(join(tmpdir(), "moss-h-sidecar-restart-")), store: new MemorySecretStore(), clock, self: { name }, directory,
+      sidecar: { binary: BIN, relay: "disabled", bind: "127.0.0.1:0", n0Lookup: false, ...(own ? { spawn } : {}) },
+      transport: { redialBackoffMs: [0, 200, 500, 1000] },
+    });
+    where.set(l.key.id, l);
+    stops.push(() => l.close());
+    return l;
+  };
+  const a = await start("Studio", true);
+  const b = await start("Laptop", false);
+  await pairBoth(a, b);
+  a.transport.handle("who", () => "studio");
+  b.transport.handle("who", () => "laptop");
+  return { a, b, procs };
+}
+
+/** Says which step a rejection or a timeout belongs to (the row's own words in front of the cause). */
+async function at<T>(step: string | (() => string), p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    throw new Error(`${typeof step === "function" ? step() : step}: ${e instanceof Error ? e.message : String(e)}${isContractError(e) ? ` (${JSON.stringify(e.detail ?? {})})` : ""}`);
+  }
+}
 
 async function pairBoth(a: DeviceLinks, b: DeviceLinks): Promise<void> {
   const view = await a.pairing.begin();

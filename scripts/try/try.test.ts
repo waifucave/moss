@@ -4,8 +4,10 @@
 // rules a try runs under; the table is tested on run.ts's own output.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { notaryFailureFromLog } from "./notary-failure";
 import { formatTable, parseRunTable, shownStatus } from "./table";
 
 const DIR = import.meta.dir;
@@ -29,6 +31,8 @@ describe("scripts/try", () => {
     }
   });
 
+  // run.sh never calls the notary itself: a notarized try goes through release/build.ts (--notarize), and the notary's
+  // answer is read by notary-failure.ts.
   test("no machine's own paths, no lane's scratch, nothing published, never `open`", () => {
     for (const f of ["run.sh", "verify.sh", "watch.sh"]) {
       const text = read(f);
@@ -66,6 +70,82 @@ describe("scripts/try", () => {
     expect(run).toContain("none of the try's copies registered with Launch Services");
   });
 
+  // --plan runs nothing: it prints the plan the same variables drive, and exits before the lock, the checks or a build.
+  const plan = (...args: string[]) => spawnSync("bash", [join(DIR, "run.sh"), "HEAD", join(tmpdir(), "moss-try-plan-never-made"), ...args, "--plan"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } });
+
+  test("run.sh --plan: the default try is sign-only; --notarize is the release's own build with the norma-notary profile, out/dist and the full verify", () => {
+    const sign = plan();
+    expect([sign.status, sign.stdout.trim().split("\n")]).toEqual([0, [
+      "plan: real build: release/build.ts --sign --no-notarize (sign-only; notary profile: none)",
+      "plan: artifacts: apps/desktop/out/sign-only; build log: build-sign-only.log",
+      "plan: verify: scripts/try/verify.sh <copy> <checkout> --sign-only",
+      "plan: test twin: yes; runs: 3; cold start: 5; upgrade pair: none",
+    ]]);
+    const notarized = plan("--notarize");
+    expect([notarized.status, notarized.stdout.trim().split("\n")]).toEqual([0, [
+      "plan: real build: release/build.ts --sign (notarized; notary profile: norma-notary)",
+      "plan: artifacts: apps/desktop/out/dist; build log: build-notarized.log",
+      "plan: verify: scripts/try/verify.sh <copy> <checkout>",
+      "plan: test twin: yes; runs: 3; cold start: 5; upgrade pair: none",
+    ]]);
+    // The quick install's build can be notarized too; --twin-only has no real build to notarize.
+    expect(plan("--notarize", "--build-only").stdout).toContain("plan: test twin: no; runs: 0; cold start: 0; upgrade pair: none");
+    const twin = plan("--notarize", "--twin-only");
+    expect([twin.status, twin.stderr]).toEqual([2, expect.stringContaining("usage:")]);
+    expect(plan("--twin-only").stdout).toContain("plan: real build: none (--twin-only), no verify");
+  });
+
+  test("run.sh --notarize: the profile's name reaches the real build alone; a failed build prints the notary's answer and stops; out/dist is the try's only when it was empty", () => {
+    const run = read("run.sh");
+    expect(run).toContain('notary=("APPLE_KEYCHAIN_PROFILE=$BUILD_NOTARY")');
+    expect(run).toMatch(/die "the \$REAL_KIND build failed \(\$REAL_LOG\)"/);
+    expect(run).toContain('[ "$NOTARIZE" = true ] && scripts/pinned-bun scripts/try/notary-failure.ts "$OUT/$REAL_LOG"');
+    // The real build's arguments and verify's mode come from the plan's variables.
+    expect(run).toContain('build "$OUT/$REAL_LOG" "${REAL_ARGS[@]}"');
+    expect(run).toContain('"$WORK/real" "$ROOT" ${VERIFY_ARGS[@]+"${VERIFY_ARGS[@]}"}');
+    // The twin's build and the upgrade pair's never get the profile.
+    expect(run.indexOf('BUILD_NOTARY=""\n  SO=')).toBeGreaterThan(run.indexOf('timed "real build'));
+    expect(run.indexOf('BUILD_NOTARY=""\n  SO=')).toBeLessThan(run.indexOf('timed "twin build'));
+    // An unpublished release in out/dist is never built over, and only the try's own out/dist goes at the end.
+    expect(run).toContain("an unpublished release may sit there");
+    // Contents only: an empty or missing out/dist is no reason to refuse.
+    expect(run).toContain('find "$DESKTOP/out/dist" "$MOSSOUT/dist" -mindepth 1 -maxdepth 1');
+    expect(run.indexOf("OWN_DIST=true")).toBeLessThan(run.indexOf("trap cleanup EXIT"));
+    expect(run).toContain('if [ "$OWN_DIST" = true ]; then rm -rf "$DESKTOP/out/dist" "$MOSSOUT/dist"; fi');
+  });
+
+  test("notary-failure.ts: the notary's answer from a failed build's log (electron-builder's app submission and the build's dmg lines), nothing for another failure", () => {
+    const id = "2efe2717-52ef-43a5-96dc-0797e4ca1041";
+    const log = [
+      "12:00:01   ⨯ Failed to notarize via notarytool",
+      "12:00:01 ",
+      `12:00:01 {"id":"${id}","status":"Invalid","message":"Processing complete"}`,
+      "12:00:01 ",
+      "12:00:01 Diagnostics from notarytool log: {",
+      `12:00:01   "jobId": "${id}", "status": "Invalid", "statusSummary": "Archive contains critical validation errors",`,
+      '12:00:01   "issues": [{ "severity": "error", "path": "MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-link", "message": "The binary is not signed." }]',
+      "12:00:01 }",
+      "12:00:09 release/build: notary: notarize MOSS's dmg: the network dropped during the submission (Error: The network connection was lost.): nothing was published; run it again once online",
+    ].join("\n");
+    expect(notaryFailureFromLog(log)).toEqual([
+      `notarize an app: the notary answered Invalid (submission ${id}): Archive contains critical validation errors`,
+      "  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-link: The binary is not signed.",
+      "notarize MOSS's dmg: the network dropped during the submission (Error: The network connection was lost.): nothing was published; run it again once online",
+    ]);
+    // The script itself, on a file: the lines under one heading; nothing at all when the build failed for another reason.
+    const dir = mkdtempSync(join(tmpdir(), "moss-notary-log-"));
+    try {
+      writeFileSync(join(dir, "refused.log"), log);
+      writeFileSync(join(dir, "other.log"), "12:00:01 release/build: the identity scan found a hit\n");
+      const refused = spawnSync(process.execPath, [join(DIR, "notary-failure.ts"), join(dir, "refused.log")], { encoding: "utf8" });
+      expect([refused.status, refused.stdout.split("\n")[0], refused.stdout]).toEqual([0, "try: the notary's answer:", expect.stringContaining("  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-link")]);
+      const other = spawnSync(process.execPath, [join(DIR, "notary-failure.ts"), join(dir, "other.log")], { encoding: "utf8" });
+      expect([other.status, other.stdout]).toEqual([0, ""]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("run.sh: the upgrade pair, from the previous try's commit, on the twins under the watchdog", () => {
     const run = read("run.sh");
     expect(run).toContain("--upgrade-from <previous try's commit>");
@@ -98,6 +178,78 @@ describe("scripts/try", () => {
     expect(v).toContain("xcrun stapler validate");
     expect(v).toContain("*/out/dist");
     expect(v).toContain("hdiutil attach -nobrowse -readonly");
+  });
+
+  test("verify.sh: the deno in both signed apps is held to its publisher's team, by the CI check's own --packaged mode, and a refusal fails the verify", () => {
+    const v = read("verify.sh");
+    expect(v).toContain('scripts/release/helper-programs-check.ts --packaged "$A" "$MA"');
+    expect(v).toMatch(/\[ "\$pdx" = 0 \] && note "deno: .*\|\| bad "deno: /);
+  });
+
+  // The engine copy's set has a folder entry with a space in its name ("MOSS Screen.app"): the lines the check reads are `<name><TAB><requirement>`.
+  test("verify.sh: the set's lines are tab-separated, so MOSS Screen.app is one name with its own requirement", () => {
+    const v = read("verify.sh");
+    const js = /^SET_LINES=\$\(cd "\$W" && scripts\/pinned-bun -e '([^']*)'\)$/m.exec(v)?.[1];
+    expect(js).toBeDefined();
+    const r = spawnSync(process.execPath, ["-e", js!], { cwd: join(DIR, "..", ".."), encoding: "utf8", env: process.env });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    const lines = r.stdout.trim().split("\n");
+    for (const l of lines) expect([l, l.split("\t").length]).toEqual([l, 2]);
+    const byName = new Map(lines.map((l) => l.split("\t") as [string, string]));
+    expect([...byName.keys()]).toContain("moss-core");
+    expect([...byName.keys()]).toContain("MOSS Screen.app");
+    expect(byName.get("MOSS Screen.app")).toContain('identifier "com.waifucave.moss.screen"');
+    expect(byName.get("moss-core")).toContain('identifier "com.waifucave.moss.core"');
+  });
+
+  // set_check itself, run in bash with a stand-in `codesign` (no signature is read, nothing is verified for real).
+  test("verify.sh: set_check verifies each entry by its whole name, and holds a folder entry to the hardened runtime and no get-task-allow", () => {
+    const v = read("verify.sh");
+    const fn = /^set_check\(\) \{[\s\S]*?^\}$/m.exec(v)?.[0];
+    expect(fn).toBeDefined();
+    const root = mkdtempSync(join(tmpdir(), "moss-try-set-"));
+    try {
+      const res = join(root, "Resources");
+      mkdirSync(join(res, "daemon", "MOSS Screen.app", "Contents"), { recursive: true });
+      writeFileSync(join(res, "daemon", "moss-link"), "x");
+      const script = [
+        "set -u", 'note() { echo "$1"; }', 'bad() { echo "FAIL: $1"; }',
+        "SET_LINES=$'moss-link\\treq-link\\nMOSS Screen.app\\treq-screen'",
+        'codesign() { case "$*" in',
+        '  *"--verify"*) echo "verify:$*" >> "$LOG"; [ "${VERIFY_OK:-1}" = 1 ];;',
+        '  *"-dvvv"*) echo "CodeDirectory v=20500 size=1 flags=${FLAGS} hashes=1" >&2;;',
+        '  *"--entitlements"*) printf "%s" "${ENTS}";;',
+        "esac; }",
+        fn!,
+        'set_check "MOSS Code" "$RES"',
+      ].join("\n");
+      const run = (env: Record<string, string>) => {
+        const log = join(root, "log");
+        writeFileSync(log, "");
+        const o = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C", RES: res, LOG: log, FLAGS: "0x10000(runtime)", ENTS: "", ...env } });
+        return { out: o.stdout, status: o.status, log: readFileSync(log, "utf8") };
+      };
+      const ok = run({});
+      expect(ok.status).toBe(0);
+      expect(ok.out).not.toContain("FAIL");
+      expect(ok.out).toContain("set: MOSS Code's daemon/ holds exactly the set the engine copy places (MOSS Screen.app moss-link )");
+      expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app meets the copy's code requirement");
+      expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app is hardened");
+      expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app has no get-task-allow");
+      // The folder is verified by its whole path and its own requirement, the file by its own.
+      expect(ok.log).toContain(`-R=req-screen ${res}/daemon/MOSS Screen.app`);
+      expect(ok.log).toContain(`-R=req-link ${res}/daemon/moss-link`);
+      // Hardened and entitlement checks are the folder's only.
+      expect(ok.out).not.toContain("moss-link is hardened");
+      expect(run({ FLAGS: "0x0(none)" }).out).toContain("FAIL: set: MOSS Code's MOSS Screen.app is not hardened");
+      expect(run({ ENTS: "<key>com.apple.security.get-task-allow</key><true/>" }).out).toContain("FAIL: set: MOSS Code's MOSS Screen.app carries get-task-allow");
+      expect(run({ VERIFY_OK: "0" }).out).toContain("FAIL: set: MOSS Code's MOSS Screen.app fails the copy's code requirement (req-screen)");
+      // A folder missing from the app is a set that differs.
+      rmSync(join(res, "daemon", "MOSS Screen.app"), { recursive: true });
+      expect(run({}).out).toContain("FAIL: set: MOSS Code's daemon/ holds [moss-link ], the copy places [MOSS Screen.app moss-link ]");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("the table: run.ts's seconds and shard columns are read past, the detail kept whole", () => {

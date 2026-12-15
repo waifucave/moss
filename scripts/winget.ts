@@ -1,6 +1,6 @@
-// winget's three manifests for each of a MOSS release's two apps (MOSS Code's `waifucave.MOSSCode`, MOSS's `waifucave.MOSS`), rendered from packaging/winget/*.yaml.tmpl (plan §4 M1). Each
-// release fills in its version, the Windows installer's URL and SHA-256, and the release date; submitting them to
-// microsoft/winget-pkgs is the release pipeline's (M2). The installer they point at comes with E-M1's app.
+// winget's three manifests for each of a MOSS release's two apps (MOSS Code's `waifucave.MOSSCode`, MOSS's `waifucave.MOSS`), rendered from
+// packaging/winget/*.yaml.tmpl. Each release fills in its version, the Windows installer's URL and SHA-256, and the release date.
+// scripts/release/package-manifests.ts lays them out as the winget-pkgs folder tree; the pull request is the owner's.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { installersOf, type AppKey } from "./release/artifacts";

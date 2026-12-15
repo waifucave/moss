@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["bun"],
+    "noUnusedLocals": true,
+    "isolatedModules": true
+  },
+  "include": ["client", "host", "shared", "test"]
+}

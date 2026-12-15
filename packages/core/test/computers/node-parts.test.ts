@@ -122,6 +122,15 @@ describe("the safety reviewer for another computer's calls", () => {
       .toMatchObject({ class: "fs", precis: expect.stringContaining("from: home/Studio/a, to: home/Studio/b") });
   });
 
+  test("at ask for risky actions, the reviewer's input for a file's write grant (tree 1.4) names the file", async () => {
+    const seen: ReviewInput[] = [];
+    const reviewer: SafetyReviewer = { review: async (i) => { seen.push(i); return { verdict: "safe", reason: "a deck" }; } };
+    const verdict = await peerReviewer(reviewer)({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/big.pptx" }, as: { kind: "peer", device: "d_laptop" }, effect: "edit" });
+    console.log(`the reviewer was shown: ${JSON.stringify(seen)}`);
+    expect(verdict).toBe("safe");
+    expect(seen).toEqual([{ class: "fs", precis: "tree.grant file: home/Studio/Decks/big.pptx (Asked of Studio by another of the user's computers (device d_laptop).)" }]);
+  });
+
   test("safe only on a safe verdict; it fails closed with no reviewer, no runnable model, or any failure", async () => {
     const call = { computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "make" } }, as: PEER, effect: "execute" as const };
     const seen: ReviewInput[] = [];

@@ -17,7 +17,7 @@ import {
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -49,6 +49,8 @@ export interface FakeEngineOptions {
   updateIdle?: () => boolean;
   /** What `release.bring` answers (default: `waiting`, or `switching` with `now`). */
   bring?: (p: { release: string; bundlePath: string; now?: boolean }) => "waiting" | "switching";
+  /** What `models.list` lists instead of the fixture's models. */
+  models?: readonly unknown[];
   /** A PNG for the live picture's frames; none: no picture. */
   picturePng?: Uint8Array;
   /** How often a followed picture sends a frame. */
@@ -67,6 +69,9 @@ export interface FakeEngineOptions {
   signedOutWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
+  /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
+   *  current models, no plugin that isn't in this build). */
+  world?: "test" | "readme";
 }
 
 interface Conn {
@@ -115,6 +120,9 @@ export interface FakeEngine {
   say(bot: string, e: Record<string, unknown>): Record<string, unknown>;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
+  /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
+   *  `emit` also sends `plugin_auth_changed`, as the engine does after a quiet moment when an origin moved. */
+  setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }, emit?: boolean): void;
   /** The account `account.status` answers from now on; `emit` also sends `account_changed`, as the engine does when the sign-in finishes. */
   setAccount(account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } }, emit?: boolean): void;
   /** What `account.signIn` answers next: the page to open (default an https address), or a refusal's sentence. */
@@ -139,11 +147,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
+  let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   let beforeList: (() => void) | undefined;
 
   const now = Date.now();
+  const readme = o.world === "readme";
   const bots = new FakeBotRecords({ clock: realClock });
   const feed = new FakeActivityFeed();
   const pictures = new FakeLivePictures({ clock: realClock });
@@ -175,8 +185,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     return full;
   };
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
-  for (const b of BOTS) {
-    const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
+  for (const b of readme ? README_BOTS : BOTS) {
+    const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
     const session = v.mainSession;
     const events: Record<string, unknown>[] = [];
     const start = now - b.ago * 60_000 - b.talk.length * 90_000;
@@ -208,7 +218,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pub.frame(o.picturePng);
     pictureId = pub.id;
   }
-  const cards = new Map<string, Card>((o.noCards === true ? [] : cardsAt(now)).map((c) => [c.id, c]));
+  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now)).map((c) => [c.id, c]));
   for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
 
   const conns = new Map<number, Conn>();
@@ -424,6 +434,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "command.run":
         return { result: null };
+      // MOSS Screen's two macOS grants, as a Mac that hasn't allowed either answers (`screen.permissions`, and `screen.ask`, whose prompt this world never raises).
+      case "screen.permissions":
+      case "screen.ask":
+        return { available: true, screenRecording: false, accessibility: false };
       // The voice point and its plugin's held command, as MOSS Voice declares them (the talk command MOSS derives).
       case "point.active.list":
         return { points: [{ point: "moss.voice.modes", title: "Voice", declaredBy: "moss/voice", fillers: [{ pluginId: "moss/voice", entryId: "moss-voice", name: "MOSS Voice" }], active: { pluginId: "moss/voice", entryId: "moss-voice" } }] };
@@ -461,6 +475,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "session.attach": {
         c.attached.add(String(params.id));
+        // `since`: the events after that seq are sent again to this connection, as the engine's attach does.
+        if (typeof params.since === "number") {
+          for (const [bot, evs] of talk) {
+            if (bots.get(bot)?.mainSession !== String(params.id)) continue;
+            for (const ev of evs) if ((ev.seq as number) > params.since) write(c, { jsonrpc: "2.0", method: "event", params: ev });
+          }
+        }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
           if (v === undefined || v.mainSession !== String(params.id)) continue;
@@ -475,7 +496,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", enabled: p.enabled, state: "running" })), { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", labels: ["Relay"] }] };
+        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", enabled: p.enabled, state: "running" })), ...(readme ? [] : [{ id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", labels: ["Relay"] }])] };
       case "tool.permissions": {
         piece("tools", method);
         const rows = tools.list();
@@ -498,6 +519,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
+      case "signins.renewHere":
+        return { state: "renewed" };
       case "bot.archived":
         piece("bots", method);
         return { bots: bots.archived() };
@@ -533,7 +556,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
-        return { models: MODELS, default: "anthropic/claude-sonnet" };
+        return { models: o.models ?? (readme ? README_MODELS : MODELS), default: readme ? README_DEFAULT_MODEL : "anthropic/claude-sonnet" };
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":
@@ -569,7 +592,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "device.revoke":
         return { applied: false, card: "card_revoke" };
       case "plugin.auth.list":
-        if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in" }] };
+        if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };
         if (params.id === "fish-audio") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }] };
         return { auth: [] };
       case "plugin.settings.get":
@@ -645,6 +668,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    setAuthOrigin: (o, emit = false) => {
+      authOrigin = o;
+      if (emit) event("plugins", { type: "plugin_auth_changed", id: "moss/model-anthropic", auth: { index: 0, method: "api-key", state: "signed-in", ...o } });
+    },
     setAccount: (a, emit = false) => { account = a; if (emit) event("devices", { type: "account_changed", account }); },
     setSignIn: (a) => { signInAnswer = a; },
     serve: (p) => { drop.delete(p); },

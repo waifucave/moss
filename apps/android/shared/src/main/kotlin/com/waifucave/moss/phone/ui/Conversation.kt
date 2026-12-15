@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,6 +35,9 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +45,11 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
+import com.waifucave.moss.phone.ui.openui.ReplyInterface
+import com.waifucave.moss.phone.ui.openui.VisualBlock
+import com.waifucave.moss.phone.ui.openui.VisualLibrary
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.launch
 
 /** For pictures: what the composer starts with (real runs pass none). */
@@ -65,7 +74,11 @@ private sealed class Item {
  * conversation and a coding session alike; the header is the bot's face and name, or the session's title, agent and mark.
  */
 @Composable
-fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false) {
+fun ConversationScreen(
+    model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null,
+    /** The Browser button was pressed: the watching of this conversation's tab, to show. */
+    onBrowser: (TabWatchModel) -> Unit = {},
+) {
     val c = MossTheme.colors
     val now = nowMs()
     val scope = rememberCoroutineScope()
@@ -108,6 +121,10 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
         lastPlaces = cardPlaces
     }
     LaunchedEffect(rows.size) {
+        if (scrollTo != null) {
+            val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
+            if (at >= 0) { list.scrollToItem(at + (if (model.hasEarlier) 1 else 0)); return@LaunchedEffect }
+        }
         if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
         val liveCardShown = list.layoutInfo.visibleItemsInfo.any { info ->
             (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
@@ -116,8 +133,14 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
         if (!liveCardShown) list.scrollToItem(rows.size - 1 + (if (model.hasEarlier) 1 else 0))
     }
 
+    val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
+    val reply = remember(model, newestReply, model.isRunning, model.canPress) {
+        ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress) { text -> model.sendPress(text) }
+    }
+    DisposableEffect(model) { onDispose { model.blocks.close() } }
+    CompositionLocalProvider(LocalReplyInterface provides reply) {
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-        ConversationHeader(model, onBack)
+        ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
@@ -203,10 +226,11 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
             },
         )
     }
+    }
 }
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
@@ -221,7 +245,7 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
             }
             is ConversationModel.Source.OfSession -> {
                 Column(
-                    Modifier.align(Alignment.Center).padding(horizontal = 60.dp).semantics(mergeDescendants = true) { heading() },
+                    Modifier.align(Alignment.Center).padding(horizontal = if (model.browserTab != null) 108.dp else 60.dp).semantics(mergeDescendants = true) { heading() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(s.session.title ?: "Session", style = MossType.name.copy(fontSize = MossType.line.fontSize), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -232,26 +256,31 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
                 }
             }
         }
+        // Only while the bot or session has a tab open that the computer lets this phone watch.
+        if (model.browserTab != null) {
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = if (model.source is ConversationModel.Source.OfSession) 48.dp else 0.dp)) {
+                RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
+            }
+        }
     }
 }
 
-/** Links in a message are coloured, not underlined. */
-private val URL = Regex("""https?://[^\s]+[^\s.,;:!?)"']""")
-
+/** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
 @Composable
-private fun linked(text: String): AnnotatedString {
-    val link = MossTheme.colors.link
-    return buildAnnotatedString {
-        var at = 0
-        for (m in URL.findAll(text)) {
-            append(text.substring(at, m.range.first))
-            pushLink(LinkAnnotation.Url(m.value, TextLinkStyles(SpanStyle(color = link))))
-            append(m.value)
-            pop()
-            at = m.range.last + 1
+internal fun DeliveryMark(delivery: Delivery) {
+    val c = MossTheme.colors
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        val word = delivery.word
+        // Only a fault is in danger tone; "Queued" and "Not run" (the person's own Stop) are muted throughout.
+        if (word == null || !delivery.danger) append(delivery.label)
+        else {
+            withStyle(SpanStyle(color = c.destructive)) { append(word) }
+            delivery.detail?.let { append(": "); append(it) }
         }
-        append(text.substring(at))
     }
+    Text(text, style = MossType.small, color = c.secondary,
+        // Read with the bubble (its row's description names it), so it adds nothing of its own.
+        modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
 }
 
 @Composable
@@ -260,23 +289,65 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
     val shape = RoundedCornerShape(18.dp)
     when (message.role) {
         MessageRole.user -> Column(
-            modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) { contentDescription = "You: ${message.text}" },
+            modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) {
+                contentDescription = "You: ${message.text}" + (message.delivery?.let { ". ${it.label}" } ?: "")
+                // "Not delivered" is a status: announced when it appears.
+                if (message.delivery is Delivery.NotDelivered) liveRegion = LiveRegionMode.Polite
+            },
             horizontalAlignment = Alignment.End,
         ) {
             Text(message.text, style = MossType.body, color = c.userBubbleText,
                 modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
             message.device?.let { Text("from $it", style = MossType.small, color = c.secondary, modifier = Modifier.padding(top = 2.dp)) }
+            message.delivery?.let { DeliveryMark(it) }
         }
-        MessageRole.bot, MessageRole.agent -> Column(modifier.fillMaxWidth().padding(end = 64.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (message.text.isNotEmpty()) {
-                Text(linked(message.text), style = MossType.body.copy(color = c.text),
-                    modifier = Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp)
-                        .semantics { contentDescription = "$speaker: ${message.text}" })
+        MessageRole.bot, MessageRole.agent -> {
+            val reply = LocalReplyInterface.current
+            // A reply's interface blocks sit outside the bubble, each in its own slot; the prose around them stays in it.
+            val segments = remember(message.text, reply != null) {
+                if (reply == null) listOf(MarkdownParser.Segment.Prose(message.text)) else MarkdownParser.segments(message.text)
             }
-            message.file?.let { FileCard(it) }
+            Column(modifier.fillMaxWidth().padding(end = if (segments.any { it is MarkdownParser.Segment.Visual }) 16.dp else 64.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                var named = false
+                segments.forEachIndexed { n, segment ->
+                    when (segment) {
+                        is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
+                            val first = !named
+                            named = true
+                            Column(Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
+                                if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                                MarkdownText(segment.text, speaker = message.title ?: speaker)
+                            }
+                        }
+                        is MarkdownParser.Segment.Visual -> {
+                            val key = message.id + "#" + n
+                            VisualBlock(
+                                code = segment.code, key = key,
+                                live = reply!!.running && reply.newestReplyId == message.id,
+                                canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
+                                fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
+                            )
+                        }
+                    }
+                }
+                message.file?.let { FileCard(it) }
+            }
         }
-        MessageRole.note -> Text(message.text, style = MossType.footnote, color = c.secondary,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
+        MessageRole.note -> {
+            val said = message.approval?.sentence(speaker)
+            if (message.approval != null && said != null) {
+                // A command that waited for the person: their own words for how it stands, and the command below in code.
+                Column(modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(said, style = MossType.footnote, color = c.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    message.approval.commandLine?.let {
+                        Text(it, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.secondary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            } else Text(message.text, style = MossType.footnote, color = c.secondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
+        }
         MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
     }
 }

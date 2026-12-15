@@ -40,8 +40,15 @@ public actor CoreEngineClient: EngineClient {
     /// goes only where it is offered, within the limits it names.
     private var offers: [String: ComposerOffers] = [:]
 
+    /// The phone's own browser tabs, when this app serves them to the computer (`browser.phone`).
+    private let phoneBrowser: PhoneBrowserBackend?
+    private let phoneName: String
+
     public init(factory: CoreFactory, app: MossPhoneKit.PhoneApp, clientName: String? = nil,
+                phoneBrowser: PhoneBrowserBackend? = nil, phoneName: String = "iPhone",
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
+        self.phoneBrowser = phoneBrowser
+        self.phoneName = phoneName
         self.factory = factory
         self.app = app
         self.clientName = clientName ?? (app == .moss ? "MOSS on iPhone" : "MOSS Code on iPhone")
@@ -77,7 +84,7 @@ public actor CoreEngineClient: EngineClient {
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
         do {
-            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents"])
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "screen"])
             generation += 1
             conn = link
             let gen = generation
@@ -85,6 +92,22 @@ public actor CoreEngineClient: EngineClient {
                 while let e = await link.nextEvent() {
                     guard let self else { return }
                     await self.handle(e, gen: gen)
+                }
+            }
+            // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
+            if let backend = phoneBrowser {
+                let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
+                Task {
+                    await server.start()
+                    while let item = await link.nextPhoneItem() {
+                        switch item {
+                        case .request(let r): await server.receive(r)
+                        // The computer's stream is over (or a newer one replaced it): the tabs its bot opened go.
+                        case .streamEnded: await server.streamEnded()
+                        }
+                    }
+                    await server.streamEnded()
+                    await server.stop()
                 }
             }
         } catch {}
@@ -144,6 +167,8 @@ public actor CoreEngineClient: EngineClient {
             botOfSession[id] = nil
             unfollow(id)
             emit(.sessionRemoved(id: id))
+        case .noticeChanged(let notices, let gone):
+            emit(.noticesChanged(notices, gone: gone))
         case .notification, .tamperedCard, .messageDropped, .lagged, .closed:
             break
         }
@@ -157,10 +182,18 @@ public actor CoreEngineClient: EngineClient {
             var out = role(m, botSession: bot != nil)
             if let q = out.question { noteQuestionText(q.callId, q.text) }
             if let id = out.answersQuestion { out.answersQuestionText = questionTexts[id] }
+            out = withMark(out, seq: seq, session: session)
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted: emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
+        case .turnStarted(let seqs):
+            emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
+            emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnEnded: emit(.statusLine(subject: session, line: nil))
+        case .turnAborted(let note):
+            emit(.statusLine(subject: session, line: nil))
+            emit(.message(subject: session, note))
+        case .delivery(let seqs, let change, let why):
+            emitDelivered(session) { $0.delivery(seqs, change, why: why, at: seq) }
         case .questionResolved(let callId, let state):
             noteQuestion(callId, state)
             emit(.questionResolved(subject: session, callId: callId, state: state))
@@ -169,12 +202,49 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    /// The marks of each followed conversation's own messages (`DeliveryTracker`).
+    private var trackers: [String: DeliveryTracker] = [:]
+
+    /// A person's own message with its mark now: noted as it arrived (queued or not), and read back from the tracker (a
+    /// change read before it may already have settled it).
+    private func withMark(_ m: ChatMessage, seq: UInt64, session: String) -> ChatMessage {
+        guard m.role == .user else { return m }
+        var out = m
+        out.delivery = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: m.delivery != nil)
+        return out
+    }
+
+    /// Applies a delivery event to the session's marks and tells the screens each message whose mark changed.
+    private func emitDelivered(_ session: String, _ apply: (inout DeliveryTracker) -> [MarkChange]) {
+        var t = trackers[session] ?? DeliveryTracker()
+        let changes = apply(&t)
+        trackers[session] = t
+        for c in changes { emit(.delivered(subject: session, id: "\(session)#\(c.seq)", mark: c.mark)) }
+    }
+
     /// A page's messages, each question with how it ended (from this page, or a newer one or a live event read before).
     private func messages(of p: LinkPage, botSession: Bool) -> [ChatMessage] {
         for i in p.items { if case .questionResolved(let id, let state) = i.item { noteQuestion(id, state) } }
+        // The page's delivery events first, oldest first, so each message shows its mark as of the page's end (a change a
+        // newer page already read waits in the tracker for its message).
+        var marks = trackers[p.session] ?? DeliveryTracker()
+        for i in p.items {
+            switch i.item {
+            case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery != nil)
+            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
+            case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
+            default: break
+            }
+        }
+        trackers[p.session] = marks
         return p.items.compactMap { item -> ChatMessage? in
-            guard case .message(let m) = item.item else { return nil }
-            var out = role(m, botSession: botSession)
+            let note: ChatMessage
+            switch item.item {
+            case .message(let m), .turnAborted(let m): note = m
+            default: return nil
+            }
+            var out = role(note, botSession: botSession)
+            if out.role == .user { out.delivery = marks.mark(item.seq) }
             if let q = out.question { noteQuestionText(q.callId, q.text) }
             if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
             return out
@@ -197,7 +267,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// After every connect nothing is carried across the gap (some events may have been missed, and the typed bot and
     /// session events carry no order): the bots, their summaries and the sessions are listed again, and each followed
-    /// conversation is followed again from now and its newest page read again (a message already shown has the same id).
+    /// conversation is followed again from the last event seen (the core replays what was missed).
     /// The core lists the cards again itself (`PendingCards`).
     private func afterReconnect() async {
         guard let c = conn else { return }
@@ -206,11 +276,17 @@ public actor CoreEngineClient: EngineClient {
         let rows = (try? await c.sessions()) ?? []
         for r in rows { emit(.sessionChanged(r)) }
         for s in attachOrder {
-            guard let last = try? await c.attach(session: s, since: nil) else { continue }
-            attached[s] = last
+            // Followed again from the last event seen: the core replays what was missed as live events, in order, each with
+            // its own id (nothing is read again as a page, so nothing shows twice and nothing past the newest page is lost).
+            let since = attached[s]
+            guard let last = try? await c.attach(session: s, since: since) else { continue }
+            attached[s] = max(last, since ?? 0)
             let bot = botOfSession[s]
-            guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
-            for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            if since == nil {
+                // Never read before: the newest page.
+                guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
+                for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            }
             let running = rows.first { $0.id == s }.map { $0.motion == .running } ?? false
             emit(.statusLine(subject: s, line: running ? (bot.map { "\($0.name) is thinking" } ?? "Working") : nil))
         }
@@ -405,6 +481,10 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
+
+    public func notices() async throws -> [EngineNotice] { try await link().notices() }
+    public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
+    public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
@@ -610,6 +690,27 @@ public actor CoreEngineClient: EngineClient {
         bots.first { !before.contains($0.id) && $0.name == name && (model == nil || $0.model == model) }
     }
     public func runCommand(session: String, command: String) async throws { try await link().runCommand(name: command) }
+
+    public func watchableTabs() async throws -> [ViewableTab] {
+        try await notOfferedMapped("browser.watchable") { try await link().watchable() }
+    }
+    public func watchTab(id: String) async throws -> TabWatching {
+        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil) }
+    }
+    public func computerDisplays() async throws -> ComputerDisplays {
+        try await screenMapped { try await link().screenDisplays() }
+    }
+    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil) }
+    }
+    /// A screen call an older engine doesn't offer reads as `ScreenNotOffered` (the screens say to update the computer).
+    private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let e as LinkError where e.isNotOffered { throw ScreenNotOffered() }
+        // The computer's own sentence for a refusal (a missing grant, for one), already cleaned by the core. An internal or
+        // parse error (-32603, -32700) is not a sentence for a person: it keeps the screens' own words.
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw ScreenRefused(words: words) }
+    }
 
     public func pendingQuestion(session: String) async throws -> AskQuestion? { try await link().pendingQuestion(session: session) }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {

@@ -51,14 +51,14 @@
   height: 96px;
   border-radius: 50%;
   object-fit: cover;
-  box-shadow: 0 0 0 6px var(--moss-color-accent-soft, #E8F0FC);
+  box-shadow: 0 0 0 6px var(--moss-color-accent-soft, #00000012);
 }
 
 .clvr-silhouette {
   width: 88px;
   height: 112px;
   border-radius: 44px 44px 20px 20px;
-  background: var(--moss-color-accent-soft, #E8F0FC);
+  background: var(--moss-color-accent-soft, #00000012);
 }
 
 .clvr-wait-line,

@@ -1,0 +1,438 @@
+// The link's round trip and throughput over real iroh, printed (lane LT1). Nothing here judges speed: a row passes when the
+// bytes arrive whole (a SHA-256 on every message), and the numbers are a plain `LINK-SPEED …` line per path in the job's log.
+//
+// The bulk rows do what the live folder does: a read is `link.request("tree.read", …, { priority: "files" })` answered with a
+// base64 TreeData, a write is a `tree.write` request carrying one, and at most four run at once per computer
+// (`BULK_PER_DEVICE`). Each row sends 1 MiB of file data per message (base64 on the wire, as there), one at a time and four in
+// flight, and checks the hash of every message. The file copy's way (`tree.send`, a raw stream on the files lane) is one extra figure.
+//
+// * DIRECT: two `moss-link` sidecars on the runner's loopback, relay off, dialled by their direct addresses. One runner
+//   hosts both ends and both engines' JS work sits on one thread, so this is the link's own cost with no network in it:
+//   a floor, and not a measure of any real line.
+// * RELAYED: two sidecars on n0's public relays (`relay: "default"`), each started with no IP transport at all
+//   (`MOSS_LINK_TEST_NO_IP=1`, which native/link reads only to take the direct path away), and dialled by the peer's home
+//   relay URL only. The line prints the path and relay URL the link reported before and after, every path the link reported
+//   in between, and the paths the sidecars themselves list. It is short on purpose (n0's relays are shared). Without
+//   internet, or if a relay refuses or cuts the link, the line says so and the row does not fail; only a message that
+//   arrives with the wrong hash fails it.
+//
+// Runs where the sidecar is built (`MOSS_LINK_BIN`), as sidecar.test.ts does; CI's link job sets MOSS_LINK_REQUIRE_BINARY=1.
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { LinkView } from "@waifucave/moss-protocol";
+import type { Link, LinkPriority, LinkStream } from "../../contracts/link-transport";
+import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import { SystemClock } from "../../clock/system-clock";
+import { DeviceKey } from "../../identity/device-key";
+import { FileDeviceRegistry } from "../../devices/registry";
+import { PairingService } from "../pairing";
+import { followRegistry, pipeWriter, type SidecarProcess, SidecarWire, sidecarEnv } from "../sidecar-wire";
+import { MossLinkTransport } from "../transport";
+
+const BIN = process.env.MOSS_LINK_BIN ?? join(import.meta.dir, "../../../../../native/link/target/release/moss-link");
+const built = existsSync(BIN);
+if (!built && process.env.MOSS_LINK_REQUIRE_BINARY === "1") throw new Error(`MOSS_LINK_REQUIRE_BINARY=1, but there is no moss-link at ${BIN}`);
+const clock = new SystemClock();
+let stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+});
+
+const MiB = 1024 * 1024;
+const CHUNK = MiB;
+const ms = (n: number) => n.toFixed(n < 10 ? 2 : 1);
+const mbps = (bytes: number, seconds: number) => {
+  const perSecond = bytes / seconds;
+  return perSecond < 1e6 ? `${(perSecond / 1e3).toFixed(1)} KB/s` : `${(perSecond / 1e6).toFixed(1)} MB/s`;
+};
+const rate = (bytes: number, seconds: number | undefined) => (seconds === undefined ? "unfinished" : mbps(bytes, seconds));
+
+async function waitFor(cond: () => boolean, limit = 10_000): Promise<void> {
+  const end = Date.now() + limit;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await Bun.sleep(10);
+  }
+}
+
+/** The bytes that arrived were not the bytes sent: the one thing that fails a row. */
+class Mismatch extends Error {}
+/** Nothing answered in time. */
+class Timeout extends Error {}
+function within<T>(p: Promise<T>, limit: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Timeout(`${what}: no answer within ${limit / 1000} s`)), limit);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e: unknown) => { clearTimeout(t); reject(e); });
+  });
+}
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+
+const sha = (b: Uint8Array): string => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+
+/** File data that doesn't compress, in 1 MiB messages: the raw bytes, each message's base64 (what a read answers with) and hash. */
+interface Data { raw: Uint8Array; b64: string[]; hashes: string[]; chunks: number }
+function makeData(chunks: number): Data {
+  const raw = new Uint8Array(chunks * CHUNK);
+  for (let at = 0; at < raw.byteLength; at += 65_536) crypto.getRandomValues(raw.subarray(at, at + 65_536));
+  const b64: string[] = [];
+  const hashes: string[] = [];
+  for (let i = 0; i < chunks; i++) {
+    const part = raw.subarray(i * CHUNK, (i + 1) * CHUNK);
+    b64.push(Buffer.from(part.buffer, part.byteOffset, part.byteLength).toString("base64"));
+    hashes.push(sha(part));
+  }
+  return { raw, b64, hashes, chunks };
+}
+
+interface Dev { name: string; store: MemorySecretStore; key: DeviceKey; registry: FileDeviceRegistry }
+
+async function newDevice(name: string): Promise<Dev> {
+  const store = new MemorySecretStore();
+  const key = await DeviceKey.loadOrCreate(store);
+  const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-linkspeed-")), key, clock, self: { name } });
+  return { name, store, key, registry };
+}
+
+/** `spawnSidecar` with the one test switch that takes the IP transports away (the wire's own environment carries nothing
+ *  else), and the sidecar's last diagnostics kept in `logs` for a line that says why a relay wasn't had. */
+function noIpSpawn(logs: string[]): (argv: readonly string[]) => SidecarProcess {
+  return (argv) => {
+    const p = Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...sidecarEnv(), MOSS_LINK_TEST_NO_IP: "1" } });
+    void (async () => {
+      let rest = "";
+      const decoder = new TextDecoder();
+      try {
+        for await (const chunk of p.stderr as ReadableStream<Uint8Array>) {
+          rest += decoder.decode(chunk, { stream: true });
+          const lines = rest.split("\n");
+          rest = lines.pop() ?? "";
+          for (const l of lines) if (l.trim()) logs.push(l.trim().slice(0, 300));
+          if (logs.length > 12) logs.splice(0, logs.length - 12);
+        }
+      } catch {
+        // closed
+      }
+    })();
+    return { write: pipeWriter(p.stdin), stdout: p.stdout, kill: () => p.kill(), exited: p.exited, pid: p.pid };
+  };
+}
+
+/** Two devices paired through the pair ALPN over loopback (the way sidecar.test.ts pairs them); their loopback wires stay open. */
+async function pairedOnLoopback() {
+  const a = await newDevice("Studio");
+  const b = await newDevice("Laptop");
+  const wire = async (d: Dev) => {
+    const w = await SidecarWire.start({ binary: BIN, key: d.key, relay: "disabled", n0Lookup: false, bind: "127.0.0.1:0" });
+    stops.push(() => w.close());
+    return { w, direct: (await w.settledReport()).direct };
+  };
+  const wa = await wire(a);
+  const wb = await wire(b);
+  stops.push(followRegistry(wa.w, a.registry), followRegistry(wb.w, b.registry));
+  const pa = new PairingService({ self: a.key, registry: a.registry, wire: wa.w, clock, store: a.store, selfTarget: () => ({ direct: wa.direct }), account: () => null });
+  const pb = new PairingService({ self: b.key, registry: b.registry, wire: wb.w, clock, store: b.store, selfTarget: () => ({ direct: wb.direct }), account: () => null });
+  stops.push(() => pa.close(), () => pb.close());
+  const view = await pa.begin();
+  const joined = await pb.join(view.qr!);
+  await waitFor(() => pa.get(view.pairingId)?.status === "words");
+  await Promise.all([pa.confirm(view.pairingId, joined.words!, { terminal: true }), pb.confirm(view.pairingId, joined.words!, { terminal: true })]);
+  await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
+  return { a, b, wa, wb };
+}
+
+type Pushed = { hash: string; bytes: number; at: number };
+type Pushes = Map<number, (r: Pushed) => void>;
+
+/** What the second device serves: an echo; `speed.read` and `speed.write`, the live folder's two calls (`tree.read` answers a
+ *  base64 TreeData, `tree.write` takes one); and the file copy's two streams (`speed.push` it reads and hashes, `speed.pull` it fills). */
+function serve(tb: MossLinkTransport, data: Data, pushes: Pushes): void {
+  tb.handle("echo", (p) => p);
+  tb.handle("speed.read", (p) => ({ encoding: "base64", data: data.b64[(p as { i: number }).i % data.chunks]! }));
+  tb.handle("speed.blob", (p) => {
+    const bytes = (p as { bytes: number }).bytes;
+    return { encoding: "base64", data: Buffer.from(data.raw.buffer, data.raw.byteOffset, bytes).toString("base64") };
+  });
+  tb.handle("speed.write", (p) => {
+    const { i, data: d } = p as { i: number; data: { encoding: string; data: string } };
+    const got = Buffer.from(d.data, "base64");
+    return { ok: d.encoding === "base64" && got.byteLength === CHUNK && sha(got) === data.hashes[i % data.chunks], bytes: got.byteLength };
+  });
+  tb.onStream("speed.push", (s: LinkStream, meta: unknown) => {
+    const id = (meta as { id: number }).id;
+    const h = new Bun.CryptoHasher("sha256");
+    let n = 0;
+    s.onData((c) => { h.update(c); n += c.byteLength; });
+    s.onEnd(() => pushes.get(id)?.({ hash: h.digest("hex"), bytes: n, at: performance.now() }));
+  });
+  tb.onStream("speed.pull", (s: LinkStream, meta: unknown) => {
+    const bytes = (meta as { bytes: number }).bytes;
+    void (async () => {
+      for (let at = 0; at < bytes; at += CHUNK) await s.write(data.raw.subarray(at, Math.min(bytes, at + CHUNK)));
+      s.end();
+    })().catch(() => s.abort("pull failed"));
+  });
+}
+
+function summary(samples: number[]): string {
+  if (samples.length === 0) return "none finished";
+  const s = [...samples].sort((x, y) => x - y);
+  const at = (q: number) => s[Math.min(s.length - 1, Math.floor(q * s.length))]!;
+  return `min ${ms(s[0]!)} med ${ms(at(0.5))} p95 ${ms(at(0.95))} max ${ms(s[s.length - 1]!)} ms`;
+}
+
+/** `n` small request/answer pairs one after another (after five not counted); the samples are kept as they finish. */
+async function roundTrips(link: Link, n: number, priority: LinkPriority, out: number[], limit: number): Promise<void> {
+  const run = async () => {
+    for (let i = 0; i < 5; i++) await link.request("echo", { n: i }, { priority });
+    for (let i = 0; i < n; i++) {
+      const t = performance.now();
+      await link.request("echo", { n: i, text: "ping" }, { priority });
+      out.push(performance.now() - t);
+    }
+  };
+  await within(run(), limit, `${n} round trips on ${priority}`);
+}
+
+/** `count` messages of 1 MiB of file data as the live folder moves them (a read answered with base64, a write carrying it),
+ *  `inflight` at once on the files lane; every message's hash is checked. Seconds for all of them. */
+async function viaRequests(link: Link, kind: "read" | "write", data: Data, count: number, inflight: number, limit: number): Promise<number> {
+  let next = 0;
+  const t0 = performance.now();
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= count) return;
+      if (kind === "read") {
+        const r = await link.request<{ encoding: string; data: string }>("speed.read", { i }, { priority: "files", timeoutMs: limit });
+        const got = Buffer.from(r.data, "base64");
+        if (r.encoding !== "base64" || got.byteLength !== CHUNK || sha(got) !== data.hashes[i % data.chunks]) throw new Mismatch(`message ${i} of the read came back changed`);
+      } else {
+        const r = await link.request<{ ok: boolean; bytes: number }>("speed.write", { i, data: { encoding: "base64", data: data.b64[i % data.chunks]! } }, { priority: "files", timeoutMs: limit });
+        if (!r.ok || r.bytes !== CHUNK) throw new Mismatch(`message ${i} of the write arrived changed`);
+      }
+    }
+  };
+  await within(Promise.all(Array.from({ length: inflight }, worker)), limit, `${count} MiB ${kind} with ${inflight} in flight`);
+  return (performance.now() - t0) / 1000;
+}
+
+/** One read of `bytes` bytes on the files lane, answered as a base64 TreeData; seconds, hash checked. */
+async function blob(link: Link, data: Data, bytes: number, limit: number): Promise<number> {
+  const t0 = performance.now();
+  const r = await within(link.request<{ encoding: string; data: string }>("speed.blob", { bytes }, { priority: "files", timeoutMs: limit }), limit, `a read of ${bytes} bytes`);
+  const got = Buffer.from(r.data, "base64");
+  if (got.byteLength !== bytes || sha(got) !== sha(data.raw.subarray(0, bytes))) throw new Mismatch(`the read of ${bytes} bytes came back changed`);
+  return (performance.now() - t0) / 1000;
+}
+
+/** What a sidecar says of its paths' congestion state, short (the window, the bandwidth it estimates, the packets it lost). */
+async function pathState(w: SidecarWire): Promise<string> {
+  try {
+    const st = await within(w.stats(), 5_000, "stats");
+    const paths = st.sidecar.conns.flatMap((c) => c.paths.map((p) => ({ kind: p.kind, selected: p.selected, rttUs: p.rttUs, cwnd: p.cwnd, bandwidth: p.bandwidth, lostPackets: p.lostPackets })));
+    return `${JSON.stringify(paths)} core streams ${st.core.streams} queued ${st.core.queuedWrites} unacked ${st.core.unackedWrites} sidecar streams ${st.sidecar.streams} queued ${st.sidecar.queuedWrites}`.slice(0, 700);
+  } catch (e) {
+    return `unavailable (${why(e)})`;
+  }
+}
+
+let nextId = 1;
+/** A sends `bytes` to B on one `files` stream in 1 MiB frames (the file copy's way); B hashes. Seconds from the open to B's end. */
+async function streamPush(link: Link, data: Data, bytes: number, pushes: Pushes, limit: number): Promise<number> {
+  const id = nextId++;
+  const done = new Promise<Pushed>((resolve) => pushes.set(id, resolve));
+  const t0 = performance.now();
+  const s = link.openStream("speed.push", "files", { id });
+  const send = (async () => {
+    for (let at = 0; at < bytes; at += CHUNK) await s.write(data.raw.subarray(at, Math.min(bytes, at + CHUNK)));
+    s.end();
+  })();
+  const [r] = await within(Promise.all([done, send]), limit, `a ${bytes / MiB} MiB stream push`);
+  pushes.delete(id);
+  if (r.bytes !== bytes || r.hash !== sha(data.raw.subarray(0, bytes))) throw new Mismatch("the pushed stream arrived changed");
+  return (r.at - t0) / 1000;
+}
+
+/** A asks B for `bytes` on one `files` stream; B fills it in 1 MiB frames and A hashes. */
+async function streamPull(link: Link, data: Data, bytes: number, limit: number): Promise<number> {
+  const t0 = performance.now();
+  const s = link.openStream("speed.pull", "files", { bytes });
+  const h = new Bun.CryptoHasher("sha256");
+  let n = 0;
+  const done = new Promise<number>((resolve, reject) => {
+    s.onData((c) => { h.update(c); n += c.byteLength; });
+    s.onEnd((e) => (e ? reject(e) : resolve(performance.now())));
+  });
+  const at = await within(done, limit, `a ${bytes / MiB} MiB stream pull`);
+  if (n !== bytes || h.digest("hex") !== sha(data.raw.subarray(0, bytes))) throw new Mismatch("the pulled stream arrived changed");
+  return (at - t0) / 1000;
+}
+
+const pathText = (v: { path?: string; relay?: string; rttMs?: number }) => `${v.path ?? "none"}${v.relay ? ` via ${v.relay}` : ""}${v.rttMs === undefined ? "" : ` quic-rtt ${ms(v.rttMs)} ms`}`;
+const isRelay = (v: LinkView) => v.up && v.path === "relay" && typeof v.relay === "string" && v.relay.length > 0;
+
+describe.skipIf(!built)("link speed (printed, never judged)", () => {
+  test("direct: round trips and bulk throughput over iroh on loopback, relay off", async () => {
+    const { a, b, wa, wb } = await pairedOnLoopback();
+    const peers = new Map([[a.key.id, { key: a.key.publicKey, direct: wa.direct }], [b.key.id, { key: b.key.publicKey, direct: wb.direct }]]);
+    const mk = (d: Dev, w: SidecarWire) => {
+      const t = new MossLinkTransport({ self: d.key.id, wire: w, registry: d.registry, clock, directory: { target: (id) => peers.get(id) } });
+      stops.push(() => t.close());
+      return t;
+    };
+    const ta = mk(a, wa.w);
+    const tb = mk(b, wb.w);
+    const data = makeData(32);
+    const pushes: Pushes = new Map();
+    serve(tb, data, pushes);
+    const link = await ta.connect(b.key.id);
+    const before = link.view();
+    const control: number[] = [];
+    const filesLane: number[] = [];
+    await roundTrips(link, 200, "control", control, 30_000);
+    await roundTrips(link, 200, "files", filesLane, 30_000);
+    const read1 = await viaRequests(link, "read", data, 32, 1, 60_000);
+    const write1 = await viaRequests(link, "write", data, 32, 1, 60_000);
+    const read4 = await viaRequests(link, "read", data, 32, 4, 60_000);
+    const write4 = await viaRequests(link, "write", data, 32, 4, 60_000);
+    const pushS = await streamPush(link, data, 32 * MiB, pushes, 60_000);
+    const pullS = await streamPull(link, data, 32 * MiB, 60_000);
+    const after = link.view();
+    console.log(
+      `LINK-SPEED direct (loopback, relay off, dialled by its direct addresses; ${process.platform}-${process.arch}): ` +
+      `round trip, 200 small requests: control lane ${summary(control)}; files lane ${summary(filesLane)}; ` +
+      `bulk as the live folder moves it (requests on the files lane, 1 MiB per message, base64, 32 MiB): ` +
+      `read B to A one at a time ${rate(32 * MiB, read1)}, write A to B one at a time ${rate(32 * MiB, write1)}; ` +
+      `4 in flight: read ${rate(32 * MiB, read4)}, write ${rate(32 * MiB, write4)}; ` +
+      `raw stream on the files lane (the file copy's way, 32 MiB): A to B ${rate(32 * MiB, pushS)}, B to A ${rate(32 * MiB, pullS)}; ` +
+      `sha256 of every message and stream matched; path before: ${pathText(before)}; after: ${pathText(after)}`,
+    );
+    expect(control.length).toBe(200);
+  }, 200_000);
+
+  test("relayed: round trips and bulk throughput through n0's public relays, with no IP transport so the relay is the only path", async () => {
+    const say = (s: string) => console.log(`LINK-SPEED relayed (through n0's default relays; ${process.platform}-${process.arch}): ${s}`);
+    const { a, b, wa, wb } = await pairedOnLoopback();
+    // The loopback wires only paired them. Same keys and registries, new endpoints on the relays with no IP transport.
+    await wa.w.close();
+    await wb.w.close();
+    const logs: string[] = [];
+    const data = makeData(2);
+    const pushes: Pushes = new Map();
+    const seen = new Set<string>();
+    const wires: { name: string; w: SidecarWire }[] = [];
+    const reports: string[] = [];
+    let link: Link;
+    let ips = 0;
+    let homes = "";
+    let startedAt = 0;
+    try {
+      const start = async (d: Dev) => {
+        const w = await SidecarWire.start({ binary: BIN, key: d.key, relay: "default", n0Lookup: false, spawn: noIpSpawn(logs) });
+        stops.push(() => w.close());
+        stops.push(followRegistry(w, d.registry));
+        wires.push({ name: d.name, w });
+        // Its home relay, once it is connected to one.
+        let report = await w.netReport();
+        const end = Date.now() + 20_000;
+        while (report.relay === undefined && Date.now() < end) {
+          await Bun.sleep(250);
+          report = await w.netReport();
+        }
+        reports.push(`${d.name}: home relay ${report.relay ?? "none"}, ip addresses ${report.direct.length}, public address ${report.globalV4 ?? "none"}`);
+        ips += report.direct.length;
+        return { w, relay: report.relay };
+      };
+      const ra = await start(a);
+      const rb = await start(b);
+      if (ra.relay === undefined || rb.relay === undefined) throw new Error("an endpoint had no home relay within 20 s");
+      homes = `${ra.relay} and ${rb.relay}`;
+      const peers = new Map([[a.key.id, { key: a.key.publicKey, relay: ra.relay }], [b.key.id, { key: b.key.publicKey, relay: rb.relay }]]);
+      const mk = (d: Dev, w: SidecarWire) => {
+        const t = new MossLinkTransport({ self: d.key.id, wire: w, registry: d.registry, clock, dialTimeoutMs: 20_000, directory: { target: (id) => peers.get(id) } });
+        stops.push(() => t.close());
+        return t;
+      };
+      const ta = mk(a, ra.w);
+      const tb = mk(b, rb.w);
+      ta.watch((v) => { if (v.up) seen.add(`${v.path}${v.relay ? ` via ${v.relay}` : ""}`); });
+      serve(tb, data, pushes);
+      startedAt = Date.now();
+      link = await within(ta.connect(b.key.id), 40_000, "the relayed link");
+    } catch (e) {
+      say(`NOT MEASURED: the relayed link could not be had (${why(e)}); ${reports.join("; ") || "no endpoint reported"}; the sidecars' last lines: ${logs.join(" | ") || "none"}`);
+      return;
+    }
+    const before = link.view();
+    const out: { control: number[]; read1?: number; write1?: number; read4?: number; stream?: number } = { control: [] };
+    const ladder: string[] = [];
+    let stopped: string | undefined;
+    let stalled: string | undefined;
+    try {
+      await within((async () => {
+        await roundTrips(link, 50, "control", out.control, 30_000);
+        // One read of each size first, so a size where the relay stops answering is named rather than a whole row lost.
+        let all = true;
+        for (const bytes of [16 * 1024, 64 * 1024, 256 * 1024, CHUNK]) {
+          try {
+            const sec = await blob(link, data, bytes, 40_000);
+            if (bytes === CHUNK) out.read1 = sec;
+            ladder.push(`${bytes / 1024} KiB read ${ms(sec * 1000)} ms`);
+          } catch (e) {
+            if (e instanceof Mismatch) throw e;
+            ladder.push(`${bytes / 1024} KiB read: ${why(e)}`);
+            all = false;
+            stalled = await Promise.all(wires.map(async ({ name, w }) => `${name} ${await pathState(w)}`)).then((l) => l.join(" || "));
+            break;
+          }
+        }
+        if (all) {
+          // Small on purpose: the relay's rate (see the line) makes eight times this a minute and a half.
+          out.write1 = await viaRequests(link, "write", data, 1, 1, 40_000);
+          const t4 = performance.now();
+          await within(Promise.all([0, 1, 2, 3].map(() => blob(link, data, 256 * 1024, 40_000))), 40_000, "four reads of 256 KiB at once");
+          out.read4 = (performance.now() - t4) / 1000;
+        }
+        // The file copy's stream, 1 MiB, whether or not the requests got through.
+        try {
+          out.stream = await streamPull(link, data, MiB, 40_000);
+        } catch (e) {
+          if (e instanceof Mismatch) throw e;
+          ladder.push(`1 MiB stream pull: ${why(e)}`);
+        }
+      })(), 150_000, "the relayed measurement");
+    } catch (e) {
+      if (e instanceof Mismatch) throw e;
+      stopped = why(e);
+    }
+    const after = link.view();
+    // What each sidecar itself lists for its connection's paths, as a second witness.
+    const listed = await Promise.all(wires.map(async ({ name, w }) => {
+      try {
+        const st = await within(w.stats(), 5_000, "stats");
+        const kinds = st.sidecar.conns.flatMap((c) => c.paths.map((p) => `${String(p.kind)}${p.selected === true ? "*" : ""}`));
+        return `${name} ${kinds.join(",") || "none"}`;
+      } catch (e) {
+        return `${name} unavailable (${why(e)})`;
+      }
+    }));
+    const throughout = isRelay(before) && isRelay(after) && seen.size > 0 && [...seen].every((s) => s.startsWith("relay via ")) && ips === 0;
+    const note = throughout
+      ? "RELAYED THROUGHOUT (relay URL reported before and after, no other path ever reported, no IP address on either endpoint)"
+      : `NOT RELAYED THROUGHOUT (this sample is not called relayed): before ${pathText(before)}, after ${pathText(after)}, ip addresses ${ips}`;
+    say(
+      `${note}; home relays ${homes}; round trip, ${out.control.length} small requests, control lane: ${summary(out.control)}; ` +
+      `bulk as the live folder moves it (requests on the files lane, 1 MiB per message, base64): ` +
+      `read B to A 1 MiB one message ${rate(MiB, out.read1)}, write A to B 1 MiB one message ${rate(MiB, out.write1)}; ` +
+      `4 reads of 256 KiB in flight at once (1 MiB in all) ${rate(MiB, out.read4)}; ` +
+      `one read of each size: ${ladder.join(", ") || "not reached"}; raw stream of 1 MiB on the files lane ${rate(MiB, out.stream)}; ` +
+      `sha256 of every finished message matched${stopped ? `; stopped early: ${stopped}` : ""}${stalled ? `; where it stopped answering, each sidecar's paths: ${stalled}` : ""}; ` +
+      `path before: ${pathText(before)}; after: ${pathText(after)}; every path the link reported: ${[...seen].join(" / ") || "none"}; ` +
+      `paths the sidecars list (* selected): ${listed.join("; ")}; ${((Date.now() - startedAt) / 1000).toFixed(1)} s from the dial to the end`,
+    );
+    expect(true).toBe(true);
+  }, 300_000);
+});

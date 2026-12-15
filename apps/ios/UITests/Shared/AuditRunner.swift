@@ -11,12 +11,14 @@ enum AuditRunner {
             ("settings", ["-screen", "settings"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
+            ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
         ],
         "com.waifucave.moss.code.ios": [
             ("sessions", ["-screen", "sessions"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
             ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]),
             ("newSession", ["-screen", "newSession"]), ("longQuestion", ["-screen", "session", "-open", "c5"]), ("unreachable", ["-screen", "sessions", "-scenario", "unreachable"]),
             ("empty", ["-screen", "sessions", "-scenario", "empty"]),
+            ("visualReply", ["-screen", "session", "-scenario", "visualReply"]),
         ],
     ]
 
@@ -27,6 +29,28 @@ enum AuditRunner {
         .init(app: "com.waifucave.moss.code.ios", screen: "sessions", element: "moss",
               reason: "pinned section header on the list's material; the screenshot shows clean grey on white; cause not found (room under the bar and an opaque ground didn't clear it; the same headers further down pass)",
               owed: "a real iPhone look"),
+        .init(app: "com.waifucave.moss.ios", screen: "cards", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "settings", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "cardStates", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "providerConsent", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "manyPaths", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "cards", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Start",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "empty", element: "No sessions",
+              reason: "ContentUnavailableView's own label, no colour chosen by the app (iOS 27's drawing)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "session", element: "MOSS Code · kimi-k3",
+              reason: "the system's own navigation subtitle on iOS 27's bar, no colour chosen by the app (navigationSubtitle)", owed: "re-check at the next iOS"),
     ]
 
     /// A known entry names an element by its label's first line (a question's label goes on over several lines), its
@@ -102,17 +126,24 @@ enum AuditRunner {
         for (name, bar) in [("header", header), ("composer", composer)] where bar.exists {
             // The composer's chrome is its bar's frame plus the system's fade above it (across the screen's width);
             // the header gets no band.
-            let fade = name == "composer" ? composerFadeBand(above: bar.frame) : .null
+            var fade = name == "composer" ? composerFadeBand(above: bar.frame) : CGRect.null
+            // iOS 27's top bar has a hard edge at its bottom, and the status bar's zone above it is part of the same
+            // chrome: content scrolled up there is under it too. The region is everything from the screen's top to the
+            // bar's bottom edge; the numbers are printed so the measurement can be read from the log.
+            if name == "header" {
+                fade = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 10_000 + bar.frame.maxY)
+                if overlaps(fade) && !overlaps(bar.frame) { print("AUDIT HEADER REGION bar frame \(bar.frame); element frame \(frame): above the bar, in the zone from the screen's top to the bar's bottom edge") }
+            }
             guard overlaps(bar.frame) || overlaps(fade) else { continue }
             if isOwn(bar) { return nil }
-            return overlaps(bar.frame) ? name : "composer fade"
+            return overlaps(bar.frame) ? name : (name == "header" ? "header" : "composer fade")
         }
         return nil
     }
 
     /// The height of the soft fade the system draws above the composer's bar: the conversation's
     /// `.scrollEdgeEffectStyle(.soft, for: .bottom)`. Measured once, not read (the system exposes no value): in the
-    /// audit's own screenshots on the iOS 26.5 simulator (CI's), at the default and the largest text size alike, the
+    /// audit's own screenshots on the iOS 26.5 simulator (the CI image's then; iOS 27 re-measured by the audits), at the default and the largest text size alike, the
     /// content under it first changes 38.33 points above the bar's top edge (a card's border column; the plain
     /// background visibly dims from 19 points). Re-measure it if the effect changes; AUDIT NEAR FADE says when a
     /// failing element sits just above this band.
@@ -144,19 +175,35 @@ enum AuditRunner {
                 print("AUDIT STALE \(size ?? "default"): \(k.screen) :: \(k.element) matched nothing in this run")
             }
         }
+        var previousEnd = "no earlier screen"
         for (name, args) in screensByApp[bundleID] ?? [] {
             let app = XCUIApplication(bundleIdentifier: bundleID)
             // Still motion (as Reduce Motion asks, Debug builds only): the shimmering status line and a bot's face hold
             // still, so the screen settles and the audit reads one picture of it.
             app.launchArguments = args + ["-stillMotion"] + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
             app.launch()
-            _ = app.wait(for: .runningForeground, timeout: 10)
+            // A loaded runner can be slow to bring the app up: wait for it to run in the foreground before the first query;
+            // if it still is not, launch once more and wait again, then say so plainly. What was read is printed.
+            let launchStart = Date()
+            var up = app.wait(for: .runningForeground, timeout: 30)
+            print("IW audit launch \(bundleID) \(name) \(size ?? "default"): previous app \(previousEnd); foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+            if !up {
+                app.launch()
+                up = app.wait(for: .runningForeground, timeout: 30)
+                print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+                XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
+            }
             settle(app, name: name, size: size)
             var labels: [String] = []
             for q in [app.buttons, app.staticTexts, app.textFields, app.switches] {
                 for e in q.allElementsBoundByIndex where e.exists && !e.label.isEmpty { labels.append(e.label) }
             }
-            let unlabelled = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }.count
+            let unlabelledButtons = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }
+            let unlabelled = unlabelledButtons.count
+            // Where each one is, so a red names the control to label.
+            for b in unlabelledButtons {
+                print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
+            }
             print("AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
             // Dynamic type is checked at the large size; contrast and the rest at both.
@@ -215,7 +262,17 @@ enum AuditRunner {
                     print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
                 }
             }
-            app.terminate()
+            // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
+            // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
+            let terminateOptions = XCTExpectedFailure.Options()
+            terminateOptions.isStrict = false
+            XCTExpectFailure("the simulator can be slow to end the app on a loaded runner; the next launch waits for it", options: terminateOptions) {
+                app.terminate()
+            }
+            let endStart = Date()
+            let gone = app.wait(for: .notRunning, timeout: 30)
+            previousEnd = "gone \(gone) after \(String(format: "%.1f", Date().timeIntervalSince(endStart))) s, state \(app.state.rawValue)"
+            print("IW audit end \(bundleID) \(name) \(size ?? "default"): \(previousEnd)")
         }
     }
 }

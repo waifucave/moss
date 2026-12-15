@@ -1,7 +1,7 @@
 // What MOSS's installers do with the daemon's login start (spec §3.1, plan §4 M1). Lane C's command (C-M1)
 // writes and removes the launchd agent, the systemd user unit and the Task Scheduler task, each running
-// `moss-core supervise`; an installer calls that command, never systemctl or schtasks itself. The one exception is
-// the Homebrew cask's `launchctl` stanza, a fallback for an app already deleted: it removes only MOSS's own label.
+// `moss-core supervise`; an installer calls that command, never launchctl, systemctl or schtasks itself. Both Homebrew
+// casks call it only when the other MOSS app is not installed (the login item is shared).
 // This file is the one place that names the command, and `packaging.test.ts` checks every installer's hook against it.
 //
 // Who turns login start ON: the app, at its first launch (spec §3.1: "On first launch the app installs the matching
@@ -16,7 +16,7 @@
 export const AUTOSTART_SUBCOMMAND = "autostart";
 export type AutostartAction = "enable" | "disable" | "remove" | "status";
 
-/** The macOS login item's label (lane C's `loginLabel`), which the cask's launchctl fallback names. */
+/** The macOS login item's label (lane C's `loginLabel`), which the zap list names. */
 export const LAUNCHD_LABEL = "com.waifucave.moss.core";
 
 /** The arguments that run it. */

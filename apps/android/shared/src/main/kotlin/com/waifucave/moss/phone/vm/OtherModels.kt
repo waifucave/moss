@@ -41,6 +41,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     val canStart: Boolean get() = backend.isNotEmpty() && folder.isNotEmpty() && !starting && !loading
     val efforts: List<String> get() = options?.models?.firstOrNull { it.id == model }?.efforts ?: emptyList()
     val modelChoices: List<ModelOption> get() = options?.models ?: emptyList()
+    /** Each base model once, with its faster modes (`variantOf`) as choices inside it. */
+    val modelGroups: List<ModelGroup> get() = ModelGroup.groups(modelChoices.map { it.choice })
 
     suspend fun load() {
         loading = true

@@ -5,8 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
 import java.util.UUID
+
+/** Said when a press of a reply's interface did not go. */
+const val PRESS_FAILED = "Your choice wasn't sent."
 
 /** One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls. */
 class ConversationModel(
@@ -44,6 +48,10 @@ class ConversationModel(
         private set
     var isInterrupting by mutableStateOf(false)
         private set
+    /** The tab this conversation drives on the computer, if the computer offers watching and there is one: the Browser button shows only then. */
+    var browserTab by mutableStateOf<ViewableTab?>(null)
+        private set
+    private var turnRunning = false
 
     private var sessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
@@ -58,6 +66,14 @@ class ConversationModel(
     }
     val isRunning: Boolean get() = statusLine != null
     val canSend: Boolean get() = draft.isNotBlank()
+
+    /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
+    val blocks = ReplyBlocks()
+    /** A press of a reply's interface is on its way to the engine: no second one starts. */
+    var pressInFlight by mutableStateOf(false)
+        private set
+    /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
+    val canPress: Boolean get() = !isRunning && question == null && !pressInFlight
     val placeholder: String get() = when (source) {
         is Source.OfBot -> "Message ${source.bot.name}"
         is Source.OfSession -> "Message"
@@ -72,7 +88,7 @@ class ConversationModel(
         try {
             val p = page(null)
             sessionID = p.session
-            messages = foldQuestions(p.messages)
+            messages = ChatMessage.named(foldQuestions(p.messages))
             hasEarlier = p.hasMore
             errorText = null
             val s = source
@@ -87,7 +103,7 @@ class ConversationModel(
         if (!hasEarlier) return
         try {
             val p = page(first.at)
-            messages = foldQuestions(p.messages + messages)
+            messages = ChatMessage.named(foldQuestions(p.messages + messages))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
@@ -95,13 +111,22 @@ class ConversationModel(
     suspend fun run() = listener.run(client, {
         load()
         loadComposer()
+        refreshBrowser()
         autoSend?.let { draft = it; send() }
     }) { apply(it) }
 
     suspend fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = foldQuestions(messages + event.message)
-            is EngineEvent.StatusLine -> if (event.subject == sessionID) statusLine = event.line
+            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = ChatMessage.named(foldQuestions(messages + event.message))
+            is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+            is EngineEvent.StatusLine -> if (event.subject == sessionID) {
+                statusLine = event.line
+                // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
+                if ((event.line != null) != turnRunning) {
+                    turnRunning = event.line != null
+                    refreshBrowser()
+                }
+            }
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
             else -> {}
@@ -127,6 +152,41 @@ class ConversationModel(
             false
         }
     }
+
+    /**
+     * A press of a reply's interface: [text] goes as the person's message, once. It leaves the composer's words and files
+     * as they are. Says whether it went; when it didn't, the person is told and may press again.
+     */
+    suspend fun sendPress(text: String): Boolean {
+        val words = text.trim()
+        if (words.isEmpty() || pressInFlight) return false
+        pressInFlight = true
+        return try {
+            client.send(sessionID, words, makeID(), emptyList(), emptyList())
+            if (errorText == PRESS_FAILED) errorText = null
+            true
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            errorText = PRESS_FAILED
+            false
+        } finally { pressInFlight = false }
+    }
+
+    // Browser
+
+    /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
+    suspend fun refreshBrowser() {
+        val tabs = try { client.watchableTabs() } catch (e: CancellationException) { throw e } catch (e: Exception) { browserTab = null; return }
+        val mine = tabs.firstOrNull { t ->
+            when (val s = source) {
+                is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
+                is Source.OfSession -> (t.owner as? ViewableTab.Owner.Session)?.id == s.session.id
+            }
+        }
+        if (mine != browserTab) browserTab = mine
+    }
+
+    /** The watching of the conversation's tab, for the Browser screen. */
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client) }
 
     // Composer
 

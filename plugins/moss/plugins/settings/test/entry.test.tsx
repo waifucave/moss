@@ -5,7 +5,9 @@ import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NOT_AVAILABLE_YET as PROTOCOL_REASON } from "@waifucave/moss-plugin-sdk";
-import { NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_WORDS, NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_LINE } from "@waifucave/moss-plugin-sdk";
+import { S } from "../client/strings";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
 const uiPluginView = (pluginId: string, themes: { id: string; file: string }[] = [], locales: { lang: string; file: string }[] = []) =>
@@ -33,11 +35,15 @@ let relaySetFails = false;
 /** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
 let sandboxNow: Record<string, unknown> | undefined;
 const sandboxCalls: string[] = [];
+/** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
+let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland" } | undefined;
+let screenAfterAsk: typeof screenNow;
+const screenCalls: string[] = [];
 /** The account as `account.status` answers it, and what `account.signIn` does next (a refusal's sentence, or the page main opens). */
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -66,6 +72,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
+    "screen.permissions": () => { screenCalls.push("permissions"); if (screenNow === undefined) throw new Error("not served"); return screenNow; },
+    "screen.ask": () => { screenCalls.push("ask"); if (screenAfterAsk !== undefined) screenNow = screenAfterAsk; return screenNow; },
     "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
     "account.delete": () => ({ applied: false, card: "card-5" }),
@@ -73,8 +81,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   });
   const api = fakeApi({
     ...(extra.seed ? { settings: extra.seed } : {}),
-    computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
-    devices: { list: async () => [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
+    computers: { list: async () => extra.computers ?? [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
+    devices: { list: async () => extra.devices ?? [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
     bots: { list: async () => [{ id: "alpha", name: "Alpha", model: "m", userLayer: [], state: "idle", mainSession: "s" }], get: async () => { throw new Error("x"); }, watch: () => () => undefined },
   });
   // A read the page asked for before a press and that is answered after it (a slow runner's first read): the value as it was asked.
@@ -131,10 +139,87 @@ describe("settings on the runtime", () => {
     sandboxCalls.length = 0;
   });
 
+  test("the Screen row per OS: Windows, Linux X11 and Linux Wayland once allowed say one plain line each and have no grant button", async () => {
+    const cases: [typeof screenNow, string][] = [
+      [{ available: true, screenRecording: true, accessibility: true, os: "windows" }, "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "wayland" }, "Allowed: this desktop kept your choice."],
+      [{ available: true, screenRecording: true, accessibility: false, os: "linux", session: "wayland" }, "Watching is allowed. Control isn't offered on this desktop."],
+    ];
+    for (const [now, line] of cases) {
+      screenNow = now;
+      await mount({ section: "devices" });
+      await act(() => settle());
+      const row = document.querySelector("[data-screen]") as HTMLElement;
+      expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
+      expect(row.querySelector("[data-screen-state]")?.textContent).toBe(line);
+      expect(row.textContent).not.toContain("macOS");
+      expect(row.querySelector("[data-screen-button]")).toBeNull();
+      cleanup();
+    }
+    screenCalls.length = 0;
+  });
+
+  test("the Screen row on Linux Wayland before the desktop kept a choice: a plain line and Allow…; opening the page only reads", async () => {
+    screenNow = { available: true, screenRecording: false, accessibility: false, os: "linux", session: "wayland" };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    const row = document.querySelector("[data-screen]") as HTMLElement;
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this computer before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
+    expect(row.textContent).not.toContain("macOS");
+    expect(row.querySelector("[data-screen-button]")).not.toBeNull();
+    expect(screenCalls).toEqual(["permissions"]);
+    cleanup();
+    screenCalls.length = 0;
+    screenNow = undefined;
+  });
+
+  test("the Screen row: what is allowed in a line; Allow… asks once, only on a press; nothing is drawn where the engine has no answer", async () => {
+    screenNow = { available: true, screenRecording: false, accessibility: false };
+    screenAfterAsk = { available: true, screenRecording: true, accessibility: false };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    const row = document.querySelector("[data-screen]") as HTMLElement;
+    expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
+    // Opening the page only read: nothing asked macOS.
+    expect(screenCalls).toEqual(["permissions"]);
+    fireEvent.click(row.querySelector("[data-screen-button]") as HTMLElement);
+    await act(() => settle());
+    expect(screenCalls.filter((c) => c === "ask")).toHaveLength(1);
+    const after = document.querySelector("[data-screen]") as HTMLElement;
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
+    cleanup();
+    screenCalls.length = 0;
+    screenNow = { available: true, screenRecording: true, accessibility: true };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(document.querySelector("[data-screen-button]")).toBeNull();
+    cleanup();
+    screenNow = { available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Not available on this computer yet: screen control isn't on Windows yet");
+    expect(document.querySelector("[data-screen-button]")).toBeNull();
+    expect(screenCalls.filter((c) => c === "ask")).toEqual([]);
+    cleanup();
+    screenNow = undefined;
+    await mount({ section: "devices" });
+    expect(document.querySelector("[data-screen]")).toBeNull();
+    screenCalls.length = 0;
+  });
+
   test("a plugin's OKs read in plain words", () => {
     expect(okWords({ capabilities: ["conversation.read", "call:tarot", "network:x.example", "something.new"], networkHosts: ["x.example"] })).toEqual([
       "Reads your bots' conversations", "Runs tarot's commands", "something.new", "Reaches x.example",
     ]);
+    // A plugin whose manifest names botCode folders runs code the bot writes.
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: { botCode: ["runtime"] } })).toEqual(["Runs code the bot writes"]);
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: {} })).toEqual([]);
+    // Word for word the OK card's line.
+    expect(BOT_CODE_WORDS).toBe(BOT_CODE_LINE);
   });
 
   test("the plugins page: each plugin's state and reason from one plugin.list; the switch, details, the logs and the plugin index", async () => {
@@ -166,11 +251,25 @@ describe("settings on the runtime", () => {
     expect(routes).toEqual([{ route: "plugins", params: {} }]);
   });
 
+  test("Account and Devices name the same main computer: the chosen one, even while another holds the bots", async () => {
+    // The lease's main is Studio, its holder Laptop: the computers list marks the holder, the devices list marks the choice.
+    const computers = [computerView("Studio", { device: "d1", link: "lan" }), computerView("Laptop", { device: "d2", link: "self", isMain: true })];
+    const devices = [deviceView("d1", "Studio", { runsCore: true, isMain: true }), deviceView("d2", "Laptop", { runsCore: true, isThis: true })];
+    await mount({ section: "account" }, { computers, devices });
+    const row = screen.getByText("Main computer").closest(".cl-settings__row") ?? screen.getByText("Main computer").parentElement!.parentElement!;
+    expect(row.querySelector(".cl-settings__value")?.textContent).toBe("Studio");
+    cleanup();
+    await mount({ section: "devices" }, { computers, devices });
+    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
+  });
+
   test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {
     const lv = await mount({ section: "levels" });
-    const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
-    expect(select.value).toBe("ask-risky");
-    expect(select.disabled).toBe(true);
+    const group = screen.getAllByRole("radiogroup")[0]!;
+    expect(within(group).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
+    expect(within(group).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
     cleanup();
     const dv = await mount({ section: "devices" });
     expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
@@ -192,10 +291,10 @@ describe("settings on the runtime", () => {
 
   test("appearance: the theme plugin through `ui.set`; light or dark only as the core's `appearance` (the one main applies), the text size as this plugin's setting; the language", async () => {
     const { core, api } = await mount({ section: "appearance" });
-    const theme = screen.getByRole("combobox", { name: /theme/i }) as HTMLSelectElement;
-    expect([...theme.options].map((o) => o.textContent)).toEqual(["Plain", "midnight"]);
-    expect(theme.value).toBe("midnight#night");
-    fireEvent.change(theme, { target: { value: "moss/base-theme#base" } });
+    const theme = screen.getByRole("radiogroup", { name: "Theme" });
+    expect(within(theme).getAllByRole("radio").map((o) => o.textContent)).toEqual(["Plain", "midnight"]);
+    expect(within(theme).getByRole("radio", { checked: true }).textContent).toBe("midnight");
+    fireEvent.click(within(theme).getByRole("radio", { name: "Plain" }));
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toEqual([{ patch: { globalTheme: "moss/base-theme#base" } }, { patch: { appearance: "dark" } }]);
@@ -414,7 +513,7 @@ describe("settings on the runtime", () => {
       await reopen({ section: "devices", item: "d3" });
       expect(marked()).toEqual([["d3", "true"]]);
       await reopen({ section: "levels", item: "Laptop" });
-      expect(screen.getByRole("region", { name: "Levels" })).toBeTruthy();
+      expect(screen.getByRole("region", { name: "Approval level" })).toBeTruthy();
       expect(marked()).toEqual([["Laptop", "true"]]);
       expect(shown).toEqual(["d2", "d3", "Laptop"]);
       fireEvent.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: "Plugins" }));
@@ -554,5 +653,14 @@ describe("settings on the runtime", () => {
     const { closed } = await mount();
     fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(closed()).toBe(1);
+  });
+});
+
+describe("the Wayland lines", () => {
+  test("each is at most 200 UTF-16 units", () => {
+    for (const line of [S.screenWaylandAsk, S.screenWaylandAllowed, S.screenWaylandWatchOnly]) {
+      expect(line.length).toBeGreaterThan(0);
+      expect(line.length).toBeLessThanOrEqual(200);
+    }
   });
 });

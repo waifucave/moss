@@ -35,6 +35,7 @@ APPARMOR_DIR='/etc/apparmor.d'
 BWRAP_BIN='/usr/bin/bwrap'
 USERNS_SYSCTL_FILE='/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
 BWRAP_PROFILE_TARGET="$APPARMOR_DIR/moss-bwrap"
+BROWSER_PROFILE_TARGET="$APPARMOR_DIR/moss-browser"
 # A line that opens a profile attached to a path ending in bwrap: named or not, indented or not, quoted, a glob, a variable. The same
 # pattern as packages/core/src/fence/linux-userns-hint.ts's BWRAP_ATTACH (a test holds them together).
 BWRAP_ATTACH_RE='^[[:space:]]*(profile[[:space:]]+("[^"]*"|[^[:space:]]+)[[:space:]]+)?"?[^[:space:]#"]*bwrap"?[[:space:]]*(flags=\([^)]*\))?[[:space:]]*\{?[[:space:]]*$'
@@ -161,7 +162,69 @@ bwrap_profile_reconcile() {
 }
 # --- bwrap_profile end
 
+# ---- The bots' headless browser ----------------------------------------------------------------------------------------------------
+# The browser MOSS starts for bots where no app runs (packages/core/src/browser/headless: Chrome for Testing's headless shell, downloaded
+# at the pinned digest and started from <MOSS_HOME>/browser/run/shared-<digest>/chrome-headless-shell-linux64/chrome-headless-shell) keeps
+# Chromium's own sandbox on (never --no-sandbox), which needs a user namespace; where Ubuntu restricts them it gets none and does not start.
+# The profile below grants `userns` to that one path under the default home (~/.moss) and confines nothing.
+#   - Only where the restriction is on (as for bubblewrap above); where it is off nothing is installed and ours is removed.
+#   - ONE profile for the machine: the file /etc/apparmor.d/moss-browser, the same name and the same text from MOSS and MOSS Code. Two
+#     profiles (one per package) with one attachment would each claim the path; this one is rewritten identically by whichever installs,
+#     and removed (after-remove.sh) only with the last MOSS package.
+#   - Built and parse-checked in a private folder, then installed with `install`, as the profile for bubblewrap.
+#   - A MOSS_HOME elsewhere than ~/.moss, and the AppImage, are not covered by this file (the engine's own fallback handles them).
+# --- browser_profile begin
+browser_profile_unload_ours() {
+  [ -f "$BROWSER_PROFILE_TARGET" ] || return 0
+  if ! { [ -x '/usr/bin/ischroot' ] && /usr/bin/ischroot; } && hash apparmor_parser 2>/dev/null; then
+    apparmor_parser --remove "$BROWSER_PROFILE_TARGET" || true
+  fi
+  rm -f "$BROWSER_PROFILE_TARGET"
+}
+
+browser_profile_install() {
+  local work
+  work="$(mktemp -d /run/moss-browser.XXXXXX 2>/dev/null || mktemp -d)" || return 0
+  cat > "$work/moss-browser" <<'BROWSER_PROFILE'
+# MOSS: lets the headless browser MOSS runs for bots make its user namespace where Ubuntu restricts them, so Chromium's own sandbox stays on.
+# One file for the MOSS and MOSS Code packages (after-install.sh): written where the restriction is on, removed with the last package.
+# To remove it by hand: sudo apparmor_parser -R /etc/apparmor.d/moss-browser && sudo rm /etc/apparmor.d/moss-browser
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile moss-browser @{HOME}.moss/browser/run/shared-*/chrome-headless-shell-linux{64,-arm64}/chrome-headless-shell flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/moss-browser>
+}
+BROWSER_PROFILE
+  if apparmor_parser --skip-kernel-load "$work/moss-browser" > /dev/null 2>&1; then
+    install -m 0644 "$work/moss-browser" "$BROWSER_PROFILE_TARGET"
+    if ! { [ -x '/usr/bin/ischroot' ] && /usr/bin/ischroot; }; then
+      # A profile that parses can still fail to load (a nested container): the package installs regardless.
+      apparmor_parser --replace --write-cache --skip-read-cache "$BROWSER_PROFILE_TARGET" || true
+    fi
+  else
+    echo "Skipping the AppArmor profile for the headless browser: this AppArmor can't parse it"
+  fi
+  rm -rf "$work"
+}
+
+browser_profile_reconcile() {
+  apparmor_status --enabled > /dev/null 2>&1 || return 0
+  hash apparmor_parser 2>/dev/null || return 0
+  if [ "$(cat "$USERNS_SYSCTL_FILE" 2>/dev/null)" != 1 ]; then
+    browser_profile_unload_ours
+    return 0
+  fi
+  browser_profile_install
+}
+# --- browser_profile end
+
 # dpkg's trigger on /etc/apparmor.d (the deb's `interest-noawait`): only the profile for bwrap, nothing else of this script.
+# (The headless browser's profile is not reconciled here: like bwrap's it appears at the next install or upgrade if the sysctl is turned on later.)
 if [ "${1:-}" = triggered ]; then
     bwrap_profile_reconcile
     exit 0
@@ -225,3 +288,4 @@ if apparmor_status --enabled > /dev/null 2>&1; then
 fi
 
 bwrap_profile_reconcile
+browser_profile_reconcile

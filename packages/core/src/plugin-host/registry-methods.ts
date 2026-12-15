@@ -6,7 +6,7 @@
 //
 // Not served here yet, each refused with why (and listed in the PR): `plugin.install` from an index, npm or a wrapped
 // item, `plugin.update` and `plugin.index.*` (no index client or npm installer on main), `plugin.pin`,
-// `plugin.setScope` and `plugin.setComputers` (the synced plugin list that holds them isn't on main),
+// `plugin.setComputers` without the synced plugin list (`registry/synced-list.ts`, given as `pluginList`),
 // `plugin.renameFolder` (a found folder is named by its manifest's id today), and `plugin.setEnabled`'s `bots` (a
 // plugin's `when.bot` override).
 // `plugin.auth.*` are lane A's.
@@ -72,7 +72,7 @@ export function summaryOf(r: PluginRecord): PluginSummary {
   return PluginSummary.parse({ ...r, ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
-function detailOf(r: PluginRecord, home: string, pinned = false): PluginDetail {
+function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
   const helper = (manifest.helper ?? {}) as { permissions?: string[] };
   return PluginDetail.parse({
@@ -84,6 +84,8 @@ function detailOf(r: PluginRecord, home: string, pinned = false): PluginDetail {
     helperPermissions: [...(helper.permissions ?? [])],
     issues: [...r.issues],
     logTail: pluginLogTail(home, r.id, 200),
+    ...(computers !== undefined ? { computers } : {}),
+    ...(okFrom !== undefined ? { okFrom } : {}),
     pinned,
   });
 }
@@ -133,7 +135,7 @@ async function withIdLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
 }
 
 /** What finishing a plugin's removal needs, a subset of what `pluginRegistryMethods` is given. */
-type RemovalDeps = Pick<Parameters<typeof pluginRegistryMethods>[0], "opened" | "home" | "secrets" | "stopProcesses" | "indexes" | "updater" | "log"> & { host: Partial<Pick<PluginHost, "stop">> };
+type RemovalDeps = Pick<Parameters<typeof pluginRegistryMethods>[0], "opened" | "home" | "secrets" | "stopProcesses" | "indexes" | "updater" | "log" | "onRemoved"> & { host: Partial<Pick<PluginHost, "stop">> };
 
 /** The removal itself, from the plugin's processes to its folder: the one path `plugin.remove` takes once the person has said
  *  yes, and the one the engine takes at start for a removal that stopped part-way (`completePendingRemovals`). Its data
@@ -178,6 +180,37 @@ async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boo
   // Forgotten above: the folder's going leaves nothing to record, and no update of it comes back.
   o.opened.leftovers?.cleared(id);
   o.opened.updater?.forget(id);
+  // The synced plugin list sends the removal to the person's other computers (a removal syncs as a delete).
+  o.onRemoved?.(id);
+}
+
+/** A removal that arrived from another computer (the synced plugin list's delete, `registry/synced-list.ts`): the plugin
+ *  goes here as `plugin.remove` removes it, under the same checks (not bundled, not a development folder, its folder in
+ *  the plugins directory), and its data folder is kept (moved aside, never deleted). */
+export async function removeForSync(o: RemovalDeps, id: string): Promise<void> {
+  await withIdLock(id, async () => {
+    const r = o.opened.registry.get(id);
+    if (r === undefined || r.source === "bundled" || r.dev) return;
+    const pluginsDir = resolve(join(o.home, "plugins"));
+    const folder = resolve(r.folder);
+    if (!folder.startsWith(pluginsDir + sep) || !existsSync(folder)) throw new ContractError("refused", `${id}'s folder isn't in the plugins directory`);
+    await finishRemoval(o, r);
+  });
+}
+
+/** The targets `plugin.setComputers` takes for a plugin: its local servers (a `stdio` one, or one marked `perComputer`,
+ *  by name) and `*` when it has a host half that runs on `chosen` computers. */
+export function computerTargetsOf(manifest: unknown): { servers: string[]; chosen: boolean } {
+  const c = ((manifest ?? {}) as { contributes?: Record<string, unknown> }).contributes ?? {};
+  const servers = Object.entries((c.mcpServers ?? {}) as Record<string, unknown>)
+    .filter(([, e]) => typeof e === "object" && e !== null && ((e as { type?: unknown }).type === "stdio" || (e as { perComputer?: unknown }).perComputer === true))
+    .map(([name]) => name);
+  const chosen = ["commands", "services", "relays"].some((k) => {
+    const list = c[k];
+    const items = Array.isArray(list) ? list : typeof list === "object" && list !== null ? Object.values(list) : [];
+    return items.some((x) => typeof x === "object" && x !== null && (x as { runsOn?: unknown }).runsOn === "chosen");
+  });
+  return { servers, chosen };
 }
 
 /** At the engine's start: each removal that stopped part-way (its "removing" mark is still there) is finished, under the
@@ -266,6 +299,24 @@ export function pluginRegistryMethods(o: {
   /** Hands out the install door for a component's `plugins.install` (api/install.ts): the same door, its provenance
    *  the plugin that asked. */
   componentInstalls?: (door: ComponentInstallDoor) => void;
+  /** The synced plugin list (`registry/synced-list.ts`): where `plugin.setComputers` keeps the user's computers, and
+   *  `plugin.get` reads them. Absent, `plugin.setComputers` isn't served. */
+  pluginList?: {
+    setComputers(pluginId: string, target: string, computers: readonly string[]): void;
+    computersOf(pluginId: string): Record<string, string[]> | undefined;
+    setOptedOut(id: string, device: string, out: boolean): void;
+    /** The computer the OK this computer holds for a plugin's tree came from, when it was carried (not given here). */
+    okFromOf?(id: string): string | undefined;
+    /** The local plugins held back from another computer's tree, and the update that copies it (`plugin.update`). */
+    heldLocal?(): { id: string; from: string; to: string }[];
+    updateHeld?(id: string): Promise<{ from: string; to: string }>;
+  };
+  /** The device id of one of the person's computers, by its name in the folder tree (`plugin.setOptedOut`). */
+  deviceOfComputer?: (name: string) => string | undefined;
+  /** The names of the person's computers in the folder tree, for `plugin.setComputers`' check. */
+  computerNames?: () => readonly string[];
+  /** A plugin was removed here (`plugin.remove`, or a removal finished at start): the synced list sends the delete. */
+  onRemoved?: (id: string) => void;
 }): Record<string, MethodHandler> {
   const M = PLUGINS_METHODS;
   /** The plugins whose update card (from the Plugins page) is up, with the versions it names. */
@@ -367,7 +418,7 @@ export function pluginRegistryMethods(o: {
     }),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = must(id);
-      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false);
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part }, ctx) => {
@@ -557,6 +608,16 @@ export function pluginRegistryMethods(o: {
     [M.pluginUpdate.name]: handler(M.pluginUpdate, async ({ id, list, card }, ctx) => {
       const user = requireUser(ctx, "update a plugin");
       if (o.updater === undefined || o.indexes === undefined) notServed("plugin.update", "this computer has no index client");
+      // A local plugin held back from another computer's version (no index or npm to update from): the tree is copied from
+      // the computer that changed it, hash-checked, and asked on this computer's own OK card.
+      const heldLocal = o.pluginList?.heldLocal?.() ?? [];
+      if (id !== undefined && list !== true) {
+        const h = heldLocal.find((x) => x.id === id);
+        if (h !== undefined) {
+          await o.pluginList!.updateHeld!(id);
+          return { updated: [{ id, from: h.from, to: h.to }] };
+        }
+      }
       // The indexes now, then the updates: without an id (or with `list`), what is newer, each offered with why, nothing
       // applied; with an id, the user's click on that plugin's update, which applies it.
       // One update card per plugin: while one waits, asking again raises nothing.
@@ -611,7 +672,8 @@ export function pluginRegistryMethods(o: {
       // One the user named that asks for the OK again: its sealed card now, as an install's (the previous version
       // stays beside it until this one runs, and comes back if it's refused).
       for (const u of r.updated) if (registry.get(u.id)?.state === "found") await registry.installed(u.id, user.client === "cli" ? "cli" : "app");
-      return { updated: r.updated, ...(r.offered.length > 0 ? { offered: r.offered } : {}), ...(r.failed.length > 0 ? { failed: r.failed } : {}) };
+      const offered = id === undefined || list === true ? [...r.offered, ...heldLocal.filter((h) => id === undefined || h.id === id).map((h) => ({ ...h, why: "copy it from the computer that changed it, then OK it here" }))] : r.offered;
+      return { updated: r.updated, ...(offered.length > 0 ? { offered } : {}), ...(r.failed.length > 0 ? { failed: r.failed } : {}) };
     }),
     // The Review on a waiting OK card or update card (the owner's ruling, 2026-11-13): advice for the user's side of
     // the card, from the `reviewer.model` role; it never answers, pre-selects or delays the card.
@@ -721,13 +783,44 @@ export function pluginRegistryMethods(o: {
       return { applied: true as const };
     }),
     // The user's alone, whenever they are served (a layer's `change` call reaches the handler as a plugin).
-    [M.pluginSetScope.name]: handler(M.pluginSetScope, (_p, ctx) => {
+    // The user's override of a plugin's scope (§5.1), null back to the manifest's: kept in the registry's records, read
+    // wherever a plugin's scope is (its record's `scope`, the sessions it serves), and synced with the plugin list.
+    [M.pluginSetScope.name]: handler(M.pluginSetScope, ({ id, scope }, ctx) => {
       requireUser(ctx, "change a plugin's scope");
-      return notServed("plugin.setScope", "the synced plugin list isn't on main");
+      const r = must(id);
+      if (r.dev) throw new ContractError("refused", `${id} is a development folder; its scope is its manifest's`);
+      registry.setScopeOverride(id, scope);
+      return { applied: true as const };
     }),
-    [M.pluginSetComputers.name]: handler(M.pluginSetComputers, (_p, ctx) => {
+    // The computers a local server (by name) or the host half's `chosen` side (`*`) runs on (§9.1); Mirror ticks every
+    // computer. Kept in the synced plugin list: each computer ticks its own servers from it, a server named for a computer
+    // only once the plugin is OK'd there.
+    [M.pluginSetComputers.name]: handler(M.pluginSetComputers, ({ id, target, computers }, ctx) => {
       requireUser(ctx, "choose a plugin's computers");
-      return notServed("plugin.setComputers", "the synced plugin list isn't on main");
+      if (o.pluginList === undefined) notServed("plugin.setComputers", "the synced plugin list isn't running on this computer");
+      const r = must(id);
+      if (r.dev) throw new ContractError("refused", `${id} is a development folder; it runs only on this computer`);
+      const t = computerTargetsOf(r.manifest);
+      if (target === "*" ? !t.chosen : !t.servers.includes(target)) {
+        throw new ContractError("invalid", target === "*" ? `${id} has no part that runs on chosen computers` : `${id} has no local server named ${JSON.stringify(target)}`);
+      }
+      const known = o.computerNames?.();
+      const unknown = known === undefined ? [] : computers.filter((c) => !known.includes(c));
+      if (unknown.length > 0) throw new ContractError("invalid", `not one of your computers: ${unknown.slice(0, 8).join(", ")}`);
+      o.pluginList!.setComputers(id, target, computers);
+      return { applied: true as const };
+    }),
+    // Leaves a plugin off one computer, or brings it back (§8.5: "A device can opt a plugin out"): kept in the synced
+    // plugin list, which that computer applies (it removes the plugin there, its data kept, and doesn't install it).
+    [M.pluginSetOptedOut.name]: handler(M.pluginSetOptedOut, ({ id, computer, out }, ctx) => {
+      requireUser(ctx, "leave a plugin off a computer");
+      if (o.pluginList === undefined) notServed("plugin.setOptedOut", "the synced plugin list isn't running on this computer");
+      const top = topPluginIdOf(id);
+      if (top !== id) throw new ContractError("invalid", `${id} is part of ${top}; a whole plugin is left off a computer`);
+      const device = o.deviceOfComputer?.(computer);
+      if (device === undefined) throw new ContractError("invalid", `not one of your computers: ${computer}`);
+      o.pluginList!.setOptedOut(top, device, out);
+      return { applied: true as const };
     }),
     [M.pluginRenameFolder.name]: handler(M.pluginRenameFolder, () => notServed("plugin.renameFolder", "a found folder is named by its manifest's id")),
   };
@@ -736,7 +829,7 @@ export function pluginRegistryMethods(o: {
 /** The plugin methods' names, registered from the daemon's start so a call before the registry opens gets an answer:
  *  the lists are empty until then, and anything else is refused while it opens. */
 export const PLUGIN_METHOD_NAMES: readonly string[] = [
-  "plugin.list", "plugin.get", "plugin.setEnabled", "plugin.setScope", "plugin.setComputers", "plugin.restart", "plugin.logs",
+  "plugin.list", "plugin.get", "plugin.setEnabled", "plugin.setScope", "plugin.setComputers", "plugin.setOptedOut", "plugin.restart", "plugin.logs",
   "plugin.settings.get", "plugin.settings.set", "plugin.install", "plugin.remove", "plugin.update", "plugin.pin",
   "plugin.renameFolder", "plugin.confirmAdult", "plugin.dev.list", "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew",
   "plugin.index.list", "plugin.index.add", "plugin.index.remove", "plugin.index.search", "point.list", "point.active.list", "point.active.set", "command.list",

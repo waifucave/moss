@@ -88,7 +88,69 @@ data class ChatMessage(
     val file: ChatFile? = null,
     /** For a `question` row: the question and how it ended. */
     val question: AskedQuestion? = null,
-)
+    /** An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words. */
+    val title: String? = null,
+    /** An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it. */
+    val agent: String? = null,
+    val backend: String? = null,
+    /** A note about a command that waited for the person (`role == note`): how it stands, drawn as the person's own sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it. */
+    val approval: CommandApproval? = null,
+    /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
+    val delivery: Delivery? = null,
+) {
+    companion object {
+        /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
+        fun agentTitle(backend: String?, end: AgentEnd?): String {
+            val name = com.waifucave.moss.phone.ui.AgentLook.of(backend).name
+            return if (end == null) name else "$name ${end.phrase}"
+        }
+
+        /** A background agent's end (`agent_finished`): the title, then its report as the agent's reply; with no words, the title alone as a note. */
+        fun agentFinished(id: String, backend: String?, end: AgentEnd, text: String, at: Long, agent: String? = null): ChatMessage {
+            val title = agentTitle(backend, end)
+            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at, agent = agent, backend = backend)
+            else ChatMessage(id, MessageRole.agent, text, at, title = title, agent = agent, backend = backend)
+        }
+
+        /** A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw. */
+        fun agentMessage(id: String, backend: String?, text: String, at: Long, agent: String? = null): ChatMessage? =
+            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null), agent = agent, backend = backend)
+
+        /** An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message takes that backend's name; with none it stays "Agent". */
+        fun named(messages: List<ChatMessage>): List<ChatMessage> {
+            val backends = HashMap<String, String>()
+            for (m in messages) { val a = m.agent; val b = m.backend; if (a != null && b != null) backends[a] = b }
+            if (backends.isEmpty()) return messages
+            return messages.map { m ->
+                val b = m.agent?.let { backends[it] }
+                if (m.role == MessageRole.agent && m.backend == null && b != null) m.copy(backend = b, title = agentTitle(b, null)) else m
+            }
+        }
+    }
+}
+
+/**
+ * How a background agent ended, as the desktop tells it (`agent-end.ts`): each end its own words. An end this build
+ * doesn't know is [ended], never [finished].
+ */
+enum class AgentEnd(val phrase: String) {
+    finished("finished"), stopped("was stopped"), declined("declined (the model refused)"), stalled("stopped making progress"),
+    signIn("needs sign-in"), crashed("crashed"), failed("failed"), ended("ended");
+
+    companion object {
+        /** The end a protocol stop reason names (`agent_finished.stopReason`). */
+        fun of(reason: String?): AgentEnd = when (reason) {
+            "end_turn" -> finished
+            "stopped", "cancelled", "aborted" -> stopped
+            "refusal" -> declined
+            "stalled" -> stalled
+            "sign-in" -> signIn
+            "crashed" -> crashed
+            "error" -> failed
+            else -> ended
+        }
+    }
+}
 
 /**
  * Messages as a conversation shows them: a record that closes a question (a `question_resolved`) sets the state of the row
@@ -233,12 +295,18 @@ sealed class EngineEvent {
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
+    /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
+    data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()
     data class CardRequested(val card: Card) : EngineEvent()
     data class CardResolved(val id: String) : EngineEvent()
     data class Connection(val state: ConnectionState) : EngineEvent()
+    /** The engine's notices changed (`notice_changed`): each as it is now, or `gone`: removed. */
+    data class NoticesChanged(val notices: List<EngineNotice>, val gone: Boolean) : EngineEvent()
+    /** The whole list as it stands, read again after a connect (`notices.list`). */
+    data class NoticesListed(val notices: List<EngineNotice>) : EngineEvent()
 }
 
 // Link state, apps, starting a session
@@ -261,7 +329,14 @@ class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 data class AgentBackend(val id: String, val name: String)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
-data class ModelOption(val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null)
+data class ModelOption(
+    val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null,
+    /** Set when this row is a faster mode of another of the backend's models (`variantOf`). */
+    val variantOf: ModelVariant? = null,
+) {
+    /** The same row for the pickers' grouping. */
+    val choice: ModelChoice get() = ModelChoice(id, name, efforts, variantOf)
+}
 
 /** What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts. */
 data class BackendOptions(
@@ -294,7 +369,65 @@ class StartException(val error: StartError) : Exception(error.name)
 data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
-data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList())
+data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null)
+
+/** `variantOf`: the base model's id and the provider's own word for the mode ("fast"). */
+data class ModelVariant(val model: String, val label: String)
+
+/** One speed of a model: the model row to set, and its label. */
+data class ModelSpeed(val choice: ModelChoice, val label: String)
+
+/**
+ * One model of a picker, shown once: its modes (faster speeds) are choices inside it. A mode whose base isn't listed is a
+ * group of its own with no modes. Grouping follows `variantOf` only, never a name.
+ */
+data class ModelGroup(
+    /** The base model, or an orphan mode's own row. */
+    val base: ModelChoice,
+    val modes: List<ModelChoice> = emptyList(),
+) {
+    val id: String get() = base.id
+    val hasModes: Boolean get() = modes.isNotEmpty()
+
+    /** What the row says: the model's name, and for an orphan mode its label too (unless the name already says it). */
+    val title: String
+        get() {
+            val v = base.variantOf ?: return base.name
+            return if (base.name.contains(v.label, ignoreCase = true)) base.name else "${base.name} \u00B7 ${shown(v.label)}"
+        }
+
+    /** The model is this group's base or one of its modes. */
+    fun contains(model: String?): Boolean = model != null && (base.id == model || modes.any { it.id == model })
+
+    /** Standard (the base), then each mode by its label. */
+    val speeds: List<ModelSpeed>
+        get() = listOf(ModelSpeed(base, "Standard")) + modes.map { ModelSpeed(it, shown(it.variantOf?.label ?: it.name)) }
+
+    /** What the person chose in the group, as words: "Standard" or the mode's label; `null` when the model isn't here or it has no modes. */
+    fun speedOf(model: String?): String? = if (!hasModes || !contains(model)) null else speeds.firstOrNull { it.choice.id == model }?.label
+
+    companion object {
+        /** A label as drawn: its first letter capital ("fast" is "Fast"). */
+        fun shown(label: String): String = label.replaceFirstChar { it.uppercase() }
+
+        /** Each base model once, in the order listed, with its modes; a mode with no listed base stays a row of its own. */
+        fun groups(models: List<ModelChoice>): List<ModelGroup> {
+            val baseIds = models.filter { it.variantOf == null }.map { it.id }.toSet()
+            val rows = models.filter { it.variantOf == null || it.variantOf.model !in baseIds }
+            return rows.map { row -> ModelGroup(row, if (row.variantOf == null) models.filter { it.variantOf?.model == row.id } else emptyList()) }
+        }
+
+        /** The row that holds the model. */
+        fun groupOf(model: String?, groups: List<ModelGroup>): ModelGroup? = groups.firstOrNull { it.contains(model) }
+
+        /** "GPT-5 \u00B7 Fast": what a collapsed row says for the current model. */
+        fun summary(model: String?, models: List<ModelChoice>): String? {
+            val g = groupOf(model, groups(models)) ?: return null
+            val speed = g.speedOf(model)
+            return if (speed != null && speed != "Standard") "${g.title} \u00B7 $speed" else g.title
+        }
+    }
+}
 
 /**
  * What the composer of one conversation or session may offer, read from the doors a phone may call today. A kind with nothing

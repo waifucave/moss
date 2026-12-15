@@ -44,10 +44,11 @@ import {
 import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import type { DeliveredInput, Disposition, SessionDriver, TurnEnd, UserInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDriver, type TurnEnd, type UserInput } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
+import { visualAnswersOn, withVisualAnswers } from "./visual-answers";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { mkdirSync, rmSync } from "node:fs";
@@ -66,11 +67,12 @@ import type { ArchivedBot, BotFace, BotMaker, BotMoveJournal, BotPatch, BotRecor
 import { projectRecords } from "../sessions/wire";
 import { readJson as readJsonFile } from "../sessions/atomic-file";
 import { defaultBotForMove } from "./default-bot";
-import { refreshDefaultBot } from "./default-bot-refresh";
+import { markDefaultBotTouched, refreshDefaultBot } from "./default-bot-refresh";
 import { moveInputs, pendingPluginBots } from "./move";
-import { readMarkFile, type BotRecordStore } from "./records";
+import { readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
+import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
 export interface EffectiveBot {
@@ -152,14 +154,40 @@ export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
   sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
-  deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
+  /** The person's message to a session other than a bot's conversation (an agent, a coding session) that runs on `computer`:
+   *  tried through the outbox's window, then refused "Not delivered: <computer> is off"; never held, never kept as a draft. */
+  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
+  /** Another session's message. `waitingFor` (`seq` is then 0: recorded nowhere yet): an agent's report or a routine's
+   *  result held in the outbox for that computer, which arrives once when it is back, or a message that computer answers
+   *  but hasn't taken yet. A message for a computer that stays off through the outbox's window is refused, "Not
+   *  delivered: <computer> is off". */
+  deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }>;
+  /** Stops a session that runs on `computer` (`TaskStop` on a copy here): `stopped` once it did; refused when that
+   *  computer stays off through the outbox's window (the session may still be running there). */
+  stop?(computer: string, session: string, reason?: string, o?: { seenSeq?: number }): Promise<{ stopped: boolean; waitingFor?: string }>;
+  /** The outbox's hooks into this side's host (links/outbox.ts `LinkOutbox.attach`), set once the host exists. */
+  attach?(hooks: OutboxHooks): void;
+  /** Tries what waits in the outbox now (the lease moved). */
+  flush?(): void;
 }
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
 
+/** The delivery id of a side thread's result in its bot's conversation: the same for the run's real result and for the
+ *  "interrupted" a restart posts for it, so the conversation takes one of them. */
+export function routineResultId(sideThread: string): string {
+  return `routine-result:${sideThread}`.slice(0, DELIVERY_ID_MAX);
+}
+
+/** Why a bot stopped running here: switched off, or let go of for good (archived, or its plugin removed). */
+export type BotRemovedReason = "off" | "archived" | "removed";
+
 export type BotServiceEvent =
   | { type: "bot_changed"; ts: number; bot: BotView }
-  | { type: "bot_removed"; ts: number; id: string }
+  /** `reason`: `off`, the bot is only switched off (its plugin disabled, or not loading): it keeps what it is owed and comes back
+   *  as it was; `archived` or `removed`, it let go of its conversation for good (`BotService.letGo`). The engine's own: the
+   *  protocol's event carries no reason (daemon-parts.ts sends it without). */
+  | { type: "bot_removed"; ts: number; id: string; reason: BotRemovedReason }
   | { type: "session_changed"; ts: number; session: SessionView }
   /** The person deleted a session (`session.delete`). */
   | { type: "session_removed"; ts: number; id: string }
@@ -269,6 +297,9 @@ function summaryLine(text: string): string {
 
 /** How many times a turn checks its bot's provider again when the plugin changes it while the user is asked. */
 const SETTLE_ROUNDS = 5;
+/** How long the person's message to a record bot waits for the runner's copy of its conversation (`awaitConversation`),
+ *  under the app's own 30 s wait for its send, so the app hears the answer (`bot_asleep`). */
+export const CONVERSATION_COPY_WAIT_MS = 20_000;
 
 type WakeInput = Omit<Extract<DeliveredInput, { from: "task" }>, "from">;
 
@@ -310,6 +341,13 @@ export class BotService {
   /** Each session's merged `event` wakes, waiting for its turn to end. */
   readonly #wakes = new Map<string, PendingWakes>();
   readonly #events = new Listeners<BotServiceEvent>();
+  /** Bots being archived now: let go of before their record leaves the store. */
+  readonly #lettingGo = new Set<string>();
+  /** Record bots whose conversation another computer runs and this one doesn't hold yet: opened when the runner's copy
+   *  of it arrives (`#add`). */
+  readonly #awaitingCopy = new Set<string>();
+  /** The messages waiting for such a copy (`awaitConversation`): each settles when it comes, or at `stop`. */
+  readonly #copyWaits = new Set<(err?: ContractError) => void>();
   readonly #warn: (message: string) => void;
   #offs: Unsubscribe[] = [];
   #sync: Promise<void> = Promise.resolve();
@@ -372,6 +410,8 @@ export class BotService {
   /** Detaches every bot's sessions, leaving them dormant on disk (a shutdown). */
   async stop(): Promise<void> {
     for (const off of this.#offs.splice(0)) off();
+    this.#awaitingCopy.clear();
+    for (const finish of [...this.#copyWaits]) finish(new ContractError("bot_asleep", "the engine is stopping; the draft is kept"));
     for (const w of this.#wakes.values()) w.off();
     this.#wakes.clear();
     await this.#sync;
@@ -389,17 +429,95 @@ export class BotService {
     await this.#sync;
   }
 
+  /** Every bot here: those whose conversation is open, and a record bot whose conversation waits for the runner's copy
+   *  (`#add`), shown from its record at once. */
   list(): BotView[] {
-    return [...this.#bots.values()].map((live) => this.#view(live));
+    const waiting = [...this.#awaitingCopy].filter((id) => !this.#bots.has(id) && this.#records?.has(id) === true);
+    return [...[...this.#bots.values()].map((live) => this.#view(live)), ...waiting.map((id) => this.#view(this.#waitingLive(id)))];
   }
 
   get(id: string): BotView | undefined {
     const live = this.#bots.get(id);
-    return live ? this.#view(live) : undefined;
+    if (live) return this.#view(live);
+    return this.#awaitingCopy.has(id) && this.#records?.has(id) === true ? this.#view(this.#waitingLive(id)) : undefined;
+  }
+
+  /** A record bot whose conversation isn't open here yet, as `#view` reads one (nothing of it is opened). */
+  #waitingLive(id: string): Live {
+    return { id, mainSession: mainSessionIdFor(id) };
+  }
+
+  /** Whether `session` is the conversation of a record bot listed here from its record alone, its copy not here yet. */
+  awaitingConversation(session: string): boolean {
+    return [...this.#awaitingCopy].some((id) => mainSessionIdFor(id) === session && !this.#bots.has(id) && this.#records?.has(id) === true);
+  }
+
+  /**
+   * The conversation of a record bot listed from its record alone (`awaitingConversation`), as `session.get` shows it
+   * while the runner's copy is on the way: what this computer knows already, as `#add` opens it. Idle: nothing runs here,
+   * and the copy brings the real status. Opens and writes nothing; undefined for any other session.
+   */
+  awaitingView(session: string): SessionView | undefined {
+    const id = [...this.#awaitingCopy].find((b) => mainSessionIdFor(b) === session && !this.#bots.has(b) && this.#records?.has(b) === true);
+    const runner = this.#remoteRunner();
+    if (id === undefined || runner === undefined) return undefined;
+    const eff = this.#effective(this.#waitingLive(id));
+    const at = this.#records?.get(id)?.createdAt ?? this.#o.clock.now();
+    return {
+      id: session, kind: "bot", bot: id, computer: runner, title: plainText(eff.name).slice(0, 200), status: "idle", startedAt: at, updatedAt: at,
+      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
+    };
+  }
+
+  /**
+   * The person's message to a record bot whose conversation waits for the runner's copy here (`#add`): waits for it, up to
+   * `ms`, so the message then goes as any other; resolves at once for any other session. Still not here by then: the
+   * computer running the bots can't be reached, answered as an off runner is (`bot_asleep`).
+   */
+  async awaitConversation(session: string, ms = CONVERSATION_COPY_WAIT_MS): Promise<void> {
+    const bot = [...this.#awaitingCopy].find((id) => mainSessionIdFor(id) === session);
+    if (bot === undefined) return;
+    // Done once its conversation is open here, or its record is gone (the send then finds no such conversation). `stop`
+    // ends the waits itself.
+    const done = () => this.#bots.has(bot) || this.#records?.has(bot) !== true;
+    if (done()) return;
+    await new Promise<void>((resolve, reject) => {
+      const finish = (err?: ContractError) => {
+        clearTimeout(timer);
+        off();
+        this.#copyWaits.delete(finish);
+        if (err === undefined) resolve();
+        else reject(err);
+      };
+      const off = this.#events.add(() => {
+        if (done()) finish();
+      });
+      const timer = setTimeout(() => {
+        if (done()) return finish();
+        const runner = this.#remoteRunner() ?? "the computer running the bots";
+        finish(new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${bot}; the draft is kept`));
+      }, ms);
+      this.#copyWaits.add(finish);
+    });
+  }
+
+  /** Whether `id` is a record bot listed here from its record alone (`list`), its conversation's copy not here yet. */
+  awaitingBot(id: string): boolean {
+    return this.#awaitingCopy.has(id) && !this.#bots.has(id) && this.#records?.has(id) === true;
   }
 
   has(id: string): boolean {
     return this.#bots.has(id);
+  }
+
+  /** Whether `id` let go of its conversation for good: it is being archived, or this computer's own records say it is gone
+   *  (a record bot no longer listed: archived or deleted; a plugin bot whose plugin is no longer installed). A bot that is
+   *  only switched off (its plugin disabled or not loading) hasn't: it keeps its owed reports and its cards. Read from the
+   *  records, never from what runs now, so it is the same after a restart. */
+  letGo(id: string): boolean {
+    if (this.#lettingGo.has(id)) return true;
+    if (this.#records !== undefined) return !this.#records.has(id);
+    return this.#o.registry.get(id) === undefined;
   }
 
   effective(id: string): EffectiveBot {
@@ -503,6 +621,13 @@ export class BotService {
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
   }
 
+  /** The person's message to a session that isn't a bot's conversation and runs on `computer`, another computer (an agent, a
+   *  coding session): relayed there as it was sent (§6.4). Refused plainly where this computer has no way to it. */
+  async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
+    if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this computer has no way to send it there`);
+    return this.#o.relay.sendUserToSession(computer, id, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
+  }
+
   /** Another session's message to a bot's conversation, wherever it runs: the host forwards it to the runner when that
    *  is another computer (`DurableSessionHostOptions.forward`). */
   async deliverTo(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }> {
@@ -599,7 +724,9 @@ export class BotService {
     if (main !== undefined && main.status !== "stopped" && main.status !== "failed") {
       // To the computer running the bot, wherever that is (the host forwards it, review S1).
       try {
-        await host.deliver(live.mainSession, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: summary, failed });
+        // One id per side thread's result: the restart sweep's "interrupted" for the same run is the same delivery, so it never
+        // lands beside the real result (held in the outbox, or taken already).
+        await host.deliver(live.mainSession, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: summary, failed, deliveryId: routineResultId(session) } as DeliveredInput);
       } catch (err) {
         this.#warn(`the side thread ${session}'s result didn't reach ${live.mainSession}: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -639,8 +766,8 @@ export class BotService {
     return run;
   }
 
-  /** `bot.create` (the person's), and a bot's yes'd `MakeBot` (`by` its maker): the bot's conversation is open when
-   *  this resolves. */
+  /** `bot.create` (the person's), and a bot's yes'd `MakeBot` (`by` its maker): on the computer running the bots, its
+   *  conversation is open when this resolves; on another, it opens when the runner's copy of it arrives (`#add`). */
   async createBot(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     if (input.model !== undefined) {
       await this.#freshModels();
@@ -657,6 +784,8 @@ export class BotService {
       await this.#freshModels();
       this.#refuseModel(patch.model, `${patch.model} isn't offered by any plugin that is on: pick another model`);
     }
+    // A default bot the person changes is theirs from now on, whatever the values (the bots' sync then offers it).
+    if (this.#need().record(id)?.madeBy.kind === "default") markDefaultBotTouched(this.#o.home, id);
     const v = await this.#need().edit(id, patch);
     await this.settled();
     return v;
@@ -667,17 +796,24 @@ export class BotService {
     const store = this.#need();
     if (!store.has(id)) throw new ContractError("not_found", `no bot ${id}`);
     await this.#serial(async () => {
-      const live = this.#bots.get(id);
-      if (live !== undefined) await this.#remove(id, live);
-      const host = this.#o.host;
-      for (const s of host.list({ bot: id })) {
-        if (s.status !== "stopped" && s.status !== "failed" && s.kind !== "bot") await host.stop(s.id, "its bot was archived");
-        if (host.isAttached(s.id)) await host.release(s.id);
+      // Let go of from here on: its sessions stopped below owe it nothing.
+      this.#lettingGo.add(id);
+      try {
+        const live = this.#bots.get(id);
+        if (live !== undefined) await this.#remove(id, live, "archived");
+        const host = this.#o.host;
+        for (const s of host.list({ bot: id })) {
+          // A synced copy of a session another computer runs is that computer's: never stopped from here.
+          if (s.status !== "stopped" && s.status !== "failed" && s.kind !== "bot" && !host.runsElsewhere(s.id)) await host.stop(s.id, "its bot was archived");
+          if (host.isAttached(s.id)) await host.release(s.id);
+        }
+        for (const s of host.list({ bot: id })) {
+          try { host.forget(s.id); } catch (err) { this.#warn(`${s.id} wasn't let go: ${err instanceof Error ? err.message : String(err)}`); }
+        }
+        await store.remove(id);
+      } finally {
+        this.#lettingGo.delete(id);
       }
-      for (const s of host.list({ bot: id })) {
-        try { host.forget(s.id); } catch (err) { this.#warn(`${s.id} wasn't let go: ${err instanceof Error ? err.message : String(err)}`); }
-      }
-      await store.remove(id);
     });
     await this.settled();
   }
@@ -724,6 +860,42 @@ export class BotService {
     return this.#need().archived();
   }
 
+  /**
+   * A bot's definition from another of the person's computers (`sync/bots.ts`), one at a time with every other change to
+   * the bots: a bot new here is adopted under its own id, one archived here comes back first (a later version of it was
+   * written there), and one held here takes the new fields and instructions. A model this computer doesn't offer is
+   * kept (the record's turn falls back, `#recordEffective`). Returns the instructions it replaced, when they differed.
+   */
+  /** A later version of a bot from another of the person's computers (sync/bots.ts). `keep`: a first meeting's copy of the
+   *  instructions it would replace, made before they are (throwing refuses the version, nothing replaced). */
+  async applySyncedBot(id: string, value: SyncedBotFields, keep?: (replaced: string) => void): Promise<{ replaced?: string; aside?: string; tell?: boolean }> {
+    const store = this.#need();
+    return this.#serial(async () => {
+      let back: { aside?: string; tell: boolean } | undefined;
+      if (!store.has(id) && store.archived().some((a) => a.id === id)) {
+        // What the syncs made again of it while it was archived here is kept as it is (`restoreSynced`).
+        const r = await store.restoreSynced(id);
+        back = { ...(r.aside === undefined ? {} : { aside: r.aside }), tell: r.tell };
+        this.#o.host.rescan();
+      }
+      const aside = back?.aside === undefined ? {} : { aside: back.aside, tell: back.tell };
+      if (!store.has(id)) {
+        // New here, or its folder was in the way of the restore (then kept as it is, the archive's copy aside).
+        store.adopt(id, value);
+        return aside;
+      }
+      const { replaced } = store.takeSynced(id, value, keep);
+      return { ...(replaced === undefined ? {} : { replaced }), ...aside };
+    });
+  }
+
+  /** A bot removed on another of the person's computers: archived here, as `bot.remove` archives (its sessions let go
+   *  first), and never deleted, so the person can bring it back. A bot not held here is nothing to do. */
+  async archiveSyncedBot(id: string): Promise<void> {
+    if (!this.#need().has(id)) return;
+    await this.archiveBot(id);
+  }
+
   /** `bot.move.status`: the journal, and the plugin bots that have no record. */
   moveStatus(): { journal?: BotMoveJournal; pending: string[]; held?: { reason: string } } {
     const store = this.#records;
@@ -744,7 +916,8 @@ export class BotService {
 
   /** `bot.markRead`: the user has read the bot's conversation up to `at`. */
   markRead(id: string, at: number): void {
-    const live = this.#must(id);
+    // A bot listed before its conversation's copy is here: its mark is kept all the same.
+    const live = this.awaitingBot(id) ? this.#waitingLive(id) : this.#must(id);
     if (live.plugin !== undefined) throw new ContractError("refused", `${id} is a plugin's bot`);
     const file = readMarkFile(this.#o.home, id);
     const before = (readJsonFile(file) as { at?: unknown } | undefined)?.at;
@@ -802,7 +975,13 @@ export class BotService {
 
   async #syncRecords(store: BotRecordStore): Promise<void> {
     const found = new Set(store.list().map((v) => v.id));
-    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live);
+    // A bot listed from its record alone (`list`) whose record went: gone from the list as any archived bot.
+    for (const id of [...this.#awaitingCopy]) {
+      if (found.has(id)) continue;
+      this.#awaitingCopy.delete(id);
+      if (!this.#bots.has(id)) this.#events.emit({ type: "bot_removed", ts: this.#o.clock.now(), id, reason: "archived" });
+    }
+    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live, "archived");
     for (const id of found) {
       const live = this.#bots.get(id);
       if (live === undefined) await this.#add(id);
@@ -964,6 +1143,8 @@ export class BotService {
     this.#ranHere = runsNow;
     this.#lastRunner = runner;
     for (const live of this.#bots.values()) this.#emitBot(live);
+    // A bot that waited for the runner's copy of its conversation opens now if this computer runs it.
+    if (this.#awaitingCopy.size > 0) void this.#queueSync();
   }
 
   /** Resolves once no bot's conversation runs a turn or a compaction. */
@@ -1000,7 +1181,8 @@ export class BotService {
       }
       found.set(load.bot.id, this.#bundled(load.bot));
     }
-    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live);
+    // Its plugin removed lets the bot go; one only switched off (disabled, or not loading) keeps what it is owed.
+    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live, this.#o.registry.get(id) === undefined ? "removed" : "off");
     // A plugin removed while the daemon was off: its bot's LAN switch goes too.
     for (const id of this.#layers.lanStored()) if (!this.#bots.has(id) && !found.has(id) && this.#o.registry.get(id) === undefined) this.#layers.clearLan(id);
     for (const [id, bot] of found) {
@@ -1040,6 +1222,19 @@ export class BotService {
     // Only the computer running the bot writes its memory (§6.5); the others get copies.
     if (plugin !== undefined && this.#o.gate.main.runsHere()) this.#seed(plugin);
     const host = this.#o.host;
+    // A record bot another computer runs, whose conversation this computer doesn't hold yet (made here, or come from
+    // another computer, while the runner is elsewhere): its conversation is the runner's, and comes here as its copy. Opening
+    // it here first would write this computer's own opening (its ready, its greeting) where the runner writes its own, and
+    // the two logs would part there. So it opens when the copy arrives (`#onSession`), or when this computer runs the bots.
+    if (plugin === undefined && this.#remoteRunner() !== undefined && host.get(live.mainSession) === undefined) {
+      // Listed here at once, from its record (`list`); a message to it waits for the copy (`awaitConversation`).
+      if (!this.#awaitingCopy.has(id)) {
+        this.#awaitingCopy.add(id);
+        this.#events.emit({ type: "bot_changed", ts: this.#o.clock.now(), bot: this.#view(this.#waitingLive(id)) });
+      }
+      return;
+    }
+    this.#awaitingCopy.delete(id);
     const eff = this.#effective(live);
     const runner = this.#runner();
     try {
@@ -1055,7 +1250,8 @@ export class BotService {
     // A conversation that holds nothing yet but its opening: the greeting goes first, once (a log picked up again
     // after its meta was lost holds more, and gets none).
     const greeting = plugin?.greeting ?? this.#o.records?.get(id)?.greeting;
-    if (host.length(live.mainSession) <= 1 && greeting !== undefined) {
+    // A record bot's greeting is the runner's to write: a copy here takes the runner's.
+    if (host.length(live.mainSession) <= 1 && greeting !== undefined && (plugin !== undefined || this.#remoteRunner() === undefined)) {
       host.recordCore(live.mainSession, { type: "assistant_message", threadId: live.mainSession, text: greeting, greeting: true });
     }
     if (plugin === undefined) this.#followSummary(live);
@@ -1065,15 +1261,16 @@ export class BotService {
 
   /** Side threads a crash cut off: restored dormant with their run interrupted, and nothing left to finish them. Each
    *  posts that it was interrupted, as a run cut off by a shutdown does, and ends. Whether it runs again is the routine
-   *  engine's missed-run rule (M3). */
+   *  engine's missed-run rule (M3). Only this computer's own runs: a side thread another computer runs is a copy here
+   *  (synced, never driven here), alive or not on that computer, which ends it and posts its result itself. */
   async #endCutOffRuns(botId: string, mainSession: string): Promise<void> {
     const host = this.#o.host;
     for (const s of host.list({ bot: botId, kind: "side-thread" })) {
-      if (host.isAttached(s.id) || s.status === "stopped" || s.status === "failed") continue;
+      if (host.isAttached(s.id) || s.status === "stopped" || s.status === "failed" || host.runsElsewhere(s.id)) continue;
       try {
         const main = host.get(mainSession);
         if (s.routine !== undefined && main !== undefined && main.status !== "stopped" && main.status !== "failed") {
-          await host.deliver(mainSession, { from: "routine", routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true });
+          await host.deliver(mainSession, { from: "routine", routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true, deliveryId: routineResultId(s.id) } as DeliveredInput);
         }
         await host.stop(s.id, "the daemon restarted");
       } catch (err) {
@@ -1088,7 +1285,7 @@ export class BotService {
     this.#emitBot(live);
   }
 
-  async #remove(id: string, live: Live): Promise<void> {
+  async #remove(id: string, live: Live, reason: BotRemovedReason): Promise<void> {
     this.#bots.delete(id);
     live.offSummary?.();
     // Its plugin removed (not just switched off): the LAN switch goes, so it never carries over to whatever plugin
@@ -1098,9 +1295,9 @@ export class BotService {
     const host = this.#o.host;
     await host.release(live.mainSession);
     for (const s of host.list({ bot: id, kind: "side-thread" })) {
-      if (s.status !== "stopped" && s.status !== "failed") await host.stop(s.id, "its bot was removed");
+      if (s.status !== "stopped" && s.status !== "failed" && !host.runsElsewhere(s.id)) await host.stop(s.id, "its bot was removed");
     }
-    this.#events.emit({ type: "bot_removed", ts: this.#o.clock.now(), id });
+    this.#events.emit({ type: "bot_removed", ts: this.#o.clock.now(), id, reason });
   }
 
   /** The bot's memory, agents' and scratch folders (§6.5), which the system prompt names. */
@@ -1259,6 +1456,15 @@ export class BotService {
     return { ...rest, model: pin.model, modelFrom: pin.modelFrom, ...(pin.modelBundled ? { modelBundled: true as const } : {}) };
   }
 
+  /** A record bot's conversation (never a side thread, a plugin bot or a coding session) with its "visual answers" switch
+   *  on: its instructions carry the catalogue section. Read at each turn start, so the switch reaches the next turn. */
+  #withVisualAnswers(live: Live, kind: "bot" | "side-thread", bot: EffectiveBot): EffectiveBot {
+    if (kind !== "bot" || live.plugin !== undefined) return bot;
+    const rec = this.#records?.record(live.id);
+    if (rec === undefined || !visualAnswersOn(rec)) return bot;
+    return { ...bot, instructions: withVisualAnswers(bot.instructions, true) };
+  }
+
   #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
@@ -1270,7 +1476,7 @@ export class BotService {
       computer,
       paths,
       caller: { kind: "session", sessionId, sessionKind: kind, bot: live.id },
-      current: () => this.#current(live, sessionId),
+      current: () => this.#withVisualAnswers(live, kind, this.#current(live, sessionId)),
       ...(this.#o.providerConsent === undefined ? {} : {
         providerCheck: (model: string, origin?: TurnOrigin) => this.#o.providerConsent!.checkAgentModel(
           this.#current(live, sessionId), model, live.mainSession, { asker: sessionId, ...(origin === undefined ? {} : { origin }) },
@@ -1375,6 +1581,11 @@ export class BotService {
   #onSession(view: SessionView): void {
     this.#events.emit({ type: "session_changed", ts: this.#o.clock.now(), session: view });
     if (view.kind !== "bot" || view.bot === undefined) return;
+    // The runner's copy of a conversation this computer waited for (`#add`): the bot opens on it.
+    if (this.#awaitingCopy.has(view.bot) && view.id === mainSessionIdFor(view.bot)) {
+      this.#awaitingCopy.delete(view.bot);
+      void this.#queueSync();
+    }
     const live = this.#bots.get(view.bot);
     if (live && live.mainSession === view.id) this.#emitBot(live);
   }

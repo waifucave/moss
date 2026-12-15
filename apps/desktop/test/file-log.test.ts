@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { placeLine } from "../src/main/card-place";
+import { placeLine, pressRefusal } from "../src/main/card-place";
 import { KEEP, REDUCE, fileLine } from "../src/main/file-log";
 import { isKnownTreeMethod, loggedMethod } from "../src/main/ui/tree-calls";
 import { COMPONENT_CALLS } from "@waifucave/moss-plugin-sdk";
@@ -27,6 +27,16 @@ const URL_ = "https://private.example/inbox?token=SECRETWORDS";
 
 /** Lines as the app logs them that the file keeps as they are (variable parts: numbers, versions, one word of a closed set, one id token). */
 const KEPT: string[] = [
+  "shell: w1 coding panels open: session, office#sheets",
+  "shell: w1 coding panels open: none (closed: its filler is missing)",
+  "shell: w2 no session panels open: none (the tab changed)",
+  "shell: w1 coding panels open: terminal, office#sheets (closed: a third panel pushed it out)",
+  "shell: w1 press on the bar: office#sheets -> open",
+  "start-time: ready at 812 ms",
+  "start-time: engine install took 2345 ms (done at 7012 ms)",
+  "start-time: connection starting-engine at 7480 ms",
+  "start-time: connection hello took 3800 ms (done at 24012 ms)",
+  "start-time: engine prepare took 2100 ms (done at 2900 ms)",
   "answer key: the kept key couldn't be read; a new one is made",
   "answer key: the core didn't say which card; the new key stays staged",
   "answer key: replacing it waits on its card",
@@ -86,6 +96,9 @@ const KEPT: string[] = [
   "window: the test's size let go",
   "window: the test seam says the main window is in front",
   "window: the test seam closes the main window",
+  "window: the test seam reads the main window: shown no, minimized no, focused no, offscreen yes, painting yes, frame rate 60, throttled no, bounds 236,77 1032x775, display 1512x982 at 0,0 scale 2",
+  "window: the test seam reads the main window: shown yes, minimized no, focused yes, offscreen no, painting n/a, frame rate n/a, throttled yes, bounds -1440,-120 800x600, display 2560x1440 at -2560,0 scale 1.5",
+  "window: the test seam reads the main window: none",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
   "window: visible-on-xvfb: :99 is served by Xvfb; the host's surfaces are real visible windows",
@@ -100,6 +113,7 @@ const KEPT: string[] = [
   "window 4: every document answers; it has 20 s to come back",
   "audio: muted (a headless run or a test build)",
   "layers: moss/island's layer connected to the core",
+  "layers: moss/island's layer couldn't connect (the endpoint isn't this user's daemon (no proof))",
   "layers: acc-extra's layer connection closed (it no longer shows UI)",
   "files: acc-files: the core keeps no grants yet; the page's token works for the media URL only",
   "ipc: 5 s in 58.2/s (entries 95, resolve 63, api 40, sealed-visible 19, sealed-frame 18, root-call 18) out 12.2/s (respot 36, api-event 8, child-size 7, shell-provides-changed 5, plugin-frame-ready:1 4, ui.set 2) cpu Browser 4.1% Tab 2.0% GPU 0.3% Sandbox helper 0.0%",
@@ -134,7 +148,11 @@ const KEPT: string[] = [
   "sealed: answer refused (the button was covered or not shown at the press)",
   "sealed: answer refused (no visibility report came with the press (another press))",
   "sealed: answer refused (no visibility report came with the press)",
-  "sealed: answer refused (a press on the island for a card the router placed in the window)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed on the island)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this computer (no window of MOSS's is in front))",
+  "sealed: answer refused (a press from the island for a card the router placed in MOSS Code's window, its conversation)",
+  "sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)",
+  "sealed: answer refused (a press from the island for a card the router has not placed yet)",
   "sealed: answer refused (a press from a window that has closed)",
   "sealed: answer refused (computer use acting)",
   "sealed: refusing a sealed load (no channel)",
@@ -161,6 +179,8 @@ const KEPT: string[] = [
   "surface: moss/pill#main hidden while a card is pending (a plugin's on-screen part)",
   "background: moss/voice#player started (may play sound)",
   "focus: moss/pill folded while key: key back to the window it took it from",
+  "focus: moss/island shrank while key with no card: key handed back (to our window)",
+  "focus: moss/island shrank while key with no card: key handed back (to the window under it)",
   "tray: moss/pill names a command moss/pill doesn't have",
   "keys: 3 command key(s) bound",
   "press: a mouse down was recorded in window 4 at 120,33",
@@ -238,6 +258,8 @@ const REDUCED: [string, string][] = [
   [`sealed: answer accepted for ${CARD}`, "sealed: an answer was accepted"],
   [`sealed: review opened for ${CARD}`, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [`sealed: ${CARD} own visible in the main window`, "sealed: a card's button is visible in the main window"],
+  [`sealed: ${CARD} button:a reads in the main window: ratio 0.9984, isVisible no, button 84.13x33.31, seen 84.00x33.00, frame 85x34, scale 1.25`, "sealed: a card's button reads in the main window: ratio 0.9984, isVisible no, button 84.13x33.31, seen 84.00x33.00, frame 85x34, scale 1.25"],
+  [`sealed: ${CARD} button:a reads in the main window: ratio ${SECRET}, isVisible no, button 84.13x33.31, seen 84.00x33.00, frame 85x34, scale 1`, "sealed: (text not kept in the file)"],
   [`sealed: press on ${CARD} own in the main window: fresh report uncovered after 120 ms`, "sealed: a press: fresh report uncovered after 120 ms"],
   [`sealed: press on ${CARD} own in the main window: ${SECRET}`, "sealed: a press: (the page's word not kept)"],
   [`sealed: a press over ${CARD} own in the main window reached no sealed page; it says press again`, "sealed: a press reached no sealed page; it says press again"],
@@ -370,14 +392,22 @@ describe("what MOSS Code writes to its log file", () => {
         expect([moved.startsWith("card: a card moved to the "), moved.includes(CARD)]).toEqual([true, false]);
       }
     }
+    // A refused press names the card's real place (`pressRefusal`): every line it can build is kept whole, so the file says where the card was.
+    const placements = [undefined, { kind: "island" }, { kind: "elsewhere" }, ...(["code", "moss"] as const).flatMap((program) => (["conversation", "strip"] as const).map((kind) => ({ kind, program, window: "main" })))] as const;
+    for (const from of ["island", "window", "fallback"] as const) {
+      for (const placed of placements) {
+        const { log } = pressRefusal(from, placed as never);
+        expect(fileLine(log)).toBe(log);
+      }
+    }
     const counter = ipcLine({ seconds: 5, in: new Map([["props", 40], ["size", 20]]), out: new Map([["props", 15]]) } as never, [{ type: "Browser", percent: 4.1 }, { type: "Tab", percent: 2 }]);
     expect(fileLine(counter)).toBe(counter);
     // The busiest shapes the counter can say: six long channel names a side and many process types are still kept whole.
     const names = ["sealed-visible-report", "plugin-frame-ready", "shell-provides-changed", "conversation-scroll-state", "tree-call-result", "child-size"];
     const many = ipcLine({ seconds: 5, in: new Map(names.map((n, i) => [`moss:${n}`, 90 - i])), out: new Map(names.map((n, i) => [n, 50 - i])) } as never,
       ["Browser", "Tab", "Tab", "GPU", "Utility", "Sandbox helper", "Pepper Plugin Broker", "Zygote"].map((type, i) => ({ type, percent: i + 0.5 })));
-    // The writer fits the line to the file's limit, so even the busiest shape is not cut.
-    expect(many.length).toBeLessThanOrEqual(300);
+    // The writer keeps the line under the file's limit (a line of exactly the limit reads as possibly cut), so even the busiest shape is whole.
+    expect(many.length).toBeLessThan(APP_LOG_LINE_MAX);
     expect(fileLine(many)).toBe(many);
   });
 
@@ -404,13 +434,13 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 185, "overlap.ts": 1, "pair/optional-calls.ts": 1,
-      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/model.ts": 2,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 186, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
-    // audio line, `placeLine` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 8, "ui/ipc-stats.ts": 1 });
+    // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 9, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
@@ -421,7 +451,14 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "start-time.ts": 2, "updater.ts": 14 });
+  });
+
+  test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {
+    expect(fileLine("shell: w1 coding panels open: office#sheets (closed by the person's press)")).toBe("shell: w1 coding panels open: office#sheets (closed by the person's press)");
+    expect(fileLine("shell: w1 coding panels open: my secret notes here")).toBe("shell: (text not kept in the file)");
+    expect(fileLine("shell: w1 coding panels open: none (closed: because SECRETWORDS)")).toBe("shell: (text not kept in the file)");
+    expect(fileLine("shell: w1 press on the bar: Secret Title -> open")).toBe("shell: (text not kept in the file)");
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line, while the output keeps the raw line", () => {

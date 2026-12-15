@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Extension
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.AskQuestion
 import com.waifucave.moss.phone.model.ComposerOffers
+import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.QuestionDraft
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.SAME_TEXT
@@ -268,6 +270,13 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
         if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)
     }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
+    // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
+    // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) takePicture.launch(null) }
+    fun takePhoto() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
+        else askCamera.launch(android.Manifest.permission.CAMERA)
+    }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val resolver = context.contentResolver
@@ -292,14 +301,14 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
     ) {
         when (page) {
             Page.rows -> {
-                if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePicture.launch(null) }
+                if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePhoto() }
                 if (offers.pictures) PickerRow("Photos", Icons.Outlined.Image) {
                     onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 if (offers.files) PickerRow("Files", Icons.Outlined.AttachFile) { onClose(); pickFile.launch(arrayOf("*/*")) }
                 if (offers.commands.isNotEmpty()) PickerRow("Plugins", Icons.Outlined.Extension, chevron = true) { page = Page.plugins }
                 if (offers.efforts.isNotEmpty()) PickerRow("Effort", Icons.Outlined.Speed, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
-                if (offers.models.isNotEmpty()) PickerRow("Model", Icons.Outlined.Memory, value = offers.models.firstOrNull { it.id == offers.model }?.name, chevron = true) { page = Page.model }
+                if (offers.models.isNotEmpty()) PickerRow("Model", Icons.Outlined.Memory, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
             }
             Page.effort -> {
                 PickerBack("Effort") { page = Page.rows }
@@ -309,8 +318,20 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
             }
             Page.model -> {
                 PickerBack("Model") { page = Page.rows }
-                offers.models.forEach { choice ->
-                    PickerRow(choice.name, Icons.Outlined.Memory, selected = choice.id == offers.model) { scope.launch { model.setModel(choice) }; onClose() }
+                // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
+                ModelGroup.groups(offers.models).forEach { group ->
+                    val here = group.contains(offers.model)
+                    PickerRow(group.title, Icons.Outlined.Memory, selected = here) {
+                        if (group.hasModes) { if (!here) scope.launch { model.setModel(group.base) } }
+                        else { scope.launch { model.setModel(group.base) }; onClose() }
+                    }
+                    if (here && group.hasModes) {
+                        group.speeds.forEach { speed ->
+                            Box(Modifier.padding(start = 28.dp)) {
+                                PickerRow(speed.label, Icons.Outlined.Bolt, selected = speed.choice.id == offers.model) { scope.launch { model.setModel(speed.choice) }; onClose() }
+                            }
+                        }
+                    }
                 }
             }
             Page.plugins -> {

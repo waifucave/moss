@@ -93,6 +93,7 @@ export type ComputerView = {
   state: "online" | "offline" | "asleep";
   link?: "self" | "lan" | "direct" | "relay";
   isMain: boolean;
+  command?: string;
   secrets?: {
     backend: "keychain" | "encrypted-file" | "memory";
     keySource?: "credential-manager" | "secret-service" | "systemd-creds" | "key-file";
@@ -257,6 +258,7 @@ export type PluginDetail = {
   computers?: {
     [key: string]: string[];
   };
+  okFrom?: string;
   pinned: boolean;
 };
 
@@ -349,11 +351,17 @@ export type UiPluginView = {
   assetBase: string;
   clientEntry?: string;
   isolated?: true;
+  servesPages?: true;
   clientBuild?: {
     base: string;
     file: string;
     sha256: string;
   };
+  downloads?: {
+    name: string;
+    sha256: string;
+    folder: string;
+  }[];
   ui: {
     [key: string]: unknown;
   }[];
