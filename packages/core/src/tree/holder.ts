@@ -1226,7 +1226,7 @@ export class LocalHolder implements Holder {
   }
 
   async grep(pattern: string, call: HolderCall & { cwd: string; glob?: string; ignoreCase?: boolean; limit?: number }): Promise<{ matches: { path: string; line: number; text: string }[]; truncated: boolean }> {
-    this.#caller(call, path);
+    this.#caller(call, call.cwd);
     let re: RegExp;
     try {
       re = new RegExp(pattern, call.ignoreCase ? "i" : "");
