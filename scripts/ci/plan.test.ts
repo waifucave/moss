@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TIP_AREAS, type CiArea, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
-import { evaluate, planFor, planForFiles, planForOwn } from "./plan";
+import { evaluate, ownTests, planFor, planForFiles, planForOwn } from "./plan";
 
 const ids = (files: string[] | undefined, event: "workflow_dispatch" | "push" | "pull_request" | "merge_group" = "workflow_dispatch", only = "all"): string[] =>
   planForFiles(files, event, only).jobs.map((j) => j.id);
@@ -325,4 +325,11 @@ test("scoped/all/queue/tip plans unchanged", () => {
   expect(now.all).toBe(golden.all);
   expect(now.merge_group).toBe(golden.merge_group);
   expect(now.tip).toBe(golden.tip);
+});
+
+test("own-tests: a change to release.yml lists scripts/release/release.test.ts, in the scripts' Linux job", () => {
+  const t = ownTests([".github/workflows/release.yml"]);
+  expect(t.find((x) => x.test === "scripts/release/release.test.ts")).toMatchObject({ why: "reads .github/workflows/release.yml", job: "scripts · linux", os: ["linux"] });
+  // a changed test is listed, and a test beside a changed source
+  expect(ownTests(["scripts/ci/plan.ts"]).map((x) => x.test)).toEqual(expect.arrayContaining(["scripts/ci/plan.test.ts"]));
 });

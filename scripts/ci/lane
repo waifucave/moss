@@ -22,6 +22,9 @@
 #                                               sources changed since the merge-base, --all or not; --parked runs them whatever you changed.
 #                                               --only a,b     one run per item, each started as one --only run is.
 #                                               The phone apps (MOSS, MOSS Code) have workflows of their own, not ci.yml: lane start runs none of them.
+#   scripts/ci/lane own-tests [--run]          the LOCAL half of an own run: the test files that read, import or sit beside a file you changed
+#                                               since the merge-base, by the job that runs them and its systems; --run runs the ones this
+#                                               machine's system runs, with the pinned bun, one at a time (scripts/ci/plan.ts --tests)
 #   scripts/ci/lane wait [run]                  block until the run ends, print each job's result and time and the run's scope; exits 0
 #                                               when the `lane gate` job passed (Windows aside), 1 when it did not
 #   scripts/ci/lane failures [run]              each failed job's failing steps and the error lines of their logs
@@ -161,6 +164,7 @@ case "$cmd" in
             args+=(-f "scope=$scope" -f "base=$mb")
             if [ "$scope" = own ]; then
               say "own run: your own checks for your changes since ${mb:0:9} (the merge-base with $base_ref); NOT a full run (the merge queue's is); --scoped or --all runs more"
+              say "its local half: scripts/ci/lane own-tests --run runs here the tests that read, import or sit beside what you changed"
               plan+=(--own --base "$mb")
               [ -z "$areas" ] || { args+=(-f "areas=$areas"); plan+=(--areas "$areas"); }
               [ -z "$units" ] || plan+=(--units "$units")
@@ -208,6 +212,11 @@ case "$cmd" in
     [ -n "${run:-}" ] || die "no run of $sha showed up yet: scripts/ci/lane wait finds it later"
     echo "run $run  $(gh run view "$run" --json url --jq .url)"
     ;;
+  own-tests)
+    git fetch origin "${base_ref#origin/}" >/dev/null 2>&1 || say "note: could not refresh $base_ref; counting from the copy here"
+    mb="$(git merge-base HEAD "$base_ref" 2>/dev/null)" || die "no merge-base with $base_ref"
+    top="$(git rev-parse --show-toplevel)"
+    exec "$top/scripts/pinned-bun" "$top/scripts/ci/plan.ts" --tests --base "$mb" "$@" ;;
   wait)
     run="${1:-$(find_run)}"; [ -n "$run" ] || die "no run of $sha: scripts/ci/lane start first"
     say "waiting for run $run"
@@ -274,5 +283,5 @@ case "$cmd" in
     '
     # The scope the lane gate reported, for each run that has one.
     printf '%s\n' "$all" | jq -r 'select(.name == "lane gate") | .id' | while read -r id; do scope_lines "$id" | head -3; done ;;
-  *) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
