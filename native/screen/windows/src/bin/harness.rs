@@ -22,6 +22,12 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+// The long run (`screen-harness long`, the screen-long workflow): its numbers and its stream are in native/screen/long.
+#[path = "../../../long/stats.rs"]
+mod long_stats;
+#[path = "../../../long/windows.rs"]
+mod long_run;
+
 const CLSID_MS_H264_DECODER: GUID = GUID::from_u128(0x62CE7E72_4C71_4D20_B15D_452831A87D9D);
 
 static FAILURES: AtomicU32 = AtomicU32::new(0);
@@ -407,6 +413,9 @@ struct State {
     diag: Vec<String>,
     started_at: Option<Instant>,
     first_config_at: Option<Instant>,
+    /// Bytes still unread in the helper's pipe after a read: the most since last taken, and the latest (the long run).
+    backlog_max: u64,
+    backlog_last: u64,
 }
 
 struct Child {
@@ -443,11 +452,18 @@ fn reader(mut out: std::process::ChildStdout, state: Arc<Mutex<State>>, stdin: A
     }
     let mut wr = WireReader::new();
     let mut buf = vec![0u8; 1 << 16];
+    let raw = std::os::windows::io::AsRawHandle::as_raw_handle(&out) as isize;
     loop {
         let n = match out.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
+        let backlog = long_run::backlog(raw);
+        {
+            let mut st = state.lock().unwrap();
+            st.backlog_max = st.backlog_max.max(backlog);
+            st.backlog_last = backlog;
+        }
         for m in wr.feed(&buf[..n]) {
             if m.kind == TYPE_CONTROL {
                 let Ok(v) = serde_json::from_slice::<Value>(&m.payload) else { continue };
@@ -1058,6 +1074,9 @@ fn main() {
     PROBE_X.store(mx, SeqCst);
     PROBE_Y.store(my, SeqCst);
     pump(500);
+    if std::env::args().nth(1).as_deref() == Some("long") {
+        std::process::exit(if long_run::run(&helper, &screen, colour) { 0 } else { 1 });
+    }
     if lifecycle(&helper, &screen, colour).is_none() {
         check("child_lifecycle_ran_to_the_end", false, "a step could not run");
     }

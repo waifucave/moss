@@ -9,7 +9,8 @@ final class Viewer: @unchecked Sendable {
     let card: Card
     private let proc = Process()
     private let toChild = Pipe()
-    private let fromChild = Pipe()
+    let fromChild = Pipe()
+    var helperPid: Int32 { proc.processIdentifier }
     private let writeLock = NSLock()
     let lock = NSLock()
     private let cond = NSCondition()

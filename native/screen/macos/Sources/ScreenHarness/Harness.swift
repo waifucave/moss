@@ -59,6 +59,8 @@ enum Harness {
         if mode == "all" || mode == "child" { ChildHarness.run(card: card) }
         // `app <launcher> <argument>…`: the helper of MOSS Screen.app, started the way the engine starts it (AppHarness).
         if mode == "app" { AppHarness.run(card: card, launch: Array(CommandLine.arguments.dropFirst(2))) }
+        // `long`: the 30-minute stream and its measurements (LongRun.swift; the screen-long workflow).
+        if mode == "long" { LongRun.run(card: card) }
         row("done", "true")
     }
 
