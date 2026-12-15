@@ -24,7 +24,7 @@ const VIEW = `[data-view="${PLUGIN_ID}#${PLUGIN_ID}"]`;
 export const EDITOR_FILE = "editor-row.txt";
 export const EDITOR_MARK = "EDITOR-ROW-77";
 /** The slowest a person should wait for the editor on a runner (a cold start, the server starting and the workbench loading). */
-const OPEN_LIMIT_MS = 120_000;
+const OPEN_LIMIT_MS = 60_000;
 /** How long the workbench is waited for before the row says what the frame holds (a cold start on a runner is far under this). */
 
 const osName = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux");
@@ -100,11 +100,15 @@ async function openTimed(ctx: ExampleCtx): Promise<{ session: string; ms: number
     const loop = [...ctx.cdp.frames.values()].filter((f) => /^http:\/\/127\.0\.0\.1:\d+\//.test(f.url));
     const seen: string[] = [];
     for (const f of loop) {
-      const v = await ctx.cdp.evaluate(f.session, "JSON.stringify({ state: document.readyState, title: document.title, body: (document.body && document.body.innerText || '').replace(/\\s+/g, ' ').slice(0, 160), workbench: !!document.querySelector('.monaco-workbench'), parts: [...document.querySelectorAll('.monaco-workbench .part')].map((p) => p.id).join(',') })").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
+      const v = await ctx.cdp.evaluate(f.session, "JSON.stringify({ state: document.readyState, title: document.title, body: (document.body && document.body.innerText || '').replace(/\\s+/g, ' ').slice(0, 160), workbench: !!document.querySelector('.monaco-workbench'), parts: [...document.querySelectorAll('.monaco-workbench .part')].map((p) => p.id).join(','), html: document.documentElement.outerHTML.length, scripts: [...document.scripts].map((s) => s.src.replace(/^.*\\/\\/[^/]+/, '')).slice(0, 4), failed: performance.getEntriesByType('resource').filter((e) => e.responseStatus !== 200 && e.responseStatus !== 304).slice(0, 5).map((e) => e.responseStatus + ' ' + e.name.replace(/^.*\\/\\/[^/]+/, '').slice(0, 80)), resources: performance.getEntriesByType('resource').length, isolated: self.crossOriginIsolated, sw: !!navigator.serviceWorker })").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
       seen.push(`${f.type} ${f.url.replace(/[?#].*$/, "")}: ${String(v).slice(0, 400)}`);
     }
-    const errs = ctx.cdp.console.filter((c) => /127\.0\.0\.1/.test(c.url) && (c.level === "error" || c.level === "exception" || c.level === "log.error")).slice(-4).map((c) => `${c.level} ${c.text.slice(0, 160)}`);
-    return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; the server's frames: ${seen.join(" || ") || "none"}; its console errors: ${errs.join(" || ") || "none"}`;
+    const errs = ctx.cdp.console.filter((c) => c.level === "error" || c.level === "exception" || c.level === "log.error").slice(-6).map((c) => `${c.level} ${c.text.slice(0, 160)}`);
+    for (const f of loop.slice(0, 1)) {
+      const h = await ctx.cdp.evaluate(f.session, "fetch(location.pathname + '?tkn=' + new URLSearchParams(location.search).get('tkn')).then((r) => r.status + ' ' + r.headers.get('content-type') + ' ' + [...r.headers].filter((x) => /security|frame|opener|embedder|resource/i.test(x[0])).map((x) => x[0] + '=' + x[1].slice(0, 120)).join('; ')).catch((e) => 'fetch failed: ' + e.message)").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
+      seen.push(`its own page again: ${String(h).slice(0, 500)}`);
+    }
+    return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; the server's frames: ${seen.join(" || ") || "none"}; the last console errors: ${errs.join(" || ") || "none"}`;
   });
   return { session, ms: Date.now() - t0 };
 }
