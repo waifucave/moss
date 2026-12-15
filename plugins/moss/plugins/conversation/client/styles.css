@@ -92,6 +92,9 @@
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s));
   margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
   padding: 0 36px;
+  /* Only when no card can give up more room (every words box is down to two lines) does the stack scroll as a whole, each card with its own buttons. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
   background: var(--moss-color-surface);
   box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
@@ -102,11 +105,16 @@
   padding-top: var(--moss-space-s);
 }
 
+/* The room is shared like this: a card that fits within an equal share of it keeps its full height (the view marks it `data-fits`, and it
+   does not shrink), and the room it leaves goes to the longer cards, which are the only ones to cap and scroll their words. */
 .cl-conv__stack > .cl-conv__unit {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  min-height: 0;
+}
+
+.cl-conv__stack > .cl-conv__unit[data-fits] {
+  flex-shrink: 0;
 }
 
 .cl-conv__stack > .cl-conv__unit + .cl-conv__unit {
@@ -120,13 +128,11 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  min-height: 0;
 }
 
 .cl-conv-approval__card {
   box-sizing: border-box;
   flex: 1 1 auto;
-  min-height: 0;
 }
 
 /* A card that has to give up room keeps its title row and its buttons and its border and corners whole: only its words scroll, in their
@@ -136,7 +142,8 @@
   flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
-  min-height: 0;
+  /* Never under two lines of words: a card cannot be squeezed past that. */
+  min-height: 2lh;
 }
 
 

@@ -155,14 +155,15 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s))");
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
     expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 1 auto");
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("0");
-    expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
+    // A card that fits its equal share keeps its height (marked data-fits by the view), the longer ones give up room; a words box is never under two lines.
+    expect(decl(".cl-conv__stack > .cl-conv__unit[data-fits]", "flex-shrink")).toBe("0");
     expect(decl(".cl-conv-approval__card", "box-sizing")).toBe("border-box");
-    expect(decl(".cl-conv-approval__body", "min-height")).toBe("0");
+    expect(decl(".cl-conv-approval__body", "min-height")).toBe("2lh");
+    // Only then does the stack scroll as a whole, each card with its own buttons.
+    expect(decl(".cl-conv__stack", "overflow-y")).toBe("auto");
     expect(decl(".cl-conv__unit[data-pending] .cl-conv-approval__body", "overflow-y")).toBe("auto");
     // Nothing scrolls or clips the card itself or the stack: their borders and corners are drawn whole.
     expect(decl(".cl-conv-approval__card", "overflow-y")).toBe("");
-    expect(decl(".cl-conv__stack", "overflow-y")).toBe("");
     // A hairline between one card and the next.
     expect(decl(".cl-conv__stack > .cl-conv__unit + .cl-conv__unit", "border-top")).toBe("1px solid var(--moss-color-hairline)");
   });
