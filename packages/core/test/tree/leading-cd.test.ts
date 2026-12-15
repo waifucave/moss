@@ -15,7 +15,7 @@ describe("parseLeadingCd", () => {
     expect(parseLeadingCd("cd home/Beta/proj && cat who")).toEqual({ folder: "home/Beta/proj", separator: "&&", rest: "cat who", incomplete: false });
     expect(parseLeadingCd("cd home/Beta/proj; npm run build")).toEqual({ folder: "home/Beta/proj", separator: ";", rest: "npm run build", incomplete: false });
     expect(parseLeadingCd("cd home/Gamma/proj\ncat who")).toEqual({ folder: "home/Gamma/proj", separator: "\n", rest: "cat who", incomplete: false });
-    expect(parseLeadingCd("cd home/Gamma/proj\r\ncat who")).toEqual({ folder: "home/Gamma/proj", separator: "\r\n", rest: "cat who", incomplete: false });
+    expect(parseLeadingCd("cd home/Gamma/proj\r\ncat who")).toEqual({ folder: "home/Gamma/proj", separator: "\n", rest: "cat who", incomplete: false });
     expect(bashTarget("cd home/Gamma/proj\r\ncat who", "home/Beta/proj")).toEqual({ cwd: "home/Gamma/proj", command: "cat who" });
     expect(parseLeadingCd("cd 'home/Beta/my proj' && ls")).toMatchObject({ folder: "home/Beta/my proj", rest: "ls" });
     expect(parseLeadingCd('cd "home/Beta/my proj"')).toMatchObject({ folder: "home/Beta/my proj" });
@@ -98,6 +98,14 @@ describe("the router, on the shared reading", () => {
     r.settled(r.route("Bash", { command: "cd home/Beta/proj && cat who" }), "home/Beta/proj");
     const got = r.route("Bash", { command: "cd home/Gamma/proj\ncat who" });
     expect([got.kind, (got as { computer?: string }).computer]).toEqual(["other", "Gamma"]);
+  });
+
+  test("a CRLF after a cd into this computer's own folder gives a command with no \\r in it", () => {
+    const got = router().route("Bash", { command: "cd home/Alpha/proj\r\ncat who" });
+    expect(got.kind).toBe("here");
+    const command = (got as { input: { command: string } }).input.command;
+    expect(command).toBe("cd '/home/Alpha/proj' \n cat who");
+    expect(command).not.toContain("\r");
   });
 
   test("a cd that is only data marks nothing: the next cross-computer cp goes by the direct path; a real cd does mark it", () => {
