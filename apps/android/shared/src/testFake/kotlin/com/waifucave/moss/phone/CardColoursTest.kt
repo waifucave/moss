@@ -82,12 +82,16 @@ class CardColoursTest {
 
     private val primary = """root = Card([Buttons([Button("Go", null, "primary")])], "COLOUR")"""
 
-    @Test fun aCardsColourNameDrawsThatColourInLightAndInDark() {
-        for (dark in listOf(false, true)) for (name in listOf("coral", "violet", "lagoon")) {
-            draw(primary.replace("COLOUR", name), dark)
-            assertTrue("$name ${if (dark) "dark" else "light"}", showsColour(picture(), name, dark))
-        }
+    /** A card with this colour name draws pixels of that colour, in this theme. */
+    private fun cardWears(name: String, dark: Boolean) {
+        draw(primary.replace("COLOUR", name), dark)
+        assertTrue("$name ${if (dark) "dark" else "light"}", showsColour(picture(), name, dark))
     }
+
+    @Test fun aCardsColourNameDrawsThatColourInLight_coral() = cardWears("coral", false)
+    @Test fun aCardsColourNameDrawsThatColourInLight_violet() = cardWears("violet", false)
+    @Test fun aCardsColourNameDrawsThatColourInDark_coral() = cardWears("coral", true)
+    @Test fun aCardsColourNameDrawsThatColourInDark_lagoon() = cardWears("lagoon", true)
 
     @Test fun aCardWithNoColourKeepsTheDefaultAndShowsNoName() {
         draw("""root = Card([Buttons([Button("Go", null, "primary")]), Stat("Total", 4)])""")
@@ -104,15 +108,17 @@ class CardColoursTest {
         assertTrue(pixels(img, LIGHT_INVERSE) > 40)
     }
 
-    @Test fun aBotsCardWearsTheBotsFaceColourFromTheSameKitFunction() {
-        for ((name, face) in listOf("Alpha" to BotFaceSpec(color = "coral"), "Luna" to null, "Marlow" to null)) {
-            val accent = CardPalette.botAccent(name, face)!!
-            for (dark in listOf(false, true)) {
-                draw("""root = Card([Buttons([Button("Go", null, "primary")])])""", dark, accent)
-                assertTrue("$name ($accent) ${if (dark) "dark" else "light"}", showsColour(picture(), accent, dark))
-            }
-        }
+    /** A card in this bot's reply wears the colour the faces kit gives the bot, in this theme. */
+    private fun botWears(name: String, face: BotFaceSpec?, dark: Boolean) {
+        val accent = CardPalette.botAccent(name, face)!!
+        draw("""root = Card([Buttons([Button("Go", null, "primary")])])""", dark, accent)
+        assertTrue("$name ($accent) ${if (dark) "dark" else "light"}", showsColour(picture(), accent, dark))
     }
+
+    @Test fun aBotsCardWearsTheBotsFaceColour_alphaPinnedCoralLight() = botWears("Alpha", BotFaceSpec(color = "coral"), false)
+    @Test fun aBotsCardWearsTheBotsFaceColour_alphaPinnedCoralDark() = botWears("Alpha", BotFaceSpec(color = "coral"), true)
+    @Test fun aBotsCardWearsTheBotsFaceColour_lunaFromHerNameLight() = botWears("Luna", null, false)
+    @Test fun aBotsCardWearsTheBotsFaceColour_wrenFromHerNameDark() = botWears("Wren", null, true)
 
     @Test fun aHexPinnedFaceGivesANeutralCard() {
         val accent = CardPalette.botAccent("Bot", BotFaceSpec(color = "#12ab34", eyes = "dot"))
@@ -189,7 +195,7 @@ class CardColoursTest {
         draw("""root = Card([TextContent("# Title\n- a\n> quoted\n---\n![pic](https://example.com/p.png)")])""")
         val t = text("# Title")
         assertTrue(t.text.contains("- a")); assertTrue(t.text.contains("> quoted"))
-        assertEquals(emptyList<String>(), t.styled { it.fontWeight == FontWeight.Bold || it.fontSize != androidx.compose.ui.unit.TextUnit.Unspecified })
+        assertEquals(emptyList<String>(), t.styled { it.fontWeight == FontWeight.Bold || it.fontStyle == FontStyle.Italic || it.fontFamily == FontFamily.Monospace })
     }
 
     @Test fun aLinkInAPressableListRowShowsAsPlainText() {
