@@ -14,7 +14,7 @@ import { FakePluginRegistry, type FakePluginInput } from "../../../src/contracts
 import { observeNamedSteps } from "../../../src/loop-watch";
 import { BUNDLED_CHILDREN_DIR, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readPlannedInputsAsync } from "../../../src/runtime-sdk/model-plugins/kept-catalog";
-import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, readModelPlugins, readModelPluginsAsync } from "../../../src/runtime-sdk/model-plugins/load";
+import { SliceAborted, buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, readModelPlugins, readModelPluginsAsync } from "../../../src/runtime-sdk/model-plugins/load";
 import { ModelPlugins, ModelPluginsStopped } from "../../../src/runtime-sdk/model-plugins/service";
 
 let bundled: FakePluginInput[];
@@ -408,6 +408,38 @@ describe("the set built in slices", () => {
     const r = await both(registry);
     expect(r.one.refused.map((x) => x.code).sort()).toEqual(expect.arrayContaining(["catalog-unreadable", "provider-reserved"]));
     same(r);
+  });
+
+  test("it equals the one-step build on the other refusals: invalid rows, a row key another provider's, an invalid provider", async () => {
+    const base = loadCatalog().models.find((m) => m.providerId === "groq")!;
+    const row = (provider: string, upstreamId: string) => ({ ...base, key: `${provider}/${upstreamId}`, providerId: provider, upstreamId, aliases: [] });
+    const registry = new FakePluginRegistry({
+      catalog: catalogPointDecl,
+      plugins: [
+        model("rows-bad", "rowsbad", { catalog: [{ key: "rowsbad/x" }] }),
+        // "pa" with the model "x/y" and "pa/x" with the model "y" both make the key "pa/x/y".
+        model("key-a", "pa", { catalog: [row("pa", "x/y")] }),
+        model("key-b", "pa/x", { catalog: [row("pa/x", "y")] }),
+        model("provider-bad", "pbad", { catalog: { catalog: 1, provider: { protocols: ["no-such-protocol"] }, rows: [row("pbad", "m")] } }),
+      ],
+    });
+    const r = await both(registry);
+    expect(r.one.refused.map((x) => `${x.pluginId}:${x.code}`).sort()).toEqual(["key-b:row-key-taken", "provider-bad:provider-invalid", "rows-bad:rows-invalid"]);
+    expect([...r.one.adapters.keys()]).toEqual(["pa"]);
+    same(r);
+  });
+
+  test("it gives the build up between two slices once told to: nothing more is computed", async () => {
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled });
+    const read = readModelPlugins(registry);
+    let slices = 0;
+    await expect(buildModelPluginSetSliced(read, {
+      sliceMs: 0,
+      turn: async () => {},
+      aborted: () => slices >= 3,
+      step: (name, fn) => { if (name === "slice") slices++; return fn(); },
+    })).rejects.toBeInstanceOf(SliceAborted);
+    expect(slices).toBe(3);
   });
 
   test("slices are cut by elapsed time: a slice ends once its time is up", async () => {

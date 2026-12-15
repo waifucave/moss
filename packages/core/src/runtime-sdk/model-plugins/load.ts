@@ -166,7 +166,16 @@ export function buildModelPluginSet(read: ReadModelPlugins): ModelPluginSet {
   return { ...built, refused: [...read.unreadable, ...reserved, ...built.refused], byProvider, digest };
 }
 
+/** What `buildModelPluginSetSliced` rejects with when `aborted` turned true between two slices. */
+export class SliceAborted extends Error {
+  constructor() {
+    super("the catalog build was given up between two slices");
+  }
+}
+
 export interface SliceOptions {
+  /** Asked before each slice: true gives the build up (it computes nothing more) and it rejects `SliceAborted`. */
+  aborted?: () => boolean;
   /** Work done between two turns of the event loop, in milliseconds. Default 50. */
   sliceMs?: number;
   /** A test's clock (milliseconds). */
@@ -194,6 +203,7 @@ export async function buildModelPluginSetSliced(read: ReadModelPlugins, o: Slice
   const each = async (n: number, unit: (i: number) => void): Promise<void> => {
     let i = 0;
     while (i < n) {
+      if (o.aborted?.() === true) throw new SliceAborted();
       step("slice", () => {
         const until = now() + sliceMs;
         do unit(i++); while (i < n && now() < until);

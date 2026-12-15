@@ -204,7 +204,7 @@ function Providers(props: { setup: SetupRow | undefined; reaskMs: (tries: number
       <p>{WORDS.intro}</p>
       {props.setup?.signedOut !== undefined ? <SignedOutLine tag={props.setup.signedOut} notRunning={props.setup.signedOutWhy === "not-running"} /> : null}
       <p className="muted small">{WORDS.noClaude}</p>
-      {rows === undefined ? <p className="muted">{WORDS.loading}</p> : rows === "waiting" || rows.length === 0 ? <p className="muted">{WORDS.none}</p> : (
+      {rows === undefined || rows === "waiting" ? <p className="muted">{WORDS.loading}</p> : rows.length === 0 ? <p className="muted">{WORDS.none}</p> : (
         <>
           {rows.length >= SEARCH_FROM ? (
             <label className="search setup__search">

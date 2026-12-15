@@ -35,7 +35,7 @@ import { isContractError, type Unsubscribe } from "../../contracts/common";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
-import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
+import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, SliceAborted, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
@@ -504,10 +504,18 @@ export class ModelPlugins {
       if (epoch !== this.#epoch || this.#gone()) return undefined;
       // The set is built in slices of about 50 ms with the loop given a turn between (the same set, byte for byte, as the
       // one-step build): the whole is a step with awaits in it, each slice one without.
-      const set = await during("model plugins: set build", () => buildModelPluginSetSliced(read, {
-        ...(this.#o.setSliceMs !== undefined ? { sliceMs: this.#o.setSliceMs } : {}),
-        step: (name, fn) => blocking(`model plugins: set build ${name}`, fn),
-      }));
+      let set: ModelPluginSet;
+      try {
+        set = await during("model plugins: set build", () => buildModelPluginSetSliced(read, {
+          ...(this.#o.setSliceMs !== undefined ? { sliceMs: this.#o.setSliceMs } : {}),
+          // A stop, or an engine that is going, gives the build up between two slices: nothing more is computed.
+          aborted: () => epoch !== this.#epoch || this.#gone(),
+          step: (name, fn) => blocking(`model plugins: set build ${name}`, fn),
+        }));
+      } catch (err) {
+        if (err instanceof SliceAborted) return undefined;
+        throw err;
+      }
       if (epoch !== this.#epoch || this.#gone()) return undefined;
       return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(set, pending.inputs, pending.why)));
     })();

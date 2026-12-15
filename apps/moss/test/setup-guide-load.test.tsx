@@ -77,8 +77,10 @@ describe("a guide opened while the engine's plugins are not served yet", () => {
     };
     const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", onClose: () => {}, onDone: () => {} }));
     await flush();
-    // Both mount reads came back waiting: the guide says there is none for now.
+    // Both mount reads came back waiting: the guide says it is looking, not that none is installed.
     expect(counted(r)).toBeNull();
+    expect(r.container.textContent).toContain("Looking for model providers");
+    expect(r.container.textContent).not.toContain("No model provider is installed");
     await act(async () => { await new Promise((res) => setTimeout(res, 1200)); });
     await flush();
     expect(counted(r)).toBe("0");
