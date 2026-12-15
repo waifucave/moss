@@ -250,7 +250,9 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
   const shippedNatives = await natives.finish(written);
   // JavaScript the folder ships as it is gets the built modules' checks too (#271's M1).
   const nativePackages = new Set(shippedNatives.map((n) => n.package));
-  const copied = [...written].filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules") && !modules.some((m) => m.file === f)).sort();
+  // A folder the release staged (a pinned fetch's output: another project's program, held to its SHA-256) is that project's code, not the
+  // plugin's: its scripts are not read for imports, unless the folder is a `botCode` runtime, which every check holds for.
+  const copied = [...written].filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules") && !modules.some((m) => m.file === f) && (!inStaged(f) || inFolders(botCode, f))).sort();
   const copiedProblems = copiedScriptProblems(copied, (rel) => readFileSync(join(out, ...rel.split("/")), "utf8"), { nativePackages, forbid, botCode });
   if (copiedProblems.length > 0) throw new PluginBuildError(copiedProblems);
   for (const unit of units) writeRunPackage(src, out, unit, natives.dependenciesOf(unit.base), modules.some((x) => x.file.startsWith(unit.base) && (unit.base !== "" || !x.file.startsWith("plugins/"))), written);
