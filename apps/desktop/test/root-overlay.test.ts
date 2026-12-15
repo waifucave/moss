@@ -45,17 +45,35 @@ describe("what the root document draws beside the shell's frame", () => {
     expect(declarations("#moss-focus-stop")).toMatchObject({ width: "0", height: "0" });
   });
 
+  test("no root element but the allow-listed ones is positioned out of the flow or stacked (z-index, transform, filter, opacity, isolation, will-change)", () => {
+    // Anything stacked in the root document can make the browser's occlusion test read the shell's sealed buttons as not visible
+    // (the Notices strip with `position: relative; z-index: 11` did, on Windows). The banners are in the flow and show only when set.
+    const stackers = ["position", "z-index", "transform", "filter", "backdrop-filter", "opacity", "isolation", "will-change", "mix-blend-mode", "contain"];
+    const allowedStacked = new Set(["moss-page", "moss-drag", "moss-focus-stop", "moss-banner", "moss-release"]);
+    const found = bodyIds
+      .filter((id) => !allowedStacked.has(id))
+      .flatMap((id) => Object.entries(declarations(`#${id}`)).filter(([k, v]) => stackers.includes(k) && !(k === "position" && (v === "static" || v === "relative")) && !(k === "opacity" && v === "1")).map(([k, v]) => `#${id} ${k}: ${v}`));
+    expect(found).toEqual([]);
+    // A positioned root element is fine only without a z-index (it makes no stacking context): the stage and the main area.
+    for (const id of bodyIds) if (!allowedStacked.has(id)) expect(declarations(`#${id}`)["z-index"]).toBeUndefined();
+  });
+
   test("the notices pill and its list are in the flow, below the stage: they take room from it, they never lie over it", () => {
     for (const sel of ["#moss-notices", ".moss-notices__pill", ".moss-notices__panel"]) {
       expect(`${sel}: ${declarations(sel).position ?? "static"}`).not.toMatch(/: (fixed|absolute|sticky)$/);
     }
     expect(declarations("#moss-notices").flex).toBe("none");
-    // The strip paints the shell's surface with a hairline above (the root paints nothing), and sits above the core's page.
+    // The strip paints the shell's surface with a hairline above (the root paints nothing). It is NOT positioned and has no z-index: a positioned,
+    // stacked element in the root document makes the browser read every sealed button in the shell's frame as not visible.
     const strip = declarations("#moss-notices");
     expect(strip.background).toContain("--moss-color-surface");
     expect(strip["border-top"]).toContain("--moss-color-hairline");
-    expect(strip.position).toBe("relative");
-    expect(Number(strip["z-index"])).toBeGreaterThan(Number(declarations("#moss-page")["z-index"]));
+    expect(strip.position ?? "static").toBe("static");
+    expect(strip["z-index"]).toBeUndefined();
+    // The core's page covers the main area (the stage) and not the strip: the page lives inside #moss-main, the strip outside it.
+    expect(html).toMatch(/<div id="moss-main">\s*<div id="moss-stage"><\/div>\s*<div id="moss-page" hidden><\/div>\s*<\/div>/);
+    expect(declarations("#moss-main").position).toBe("relative");
+    expect(declarations("#moss-main")["z-index"]).toBeUndefined();
     expect(html.indexOf('id="moss-notices"')).toBeGreaterThan(html.indexOf('id="moss-stage"'));
     // The stage is the one part of the column that grows, and may shrink to nothing for the strip.
     expect(declarations("#moss-stage")).toMatchObject({ flex: "1", "min-height": "0" });
@@ -115,6 +133,14 @@ describe("the drag strip, the one fixed element, is off wherever the shell's fra
     onMessage!({ type: "core-page", page: "plugins" });
     await wait();
     expect(drag.hidden).toBe(false);
+    // With the core's page open the pill is still there and outside the page's box: the page sits in #moss-main, the strip after it.
+    const strip = document.getElementById("moss-notices")!;
+    expect(strip.hidden).toBe(false);
+    expect(pageHost.hidden).toBe(false);
+    expect(pageHost.parentElement?.id).toBe("moss-main");
+    expect(pageHost.contains(strip)).toBe(false);
+    expect(strip.parentElement).toBe(document.body);
+    expect(strip.querySelector("button")).not.toBeNull();
 
     onMessage!({ type: "core-page-aside", aside: true });
     await wait();
