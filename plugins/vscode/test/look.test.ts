@@ -2,8 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import { COLOR_KEYS, lookOf, schemeOf, type Tokens } from "../shared/look";
 
-const light: Tokens = { "color.canvas": "#F5F5F5", "color.surface": "#FFFFFF", "color.text": "#1F1F1F", "color.focus": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.accent.contrast": "#FFFFFF", "font.mono": "ui-monospace, Menlo, monospace" };
-const dark: Tokens = { ...light, "color.canvas": "#161616", "color.surface": "#1E1E1E", "color.text": "#EDEDED", "color.focus": "#EDEDED" };
+const light: Tokens = { appearance: "light", "state.hover.background": "#EFEFEF", "state.selected.background": "#DFDFDF", "focus.ring.color": "#0A0A0A", "color.canvas": "#F5F5F5", "color.surface": "#FFFFFF", "color.text": "#1F1F1F", "color.focus": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.accent.contrast": "#FFFFFF", "font.mono": "ui-monospace, Menlo, monospace" };
+const dark: Tokens = { ...light, appearance: "dark", "state.hover.background": "#2A2A2A", "focus.ring.color": "#F2F2F2", "color.canvas": "#161616", "color.surface": "#1E1E1E", "color.text": "#EDEDED", "color.focus": "#EDEDED" };
 
 describe("the editor's look", () => {
   test("the scheme is the canvas's brightness, light when there is none", () => {
@@ -11,6 +11,8 @@ describe("the editor's look", () => {
     expect(schemeOf(dark)).toBe("dark");
     expect(schemeOf({})).toBe("light");
     expect(schemeOf({ "color.canvas": "#111" })).toBe("dark");
+    // The app's own word wins over the canvas's brightness.
+    expect(schemeOf({ appearance: "dark", "color.canvas": "#FFFFFF" })).toBe("dark");
   });
 
   test("each scheme picks its built-in theme and puts MOSS's colours over it, the focus ring MOSS's own", () => {
@@ -21,7 +23,9 @@ describe("the editor's look", () => {
     expect(c["editor.background"]).toBe("#FFFFFF");
     expect(c["sideBar.background"]).toBe("#F5F5F5");
     expect(c["focusBorder"]).toBe("#0A0A0A");
-    expect((lookOf(dark).settings["workbench.colorCustomizations"] as Record<string, string>)["focusBorder"]).toBe("#EDEDED");
+    expect((lookOf(dark).settings["workbench.colorCustomizations"] as Record<string, string>)["focusBorder"]).toBe("#F2F2F2");
+    expect(c["list.hoverBackground"]).toBe("#EFEFEF");
+    expect(c["editor.selectionBackground"]).toBe("#DFDFDF");
     expect(l.settings["editor.fontFamily"]).toBe("ui-monospace, Menlo, monospace");
   });
 
