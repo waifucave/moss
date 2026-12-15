@@ -291,9 +291,17 @@ describe("a session's message to a session another computer runs", () => {
   });
 
   test("a stop to an older MOSS (its delivery door, no stop door) is refused at once, saying to update it, and holds back nothing else", async () => {
-    const w = await computers(["Studio", "Laptop"], { doors: { Studio: "deliver" } });
+    // A window as long as a slow runner's first dial between the two can take (the test's 300 ms is shorter than one there):
+    // the refusal still comes from Studio's own answer, well before the window's end.
+    const windowMs = 5_000;
+    const w = await computers(["Studio", "Laptop"], { doors: { Studio: "deliver" }, windowMs });
+    const began = performance.now();
     const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
+    const took = performance.now() - began;
+    // The answer as it came, so a failure says what it was.
+    expect({ code: (err as ContractError | undefined)?.code, message: (err as Error | undefined)?.message }).toMatchObject({ code: "refused" });
     expect(isContractError(err, "refused")).toBe(true);
+    expect(took).toBeLessThan(windowMs);
     expect((err as ContractError).message).toContain("Studio's MOSS is older");
     expect((err as ContractError).message).toContain("update MOSS on Studio");
     expect(w.studio.host.get("c_project1")?.status).not.toBe("stopped");
