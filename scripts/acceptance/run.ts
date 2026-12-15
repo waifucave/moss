@@ -9499,7 +9499,7 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
 
   // The memory note: on disk byte for byte, and read back by the bot.
   try {
-    if (k.memory === undefined) block(`not run: ${k.memoryMissing ?? "the old half left no memory note (its harness is from before this row)"}`);
+    if (k.memory === undefined) block(`not run: ${k.memoryMissing ?? "the old half left no memory note (it never reached that row, or its harness is from before the row)"}`);
     const m = k.memory!;
     const onDisk = join(memoryDirOf(m.bot), m.file);
     if (!existsSync(onDisk)) fail(`${onDisk} isn't there after the upgrade`);
@@ -9519,7 +9519,7 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
   let peerEngine: { proc: ChildProcess; log: string } | undefined;
   let peerApp: MossClient | undefined;
   try {
-    if (k.peer === undefined) block(`not run: ${k.peerMissing ?? "the old half left no pairing (its harness is from before this row)"}`);
+    if (k.peer === undefined) block(`not run: ${k.peerMissing ?? "the old half left no pairing (it never reached that row, or its harness is from before the row)"}`);
     const p = k.peer!;
     const link = upgradeLinkBin();
     if ("why" in link) block(`not run: ${link.why}`);
@@ -9557,7 +9557,7 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
 
   // The routine: listed unchanged, and fired by its schedule on this build within its period (and a margin) of this build's start.
   try {
-    if (k.routine === undefined) block(`not run: ${k.routineMissing ?? "the old half left no routine (its harness is from before this row)"}`);
+    if (k.routine === undefined) block(`not run: ${k.routineMissing ?? "the old half left no routine (it never reached that row, or its harness is from before the row)"}`);
     const r = k.routine!;
     const listed = (await c.request<{ routines: ListedRoutine[] }>("routine.list", { bot: r.bot })).routines;
     const wrong = keptRoutineWrong(listed, r);

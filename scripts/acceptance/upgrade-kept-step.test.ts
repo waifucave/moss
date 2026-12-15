@@ -8,7 +8,7 @@ describe("the upgrade's kept-state rows: their places in the tables", () => {
   test("the old half's rows come just before the idle row, which stays last; the new half's after the eleven rows before them", () => {
     expect(FULL_STEPS.slice(-KEEP_STEPS.length - 1)).toEqual([...KEEP_STEPS, IDLE_STEP]);
     expect(UPGRADE_STEPS.slice(-UPGRADE_KEPT_STEPS.length)).toEqual([...UPGRADE_KEPT_STEPS]);
-    expect(UPGRADE_STEPS.length).toBe(11 + UPGRADE_KEPT_STEPS.length);
+    expect(UPGRADE_STEPS.length as number).toBe(11 + UPGRADE_KEPT_STEPS.length);
     expect(UPGRADE_STEPS[10]).toBe("the daemon trusts the state the old build signed (plugin registry, device key)");
     for (const s of UPGRADE_KEPT_STEPS) expect(COPY_UPGRADE_STEPS as readonly string[]).not.toContain(s);
   });
