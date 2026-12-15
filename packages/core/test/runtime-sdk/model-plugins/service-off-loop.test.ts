@@ -14,7 +14,7 @@ import { FakePluginRegistry, type FakePluginInput } from "../../../src/contracts
 import { observeNamedSteps } from "../../../src/loop-watch";
 import { BUNDLED_CHILDREN_DIR, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readPlannedInputsAsync } from "../../../src/runtime-sdk/model-plugins/kept-catalog";
-import { planModelPluginReads, readModelPlugins, readModelPluginsAsync } from "../../../src/runtime-sdk/model-plugins/load";
+import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, readModelPlugins, readModelPluginsAsync } from "../../../src/runtime-sdk/model-plugins/load";
 import { ModelPlugins, ModelPluginsStopped } from "../../../src/runtime-sdk/model-plugins/service";
 
 let bundled: FakePluginInput[];
@@ -367,5 +367,128 @@ describe("the catalog read off the event loop", () => {
         off.plugins.stop();
       }
     });
+  });
+});
+
+describe("the set built in slices", () => {
+  /** A build in one step and the same in slices of no time at all (one entry to a slice), with what the slicing did. */
+  async function both(registry: FakePluginRegistry) {
+    const read = readModelPlugins(registry);
+    const one = buildModelPluginSet(read);
+    let slices = 0;
+    let finishes = 0;
+    let turns = 0;
+    const sliced = await buildModelPluginSetSliced(read, {
+      sliceMs: 0,
+      turn: async () => { turns++; },
+      step: (name, fn) => { if (name === "slice") slices++; else finishes++; return fn(); },
+    });
+    return { one, sliced, slices, finishes, turns };
+  }
+  const same = (a: Awaited<ReturnType<typeof both>>) => {
+    expect(JSON.stringify(a.sliced.catalog)).toBe(JSON.stringify(a.one.catalog));
+    expect(a.sliced.digest).toBe(a.one.digest);
+    expect(JSON.stringify([...a.sliced.adapters])).toBe(JSON.stringify([...a.one.adapters]));
+    expect(a.sliced.refused).toEqual(a.one.refused);
+    expect([...a.sliced.byProvider].map(([p, e]) => [p, e.input.pluginId, e.input.ref ?? null])).toEqual([...a.one.byProvider].map(([p, e]) => [p, e.input.pluginId, e.input.ref ?? null]));
+  };
+
+  test("it equals the one-step build on the full bundled set: the same catalog down to its bytes, digest, adapters, refusals", async () => {
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled });
+    const r = await both(registry);
+    expect(r.one.catalog.providers.length).toBe(220);
+    expect(r.slices).toBeGreaterThan(400); // the digest's 220 entries, the build's 220, and the rest
+    expect(r.finishes).toBe(1);
+    expect(r.turns).toBe(r.slices - 3); // a turn between the slices of each of the two loops; the first slice (the reserved ids) has none
+    same(r);
+  });
+
+  test("it equals the one-step build with refusals of every kind: a reserved id, an unreadable file, a taken id", async () => {
+    const registry = await registryOf([...third(), ...devPlugins(), { ...model("acme-again", "acme", { catalog: rowsFor("acme") }) }]);
+    const r = await both(registry);
+    expect(r.one.refused.map((x) => x.code).sort()).toEqual(expect.arrayContaining(["catalog-unreadable", "provider-reserved"]));
+    same(r);
+  });
+
+  test("slices are cut by elapsed time: a slice ends once its time is up", async () => {
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled });
+    const read = readModelPlugins(registry);
+    let clock = 0;
+    const perSlice: number[] = [];
+    let looks = 0;
+    await buildModelPluginSetSliced(read, {
+      sliceMs: 30,
+      // Every look at the clock is 10 ms later: a slice takes three units, then it is over.
+      now: () => { clock += 10; looks++; return clock; },
+      turn: async () => {},
+      step: (name, fn) => { const before = looks; const out = fn(); if (name === "slice") perSlice.push(looks - before); return out; },
+    });
+    expect(perSlice.length).toBeGreaterThan(100);
+    expect(Math.max(...perSlice)).toBeLessThanOrEqual(5);
+  });
+
+  test("a plugin put while the set is being built is in the build that is published; the earlier build is never published", async () => {
+    const registry = await registryOf([]);
+    const published: boolean[] = [];
+    let plugins: ModelPlugins | undefined;
+    const off = ((): { plugins: ModelPlugins } => {
+      const o = service(registry, { offLoop: true, changed: () => { published.push(plugins!.snapshot!.set.byProvider.has("acme")); } });
+      return o;
+    })();
+    plugins = off.plugins;
+    let once = false;
+    const watch = observeNamedSteps((n) => {
+      if (n !== "model plugins: set build slice" || once) return;
+      once = true;
+      registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
+      void off.plugins.refresh();
+    });
+    try {
+      const snap = await off.plugins.refresh();
+      expect(once).toBe(true);
+      expect(snap.set.byProvider.has("acme")).toBe(true);
+      expect(published.length).toBeGreaterThan(0);
+      expect(published.every((hasAcme) => hasAcme)).toBe(true);
+      expect(off.plugins.buildStats.read).toBe(2);
+    } finally {
+      watch();
+      off.plugins.stop();
+    }
+  });
+
+  test("two refreshes for the same inputs during a build are one build: both wait on it, and it is made once", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true });
+    try {
+      const first = off.plugins.refresh();
+      const second = off.plugins.refresh();
+      const [a, b] = await Promise.all([first, second]);
+      expect(a).toBe(b);
+      expect(off.plugins.buildStats.read).toBe(1);
+      expect(off.plugins.buildStats.memo).toBe(1);
+    } finally {
+      off.plugins.stop();
+    }
+  });
+
+  test("a build made in many slices is the one built on the loop, and the engine's names show its slices", async () => {
+    const registry = await registryOf();
+    const on = service(registry, { offLoop: false });
+    const home = tempDir("moss-off-loop-slices-");
+    const off = new ModelPlugins({ registry, host: new FakePluginHost({ clock: new FakeClock() }), home, serveCodeAdapters: false, readOffLoop: true, setSliceMs: 0 });
+    const names: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    try {
+      await on.plugins.start();
+      await off.start();
+      expect(shape(off)).toEqual(shape(on.plugins));
+      expect(names.filter((n) => n === "model plugins: set build slice").length).toBeGreaterThan(3);
+      expect(names).toContain("model plugins: set build finish");
+      expect(names).toContain("model plugins: set build");
+    } finally {
+      stop();
+      on.plugins.stop();
+      off.stop();
+    }
   });
 });

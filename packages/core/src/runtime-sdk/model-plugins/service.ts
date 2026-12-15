@@ -35,7 +35,7 @@ import { isContractError, type Unsubscribe } from "../../contracts/common";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
-import { buildModelPluginSet, planModelPluginReads, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
+import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
@@ -96,6 +96,8 @@ export interface ModelPluginsOptions {
    *  read; a refresh that comes while one build is being read is folded into one more run after it. Absent: the build
    *  reads them in one synchronous step (the tests that look at a build as it happens). */
   readOffLoop?: boolean;
+  /** Work between two turns of the loop when the set is built off it, in ms. Default 50; a test's, to make many slices. */
+  setSliceMs?: number;
   /** True once the engine this serves is stopping or gone (the daemon's own flag, which `stop()` of this service may not
    *  have been reached yet for, a start still being made): from then on nothing is read, published, remembered, kept or
    *  written under the home, and the callers are told. */
@@ -500,7 +502,14 @@ export class ModelPlugins {
       }
       const read = await during("model plugins: catalog read", () => readModelPluginsAsync(pending.plan, pending.readFile));
       if (epoch !== this.#epoch || this.#gone()) return undefined;
-      return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(blocking("model plugins: set build", () => buildModelPluginSet(read)), pending.inputs, pending.why)));
+      // The set is built in slices of about 50 ms with the loop given a turn between (the same set, byte for byte, as the
+      // one-step build): the whole is a step with awaits in it, each slice one without.
+      const set = await during("model plugins: set build", () => buildModelPluginSetSliced(read, {
+        ...(this.#o.setSliceMs !== undefined ? { sliceMs: this.#o.setSliceMs } : {}),
+        step: (name, fn) => blocking(`model plugins: set build ${name}`, fn),
+      }));
+      if (epoch !== this.#epoch || this.#gone()) return undefined;
+      return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(set, pending.inputs, pending.why)));
     })();
     this.#preparing = mine;
     void mine.then(

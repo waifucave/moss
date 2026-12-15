@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { BUNDLED_ROOT_PLUGIN, topPluginIdOf } from "@waifucave/moss-protocol";
-import { canonicalJson, catalogFromModelPlugins, loadCatalog, type CatalogFromModelPluginsResult, type ModelEntry, type ModelPluginInput, type ModelPluginRefusal } from "@waifucave/clover-provider-catalog";
+import { adapterIdForEntry, canonicalJson, catalogFromModelPlugins, familiesServedBy, loadCatalog, providerDescriptorForEntry, readModelPluginCatalog, validateCatalog, validateCatalogRows, type CatalogFromModelPluginsResult, type CatalogRow, type ModelEntry, type ModelPluginInput, type ModelPluginRefusal, type WinterProviderDescriptor } from "@waifucave/clover-provider-catalog";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 
 /** One enabled entry, read: what the builder takes, and where it came from. */
@@ -161,6 +161,125 @@ export function buildModelPluginSet(read: ReadModelPlugins): ModelPluginSet {
   });
   const digest = createHash("sha256").update(canonicalJson(entries.map((e) => e.input))).digest("hex");
   const built = catalogFromModelPlugins(entries.map((e) => e.input), { families: sdk.families, catalogVersion: `plugins.${digest.slice(0, 16)}`, upstream: sdk.upstream });
+  const byProvider = new Map<string, ReadModelEntry>();
+  for (const e of entries) if (built.adapters.get(e.input.entry.provider)?.pluginId === e.input.pluginId) byProvider.set(e.input.entry.provider, e);
+  return { ...built, refused: [...read.unreadable, ...reserved, ...built.refused], byProvider, digest };
+}
+
+export interface SliceOptions {
+  /** Work done between two turns of the event loop, in milliseconds. Default 50. */
+  sliceMs?: number;
+  /** A test's clock (milliseconds). */
+  now?: () => number;
+  /** Gives the event loop a turn. Default: the next check phase. */
+  turn?: () => Promise<void>;
+  /** Runs one stretch of work with no `await` in it (the engine names each for the loop watch): a `slice` of the build, or
+   *  its `finish`, the one step over the whole catalog that can't be cut. */
+  step?: <T>(name: "slice" | "finish", fn: () => T) => T;
+}
+
+/**
+ * `buildModelPluginSet`, with the work done in slices of about `sliceMs` of the event loop each, and the loop given a turn
+ * between them: the same set (the same digest, the same catalog down to its bytes, the same refusals), made one entry at a
+ * time instead of in one step. Its digest is the hash of `canonicalJson` of the entries' inputs, fed one entry at a time;
+ * its catalog is `catalogFromModelPlugins`'s own per-entry loop (the same checks, in the same order, on the same pieces of
+ * the provider catalog package), with the check of the whole catalog at the end as one step.
+ */
+export async function buildModelPluginSetSliced(read: ReadModelPlugins, o: SliceOptions = {}): Promise<ModelPluginSet> {
+  const sliceMs = o.sliceMs ?? 50;
+  const now = o.now ?? (() => performance.now());
+  const turn = o.turn ?? (() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+  const step = o.step ?? (<T>(_name: "slice" | "finish", fn: () => T): T => fn());
+  /** `unit(i)` for every i below `n`, in slices; at least one unit to a slice. */
+  const each = async (n: number, unit: (i: number) => void): Promise<void> => {
+    let i = 0;
+    while (i < n) {
+      step("slice", () => {
+        const until = now() + sliceMs;
+        do unit(i++); while (i < n && now() < until);
+      });
+      if (i < n) await turn();
+    }
+  };
+  const { sdk, entries, reserved } = step("slice", () => {
+    const sdk = loadCatalog();
+    const bundledIds = new Set(sdk.providers.map((p) => p.id));
+    const reserved: ModelPluginRefusal[] = [];
+    const entries = read.entries.filter((e) => {
+      if (e.input.trusted === true || !bundledIds.has(e.input.entry.provider)) return true;
+      reserved.push({ pluginId: e.input.pluginId, ...(e.input.ref !== undefined ? { ref: e.input.ref } : {}), provider: e.input.entry.provider, code: "provider-reserved", message: `the provider id ${JSON.stringify(e.input.entry.provider)} is a bundled provider's; another plugin can't take it` });
+      return false;
+    });
+    return { sdk, entries, reserved };
+  });
+  // `canonicalJson` of the array is "[" + each element's `canonicalJson`, joined by "," + "]".
+  const hash = createHash("sha256");
+  hash.update("[");
+  await each(entries.length, (i) => {
+    if (i > 0) hash.update(",");
+    hash.update(canonicalJson(entries[i]!.input));
+  });
+  hash.update("]");
+  const digest = hash.digest("hex");
+  const catalogVersion = `plugins.${digest.slice(0, 16)}`;
+  const upstream = sdk.upstream ?? { tag: "", tagObject: "", commit: "", extractorVersion: "", overlayVersion: "" };
+  const refused: ModelPluginRefusal[] = [];
+  const providers: WinterProviderDescriptor[] = [];
+  const rows: CatalogRow[] = [];
+  const adapters: CatalogFromModelPluginsResult["adapters"] = new Map();
+  const seenKeys = new Set<string>();
+  const refuse = (input: ModelPluginInput, code: string, message: string): void => {
+    refused.push({ pluginId: input.pluginId, ...(input.ref !== undefined ? { ref: input.ref } : {}), provider: input.entry.provider, code, message });
+  };
+  // The loop of `catalogFromModelPlugins` (provider-catalog's model-plugins.ts), one entry to a unit.
+  await each(entries.length, (i) => {
+    const input = entries[i]!.input;
+    if (adapters.has(input.entry.provider)) {
+      refuse(input, "provider-taken", `the provider id ${JSON.stringify(input.entry.provider)} is taken by ${adapters.get(input.entry.provider)!.pluginId}`);
+      return;
+    }
+    const got = readModelPluginCatalog(input.catalog);
+    if (!got.ok) {
+      refuse(input, got.code, got.message);
+      return;
+    }
+    const checked = validateCatalogRows(got.rows, { providerId: input.entry.provider });
+    if (!checked.ok) {
+      refuse(input, "rows-invalid", `${checked.errors.length} row error(s): ${checked.errors.slice(0, 3).map((e: { message: string }) => e.message).join("; ")}`);
+      return;
+    }
+    const clash = checked.rows.find((r) => seenKeys.has(r.key));
+    if (clash !== undefined) {
+      refuse(input, "row-key-taken", `the model key ${JSON.stringify(clash.key)} is another provider's`);
+      return;
+    }
+    const adapter = adapterIdForEntry(input, got.meta);
+    if (!adapter.ok) {
+      refuse(input, adapter.code, adapter.message);
+      return;
+    }
+    const descriptor = providerDescriptorForEntry(input, got.meta, adapter.adapterId);
+    const own = familiesServedBy(sdk.families, [descriptor], checked.rows);
+    const alone = validateCatalog({ schemaVersion: 2, catalogVersion, upstream, providers: [descriptor], models: own.rows, families: own.families });
+    if (!alone.ok) {
+      refuse(input, "provider-invalid", `${alone.errors.length} provider error(s): ${alone.errors.slice(0, 3).map((e: { message: string }) => e.message).join("; ")}`);
+      return;
+    }
+    providers.push(descriptor);
+    for (const row of checked.rows) {
+      seenKeys.add(row.key);
+      rows.push(row);
+    }
+    adapters.set(input.entry.provider, { adapterId: adapter.adapterId, pluginId: input.pluginId, ...(input.entry.adapter !== undefined ? { handler: input.entry.adapter } : {}), ...(input.ref !== undefined ? { ref: input.ref } : {}) });
+  });
+  const built = step("finish", (): CatalogFromModelPluginsResult => {
+    const served = familiesServedBy(sdk.families, providers, rows);
+    const validated = validateCatalog({ schemaVersion: 2 as const, catalogVersion, upstream, providers, models: served.rows, families: served.families });
+    if (!validated.ok) {
+      throw new Error(`catalogFromModelPlugins: the catalog built from ${providers.length} provider(s) is invalid (${validated.errors.length} error(s)) -- a defect in the builder, not a plugin:\n  ${validated.errors.slice(0, 10).map((e: { message: string }) => e.message).join("\n  ")}`);
+    }
+    return { catalog: validated.catalog, adapters, refused };
+  });
   const byProvider = new Map<string, ReadModelEntry>();
   for (const e of entries) if (built.adapters.get(e.input.entry.provider)?.pluginId === e.input.pluginId) byProvider.set(e.input.entry.provider, e);
   return { ...built, refused: [...read.unreadable, ...reserved, ...built.refused], byProvider, digest };

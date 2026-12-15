@@ -64,3 +64,25 @@ describe("the guide's own reads: the newest request wins", () => {
     expect(errors).toEqual([]);
   });
 });
+
+describe("a guide opened while the engine's plugins are not served yet", () => {
+  test("on a fresh home the guide's provider list arrives after the plugins open: the read that came back waiting is asked again", async () => {
+    let asked = 0;
+    (window as unknown as { moss: Partial<MossBridge> }).moss = {
+      // The first read: the engine's start is still going. The next ones: the plugins are open.
+      setupProviders: async () => (++asked === 1 || asked === 2 ? { waiting: true as const } : [provider("a", false)]),
+      setup: async () => ({ ready: false, missing: ["provider", "model"], providers: [], dismissed: false }) as unknown as SetupRow,
+      sandbox: async () => ({ supported: false, kind: "unsupported" as const, say: "", working: false }),
+      models: async () => ({ waiting: true }),
+    };
+    const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", onClose: () => {}, onDone: () => {} }));
+    await flush();
+    // Both mount reads came back waiting: the guide says there is none for now.
+    expect(counted(r)).toBeNull();
+    await act(async () => { await new Promise((res) => setTimeout(res, 1200)); });
+    await flush();
+    expect(counted(r)).toBe("0");
+    expect(r.container.textContent).toContain("a");
+    r.unmount();
+  });
+});

@@ -182,6 +182,14 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
   useEffect(load, []);
   // A key or a sign-in finished elsewhere (the browser, MOSS Code): read the rows again.
   useEffect(load, [props.setup?.providers.join(",")]);
+  // The engine may not serve the plugins yet when the guide opens (its start still going: `waiting`), or lists none for a moment:
+  // ask again, slower each time, until the rows come. A computer with no model plugin at all is asked about every 10 s.
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!(rows === "waiting" || (Array.isArray(rows) && rows.length === 0))) return;
+    const t = setTimeout(() => { setTries((n) => n + 1); load(); }, Math.min(1000 * 2 ** tries, 10_000));
+    return () => clearTimeout(t);
+  }, [rows, tries]);
   // The order both apps' guides share (added, sign-ins, the big API-key providers, then by name); search over all.
   const shown = useMemo(() => (rows === undefined || rows === "waiting" ? [] : orderProviders(rows.map((r) => ({ ...r, id: r.pluginId })), query)), [rows, query]);
   const count = rows === undefined || rows === "waiting" ? 0 : rows.filter((r) => added(r, setup)).length;
