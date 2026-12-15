@@ -10,7 +10,7 @@ const S = {
   open: "Open model…",
   openFilter: "3D models",
   saveAs: "Save as",
-  savePlaceholder: "Save as…",
+  saveAsFormat: (format: string) => `Save as ${format}…`,
   saved: (name: string) => `Saved ${name}.`,
   saveFailed: "Couldn't save the file.",
 };
@@ -60,10 +60,10 @@ export function SceneFileButtons({ props }: { props?: SceneFileButtonsProps }) {
   return (
     <span className="moss-scene-files" onDragOver={(e) => e.preventDefault()}>
       <button type="button" className="moss-scene-files__control" onClick={() => void openModel()}>{S.open}</button>
-      <select className="moss-scene-files__control" aria-label={S.saveAs} value="" onChange={(e) => { const v = e.target.value; if (v !== "") void saveAs(v); }}>
-        <option value="">{S.savePlaceholder}</option>
-        {(props?.exports ?? []).map((ext) => <option key={ext} value={ext}>{ext.toUpperCase()}</option>)}
-      </select>
+      {/* One button per format, not a menu: the save dialog is asked for from the person's own press on it (a pick in a native menu is not a press in this page). */}
+      <span role="group" aria-label={S.saveAs} className="moss-scene-files__saves">
+        {(props?.exports ?? []).map((ext) => <button key={ext} type="button" className="moss-scene-files__control" onClick={() => void saveAs(ext)}>{S.saveAsFormat(ext.toUpperCase())}</button>)}
+      </span>
       {message !== null ? <span className="moss-scene-files__note" role="status">{message}</span> : null}
     </span>
   );

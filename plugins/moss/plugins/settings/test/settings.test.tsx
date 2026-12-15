@@ -54,12 +54,44 @@ describe("the settings window", () => {
     const h = setup();
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
     expect(h.onChange).toHaveBeenLastCalledWith("appearance.theme", "dark");
-    fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), { target: { value: "alpha-tab" } });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Alpha's tab" }));
     expect(h.onChange).toHaveBeenLastCalledWith("theme", "alpha-tab");
     cleanup();
     const n = setup({ section: "notifications" });
     fireEvent.click(screen.getByRole("switch", { name: "Sounds" }));
     expect(n.onChange).toHaveBeenLastCalledWith("notifications.sounds", true);
+  });
+
+  test("a gated choice is buttons in the page, never a select: it goes at the press, whenever the control was shown", () => {
+    const realNow = Date.now;
+    let at = realNow();
+    Date.now = () => at;
+    try {
+      const h = setup();
+      expect(document.querySelector("select")).toBeNull();
+      at += 5_000; // well past a second since the control was drawn
+      const group = screen.getByRole("radiogroup", { name: "Theme" });
+      expect(within(group).getAllByRole("radio").map((r) => r.tagName)).toEqual(within(group).getAllByRole("radio").map(() => "BUTTON"));
+      fireEvent.click(within(group).getByRole("radio", { name: "Alpha's tab" }));
+      expect(h.onChange.mock.calls.filter((c) => c[0] === "theme")).toEqual([["theme", "alpha-tab"]]);
+      // The one that holds is marked; pressing it again sends nothing.
+      const current = within(group).getByRole("radio", { checked: true });
+      fireEvent.click(current);
+      expect(h.onChange.mock.calls.filter((c) => c[0] === "theme")).toHaveLength(1);
+      // Keys: an arrow moves between the options; the press (Enter or Space is the button's click) chooses.
+      (current as HTMLElement).focus();
+      fireEvent.keyDown(group, { key: "ArrowRight" });
+      expect(document.activeElement).not.toBe(current);
+      expect(document.activeElement?.getAttribute("role")).toBe("radio");
+      cleanup();
+      const l = setup({ section: "levels" });
+      expect(document.querySelector("select")).toBeNull();
+      at += 5_000;
+      fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" }));
+      expect(l.onRequestLevel.mock.calls).toEqual([["Studio", "automatic"]]);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   test("plugins show their state, their OKs and their logs (spec §5.8)", () => {
@@ -76,23 +108,23 @@ describe("the settings window", () => {
 
   test("each computer has its level; a pick is a request, the old level standing until its card is answered", () => {
     const h = setup({ section: "levels" });
-    const studio = screen.getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement;
-    expect(studio.value).toBe("ask-risky");
-    fireEvent.change(studio, { target: { value: "automatic" } });
+    const studio = screen.getByRole("radiogroup", { name: "Studio's level" });
+    expect(within(studio).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
+    fireEvent.click(within(studio).getByRole("radio", { name: "Fully automatic" }));
     expect(h.onRequestLevel).toHaveBeenCalledWith("Studio", "automatic");
-    const laptop = screen.getByRole("combobox", { name: "Laptop's level" }) as HTMLSelectElement;
-    expect(laptop.value).toBe("ask");
+    const laptop = screen.getByRole("radiogroup", { name: "Laptop's level" });
+    expect(within(laptop).getByRole("radio", { checked: true }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
   });
 
   test("a level that cannot be changed here says where it can; one that can says nothing of the kind", () => {
     const h = setup({ section: "levels", onRequestLevel: undefined });
-    expect((screen.getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement).disabled).toBe(true);
+    expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
     expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("A change raises a card");
     cleanup();
     setup({ section: "levels", onRequestLevel: h.onRequestLevel });
-    expect((screen.getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement).disabled).toBe(false);
+    expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
     expect(screen.queryByText(/open MOSS/)).toBeNull();
   });
 

@@ -309,8 +309,7 @@
   color: var(--moss-color-text-secondary);
 }
 
-.cl-settings__input,
-.cl-settings__select {
+.cl-settings__input {
   box-sizing: border-box;
   width: 220px;
   height: 28px;
@@ -319,10 +318,6 @@
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
   color: var(--moss-color-text);
-}
-
-.cl-settings__select:disabled {
-  color: var(--moss-color-text-muted);
 }
 
 .cl-settings__button {
@@ -377,6 +372,18 @@
   padding: 2px;
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
+}
+
+.cl-settings__segmented--wrap {
+  flex-wrap: wrap;
+  max-width: 320px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.cl-settings__segment:disabled {
+  cursor: default;
+  color: var(--moss-color-text-muted);
 }
 
 .cl-settings__segment {

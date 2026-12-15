@@ -2,7 +2,7 @@
 // searchable, and one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { MossMark, IconPlugin, IconSearch } from "./icons";
 import { withCode, withoutTicks } from "./inline-code";
 import { S } from "./strings";
@@ -168,7 +168,18 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-/** A plain setting's control. A switch or a choice is saved on the user's click; text and a number on Save or Enter.
+/** The arrow keys move between a group's buttons; choosing is the press (Enter or Space) on the one focused. */
+function moveAmong(e: KeyboardEvent<HTMLElement>): void {
+  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+  if (step === 0) return;
+  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  const at = all.indexOf(document.activeElement as HTMLButtonElement);
+  if (all.length === 0 || at < 0) return;
+  e.preventDefault();
+  all[(at + step + all.length) % all.length]!.focus();
+}
+
+/** A plain setting's control. A switch or a choice is saved on the user's click (a choice is a row of buttons in the page, never a native menu: its pick would not be a press in this page); text and a number on Save or Enter.
  *  What shows is what the core holds: after a save the page reads again, so a refused one goes back, with why on the
  *  page's status line (a card's no or failed yes too, by `plugin_card_note`). */
 function SettingEditor({ s, onSetting }: { s: DetailSetting; onSetting: NonNullable<DetailProps["onSetting"]> }) {
@@ -186,12 +197,16 @@ function SettingEditor({ s, onSetting }: { s: DetailSetting; onSetting: NonNulla
   }
   if (c.kind === "select") {
     return (
-      <select className="cl-plugin-index__field cl-plugin-index__field--short" aria-label={s.title} value={c.value} onChange={(e) => e.target.value !== c.value && onSetting(s.key, e.target.value, asks)}>
-        {c.options.some((o) => o.value === c.value) ? null : <option value={c.value} disabled>{c.value}</option>}
+      <div className="cl-plugin-index__options" role="radiogroup" aria-label={s.title} onKeyDown={moveAmong}>
+        {c.options.some((o) => o.value === c.value) ? null : (
+          <button type="button" role="radio" aria-checked="true" disabled className="cl-plugin-index__option">{c.value}</button>
+        )}
         {c.options.map((o) => (
-          <option key={o.value} value={o.value}>{o.title}</option>
+          <button key={o.value} type="button" role="radio" aria-checked={o.value === c.value} className="cl-plugin-index__option" onClick={() => o.value !== c.value && onSetting(s.key, o.value, asks)}>
+            {o.title}
+          </button>
         ))}
-      </select>
+      </div>
     );
   }
   const value = c.kind === "number" ? (draft.trim() === "" ? null : Number(draft)) : draft;

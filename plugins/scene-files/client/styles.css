@@ -20,3 +20,4 @@
 }
 .moss-scene-files__control:disabled { opacity: 0.5; }
 .moss-scene-files__note { color: var(--moss-color-text-muted); }
+.moss-scene-files__saves { display: inline-flex; flex-wrap: wrap; gap: 6px; }

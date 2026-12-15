@@ -250,9 +250,9 @@ describe("settings on the runtime", () => {
 
   test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {
     const lv = await mount({ section: "levels" });
-    const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
-    expect(select.value).toBe("ask-risky");
-    expect(select.disabled).toBe(true);
+    const group = screen.getAllByRole("radiogroup")[0]!;
+    expect(within(group).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
+    expect(within(group).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
     expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
     cleanup();
     const dv = await mount({ section: "devices" });
@@ -275,10 +275,10 @@ describe("settings on the runtime", () => {
 
   test("appearance: the theme plugin through `ui.set`; light or dark only as the core's `appearance` (the one main applies), the text size as this plugin's setting; the language", async () => {
     const { core, api } = await mount({ section: "appearance" });
-    const theme = screen.getByRole("combobox", { name: /theme/i }) as HTMLSelectElement;
-    expect([...theme.options].map((o) => o.textContent)).toEqual(["Plain", "midnight"]);
-    expect(theme.value).toBe("midnight#night");
-    fireEvent.change(theme, { target: { value: "moss/base-theme#base" } });
+    const theme = screen.getByRole("radiogroup", { name: "Theme" });
+    expect(within(theme).getAllByRole("radio").map((o) => o.textContent)).toEqual(["Plain", "midnight"]);
+    expect(within(theme).getByRole("radio", { checked: true }).textContent).toBe("midnight");
+    fireEvent.click(within(theme).getByRole("radio", { name: "Plain" }));
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toEqual([{ patch: { globalTheme: "moss/base-theme#base" } }, { patch: { appearance: "dark" } }]);
