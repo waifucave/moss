@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   configProblems, endLine, gatesOnDarwin, isClearCrash, isDarwinTest, macosFiles, parseArgs, parseConfig, parseJunit, runProblems, runsElsewhere, select, shardOf, slowestTests,
-  skipProblems, testFiles, usesDarwinOnly,
+  onlyNamed, skipProblems, testFiles, usesDarwinOnly,
 } from "./platform-tests";
 
 const repo = join(import.meta.dir, "..");
@@ -214,5 +214,13 @@ describe("platform-tests", () => {
     expect(bad).toContain("no junit report");
     expect(bad).toContain("checks that failed: bun test exited 1 | bun wrote no JUnit report; the script exits 1");
     expect(endLine("macOS", { exitCode: null, signal: "SIGKILL", output: "" }, undefined, [], 1)).toContain("bun exit none, signal SIGKILL; no summary line");
+  });
+
+  test("--only-file keeps the files a list names, relative to the root; a path outside the root or not run on this side names none", () => {
+    const files = ["a/x.test.ts", "b/y.test.ts", "b/z.test.ts"];
+    expect(onlyNamed(files, "packages/core/b/y.test.ts\nplan: 1 core test file(s)\n\npackages/core/a/x.test.ts\npackages/cli/b/z.test.ts\npackages/core/c/gone.test.ts\n", "packages/core")).toEqual(["a/x.test.ts", "b/y.test.ts"]);
+    expect(onlyNamed(files, "", "packages/core")).toEqual([]);
+    expect(parseArgs(["--root", "packages/core", "--not-darwin", "--only-file", "/tmp/x.txt"]).onlyFile).toBe("/tmp/x.txt");
+    expect(parseArgs(["--root", "packages/core", "--not-darwin"]).onlyFile).toBeUndefined();
   });
 });

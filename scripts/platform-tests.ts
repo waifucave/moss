@@ -6,12 +6,14 @@
 //                      `darwinDescribe(…)`, skipping on Linux; it runs on Linux AND on the macOS job
 //   every other file   Linux only
 //
-//   bun scripts/platform-tests.ts --root <dir> [--cwd <dir>] --darwin | --not-darwin [--shard K/N] [--config <json>]
+//   bun scripts/platform-tests.ts --root <dir> [--cwd <dir>] --darwin | --not-darwin [--shard K/N] [--only-file <list>] [--config <json>]
 //                                 [--check-known-failures] [--list] [--timeout <ms>] [--slowest <n>]
 //
 //   --root    where the test files are (relative to the repo root)
 //   --cwd     where bun runs (default: the repo root; the core runs in packages/core, for its bunfig and its paths)
 //   --shard   the K-th of N even parts of the list (by file, in path order), on either side: Linux's shards and macOS's
+//   --only-file  run only the files a list names (one repo path per line; a line outside --root, or a file the side does not run, is left out).
+//              The own run's one core job (scripts/ci/plan.ts --core-reads): the same checks, the same config; a list that leaves no file runs nothing and passes
 //   --config  the root's reviewed lists (packages/core/test/platform-ci.json), paths relative to --root:
 //               linuxKnownFailures   file → { owner, cause }: Linux product bugs, skipped by the Linux shards until fixed
 //               linuxSkips           file → reason: a Linux file whose tests may skip (an opt-in fixture, another OS…)
@@ -212,6 +214,7 @@ export interface Args {
   cwd: string | undefined;
   darwin: boolean;
   shard: { k: number; n: number } | undefined;
+  onlyFile?: string | undefined;
   config: string | undefined;
   checkKnownFailures: boolean;
   list: boolean;
@@ -247,9 +250,16 @@ export function parseArgs(argv: readonly string[]): Args {
     return Number(v);
   };
   return {
-    root, cwd: value("--cwd"), darwin, shard, config: value("--config"), checkKnownFailures: argv.includes("--check-known-failures"), list: argv.includes("--list"),
+    root, cwd: value("--cwd"), darwin, shard, onlyFile: value("--only-file"), config: value("--config"), checkKnownFailures: argv.includes("--check-known-failures"), list: argv.includes("--list"),
     timeoutMs: count("--timeout"), slowest: count("--slowest") ?? 0,
   };
+}
+
+/** The files of `files` (relative to `root`) that a list of repo paths names; a path outside the root names none. */
+export function onlyNamed(files: readonly string[], listText: string, root: string): string[] {
+  const prefix = `${root.replace(/\/$/, "")}/`;
+  const named = new Set(listText.split("\n").map((l) => l.trim()).filter((l) => l.startsWith(prefix)).map((l) => l.slice(prefix.length)));
+  return files.filter((f) => named.has(f));
 }
 
 /** The `n` slowest tests in a JUnit report, slowest first: seconds and `file > suite > name`. */
@@ -298,6 +308,14 @@ async function main(): Promise<number> {
   let files = args.darwin ? macosFiles(all, read) : linuxAll.filter((f) => !(cfg && (f in cfg.linuxKnownFailures || runsElsewhere(f, cfg))));
   if (!args.darwin && cfg) problems.push(...configProblems(cfg, linuxAll, read));
   if (args.shard) files = shardOf(files, args.shard.k, args.shard.n);
+  if (args.onlyFile !== undefined) {
+    files = onlyNamed(files, readFileSync(args.onlyFile, "utf8"), args.root);
+    if (files.length === 0 && !args.list) {
+      for (const p of problems) console.error(`platform-tests: ${p}`);
+      console.log(`platform-tests: none of the files in ${args.onlyFile} is a ${args.darwin ? "macOS" : "Linux"} test file under ${args.root}: nothing to run`);
+      return problems.length === 0 ? 0 : 1;
+    }
+  }
   if (args.list) {
     for (const f of files) console.log(f);
     return problems.length === 0 ? 0 : 1;
