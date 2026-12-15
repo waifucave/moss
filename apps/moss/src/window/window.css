@@ -48,9 +48,9 @@
      holds them to each other). Neutral: no hue. */
   --glass-tint: #F5F5F566;
   --glass-blur: 16px;
-  /* The top bars' backing: the content plane at 95% under a heavy blur, so a line scrolled under a bar is never readable through it
+  /* The top bars' backing: the content plane at 97% under a heavy blur, so a line scrolled under a bar is never readable through it
      (the list keeps the lighter glass above). */
-  --bar-tint: #FFFFFFF2;
+  --bar-tint: #FFFFFFF8;
   --bar-blur: 24px;
   --glass-ring: rgba(245, 245, 245, 0.9);
   --bar-h: 64px;
@@ -96,7 +96,7 @@
     --seg-shadow: none;
     --panel-shadow: -8px 0 30px rgba(0, 0, 0, 0.5);
     --glass-tint: #20202059;
-    --bar-tint: #121212F2;
+    --bar-tint: #121212F8;
     --glass-ring: rgba(32, 32, 32, 0.9);
     color-scheme: dark;
   }

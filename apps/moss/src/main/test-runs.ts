@@ -179,7 +179,7 @@ const BAR_PROBE_ON = `(() => {
 })()`;
 const BAR_PROBE_OFF = `(() => { document.getElementById("__bar_probe")?.remove(); })()`;
 /** The most a ink line under the bar may change the bar's own fill, per channel (of 255): it is only a trace, never a readable line. */
-export const BAR_PROBE_TOLERANCE = 12;
+export const BAR_PROBE_TOLERANCE = 8;
 
 /** The mean of a rectangle (CSS px) of a picture, per channel. */
 export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; height: number } }, scale: number, r: { x: number; y: number; w: number; h: number }): number[] {

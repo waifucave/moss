@@ -225,7 +225,7 @@ async function checkBarBacking(page, id) {
   return { has: true, worst };
 }
 /** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
-const BAR_TRACE = 12;
+const BAR_TRACE = 8;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button

@@ -177,7 +177,7 @@
 
     "plugin.moss.sidebar.tint": "#F5F5F566",
     "plugin.moss.sidebar.solid": "#F5F5F5",
-    "plugin.moss.bar.tint": "#FFFFFFF2",
+    "plugin.moss.bar.tint": "#FFFFFFF8",
     "plugin.moss.bar.blur": "24px",
     "plugin.moss.bar.height": "45px",
     "plugin.moss.scrim": "#00000033",
@@ -253,7 +253,7 @@
 
       "plugin.moss.sidebar.tint": "#20202059",
       "plugin.moss.sidebar.solid": "#202020",
-      "plugin.moss.bar.tint": "#191919F2",
+      "plugin.moss.bar.tint": "#191919F8",
       "plugin.moss.scrim": "#00000080",
       "plugin.moss.diff.added.soft": "#8CC28324",
       "plugin.moss.diff.removed.soft": "#DA6F8024",
