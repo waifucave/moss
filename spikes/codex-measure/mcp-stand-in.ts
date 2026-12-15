@@ -26,6 +26,7 @@ export const PLAIN_TOOLS = [
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 export function answer(msg: { id?: number | string; method?: string; params?: Record<string, unknown> }, log?: string, plain = false, slowMs = 30_000): unknown | Promise<unknown> | undefined {
+  if (msg.method === "notifications/cancelled" && log) appendFileSync(log, "CANCELLED\n");
   if (msg.id === undefined || msg.method === undefined) return undefined;
   switch (msg.method) {
     case "initialize":

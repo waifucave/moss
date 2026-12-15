@@ -220,6 +220,22 @@ describe("round 6: reaching our tools, and what the first request shows", () => 
     expect(firstRequestOf(req([], true), S, false, false).deferredGroupNamed).toBe(true);
   });
 
+  test("a code-mode model's tools ride in an additional_tools input item; the functions namespace is the top level", () => {
+    const body = { input: [{ type: "additional_tools", role: "developer", tools: [{ type: "namespace", name: "functions", tools: [{ type: "custom", name: "exec", description: "declare const tools: { mcp__moss_m1__Bash(args: {}): Promise<CallToolResult>; };" }, { type: "function", name: "wait" }] }, { type: "namespace", name: "clock", tools: [{ name: "sleep" }] }] }, { type: "message", role: "user", content: "go" }] };
+    const c = capture("/v1/responses", body, 1, "moss_m1");
+    expect(c.tools.map((t) => t.name)).toEqual(["exec", "wait", "clock"]);
+    expect(c.has).toEqual({ tools: true, instructions: false, input: false });
+    const f = firstRequestOf(c, "moss_m1", false, false);
+    expect(f).toMatchObject({ execDeclared: true, execMentionsOurs: ["Bash"], execHoldsOnlyOurs: true, deferredGroupNamed: false });
+    expect(reachOf(c.tools, "Bash", { command: "x" }, "moss_m1", { namedInInput: false })).toMatchObject({ route: "nested in exec", call: { type: "custom_tool_call", name: "exec" } });
+  });
+
+  test("a cut tool output is noted where Codex says it truncated", () => {
+    const c = capture("/v1/responses", { input: [{ type: "function_call_output", output: `${"x".repeat(100)}…12000 tokens truncated…${"y".repeat(100)}END` }] }, 1, "m");
+    expect(c.lastOutputCutNote).toContain("tokens truncated");
+    expect(c.lastOutputTail).toContain("END");
+  });
+
   test("an answer's size, tail, picture and time are read from the request that carried it", () => {
     const next = capture("/v1/responses", { input: [{ type: "function_call_output", output: `${"x".repeat(5000)}END` }] }, 12_000, S);
     expect(answerSummary(next, 2000)).toEqual({ chars: 5003, tail: expect.stringContaining("END"), hasImage: false, seconds: 10 });

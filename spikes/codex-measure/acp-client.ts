@@ -75,6 +75,11 @@ export class AcpClient {
     }
   }
 
+  /** A notification to the agent (no answer): `session/cancel`. */
+  notify(method: string, params: unknown): void {
+    this.#send({ jsonrpc: "2.0", method, params });
+  }
+
   request(method: string, params: unknown, timeoutMs = 60_000): Promise<unknown> {
     const id = this.#next++;
     return new Promise((resolve, reject) => {

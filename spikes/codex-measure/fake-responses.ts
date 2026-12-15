@@ -33,6 +33,8 @@ export interface CapturedRequest {
   lastOutputChars?: number;
   lastOutputTail?: string;
   lastOutputHasImage?: boolean;
+  /** Around the first "truncated" in the last tool output, when Codex cut it. */
+  lastOutputCutNote?: string;
   /** Where the marker text sits in the request: `instructions`, `tools`, or `input[i]:<role>`. */
   markerAt?: string[];
 }
@@ -50,14 +52,20 @@ export type Script = (req: CapturedRequest) => Reply;
 
 export function declaredOf(tools: unknown): DeclaredTool[] {
   if (!Array.isArray(tools)) return [];
-  return tools.map((t) => {
+  const one = (t: unknown): DeclaredTool => {
     const o = (t ?? {}) as Record<string, unknown>;
     const type = typeof o.type === "string" ? o.type : "?";
     const name = typeof o.name === "string" ? o.name : type;
     const inner = Array.isArray(o.tools) ? (o.tools as Record<string, unknown>[]).map((x) => String(x.name ?? "?")) : undefined;
     const description = typeof o.description === "string" ? o.description : undefined;
     const sch = o.parameters ?? o.input_schema;
-    return { type, name, ...(sch === undefined ? {} : { schema: JSON.stringify(sch).slice(0, 2000) }), ...(inner ? { tools: inner } : {}), ...(description ? { description: description.slice(0, 4000) } : {}) };
+    return { type, name, ...(sch === undefined ? {} : { schema: JSON.stringify(sch).slice(0, 2000) }), ...(inner ? { tools: inner } : {}), ...(description ? { description: description.slice(0, 12_000) } : {}) };
+  };
+  // A code-mode model's tools ride in an `additional_tools` input item, its plain tools inside a namespace called
+  // `functions`: those are this list's top level, as a direct model's are.
+  return tools.flatMap((t) => {
+    const o = (t ?? {}) as { type?: unknown; name?: unknown; tools?: unknown };
+    return o.type === "namespace" && o.name === "functions" && Array.isArray(o.tools) ? (o.tools as unknown[]).map(one) : [one(t)];
   });
 }
 
@@ -69,6 +77,8 @@ function outputText(item: Record<string, unknown>): string {
 
 const mentions = (v: unknown, needle: string): boolean => { try { return JSON.stringify(v ?? null).includes(needle); } catch { return false; } };
 
+const cutNote = (s: string): string | undefined => { const at = s.search(/truncat/i); return at < 0 ? undefined : s.slice(Math.max(0, at - 80), at + 120); };
+
 export function capture(path: string, body: unknown, at = Date.now(), needle = "moss_m1", marker?: string): CapturedRequest {
   const b = (body ?? {}) as Record<string, unknown>;
   const text = (b.text ?? {}) as { format?: { type?: string } };
@@ -77,13 +87,14 @@ export function capture(path: string, body: unknown, at = Date.now(), needle = "
     keys[k] = k === "input" || k === "instructions" ? (Array.isArray(v) ? `array(${v.length})` : `${typeof v}(${String(v ?? "").length})`) : (JSON.stringify(v) ?? "undefined").slice(0, 200);
   }
   const input = Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : [];
+  const addl = input.filter((i) => i.type === "additional_tools").flatMap((i) => (Array.isArray(i.tools) ? (i.tools as unknown[]) : []));
   const outs = input.filter((i) => typeof i.type === "string" && i.type.endsWith("_output"));
   const last = outs.at(-1);
   return {
     at, path, guardian: text.format?.type === "json_schema" || /guardian/i.test(String(b.instructions ?? "").slice(0, 2000)), keys,
-    has: { tools: mentions(b.tools, needle), instructions: mentions(b.instructions, needle), input: mentions(b.input, needle) },
-    ...(typeof b.model === "string" ? { model: b.model } : {}), tools: declaredOf(b.tools), outputs: outs.length,
-    ...(last ? { lastOutput: outputText(last).slice(0, 3000), lastOutputChars: outputText(last).length, lastOutputTail: outputText(last).slice(-100), lastOutputHasImage: JSON.stringify(last).includes("input_image") } : {}),
+    has: { tools: mentions(b.tools, needle) || mentions(addl, needle), instructions: mentions(b.instructions, needle), input: mentions(input.filter((i) => i.type !== "additional_tools"), needle) },
+    ...(typeof b.model === "string" ? { model: b.model } : {}), tools: declaredOf([...(Array.isArray(b.tools) ? b.tools : []), ...addl]), outputs: outs.length,
+    ...(last ? { lastOutput: outputText(last).slice(0, 3000), lastOutputChars: outputText(last).length, lastOutputTail: outputText(last).slice(-100), lastOutputHasImage: JSON.stringify(last).includes("input_image"), ...(cutNote(outputText(last)) === undefined ? {} : { lastOutputCutNote: cutNote(outputText(last)) }) } : {}),
     ...(marker === undefined ? {} : { markerAt: [...(mentions(b.instructions, marker) ? ["instructions"] : []), ...(mentions(b.tools, marker) ? ["tools"] : []), ...input.flatMap((it, i) => (mentions(it, marker) ? [`input[${i}]:${String(it.role ?? it.type)}`] : []))] }),
   };
 }

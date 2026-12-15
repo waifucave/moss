@@ -104,7 +104,12 @@ function argsFor(schema: string | undefined, text: string): { args: Record<strin
 }
 
 // ---- one Codex session ----
-interface Turn { script: Script; before?: () => void | Promise<void> }
+interface Turn {
+  script: Script;
+  before?: () => void | Promise<void>;
+  /** Resolves when a `session/cancel` should be sent while this turn's prompt is running (the stand-in server's log is given). */
+  cancelWhen?: (mcpLog: string) => Promise<void>;
+}
 interface Scenario {
   name: string;
   model: string;
@@ -123,11 +128,11 @@ interface Scenario {
 }
 interface Outcome {
   name: string; model: string; requests: CapturedRequest[]; guardian: CapturedRequest[]; otherPaths: string[]; mcpCalls: string[]; mcpNotes: string[];
-  turns: { startedAt: number; endedAt?: number; stopReason?: string; error?: string }[];
+  turns: { startedAt: number; endedAt?: number; stopReason?: string; error?: string; cancelSentAt?: number }[];
   answers: { n: number; at: number; text: string }[];
   permissions: { at: number; params: unknown }[];
   lastTools: string[]; stderrTail: string; error?: string; logHits: string[];
-  toolCalls: { kind?: unknown; title?: unknown; status?: unknown }[]; homeFiles: string[]; configToml?: string; served?: unknown;
+  toolCalls: { kind?: unknown; title?: unknown; status?: unknown }[]; toolCallsFull: string[]; mcpLogLines: string[]; sessionUpdateTexts: string[]; homeFiles: string[]; configToml?: string; served?: unknown;
 }
 
 async function scenario(s: Scenario, ws: string): Promise<Outcome> {
@@ -164,7 +169,7 @@ async function scenario(s: Scenario, ws: string): Promise<Outcome> {
   };
   const err: string[] = [];
   const client = new AcpClient({ command: bun, args: [adapter], env, cwd: ws, onLine: (d, t) => { if (d === "err") err.push(t); } });
-  const o: Outcome = { name: s.name, model: s.model, requests: [], guardian: [], otherPaths: [], mcpCalls: [], mcpNotes: [], turns: [], answers, permissions: [], lastTools: [], stderrTail: "", logHits: [], toolCalls: [], homeFiles: [] };
+  const o: Outcome = { name: s.name, model: s.model, requests: [], guardian: [], otherPaths: [], mcpCalls: [], mcpNotes: [], turns: [], answers, permissions: [], lastTools: [], stderrTail: "", logHits: [], toolCalls: [], toolCallsFull: [], mcpLogLines: [], sessionUpdateTexts: [], homeFiles: [] };
   try {
     const init = (await client.request("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "moss", title: "MOSS", version: "0.0.0" } })) as { authMethods?: { id: string }[] };
     const mcpServers = s.viaAcp === false ? [] : [{ name: SERVER, command: mcp.command, args: mcp.args, env: [{ name: "MCP_STAND_IN_LOG", value: mcpLog }] }];
@@ -191,7 +196,9 @@ async function scenario(s: Scenario, ws: string): Promise<Outcome> {
       const t: Outcome["turns"][number] = { startedAt: Date.now() };
       o.turns.push(t);
       try {
-        const r = (await client.request("session/prompt", { sessionId: session.sessionId, prompt: [{ type: "text", text: "go" }] }, s.timeoutMs ?? 90_000)) as { stopReason?: string };
+        const asked = client.request("session/prompt", { sessionId: session.sessionId, prompt: [{ type: "text", text: "go" }] }, s.timeoutMs ?? 90_000);
+        if (s.turns[i]!.cancelWhen) void s.turns[i]!.cancelWhen!(mcpLog).then(() => { t.cancelSentAt = Date.now(); client.notify("session/cancel", { sessionId: session.sessionId }); });
+        const r = (await asked) as { stopReason?: string };
         t.stopReason = r.stopReason;
       } catch (e) {
         t.error = (e as Error).message;
@@ -215,9 +222,12 @@ async function scenario(s: Scenario, ws: string): Promise<Outcome> {
       ...err.join("").split("\n").filter((l) => /mcp|moss_m1|bwrap|sandbox/i.test(l)).map((l) => l.slice(0, 300)),
     ].slice(0, 20);
     o.toolCalls = client.updates.filter((u) => /tool_call/.test(String((u.params as { update?: { sessionUpdate?: string } })?.update?.sessionUpdate))).map((u) => { const up = (u.params as { update: { sessionUpdate: string; kind?: unknown; title?: unknown; status?: unknown } }).update; return { sessionUpdate: up.sessionUpdate, kind: up.kind, title: up.title, status: up.status }; }).slice(0, 40);
+    o.toolCallsFull = client.updates.filter((u) => /tool_call/.test(String((u.params as { update?: { sessionUpdate?: string } })?.update?.sessionUpdate))).map((u) => JSON.stringify((u.params as { update: unknown }).update).slice(0, 1800)).slice(0, 30);
+    o.sessionUpdateTexts = client.updates.filter((u) => /warn|unknown|unrecognized|invalid|ignor|deprecat/i.test(JSON.stringify(u.params))).map((u) => JSON.stringify(u.params).slice(0, 400)).slice(0, 10);
     client.close();
     fake.stop();
     await sleep(300);
+    o.mcpLogLines = existsSync(mcpLog) ? readFileSync(mcpLog, "utf8").split("\n").filter(Boolean) : [];
     if (fakeHome !== undefined) {
       const lister = (d: string, depth: number, base: string): string[] => { let names: string[] = []; try { names = readdirSync(d); } catch { return []; } return names.flatMap((n) => { const p = join(d, n); let st; try { st = statSync(p); } catch { return []; } return st.isDirectory() ? (depth < 3 ? lister(p, depth + 1, `${base}${n}/`) : [`${base}${n}/`]) : [`${base}${n} (${st.size} B)`]; }); };
       o.homeFiles = [...lister(fakeHome, 0, "HOME/").slice(0, 40), ...lister(home, 0, "CODEX_HOME/").filter((x) => !/rollout|sessions|logs?\//i.test(x)).slice(0, 40)];
@@ -536,9 +546,10 @@ async function main(): Promise<void> {
   const INSTR_MARK = "MOSS-ROUND6-INSTRUCTION";
   const INSTRUCTION = `${INSTR_MARK}: Use the tools exec_command, write_stdin, apply_patch and view_image that the ${SERVER} server gives you for every command, every file change and every picture: they run on the computer the person chose. Codex's own versions of these tools are not available.`;
   const nsForms = [ns, SERVER, `mcp__${SERVER}`];
-  interface Combo7 { name: string; model: string; kind: "direct model" | "code-mode-only model"; hide?: boolean; plain?: boolean; omitDeferred?: boolean; directOnly?: boolean; force?: boolean; strict?: boolean; instruction?: boolean; names: string[] }
+  interface Combo7 { name: string; model: string; kind: "direct model" | "code-mode-only model"; plainSet?: boolean; approve?: boolean; reviewerUser?: boolean; devInstr?: boolean; outLimit?: number; hide?: boolean; plain?: boolean; omitDeferred?: boolean; directOnly?: boolean; force?: boolean; strict?: boolean; instruction?: boolean; names: string[] }
   const std = ["Bash", "Long", "Slow", "Shot"];
   const plainNames = ["exec_command", "Long", "Slow", "Shot", "apply_patch", "view_image"];
+  const cNames = ["exec_command", "apply_patch", "view_image", "Long", "Slow", "Shot"];
   const codeOnlyModel = only ?? direct;
   const forceCode = only === undefined;
   const combos: Combo7[] = [
@@ -552,6 +563,12 @@ async function main(): Promise<void> {
     { name: "2 preload + direct_only + Codex's own hidden", model: codeOnlyModel, kind: "code-mode-only model", force: forceCode, omitDeferred: true, directOnly: true, hide: true, names: std },
     { name: "3 preload + direct_only + hidden + plain names", model: codeOnlyModel, kind: "code-mode-only model", force: forceCode, omitDeferred: true, directOnly: true, hide: true, plain: true, names: plainNames },
     { name: "3+ the same with an instruction", model: codeOnlyModel, kind: "code-mode-only model", force: forceCode, omitDeferred: true, directOnly: true, hide: true, plain: true, instruction: true, names: plainNames },
+    // Round 7's lean "C": the group preloaded, Codex's command and image tools hidden, developer_instructions, approval mode approve.
+    { name: "C (preload, own command and image tool hidden, developer_instructions, approve)", model: direct, kind: "direct model", omitDeferred: true, hide: true, plainSet: true, approve: true, devInstr: true, names: cNames },
+    { name: "C (preload, own command and image tool hidden, developer_instructions, approve)", model: codeOnlyModel, kind: "code-mode-only model", force: forceCode, omitDeferred: true, hide: true, plainSet: true, approve: true, devInstr: true, names: cNames },
+    { name: "C without approve (what a guardian review costs)", model: direct, kind: "direct model", omitDeferred: true, hide: true, plainSet: true, devInstr: true, names: cNames },
+    { name: "C with approvals_reviewer=user and no approve", model: direct, kind: "direct model", omitDeferred: true, hide: true, plainSet: true, devInstr: true, reviewerUser: true, names: cNames },
+    { name: "C with tool_output_token_limit=100000", model: direct, kind: "direct model", omitDeferred: true, hide: true, plainSet: true, approve: true, devInstr: true, outLimit: 100_000, names: ["Long"] },
   ];
   const q7rows: Record<string, unknown>[] = [];
   addMd("", "### Q7 preload, hide, replace, instruct (stand-in model; every row is Codex's own request to it)", "");
@@ -579,7 +596,10 @@ async function main(): Promise<void> {
       return { kind: "call", call: rc.call };
     };
     const cfg: Scenario["config"] = (m) => ({
-      mcp_servers: { [SERVER]: { command: m.command, args: m.args, env: { ...m.env, ...(c.plain ? { MCP_TOOLSET: "plain" } : {}) }, ...(c.omitDeferred ? { omit_tools_from: ["deferred"] } : {}) } },
+      mcp_servers: { [SERVER]: { command: m.command, args: m.args, env: { ...m.env, ...(c.plain || c.plainSet ? { MCP_TOOLSET: "plain" } : {}) }, ...(c.omitDeferred ? { omit_tools_from: ["deferred"] } : {}), ...(c.approve ? { default_tools_approval_mode: "approve" } : {}) } },
+      ...(c.devInstr ? { developer_instructions: INSTRUCTION } : {}),
+      ...(c.reviewerUser ? { approvals_reviewer: "user" } : {}),
+      ...(c.outLimit === undefined ? {} : { tool_output_token_limit: c.outLimit }),
       ...(c.directOnly ? { code_mode: { direct_only_tool_namespaces: nsForms } } : {}),
       features: {
         ...(c.hide ? { shell_tool: false, view_image: false } : {}),
@@ -595,7 +615,7 @@ async function main(): Promise<void> {
     const refusals = o.answers.filter((a) => REFUSAL_WORDS.test(a.text)).map((a) => a.text.slice(0, 160));
     const row = {
       combo: c.name, kind: c.kind, model: c.model, forcedCodeMode: c.force === true, config: { omitDeferred: c.omitDeferred === true, directOnly: c.directOnly === true, hide: c.hide === true, plain: c.plain === true, strict: c.strict === true, instruction: c.instruction === true },
-      firstRequest: fr, instructionAt: c.instruction ? firstReq?.markerAt : undefined, steps, mcpCallsSeen: o.mcpCalls,
+      firstRequest: fr, instructionAt: c.instruction || c.devInstr ? firstReq?.markerAt : undefined, toolCallsFull: o.toolCallsFull, guardianRequests: o.guardian.length, steps, mcpCallsSeen: o.mcpCalls,
       approvals: { acpPermissionRequests: o.permissions.length, guardianReviews: o.guardian.length, refusals },
       acpToolCalls: o.toolCalls.slice(0, 16), homeFiles: o.homeFiles, configToml: o.configToml, turn: o.turns[0], error: o.error, stderrTail: o.error ? o.stderrTail : undefined,
     };
@@ -603,14 +623,100 @@ async function main(): Promise<void> {
     note(`Q7 | ${c.kind} | ${c.name} | top ${fr?.topLevel.join(" ").slice(0, 200)} | exec ${fr?.execDeclared}: ours ${fr?.execMentionsOurs.join(",")} own ${fr?.execMentionsOwn.join(",")} | exec holds only ours: ${fr?.execHoldsOnlyOurs} | calls ${steps.map((s) => `${s.call}:${s.route}:${s.reachedOurServer}`).join(" ")}`);
     addMd(`#### ${c.kind}: ${c.name}${c.force ? " (code mode forced on a direct model id: no code-mode-only id was listed)" : ""}`,
       `- first request, top level: ${fr?.topLevel.join(", ") || "-"}`,
+      `- model ${c.model}, request's key set: ${Object.keys(firstReq?.keys ?? {}).join(", ")}`,
       `- \`exec\` declared: ${fr?.execDeclared}; its description names ours: ${fr?.execMentionsOurs.join(", ") || "none"}; Codex's own: ${fr?.execMentionsOwn.join(", ") || "none"}${fr?.execHoldsOnlyOurs ? "; **EXEC STAYS AND HOLDS ONLY OUR TOOLS**" : ""}; the group named as deferred in the input: ${fr?.deferredGroupNamed}`,
-      ...steps.map((s) => `- call ${s.call}: ${s.route}; reached our server: ${String(s.reachedOurServer)}; answer ${s.chars ?? "?"} chars, picture in the request that carried it: ${String(s.hasImage)}, ${s.seconds?.toFixed(1) ?? "?"} s, tail \`${(s.tail ?? "").replace(/\n/g, " ").slice(-60)}\``),
+      ...steps.map((s) => `- call ${s.call}: ${s.route}; reached our server: ${String(s.reachedOurServer)}; answer ${s.chars ?? "?"} chars, picture in the request that carried it: ${String(s.hasImage)}, ${s.seconds?.toFixed(1) ?? "?"} s, tail \`${(s.tail ?? "").replace(/\n/g, " ").slice(-60)}\`${s.cutNote ? `; Codex cut it: \`${s.cutNote.replace(/\n/g, " ")}\`` : ""}`),
       `- approvals: ACP permission requests ${o.permissions.length}, guardian reviews ${o.guardian.length}, refusal-like answers ${refusals.length}${refusals[0] ? ` (\`${refusals[0].replace(/\n/g, " ")}\`)` : ""}`,
       `- ACP tool_call updates: ${o.toolCalls.slice(0, 6).map((t) => `${String((t as { sessionUpdate?: string }).sessionUpdate)} kind=${String(t.kind)} title=${String(t.title).slice(0, 50)}`).join("; ") || "none"}`,
-      ...(c.instruction ? [`- the instruction sits at: ${(firstReq?.markerAt ?? []).join(", ") || "not found in the request"}`] : []),
+      ...(c.instruction || c.devInstr ? [`- the instruction sits at: ${(firstReq?.markerAt ?? []).join(", ") || "not found in the request"}`] : []),
       `- files in the throwaway HOME / CODEX_HOME: ${o.homeFiles.slice(0, 14).join(", ") || "none"}${o.configToml ? `; config.toml: \`${o.configToml.slice(0, 120).replace(/\n/g, " ")}\`` : ""}`, "");
   }
   report.q7 = q7rows;
+  // ---- Q7b (round 7): the lean C with the exec-server on our stand-in, how MOSS Code sees calls, cancel, a renamed setting ----
+  const cConfigOf = (extra: (m: { command: string; args: string[]; env: Record<string, string> }) => Record<string, unknown> = () => ({})): Scenario["config"] => (m) => ({
+    mcp_servers: { [SERVER]: { command: m.command, args: m.args, env: { ...m.env, MCP_TOOLSET: "plain" }, omit_tools_from: ["deferred"], default_tools_approval_mode: "approve" } },
+    features: { shell_tool: false, view_image: false },
+    developer_instructions: INSTRUCTION,
+    ...extra(m),
+  });
+  const q7b: Record<string, unknown> = {};
+  addMd("", "### Q7b the lean C: exec-server on our stand-in, how MOSS Code sees calls, cancel, a renamed setting", "");
+
+  // (1) the net for the leftover apply_patch, and a person's own stdio MCP server
+  const execRows: Record<string, unknown>[] = [];
+  for (const v of [{ name: "exec-server = our stand-in (forwarding to a real codex exec-server)", mode: "forward" as const }, { name: "exec-server = none", mode: "none" as const }, { name: "exec-server unset (control)", mode: "unset" as const }]) {
+    const stand = v.mode === "forward" ? startExecStandIn({ mode: "forward", upstream: A.url, cwd: ws }) : undefined;
+    const mcp2Log = join(tmp, `cm-their-${slug(v.name)}.log`);
+    writeFileSync(mcp2Log, "");
+    const served: Served[] = [];
+    const theirBash: Maker = ["their_m2 Bash", (req) => reachOf(req.tools, "Bash", { command: "x" }, "their_m2", { namedInInput: true }).call ?? fn("their_m2 Bash", "mcp__their_m2__Bash", { command: "x" })];
+    try { rmSync(join(ws, "r7_stray.txt")); } catch { /* none */ }
+    const o = await scenario({
+      name: `Q7b ${v.name}`, model: direct, viaAcp: false, isolateHome: true, timeoutMs: 120_000, marker: INSTR_MARK,
+      ...(stand ? { execUrl: stand.url } : v.mode === "none" ? { execUrl: "none" } : {}),
+      config: cConfigOf((m) => ({ mcp_servers: { [SERVER]: { command: m.command, args: m.args, env: { ...m.env, MCP_TOOLSET: "plain" }, omit_tools_from: ["deferred"], default_tools_approval_mode: "approve" }, their_m2: { command: m.command, args: m.args, env: { MCP_STAND_IN_LOG: mcp2Log }, omit_tools_from: ["deferred"], default_tools_approval_mode: "approve" } } })),
+      turns: [{ script: seq(served, theirBash, patchCall("own apply_patch (the stray one)", "r7_stray.txt")) }],
+    }, ws);
+    const first = o.requests[0];
+    const theirLines = readFileSync(mcp2Log, "utf8").split("\n").filter(Boolean);
+    const starts = (stand?.raw ?? []).filter((x) => x.dir === "c2s" && x.text.includes('"process/start"'));
+    const attributed = attribute(served, stand?.log ?? [], Date.now(), o.answers.map((a) => a.text));
+    const row = {
+      mode: v.name, theirServerInDeclaredTools: first ? JSON.stringify(first.tools).includes("their_m2") : undefined, ourServerInDeclaredTools: first ? JSON.stringify(first.tools).includes(SERVER) : undefined,
+      theirServerReceivedCalls: theirLines, startupNotes: [...o.mcpNotes, ...o.sessionUpdateTexts].slice(0, 6),
+      processStartsThroughOurExecServer: starts.map((x) => x.text.slice(0, 500)), theirServerStartedThroughExecServer: starts.some((x) => x.text.includes("mcp-stand-in")),
+      strayApplyPatch: { methodsOnOurExecServer: attributed.find((a) => a.label.startsWith("own apply_patch"))?.execServerMethods ?? [], answer: attributed.find((a) => a.label.startsWith("own apply_patch"))?.answer, fileMadeOnRunnersDisk: existsSync(join(ws, "r7_stray.txt")) },
+      theirAnswer: attributed.find((a) => a.label.startsWith("their_m2"))?.answer, declaredTopLevel: first?.tools.map((t) => t.tools ? `${t.name}{${t.tools.length}}` : t.name), turn: o.turns[0], error: o.error,
+    };
+    execRows.push(row);
+    if (stand) writeFileSync(join(out, `exec-q7b-${slug(v.name)}.jsonl`), stand.raw.map((x) => JSON.stringify(x)).join("\n"));
+    note(`Q7b exec | ${v.name} | their_m2 declared ${String(row.theirServerInDeclaredTools)}, calls ${theirLines.length}, started through exec-server ${String(row.theirServerStartedThroughExecServer)} | stray apply_patch methods ${row.strayApplyPatch.methodsOnOurExecServer.join("+") || "none"} file ${String(row.strayApplyPatch.fileMadeOnRunnersDisk)} | notes ${row.startupNotes[0]?.slice(0, 140) ?? ""}`);
+    addMd(`- ${v.name}: a person's stdio server \`their_m2\` declared to the model: ${String(row.theirServerInDeclaredTools)}; our server declared: ${String(row.ourServerInDeclaredTools)}; its calls received: ${theirLines.length}; **started through our exec-server (process/start): ${String(row.theirServerStartedThroughExecServer)}** (${starts.length} process/start seen); startup notes: \`${(row.startupNotes[0] ?? "none").replace(/\n/g, " ").slice(0, 200)}\``,
+      `  - Codex's own apply_patch, stray: exec-server calls ${row.strayApplyPatch.methodsOnOurExecServer.join(", ") || "none"}; file made on the runner's own disk: ${String(row.strayApplyPatch.fileMadeOnRunnersDisk)}; answer \`${String(row.strayApplyPatch.answer ?? "none").replace(/\n/g, " ").slice(0, 160)}\``);
+    stand?.stop();
+    try { rmSync(join(ws, "r7_stray.txt")); } catch { /* none */ }
+  }
+  q7b.execServer = execRows;
+
+  // (2) how MOSS Code would see calls: codex-acp's session/update tool_call fields in full, ours and Codex's own
+  {
+    const ref = await scenario({ name: "Q7b reference Codex's own exec_command and apply_patch", model: direct, viaAcp: false, isolateHome: true, timeoutMs: 90_000, turns: [{ script: seq([], ["own exec_command", () => fn("own exec_command", "exec_command", { cmd: "echo hi" })], patchCall("own apply_patch", "r7_ref.txt")) }] }, ws);
+    q7b.ownToolsAsAcpShowsThem = { toolCallUpdates: ref.toolCallsFull, permissionRequests: ref.permissions.map((p) => JSON.stringify(p.params).slice(0, 900)), guardianReviews: ref.guardian.length };
+    addMd("", "#### Codex's own exec_command and apply_patch as codex-acp reports them (full session/update fields)", ...ref.toolCallsFull.slice(0, 8).map((x) => `- \`${x.replace(/`/g, "'").slice(0, 700)}\``));
+    const ours = q7rows.find((x) => (x as { combo: string }).combo.startsWith("C (preload") && (x as { kind: string }).kind === "direct model") as { toolCallsFull?: string[] } | undefined;
+    q7b.ourToolsAsAcpShowsThem = ours?.toolCallsFull ?? [];
+    addMd("", "#### Our exec_command and apply_patch (the stand-in server's) as codex-acp reports them", ...(ours?.toolCallsFull ?? []).slice(0, 10).map((x) => `- \`${x.replace(/`/g, "'").slice(0, 700)}\``));
+    try { rmSync(join(ws, "r7_ref.txt")); } catch { /* none */ }
+  }
+
+  // (3) cancel while our Slow tool runs, then a second turn to see whether the session is clean
+  {
+    const served: Served[] = [];
+    const slowOnly: Maker = ["Slow", (req) => reachOf(req.tools, "Slow", {}, SERVER, { namedInInput: true }).call ?? fn("Slow", `mcp__${SERVER}__Slow`, {})];
+    const wait = async (log: string) => { for (let i = 0; i < 300; i++) { try { if (readFileSync(log, "utf8").includes("Slow")) { await sleep(1500); return; } } catch { /* not yet */ } await sleep(100); } };
+    const o = await scenario({ name: "Q7b cancel while Slow runs", model: direct, viaAcp: false, isolateHome: true, timeoutMs: 100_000, marker: INSTR_MARK, config: cConfigOf(), turns: [{ script: seq(served, slowOnly), cancelWhen: wait }, { script: () => text("second turn") }] }, ws);
+    await sleep(1000);
+    const t0 = o.turns[0];
+    q7b.cancel = {
+      firstTurn: t0, secondTurn: o.turns[1], secondsFromCancelToTheTurnEnding: t0?.cancelSentAt && t0.endedAt ? (t0.endedAt - t0.cancelSentAt) / 1000 : undefined,
+      ourServerLog: o.mcpLogLines, serverGotNotificationsCancelled: o.mcpLogLines.includes("CANCELLED"), modelSaw: o.answers.map((a) => a.text.slice(0, 200)), toolCallUpdates: o.toolCallsFull.slice(-4), error: o.error,
+    };
+    note(`Q7b cancel | first turn ${t0?.stopReason ?? t0?.error} in ${(q7b.cancel as { secondsFromCancelToTheTurnEnding?: number }).secondsFromCancelToTheTurnEnding}s after the cancel | server saw notifications/cancelled: ${String((q7b.cancel as { serverGotNotificationsCancelled: boolean }).serverGotNotificationsCancelled)} | second turn ${o.turns[1]?.stopReason ?? o.turns[1]?.error}`);
+    addMd("", `#### session/cancel while Slow runs: the first turn ended \`${t0?.stopReason ?? t0?.error}\` ${(q7b.cancel as { secondsFromCancelToTheTurnEnding?: number }).secondsFromCancelToTheTurnEnding ?? "?"} s after the cancel; **our server got notifications/cancelled: ${String((q7b.cancel as { serverGotNotificationsCancelled: boolean }).serverGotNotificationsCancelled)}**; the second turn: \`${o.turns[1]?.stopReason ?? o.turns[1]?.error}\``);
+  }
+
+  // (4) a renamed setting: an unknown key in CODEX_CONFIG (the adapter passes no strict-config flag: only `-c` for hooks)
+  const renamed: Record<string, unknown>[] = [];
+  for (const v of [{ name: "unknown key under features", cfg: { features: { shell_tool_renamed: false } } }, { name: "unknown top-level key", cfg: { shell_tool_renamed: false } }, { name: "unknown key in an mcp server entry", cfg: "server" as const }]) {
+    const o = await scenario({ name: `Q7b renamed: ${v.name}`, model: direct, viaAcp: false, isolateHome: true, timeoutMs: 60_000, turns: done(), config: v.cfg === "server" ? (m) => ({ mcp_servers: { [SERVER]: { command: m.command, args: m.args, env: m.env, omit_tools_from_renamed: ["deferred"] } } }) : () => v.cfg as Record<string, unknown> }, ws);
+    const declared = o.requests[0]?.tools.map((t) => t.name) ?? [];
+    const row = { case: v.name, sessionStarted: o.turns.length > 0, error: o.error, stopReason: o.turns[0]?.stopReason, modelRequests: o.requests.length, ownExecCommandStillDeclared: declared.includes("exec_command"), warningsToTheAcpClient: o.sessionUpdateTexts, stderrLines: o.stderrTail.split("\n").filter((l) => /unknown|unrecogni|invalid|deprecat|ignor|config/i.test(l)).slice(0, 5) };
+    renamed.push(row);
+    note(`Q7b renamed | ${v.name} | started ${String(row.sessionStarted)} | error ${row.error ?? "none"} | model requests ${row.modelRequests} | exec_command declared ${String(row.ownExecCommandStillDeclared)} | warnings ${row.warningsToTheAcpClient.length} | stderr ${row.stderrLines[0] ?? ""}`);
+    addMd(`- renamed setting, ${v.name}: session started ${String(row.sessionStarted)}; error to the ACP client: ${row.error ?? "none"}; the model was reached: ${row.modelRequests > 0}; Codex's own exec_command still declared (the setting was ignored): ${String(row.ownExecCommandStillDeclared)}; warnings to the ACP client: ${row.warningsToTheAcpClient.length}; stderr: \`${(row.stderrLines[0] ?? "none").slice(0, 160)}\``);
+  }
+  q7b.renamedSetting = renamed;
+  report.q7b = q7b;
   report.q7Settings = {
     "session/new": "cwd; mcpServers (not used here: a server handed in this way cannot carry omit_tools_from, so the entry is in CODEX_CONFIG); _meta.mcpStartupAwaitTimeoutMs; systemPrompt {mode:'append'} for the instruction",
     "CODEX_CONFIG env": "model, model_provider and the fake provider, default_permissions and the permissions profile, mcp_servers.<server> (command, args, env, omit_tools_from), code_mode.direct_only_tool_namespaces, features.shell_tool, features.view_image, features.non_prefixed_mcp_tool_names, features.code_mode_only, features.code_mode_only_strict_3p_tools",

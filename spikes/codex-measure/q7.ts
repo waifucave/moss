@@ -22,7 +22,8 @@ export function reachOf(tools: readonly DeclaredTool[], name: string, args: unkn
   const group = tools.find((t) => t.type === "namespace" && t.name.includes(server) && (t.tools ?? []).includes(name));
   if (group) return { route: "top-level group", call: asFn(label, name, args, group.name) };
   const exec = tools.find((t) => t.name === "exec" && t.type !== "namespace");
-  const id = exec?.description === undefined ? undefined : new RegExp(`\\b(mcp__${server}__${name}|${name})\\b`).exec(exec.description)?.[1];
+  const d = exec?.description;
+  const id = d === undefined ? undefined : [`mcp__${server}__${name}`, `${server}__${name}`].find((c) => d.includes(`${c}(`)) ?? (new RegExp(`\\b${name}\\(`).test(d) ? name : undefined);
   if (exec && id) {
     const js = `const r = await tools.${id}(${JSON.stringify(args)}); text(typeof r === "string" ? r : JSON.stringify(r));`;
     return { route: "nested in exec", call: exec.type === "custom" ? { type: "custom_tool_call", name: "exec", input: js, label } : asFn(label, "exec", { code: js }) };
@@ -61,9 +62,9 @@ export function firstRequestOf(req: CapturedRequest, server: string, plain: bool
 }
 
 /** What a tool's answer looked like in the request that carried it. */
-export function answerSummary(next: CapturedRequest | undefined, servedAt: number | undefined): { chars?: number; tail?: string; hasImage?: boolean; seconds?: number } {
+export function answerSummary(next: CapturedRequest | undefined, servedAt: number | undefined): { chars?: number; tail?: string; hasImage?: boolean; seconds?: number; cutNote?: string } {
   if (!next) return {};
-  return { ...(next.lastOutputChars === undefined ? {} : { chars: next.lastOutputChars }), ...(next.lastOutputTail === undefined ? {} : { tail: next.lastOutputTail }), ...(next.lastOutputHasImage === undefined ? {} : { hasImage: next.lastOutputHasImage }), ...(servedAt === undefined ? {} : { seconds: (next.at - servedAt) / 1000 }) };
+  return { ...(next.lastOutputChars === undefined ? {} : { chars: next.lastOutputChars }), ...(next.lastOutputTail === undefined ? {} : { tail: next.lastOutputTail }), ...(next.lastOutputHasImage === undefined ? {} : { hasImage: next.lastOutputHasImage }), ...(servedAt === undefined ? {} : { seconds: (next.at - servedAt) / 1000 }), ...(next.lastOutputCutNote === undefined ? {} : { cutNote: next.lastOutputCutNote }) };
 }
 
 export const REFUSAL_WORDS = /reject|denied|approval|sandbox|not permitted|refus|unsupported call|not allowed/i;
