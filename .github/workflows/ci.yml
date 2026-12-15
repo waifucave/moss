@@ -2791,8 +2791,8 @@ jobs:
   # The file copy's speed (packages/core/src/links/tests/link-speed.test.ts, "transfer_files speed"): a 1 GiB file copied with `tree.copy` between two real
   # computer nodes over the real link (the destination's `tree.receive` pulling through the source's `tree.send` stream), against the raw stream of the same
   # link in the same direction, both ways, with the disk alone and a control message's delay above idle while it moves. Printed as `TRANSFER-SPEED …` lines
-  # in the job's log, never judged. Linux also runs it on loopback shaped to 100 Mbit/s with a 20 ms round trip (tc netem); macOS runs the fast link only
-  # (loopback cannot be shaped there without a system change a runner should not get), and Windows is not run. A manual run only (`only=transfer-speed`), in no gate.
+  # in the job's log, never judged. Linux also runs it on loopback shaped to 100 Mbit/s with a 20 ms round trip (tc netem); macOS and Windows run the fast link
+  # only (loopback cannot be shaped there without a system change a runner should not get). A manual run only (`only=transfer-speed`), in no gate.
   transfer-speed:
     name: transfer speed · ${{ matrix.os }}
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'transfer-speed'
@@ -2806,6 +2806,8 @@ jobs:
             runner: ubuntu-24.04
           - os: macos
             runner: macos-latest
+          - os: windows
+            runner: windows-latest
     defaults:
       run:
         shell: bash
@@ -2834,7 +2836,18 @@ jobs:
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
+      - name: The fast link (Windows)
+        if: matrix.os == 'windows'
+        working-directory: packages/core
+        env:
+          MOSS_TRANSFER_SPEED: "1"
+          MOSS_SPEED_LABEL: fast
+          MOSS_LINK_REQUIRE_BINARY: "1"
+          MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link.exe
+        run: bun test src/links/tests/link-speed.test.ts -t "transfer_files speed"
+
       - name: The fast link
+        if: matrix.os != 'windows'
         working-directory: packages/core
         env:
           MOSS_TRANSFER_SPEED: "1"
