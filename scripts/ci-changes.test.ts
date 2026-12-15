@@ -235,8 +235,8 @@ describe("ci-changes", () => {
   test("every CI step that runs the link tests requires the sidecar, so a missing build fails instead of skipping", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { steps?: Array<{ run?: string; env?: Record<string, string> }> }> }).jobs;
     const steps = Object.values(jobs).flatMap((j) => j.steps ?? []).filter((s) => /bun test\b.*\bsrc\/links\b/.test(s.run ?? ""));
-    // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor).
-    expect(steps.length).toBe(3);
+    // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor), and the transfer speed job's two.
+    expect(steps.length).toBe(5);
     for (const s of steps) expect(s.env?.MOSS_LINK_REQUIRE_BINARY).toBe("1");
   });
 

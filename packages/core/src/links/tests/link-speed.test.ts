@@ -596,6 +596,10 @@ describe.skipIf(!built || process.env.MOSS_TRANSFER_SPEED !== "1")("transfer_fil
     const studio = node(a, ta);
     const laptop = node(b, tb);
     const link = await ta.connect(b.key.id);
+    // Both computers at fully automatic, as a person sets a pair to run a file copy with no card; the holder's guard is not touched.
+    await studio.n.registry.setLevel(a.name, "automatic", { via: "terminal" });
+    await laptop.n.registry.setLevel(b.name, "automatic", { via: "terminal" });
+    await waitFor(() => studio.n.registry.get(b.name)?.level === "automatic" && laptop.n.registry.get(a.name)?.level === "automatic", 30_000);
     await waitFor(() => studio.n.peers.roots(b.key.id) !== undefined && laptop.n.peers.roots(a.key.id) !== undefined, 30_000);
     const limit = 40 * 60_000;
     const bytes = SPEED_MIB * MiB;
@@ -610,32 +614,41 @@ describe.skipIf(!built || process.env.MOSS_TRANSFER_SPEED !== "1")("transfer_fil
     writeBig(srcB, data, SPEED_MIB);
     const idle: number[] = [];
     await roundTrips(link, 60, "control", idle, 60_000);
-    /** `f` while a control message goes every ~50 ms: its seconds and the control messages' delays. */
+    /** `f` while a control message goes every ~50 ms: its seconds and the control messages' delays. Only the messages sent while the transfer itself ran
+     *  count (what the test does after, hashing a file, blocks this thread and is not the link's). */
     const withProbe = async (f: () => Promise<number>): Promise<{ sec: number; during: number[] }> => {
-      const during: number[] = [];
+      const sent: { at: number; ms: number }[] = [];
       let stop = false;
+      const t0 = performance.now();
       const probe = (async () => {
         while (!stop) {
           const t = performance.now();
           try { await link.request("echo", { n: 1 }, { priority: "control", timeoutMs: 30_000 }); } catch { /* counted by its absence */ }
-          during.push(performance.now() - t);
+          sent.push({ at: t, ms: performance.now() - t });
           await Bun.sleep(50);
         }
       })();
-      try { return { sec: await f(), during }; } finally { stop = true; await probe; }
+      try {
+        const sec = await f();
+        return { sec, during: sent.filter((m) => m.at < t0 + sec * 1000).map((m) => m.ms) };
+      } finally { stop = true; await probe; }
     };
-    const copy = (from: string, to: string, into: string) => async () => {
+    /** The copy, timed; its file is checked after (outside the timed path). */
+    const copy = (from: string, to: string) => async () => {
       const t0 = performance.now();
-      await within(studio.n.tree.copy(from, to, { as: USER }), limit, `copy ${from} to ${to}`);
-      const sec = (performance.now() - t0) / 1000;
+      await within(studio.n.tree.copy(from, to, { as: USER, level: "automatic" }), limit, `copy ${from} to ${to}`);
+      return (performance.now() - t0) / 1000;
+    };
+    const same = (into: string, to: string) => {
       if (statSync(into).size !== bytes || sha256File(into) !== want) throw new Mismatch(`${to} arrived different`);
-      return sec;
     };
     const rawPush = await withProbe(() => bigPush(link, data, SPEED_MIB, pushes, limit));
     const rawPull = await withProbe(() => bigPull(link, data, SPEED_MIB, limit));
     // B's file to A: the data flows B to A (the raw pull's direction); A's to B flows A to B (the raw push's).
-    const toA = await withProbe(copy("home/Laptop/big.bin", "home/Studio/in.bin", join(studio.home, "in.bin")));
-    const toB = await withProbe(copy("home/Studio/big.bin", "home/Laptop/in.bin", join(laptop.home, "in.bin")));
+    const toA = await withProbe(copy("home/Laptop/big.bin", "home/Studio/in.bin"));
+    same(join(studio.home, "in.bin"), "home/Studio/in.bin");
+    const toB = await withProbe(copy("home/Studio/big.bin", "home/Laptop/in.bin"));
+    same(join(laptop.home, "in.bin"), "home/Laptop/in.bin");
     const idleMed = median(idle);
     const row = (name: string, r: { sec: number; during: number[] }, rawSec: number | undefined) =>
       `${name} ${rate(bytes, r.sec)}${rawSec === undefined ? "" : ` (${((rawSec / r.sec) * 100).toFixed(0)}% of raw)`}, control message meanwhile: median ${ms(median(r.during))} ms, p95 ${ms(p95(r.during))} ms over ${r.during.length}, ${ms(median(r.during) - idleMed)} ms above idle`;
