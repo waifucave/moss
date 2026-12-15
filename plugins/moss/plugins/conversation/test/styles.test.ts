@@ -54,9 +54,15 @@ describe("the conversation stylesheet", () => {
     expect(value("border-radius")).toBeUndefined();
   });
 
-  test("holds no colour literals: every colour is a token", () => {
+  test("holds no colour literals: every colour is a token, but the card palette's ten (one light-dark pair each)", () => {
+    // The one named exception: the card palette block names the bots' ten face colours, a pair of values per theme, as the
+    // accent and the ink a filled control carries (`.cl-conv-ui[data-accent="<name>"]`). No other rule holds a literal.
+    const PALETTE_PAIR = /^light-dark\(#[0-9A-Fa-f]{6}, #[0-9A-Fa-f]{6}\)$/;
     const offenders = parseCss(css).flatMap((rule) =>
-      rule.declarations.filter((d) => COLOR_LITERAL.test(d.value)).map((d) => `${rule.prelude} { ${d.property}: ${d.value} }`),
+      rule.declarations
+        .filter((d) => COLOR_LITERAL.test(d.value))
+        .filter((d) => !(/^\.cl-conv-ui\[data-accent="[a-z]+"\]/.test(rule.prelude.trim()) && /^--cl-conv-ui-(accent|ink)$/.test(d.property) && PALETTE_PAIR.test(d.value)))
+        .map((d) => `${rule.prelude} { ${d.property}: ${d.value} }`),
     );
     expect(offenders).toEqual([]);
   });

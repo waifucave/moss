@@ -259,6 +259,16 @@ pub struct SessionRow {
     pub needs_you: Option<NeedsYou>,
     pub waiting: Option<Waiting>,
     pub archived: bool,
+    /// The icon the person chose for it (`SessionIcon`: a short name; the app draws the ones it has and its default for any
+    /// other). `None`: none chosen. Kept last, with a default, so a constructor written before it still compiles.
+    #[uniffi(default = None)]
+    pub icon: Option<String>,
+}
+
+/// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
+pub fn is_session_icon(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=32).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 pub fn session_row(v: &Value) -> Option<SessionRow> {
@@ -299,6 +309,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
         archived: boolean(v, "archived").unwrap_or(false),
+        icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
         id,
     })
 }
@@ -1073,6 +1084,17 @@ pub async fn set_model(c: &impl Caller, session: &str, model: &str, effort: Opti
     c.call_json("session.setModel", p).await.map(|_| ())
 }
 
+/// `session.setIcon`: the person's icon for a session; `None` clears it.
+pub async fn set_session_icon(c: &impl Caller, session: &str, icon: Option<String>) -> Result<(), CoreError> {
+    need_session(session)?;
+    if let Some(i) = &icon {
+        if !is_session_icon(i) {
+            return Err(CoreError::invalid("not a session icon"));
+        }
+    }
+    c.call_json("session.setIcon", json!({ "id": session, "icon": icon })).await.map(|_| ())
+}
+
 pub async fn composer(c: &impl Caller, session: &str) -> Result<ComposerOffers, CoreError> {
     need_session(session)?;
     composer_offers(&c.call_json("session.composerOffers", json!({ "id": session })).await?)
@@ -1554,6 +1576,7 @@ impl SessionRow {
             + opt(&self.effort)
             + opt(&self.root)
             + opt(&self.branch)
+            + opt(&self.icon)
             + 64
     }
 }

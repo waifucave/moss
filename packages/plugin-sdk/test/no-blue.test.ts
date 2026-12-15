@@ -21,6 +21,10 @@ const THIRD_PARTY_BRAND = /^plugins\/moss\/plugins\/agent-[a-z0-9-]+\/(moss\.jso
 /** One value in one file, with the reason. */
 const ALLOWED_VALUES: Record<string, string> = {
   "plugins/moss/plugins/base-theme/theme.json #161A33": "plugin.moss.mark: MOSS's own mark, Night on light (docs/moss-brand.md), kept on the owner's word",
+  "plugins/moss/plugins/conversation/client/styles.css #1981E7": "the card palette (conversation styles.css, one block): the bots' face colour sky, light theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
+  "plugins/moss/plugins/conversation/client/styles.css #4A9CEC": "the card palette (conversation styles.css, one block): the bots' face colour sky, dark theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
+  "plugins/moss/plugins/conversation/client/styles.css #5F70E2": "the card palette (conversation styles.css, one block): the bots' face colour iris, light theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
+  "plugins/moss/plugins/conversation/client/styles.css #6878E4": "the card palette (conversation styles.css, one block): the bots' face colour iris, dark theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
 };
 
 /** A file allowed to hold blues, with the reason. Add a line only with a reason. */

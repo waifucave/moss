@@ -10,6 +10,7 @@
 // chat UI looks for it); the text around it is ordinary Markdown. One block is one program with its own state.
 import { action, createLibrary, defineComponent, generateSystemPrompt, markReactive, type SystemPromptOptions } from "@openuidev/lang-core";
 import { z } from "zod/v4";
+import { COLOUR_NAMES } from "./palette";
 
 /** The fence tag a reply's OpenUI Lang block carries, as OpenUI's own prompt and chat UI write it. */
 export const FENCE_TAG = "openui-lang";
@@ -22,11 +23,20 @@ function bindable<T extends z.ZodType>(schema: T): T {
 
 const none = null;
 
+/** The `color` a card, a series, a figure or a button may name: one of the bots' ten face colours, by name (never a hex). */
+const Colour = z.enum(COLOUR_NAMES);
+
+/** What every `color` description says: the names, and when to use one. */
+const COLOUR_USE = `Names: ${COLOUR_NAMES.join(", ")}. Use one only when colour carries meaning; left out, the default stands.`;
+
+/** The inline Markdown the texts of a card take. */
+const INLINE = "inline Markdown: bold, italic, code, links";
+
 // ─── Content ────────────────────────────────────────────────────────────────
 
 export const TextContent = defineComponent({
   name: "TextContent",
-  description: "A paragraph of plain text (no Markdown).",
+  description: `A paragraph of text; it takes ${INLINE} (no headings, lists or code blocks).`,
   props: z.object({
     text: z.string(),
     size: z.enum(["small", "default", "large"]).optional(),
@@ -46,7 +56,7 @@ export const CardHeader = defineComponent({
 
 export const Callout = defineComponent({
   name: "Callout",
-  description: "A short highlighted note.",
+  description: `A short highlighted note; title and description take ${INLINE}. Its variant gives its meaning.`,
   props: z.object({
     title: z.string(),
     description: z.string().optional(),
@@ -57,10 +67,11 @@ export const Callout = defineComponent({
 
 export const Stat = defineComponent({
   name: "Stat",
-  description: "One figure with its label, e.g. a total or a result.",
+  description: `One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). ${COLOUR_USE}`,
   props: z.object({
     label: z.string(),
     value: z.union([z.string(), z.number()]),
+    color: Colour.optional(),
   }),
   component: none,
 });
@@ -74,7 +85,7 @@ export const Separator = defineComponent({
 
 export const ListItem = defineComponent({
   name: "ListItem",
-  description: "One row of a List; with an action it is pressable.",
+  description: `One row of a List; title and subtitle take ${INLINE} (links show as plain text in a pressable row); with an action it is pressable.`,
   props: z.object({
     title: z.string(),
     subtitle: z.string().optional(),
@@ -95,7 +106,7 @@ export const List = defineComponent({
 
 export const Table = defineComponent({
   name: "Table",
-  description: "A table: column headers, then rows of cells in the same order.",
+  description: `A table: column headers, then rows of cells in the same order; text cells take ${INLINE}.`,
   props: z.object({
     headers: z.array(z.string()),
     rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))),
@@ -107,10 +118,11 @@ export const Table = defineComponent({
 
 export const Series = defineComponent({
   name: "Series",
-  description: "One named row of numbers for a chart, one per label.",
+  description: `One named row of numbers for a chart, one per label. color sets this series' colour; without it the first series wears the card's accent and the rest take the next colours in a fixed order. ${COLOUR_USE}`,
   props: z.object({
     name: z.string(),
     values: z.array(z.number()),
+    color: Colour.optional(),
   }),
   component: none,
 });
@@ -141,11 +153,12 @@ export const LineChart = defineComponent({
 
 export const Button = defineComponent({
   name: "Button",
-  description: "A button. Pressing it sends its label as the person's message unless its action says otherwise.",
+  description: `A button. Pressing it sends its label as the person's message unless its action says otherwise. color fills a primary button and outlines a secondary one (the card's accent when left out). ${COLOUR_USE}`,
   props: z.object({
     label: z.string(),
     action: action().optional(),
     variant: z.enum(["primary", "secondary"]).optional(),
+    color: Colour.optional(),
   }),
   component: none,
 });
@@ -294,9 +307,10 @@ export const Stack = defineComponent({
 
 export const Card = defineComponent({
   name: "Card",
-  description: "The box everything sits in: the root of every program.",
+  description: `The box everything sits in: the root of every program. color sets the whole card's accent (its first chart series, primary buttons and figures). ${COLOUR_USE}`,
   props: z.object({
     children: z.array(z.union([...BLOCKS, Stack.ref])),
+    color: Colour.optional(),
   }),
   component: none,
 });

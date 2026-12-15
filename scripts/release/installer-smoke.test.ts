@@ -43,6 +43,19 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
     expect(text).toContain("[screen] not asked for");
   });
 
+  test("the Linux script checks the screen helper's desktop entry per app and through the removals, and prints it", () => {
+    const text = readFileSync(join(root, "scripts", "release", "installer-smoke-linux.sh"), "utf8");
+    expect(text).toContain("com.waifucave.moss.screen.desktop");
+    expect(text).toContain("[screen] desktop entry $e ($app installed)");
+    expect(text).toContain("NoDisplay=true");
+    expect(text).toContain("[screen] desktop entry $screen_entry (MOSS removed)");
+    expect(text).toContain("[screen] desktop entry $screen_entry (both removed)");
+    // The entry's Exec after MOSS is removed is MOSS Code's helper; the checks run after each removal, on x64 only.
+    expect(text).toContain("/opt/moss-code/resources/daemon/moss-screen");
+    expect(text.match(/^\s+entry_after_moss$/gm)?.length).toBe(2);
+    expect(text.match(/^\s+entry_after_all$/gm)?.length).toBe(2);
+  });
+
   test("the Windows script checks the installed screen helper in both apps (a file beside the engine, its notices) and prints one line each", () => {
     const text = readFileSync(join(root, "scripts", "release", "installer-smoke-win.ts"), "utf8");
     expect(text).toContain("[screen] installed");

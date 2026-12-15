@@ -50,10 +50,10 @@ import kotlin.math.pow
 // the desktop's spoken summary.
 
 // A null value in a series is a gap.
-/** One named row of numbers for a chart, one per label. */
+/** One named row of numbers for a chart, one per label. color sets this series' colour; without it the first series wears the card's accent and the rest take the next colours in a fixed order. Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands. */
 @OpenUIName("Series")
 @OpenUIModel
-data class VaSeries(val name: String, val values: List<Double?>)
+data class VaSeries(val name: String, val values: List<Double?>, val color: VaColor? = null)
 
 /** Bars per label; several series sit side by side. */
 @OpenUIName("BarChart")

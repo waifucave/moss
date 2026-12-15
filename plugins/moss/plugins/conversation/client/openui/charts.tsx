@@ -1,16 +1,27 @@
-// Bar and line charts, drawn as plain SVG (no chart library). Every colour is a theme token, set in styles.css by
-// series class (`cl-conv-ui__s0` … `s3`): neutral shades, told apart by shade and, for lines, by dash.
+// Bar and line charts, drawn as plain SVG (no chart library). A series draws in `currentColor`, which styles.css sets:
+// by series class (`cl-conv-ui__s0` … `s4`) to neutral shades, or, when the series has a colour (`data-accent`: the bot's
+// for the first series, the next palette names for the rest, or the agent's own pick), to that colour. Colour is never
+// the only difference: a line has its own dash and marker shape, a bar its own shade step, so the series stay apart for a
+// person who cannot tell hues apart.
+import { useContext } from "react";
+import { AccentContext } from "./block-context";
+import { seriesColours, type ColourName } from "./palette";
 import { UI } from "./strings";
 
 export interface ChartSeries {
   name: string;
   values: number[];
+  /** The colour the series asked for, by name. */
+  color?: ColourName;
 }
 
 const W = 560;
 const H = 220;
 const PAD = { left: 44, right: 8, top: 12, bottom: 28 };
-const SERIES_CLASSES = 4;
+/** How many looks a series has before they begin again: its dash and marker (lines), its neutral shade. */
+const SERIES_CLASSES = 5;
+/** How many shade steps a coloured bar series cycles through. */
+const SHADE_STEPS = 3;
 
 /** A round step for about `count` gridlines over `span`. */
 function niceStep(span: number, count: number): number {
@@ -47,6 +58,27 @@ function tickText(v: number): string {
   return String(Number(v.toPrecision(6)));
 }
 
+/** A line's marker for series `kind`: a circle, a square, a triangle, a diamond or a cross. */
+function Marker({ kind, x, y }: { kind: number; x: number; y: number }) {
+  switch (kind % SERIES_CLASSES) {
+    case 0:
+      return <circle className="cl-conv-ui__dot" cx={x} cy={y} r={2.5} />;
+    case 1:
+      return <rect className="cl-conv-ui__dot" x={x - 2.5} y={y - 2.5} width={5} height={5} />;
+    case 2:
+      return <polygon className="cl-conv-ui__dot" points={`${x},${y - 3.4} ${x + 3.2},${y + 2.4} ${x - 3.2},${y + 2.4}`} />;
+    case 3:
+      return <polygon className="cl-conv-ui__dot" points={`${x},${y - 3.4} ${x + 3.4},${y} ${x},${y + 3.4} ${x - 3.4},${y}`} />;
+    default:
+      return (
+        <polygon
+          className="cl-conv-ui__dot"
+          points={`${x - 1.2},${y - 3.4} ${x + 1.2},${y - 3.4} ${x + 1.2},${y - 1.2} ${x + 3.4},${y - 1.2} ${x + 3.4},${y + 1.2} ${x + 1.2},${y + 1.2} ${x + 1.2},${y + 3.4} ${x - 1.2},${y + 3.4} ${x - 1.2},${y + 1.2} ${x - 3.4},${y + 1.2} ${x - 3.4},${y - 1.2} ${x - 1.2},${y - 1.2}`}
+        />
+      );
+  }
+}
+
 export function Chart({ kind, labels, series, title }: { kind: "bar" | "line"; labels: readonly string[]; series: readonly ChartSeries[]; title?: string }) {
   const count = Math.max(labels.length, ...series.map((s) => s.values.length), 0);
   const names = labels.length > 0 ? labels : Array.from({ length: count }, (_, i) => String(i + 1));
@@ -56,6 +88,10 @@ export function Chart({ kind, labels, series, title }: { kind: "bar" | "line"; l
   const y = (v: number) => PAD.top + plotH - ((v - lo) / (hi - lo)) * plotH;
   const band = count > 0 ? plotW / count : plotW;
   const x = (i: number) => PAD.left + band * i + band / 2;
+  const accent = useContext(AccentContext);
+  const hues = seriesColours(accent, series.map((s) => s.color));
+  /** What a series' group and legend entry carry: its look (dash, neutral shade), and, with a colour, the colour and its shade step. */
+  const looks = (si: number) => ({ className: `cl-conv-ui__s${si % SERIES_CLASSES}`, "data-accent": hues[si], "data-step": hues[si] !== undefined ? si % SHADE_STEPS : undefined });
   const summary = UI.chart(kind, title, series.map((s) => s.name), names);
   return (
     <figure className="cl-conv-ui__chart" data-kind={kind}>
@@ -80,7 +116,7 @@ export function Chart({ kind, labels, series, title }: { kind: "bar" | "line"; l
               const group = band * 0.7;
               const w = group / Math.max(1, series.length);
               return (
-                <g key={`s${si}`} className={`cl-conv-ui__s${si % SERIES_CLASSES}`}>
+                <g key={`s${si}`} {...looks(si)}>
                   {s.values.slice(0, count).map((v, i) =>
                     Number.isFinite(v) ? (
                       <rect key={i} className="cl-conv-ui__bar" x={PAD.left + band * i + (band - group) / 2 + w * si} y={Math.min(y(v), y(0))} width={Math.max(1, w - 2)} height={Math.abs(y(v) - y(0))} rx={2} />
@@ -92,10 +128,10 @@ export function Chart({ kind, labels, series, title }: { kind: "bar" | "line"; l
           : series.map((s, si) => {
               const points = s.values.slice(0, count).flatMap((v, i) => (Number.isFinite(v) ? [[x(i), y(v)] as const] : []));
               return (
-                <g key={`s${si}`} className={`cl-conv-ui__s${si % SERIES_CLASSES}`}>
+                <g key={`s${si}`} {...looks(si)}>
                   <polyline className="cl-conv-ui__line" points={points.map(([px, py]) => `${px},${py}`).join(" ")} />
                   {points.map(([px, py], i) => (
-                    <circle key={i} className="cl-conv-ui__dot" cx={px} cy={py} r={2.5} />
+                    <Marker key={i} kind={si} x={px} y={py} />
                   ))}
                 </g>
               );
@@ -104,8 +140,15 @@ export function Chart({ kind, labels, series, title }: { kind: "bar" | "line"; l
       {series.length > 1 ? (
         <ul className="cl-conv-ui__legend">
           {series.map((s, si) => (
-            <li key={si} className={`cl-conv-ui__s${si % SERIES_CLASSES}`}>
-              <span className="cl-conv-ui__swatch" aria-hidden="true" />
+            <li key={si} {...looks(si)}>
+              {kind === "line" ? (
+                <svg className="cl-conv-ui__swatch-line" viewBox="0 0 24 10" aria-hidden="true">
+                  <line className="cl-conv-ui__line" x1={1} x2={23} y1={5} y2={5} />
+                  <Marker kind={si} x={12} y={5} />
+                </svg>
+              ) : (
+                <span className="cl-conv-ui__swatch" aria-hidden="true" />
+              )}
               {s.name}
             </li>
           ))}

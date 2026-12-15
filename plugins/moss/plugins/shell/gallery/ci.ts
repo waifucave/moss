@@ -39,6 +39,8 @@ shown.push(...["settings--tools", "settings--levels", "settings--appearance"].fl
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
 // A reply with a link (a story): the text colour and an underline.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--basic.png`, path: join(out, "png", theme, "conversation--basic.png") })).filter((f) => existsSync(f.path)));
+// A reply's interface at its widest (a story): an eight-column table over a line chart, in MOSS Code's reading column.
+shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--visual-answer-wide.png`, path: join(out, "png", theme, "conversation--visual-answer-wide.png") })).filter((f) => existsSync(f.path)));
 // A plugin's choice setting on the Plugins page's detail (a story with many options, one current), under the name the owner's pictures use;
 // a picture that was not rendered is said, never dropped.
 for (const theme of ["light", "dark"]) {

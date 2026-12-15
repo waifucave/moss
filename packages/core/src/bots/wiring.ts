@@ -137,6 +137,8 @@ export interface BotSideOptions {
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
   titles?: DurableSessionHostOptions["titles"];
+  /** The person's session icons, the one store the daemon also gives the settings sync. */
+  icons?: DurableSessionHostOptions["icons"];
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
    *  which refuses a plugin's provider when there's no broker to ask. A test's seam. */
   providerConsent?: BotProviderConsent;
@@ -359,6 +361,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
     botLetGo: (bot) => letGo === undefined || letGo(bot),
     ...(o.titles === undefined ? {} : { titles: o.titles }),
+    ...(o.icons === undefined ? {} : { icons: o.icons }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates),
     // A bot's conversation lives on the runner: what arrives here for it goes there (review S1).

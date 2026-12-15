@@ -78,6 +78,29 @@ describe("the notices pill", () => {
     expect(r.host.hidden).toBe(true);
   });
 
+  test("a first read that fails is read again on the engine's ready signal; once one worked, that signal reads no more", async () => {
+    const r = rig([row("n-1")]);
+    let fail = true;
+    const host = r.host;
+    const calls: string[] = [];
+    const n = mountNotices(host, t as never, (async (name: string) => {
+      calls.push(name);
+      if (fail) throw new Error("daemon not ready");
+      return { notices: [row("n-1")] };
+    }) as never);
+    expect(await n.refresh()).toBe(false);
+    expect(host.hidden).toBe(true);
+    fail = false;
+    await n.retry();
+    expect(calls).toEqual(["notices.list", "notices.list"]);
+    expect(host.hidden).toBe(false);
+    expect(host.querySelector("[data-notices-row]")).not.toBeNull();
+    await n.retry();
+    await n.retry();
+    expect(calls.length).toBe(2);
+    expect(await n.refresh()).toBe(true);
+  });
+
   test("an answer that isn't a list, or a row that isn't a notice, is ignored", () => {
     expect(noticeRows(undefined)).toEqual([]);
     expect(noticeRows({ notices: "x" })).toEqual([]);
