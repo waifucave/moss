@@ -236,8 +236,8 @@ jobs:
                fi ;;
           esac
 
-      # A newer head cancels the lane's QUEUED runs on older heads (every workflow, every kind; never a started run, main, an integration branch,
-      # the merge queue or a schedule), and the workflow this run covers in place of its own push trigger is dispatched when the diff touches
+      # A newer head cancels the lane's QUEUED runs on older heads (every workflow, every kind; never a run in progress or one with at least half
+      # of its jobs finished, main, an integration branch, the merge queue or a schedule), and the workflow this run covers in place of its own push trigger is dispatched when the diff touches
       # its paths. A failure of either is a warning: it never fails the run.
       - name: Older heads' queued runs, and the workflows this run covers
         if: ${{ startsWith(github.head_ref || github.ref_name, 'lane/') && github.event_name != 'merge_group' }}

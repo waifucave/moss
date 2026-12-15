@@ -2,9 +2,11 @@
 //
 //   bun scripts/ci/lane-runs.ts cancel-older --ref lane/x --sha <head> [--created-at <iso>] [--event <event>] [--repo owner/name]
 //       a newer head cancels the lane's QUEUED runs on older heads, of every workflow and every kind (push or dispatch). Only on `lane/**`
-//       refs; never main, `lane-int/**`, the merge queue (`gh-readonly-queue/**`) or a schedule. Only runs that have not started (queued,
-//       waiting, pending) on another head and created before this one: a started run is left alone, and the same head keeps its runs. One line
-//       per run cancelled. A failure to read or to cancel is a warning and never fails the caller (ci.yml's `changes` job, `scripts/ci/lane start`).
+//       refs; never main, `lane-int/**`, the merge queue (`gh-readonly-queue/**`) or a schedule. Only runs GitHub reports as queued, waiting or
+//       pending, on another head and created before this one; the same head keeps its runs. GitHub reports a run as `queued` again whenever its
+//       remaining jobs wait for a machine, so each such run's jobs are read first: a run with at least half of its jobs finished is kept (one
+//       line says so), and a run whose jobs can't be read is kept too. One line per run cancelled or kept. A failure to read or to cancel is a
+//       warning and never fails the caller (ci.yml's `changes` job, `scripts/ci/lane start`).
 //   bun scripts/ci/lane-runs.ts dispatch-covered --ref lane/x --sha <head> --base <commit> [--repo owner/name]
 //       the workflows an own run covers in place of their own push trigger (COVERED): when the lane's diff since --base touches the paths a
 //       workflow's merge-queue trigger names, it is dispatched on the head, once per head.
@@ -14,7 +16,8 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 
-/** The runs that have not started. (A run that is `in_progress` is never cancelled by a newer head.) */
+/** The run states a newer head may cancel. (A run that is `in_progress` is never cancelled; a `queued` one may have most of its jobs done:
+ *  see halfFinished.) */
 export const NOT_STARTED = ["queued", "waiting", "pending"] as const;
 
 export interface RunInfo { id: number; name: string; status: string; head_sha: string; head_branch?: string; created_at: string }
@@ -33,6 +36,13 @@ export function supersededRuns(runs: readonly RunInfo[], cur: { ref: string; sha
 }
 
 export interface Gh { (args: string[]): string }
+
+/** A run with at least half of its jobs finished is kept: GitHub shows it as `queued` while its last jobs wait for a machine. */
+export function halfFinished(jobStatuses: readonly string[]): boolean {
+  if (jobStatuses.length === 0) return false;
+  const done = jobStatuses.filter((s) => s === "completed").length;
+  return done * 2 >= jobStatuses.length;
+}
 
 const repoPath = (repo?: string) => (repo === undefined || repo === "" ? "repos/{owner}/{repo}" : `repos/${repo}`);
 
@@ -54,6 +64,17 @@ export function cancelOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: 
     for (const r of supersededRuns(runs, { ref: branch, sha: cur.sha, createdAt: cur.createdAt, event: cur.event })) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
+      let statuses: string[];
+      try {
+        statuses = gh(["api", "--method", "GET", "--paginate", `${repoPath(cur.repo)}/actions/runs/${r.id}/jobs`, "-f", "filter=latest", "-f", "per_page=30", "--jq", ".jobs[].status"]).split("\n").filter((l) => l.trim() !== "");
+      } catch (e) {
+        say(`lane-runs: warning: could not read the jobs of run ${r.id} (${(e as Error).message.split("\n")[0]}); kept`);
+        continue;
+      }
+      if (halfFinished(statuses)) {
+        say(`kept run ${r.id} (${r.name}, head ${r.head_sha.slice(0, 9)}): ${statuses.filter((s) => s === "completed").length} of ${statuses.length} jobs finished`);
+        continue;
+      }
       try {
         gh(["api", "--method", "POST", `${repoPath(cur.repo)}/actions/runs/${r.id}/cancel`]);
         say(`cancelled run ${r.id} (${r.name}, head ${r.head_sha.slice(0, 9)}, ${r.status}): superseded by ${cur.sha.slice(0, 9)}`);

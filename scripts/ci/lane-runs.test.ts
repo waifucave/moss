@@ -1,7 +1,7 @@
 // scripts/ci/lane-runs.ts: a newer head cancels the lane's queued runs on older heads, and the workflow a lane's own run covers is dispatched.
 // Nothing here reaches GitHub: `gh` is a stand-in that answers from a list and records what it was asked to cancel.
 import { describe, expect, test } from "bun:test";
-import { cancelOlder, coveredFor, dispatchCovered, isLaneRef, supersededRuns, type RunInfo } from "./lane-runs";
+import { cancelOlder, coveredFor, dispatchCovered, halfFinished, isLaneRef, supersededRuns, type RunInfo } from "./lane-runs";
 
 const run = (id: number, status: string, sha: string, created: string, name = "CI", branch = "lane/x"): RunInfo => ({ id, name, status, head_sha: sha, head_branch: branch, created_at: created });
 const NEW = "bbbbbbbbbbbb";
@@ -33,11 +33,14 @@ describe("which runs a newer head supersedes", () => {
 });
 
 describe("cancelOlder", () => {
-  const fake = (runs: RunInfo[], failCancel = new Set<number>(), failList = false) => {
+  // jobs: a run's job states (the default: none finished); a run named in failJobs has jobs that can't be read.
+  const fake = (runs: RunInfo[], failCancel = new Set<number>(), failList = false, jobs: Record<number, string[]> = {}, failJobs = new Set<number>()) => {
     const calls: string[] = [];
     const gh = (args: string[]): string => {
       calls.push(args.join(" "));
       if (args.includes("POST")) { const id = Number(args.find((a) => a.endsWith("/cancel"))!.match(/runs\/(\d+)\/cancel/)![1]); if (failCancel.has(id)) throw new Error("HTTP 409"); return ""; }
+      const jobsOf = args.find((a) => /\/runs\/\d+\/jobs$/.test(a));
+      if (jobsOf !== undefined) { const id = Number(jobsOf.match(/runs\/(\d+)\/jobs/)![1]); if (failJobs.has(id)) throw new Error("HTTP 502"); return (jobs[id] ?? ["queued", "queued"]).join("\n"); }
       if (failList) throw new Error("HTTP 502");
       const status = args[args.indexOf("-f", args.indexOf(`branch=lane/x`) + 1) + 1]!.replace("status=", "");
       return runs.filter((r) => r.status === status).map((r) => JSON.stringify(r)).join("\n");
@@ -51,6 +54,19 @@ describe("cancelOlder", () => {
     expect(cancelOlder(gh, cur, (l) => said.push(l))).toBe(2);
     expect(calls.filter((c) => c.includes("POST")).map((c) => c.match(/runs\/(\d+)\/cancel/)![1])).toEqual(["1", "2"]);
     expect(said).toEqual([`cancelled run 1 (CI, head ${OLD.slice(0, 9)}, queued): superseded by ${NEW.slice(0, 9)}`, `cancelled run 2 (acceptance-windows, head ${OLD.slice(0, 9)}, waiting): superseded by ${NEW.slice(0, 9)}`]);
+  });
+  test("a queued run with at least half of its jobs finished is kept, with a line; one with fewer is cancelled; unreadable jobs keep the run", () => {
+    // GitHub shows a run as queued again while its last jobs wait for a machine (2026-12-15: run 49634421478, queued with 109 jobs finished).
+    expect([halfFinished([]), halfFinished(["completed", "queued"]), halfFinished(["completed", "queued", "queued"]), halfFinished(["completed", "completed", "in_progress"])]).toEqual([false, true, false, true]);
+    const said: string[] = [];
+    const { gh, calls } = fake(runs, new Set(), false, { 1: ["completed", "completed", "completed", "queued"], 2: ["completed", "queued", "queued"] });
+    expect(cancelOlder(gh, cur, (l) => said.push(l))).toBe(1);
+    expect(calls.filter((c) => c.includes("POST")).map((c) => c.match(/runs\/(\d+)\/cancel/)![1])).toEqual(["2"]);
+    expect(said[0]).toBe(`kept run 1 (CI, head ${OLD.slice(0, 9)}): 3 of 4 jobs finished`);
+    const unreadable = fake(runs, new Set(), false, {}, new Set([1]));
+    const said2: string[] = [];
+    expect(cancelOlder(unreadable.gh, cur, (l) => said2.push(l))).toBe(1);
+    expect(said2.some((l) => l.includes("could not read the jobs of run 1") && l.endsWith("kept"))).toBe(true);
   });
   test("main, lane-int, a merge group and a schedule make no call at all", () => {
     for (const c of [{ ...cur, ref: "main" }, { ...cur, ref: "lane-int/moss" }, { ...cur, ref: "gh-readonly-queue/main/pr-1-a" }, { ...cur, event: "merge_group" }, { ...cur, event: "schedule" }]) {
