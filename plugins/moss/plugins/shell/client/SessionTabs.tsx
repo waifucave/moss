@@ -52,14 +52,13 @@ export interface SessionTabsProps {
 export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSelect, onClose }: SessionTabsProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // Which edge has tabs cut off past it: the strip fades there, so a cut tab reads as "more this way".
-  const [more, setMore] = useState<"left" | "right" | "both" | undefined>();
+  const [more, setMore] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
   const measure = () => {
     const box = scroller.current;
     if (box === null) return;
     const left = box.scrollLeft > 1;
     const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 1;
-    const next = left && right ? "both" : left ? "left" : right ? "right" : undefined;
-    setMore((m) => (m === next ? m : next));
+    setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
   };
   // The selected tab is brought into view: only this strip scrolls (never a scrolling ancestor, which scrollIntoView would also move).
   useEffect(() => {
@@ -90,7 +89,7 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
       <button type="button" role="tab" className="cl-tab cl-tab--start" aria-selected={startSelected} data-selected={startSelected || undefined} aria-label={S.startTab} title={S.startTab} onClick={onStart}>
         <IconStart />
       </button>
-      <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-more={more} onWheel={onWheel} onScroll={measure}>
+      <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-more-left={more.left || undefined} data-more-right={more.right || undefined} onWheel={onWheel} onScroll={measure}>
         {tabs.map((t) => {
           const on = t.id === selected;
           return (

@@ -129,11 +129,11 @@ describe("the session tabs in the title bar keep their place", () => {
   const decl = (selector: string, property: string) =>
     rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
 
-  test("the strip shrinks before anything else in the bar; its tabs narrow to a floor of 96px, then it scrolls sideways", () => {
+  test("the strip shrinks before anything else in the bar; its tabs narrow to a floor of 120px, then it scrolls sideways", () => {
     expect(decl(".cl-tabs", "flex")).toBe("0 100 auto");
     expect(decl(".cl-tabs", "min-width")).toBe("0");
     expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
-    expect(decl(".cl-tab", "min-width")).toBe("96px");
+    expect(decl(".cl-tab", "min-width")).toBe("120px");
     expect(decl(".cl-tab", "max-width")).toBe("180px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");

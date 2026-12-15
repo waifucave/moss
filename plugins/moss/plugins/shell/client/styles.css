@@ -176,18 +176,18 @@ button.cl-window__title:hover {
   scrollbar-width: none;
 }
 
-/* Tabs cut off at an edge fade out there (a mask on this leaf only, which holds no frame). */
-.cl-tabs__scroll[data-more="left"] {
+/* Tabs past an edge fade into the bar there (a mask on this leaf only, which holds no frame): at the right just before the panel icons, at the left just after the start tab. */
+.cl-tabs__scroll[data-more-left] {
   -webkit-mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px);
   mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px);
 }
 
-.cl-tabs__scroll[data-more="right"] {
+.cl-tabs__scroll[data-more-right] {
   -webkit-mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
   mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
 }
 
-.cl-tabs__scroll[data-more="both"] {
+.cl-tabs__scroll[data-more-left][data-more-right] {
   -webkit-mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px, var(--moss-color-text) calc(100% - 24px), transparent);
   mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px, var(--moss-color-text) calc(100% - 24px), transparent);
 }
@@ -201,7 +201,7 @@ button.cl-window__title:hover {
   display: flex;
   flex: 0 1 180px;
   align-items: center;
-  min-width: 96px;
+  min-width: 120px;
   max-width: 180px;
   height: calc(var(--moss-plugin-moss-bar-height) - 14px);
   border-radius: var(--moss-radius-large);

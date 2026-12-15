@@ -135,6 +135,8 @@ interface ScreenConfig {
   /** The name of a bar button that opens a menu (a plugin's, or Other panels): the picture-taker presses it with a real click before the shots, so the
    *  screen shows the menu open (a menu is the person's to open; the page can't press anything itself). Named on the holder as `data-press-open`. */
   pressOpen?: string;
+  /** After the screen has drawn, the tab strip is scrolled to its middle (the picture-taker can't scroll it itself). */
+  scrollTabs?: "middle";
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -143,6 +145,15 @@ function Screen({ config }: { config: ScreenConfig }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => world(config.world));
   const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (config.scrollTabs === undefined) return;
+    // Once the strip has its width (and again a little later, after the bar settles): to the middle of what it holds.
+    const timers = [500, 1500].map((ms) => setTimeout(() => {
+      const box = holder.current?.querySelector<HTMLElement>(".cl-tabs__scroll");
+      if (box) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
+    }, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [config.scrollTabs]);
   useEffect(() => {
     const words = config.pressSend;
     if (words === undefined) return;
@@ -347,7 +358,8 @@ const MANY: SessionView[] = MANY_TITLES.map((title, i): SessionView => ({
   model: "openai/gpt-6", effort: "high", status: i % 5 === 2 ? "prompting" : "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
   ...(i === 4 ? { needsYou: { cards: 1, questions: 0 } } : {}),
 }));
-const tabbed = (tabs: string[], session: string | undefined, transcripts: Record<string, { items: readonly ConversationItem[]; running?: boolean }>, extraSessions?: SessionView[]): ScreenConfig => ({
+const tabbed = (tabs: string[], session: string | undefined, transcripts: Record<string, { items: readonly ConversationItem[]; running?: boolean }>, extraSessions?: SessionView[], scrollTabs?: "middle"): ScreenConfig => ({
+  ...(scrollTabs !== undefined ? { scrollTabs } : {}),
   start: { route: session !== undefined ? { route: "agent", params: { session } } : { route: "start", params: {} }, tabs },
   world: { transcripts, ...(extraSessions !== undefined ? { extraSessions } : {}) },
 });
@@ -355,6 +367,9 @@ const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenCon
   { id: "tabs-one", title: "One session tab", notes: "The start page's fixed tab (the canvas mark, no title), then the one open session's tab, selected, with its close mark. The panel toggles at the right are as they were.", config: tabbed(["session-panels"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
   { id: "tabs-five", title: "Five session tabs", notes: "The second one selected; its neighbours show their title and the sidebar's status mark (needs you, working, failed).", config: tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }) },
   { id: "tabs-many", title: "Many session tabs, narrowed and scrolled", notes: "Fifteen tabs: each narrowed to its floor, the strip scrolled sideways so that the selected tab (the twelfth) is in view.", config: tabbed(MANY.map((m) => m.id), "many-11", { "many-11": { items: CODE_ITEMS } }, MANY) },
+  { id: "tabs-many-rest", title: "Many session tabs, at rest", notes: "Fifteen tabs, the first selected, the strip not scrolled: the tabs fade into the bar before the panel icons, and not after the start tab.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY) },
+  { id: "tabs-many-middle", title: "Many session tabs, scrolled to the middle", notes: "The strip scrolled to its middle: the tabs fade into the bar on both sides, after the start tab and before the panel icons.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY, "middle") },
+  { id: "tabs-many-end", title: "Many session tabs, scrolled to the end", notes: "The last tab selected, so the strip is scrolled to its end: the tabs fade into the bar after the start tab only.", config: tabbed(MANY.map((m) => m.id), "many-14", { "many-14": { items: CODE_ITEMS } }, MANY) },
   { id: "tabs-status", title: "The status line at the bottom of the transcript", notes: "Waiting for you is no longer in the bar: a dot, the state word and the agent's name sit as one quiet line just above the composer.", config: tabbed(FIVE, "session-docs", { "session-docs": { items: CODE_ITEMS, running: true } }) },
   { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
 ];
