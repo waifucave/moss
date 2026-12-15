@@ -64,6 +64,7 @@ import { Notifications } from "./notify";
 import { gateAnswer } from "./registry-gate";
 import { appShortcut, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
 import { AppTray } from "./tray";
 // lane HS: start
@@ -1120,6 +1121,22 @@ async function ready(): Promise<void> {
     trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
     syncFourFingerTap();
     refreshTray();
+  }
+  // A test-marked build's feed seam (packages/app-release/src/test-feed.ts; compiled out of a real build, the module with it):
+  // with both of the try's variables set, the real updater reads the try's own feed on 127.0.0.1 under the try's own key, headless
+  // too, with no notification and no tray; the update installs at the daemon's first idle moment as the app quits, and the app is
+  // never reopened by the updater (updater.ts): the try starts the new app by its path.
+  if (program === "code" && typeof __MOSS_TEST_BUILD__ === "string") {
+    const testFeed = testFeedFromEnv(process.env, log);
+    if (testFeed !== undefined) {
+      void startUpdater({
+        packaged: app.isPackaged, home, resourcesPath: process.resourcesPath, log, testFeed,
+        onReady: (version) => {
+          log(`updater: ${FEED_SEAM_MARKER}: ${version} downloaded and checked`);
+          void installs.downloaded(version);
+        },
+      }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
+    }
   }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
   if (start.by === "user" || headless) void openMainWindow();

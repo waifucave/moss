@@ -102,7 +102,23 @@ public final class ConversationModel {
         } catch { errorText = "Can't reach your computer." }
     }
 
+    /// An owner (the tab bar) reads this conversation once and hands it the events: the screen showing it neither
+    /// reads it again nor stops it. Set before the first `prepare()`.
+    public var ownerDriven = false
+    @ObservationIgnored private var prepared = false
+
+    /// The first reading of an owner-driven conversation: its first page, the composer's offers and the tab. Once.
+    public func prepare() async {
+        guard !prepared else { return }
+        prepared = true
+        await load()
+        await loadComposer()
+        await refreshBrowser()
+        if let t = autoSend { draft = t; await send() }
+    }
+
     public func start() {
+        if ownerDriven { Task { await self.prepare() }; return }
         guard listener == nil else { return }
         listener = Task { [weak self] in
             guard let self else { return }
@@ -114,7 +130,7 @@ public final class ConversationModel {
             for await event in stream { self.apply(event) }
         }
     }
-    public func stopListening() { listener?.cancel(); listener = nil }
+    public func stopListening() { if ownerDriven { return }; listener?.cancel(); listener = nil }
 
     public func apply(_ event: EngineEvent) {
         switch event {
