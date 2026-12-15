@@ -575,6 +575,17 @@ public actor FakeEngineClient: EngineClient {
     private var linkDown = false
     private var missed: [(session: String, seq: Int, event: EngineEvent)] = []
 
+    /// What the bar asked to keep live (the last list), and the sessions it let go of.
+    public private(set) var kept: [String] = []
+    public private(set) var stoppedFollowing: [String] = []
+    public func keepFollowing(_ sessions: [String]) async { kept = sessions }
+    public func stopFollowing(session: String) async {
+        guard !kept.contains(session) else { return }
+        stoppedFollowing.append(session)
+        followOrder.removeAll { $0 == session }
+        followedSeq[session] = nil
+    }
+
     public func setSessionIcon(session: String, icon: String?) async throws {
         try await maybeFail()
         iconCalls.append((session, icon))

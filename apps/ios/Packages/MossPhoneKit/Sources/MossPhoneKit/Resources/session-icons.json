@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "_rule": "A session without an icon shows ids[fnv1a32(utf8(sessionId)) % 24], in this file's order. fnv1a32: offset 2166136261, prime 16777619, XOR each byte then multiply, 32 bits.",
   "icons": [
     {
       "id": "terminal",

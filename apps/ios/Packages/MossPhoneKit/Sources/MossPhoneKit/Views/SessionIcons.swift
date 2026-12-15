@@ -132,7 +132,7 @@ public enum SVGPath {
                     i = j
                 }
             }
-            guard let v = Double(String(chars[start..<i])) else { throw ParseError(message: "not a number at \(start)") }
+            guard let v = Double(String(chars[start..<i])), v.isFinite else { throw ParseError(message: "not a finite number at \(start)") }
             return v
         }
         /// An arc's flag: one character, 0 or 1 (it may touch the next number).
@@ -205,6 +205,7 @@ public enum SVGPath {
     /// An arc as cubic curves (the endpoint form of SVG's arc, in its own implementation notes, F.6.5).
     static func arc(from p0: CGPoint, rx rx0: Double, ry ry0: Double, rotation: Double, large: Bool, sweep: Bool, to p1: CGPoint) -> [Command] {
         if p0 == p1 { return [] }
+        guard [p0.x, p0.y, p1.x, p1.y, rx0, ry0, rotation].allSatisfy(\.isFinite) else { return [.line(p1)] }
         var rx = Swift.abs(rx0), ry = Swift.abs(ry0)
         if rx == 0 || ry == 0 { return [.line(p1)] }
         let phi = rotation * Double.pi / 180
@@ -223,6 +224,8 @@ public enum SVGPath {
         let t2 = atan2((-y1p - cyp) / ry, (-x1p - cxp) / rx)
         var dt = t2 - t1
         if sweep, dt < 0 { dt += 2 * Double.pi } else if !sweep, dt > 0 { dt -= 2 * Double.pi }
+        // A radius that overflows leaves nothing to measure: a straight line to the end.
+        guard dt.isFinite, cx.isFinite, cy.isFinite else { return [.line(p1)] }
         let n = max(1, Int((Swift.abs(dt) / (Double.pi / 2)).rounded(.up)))
         let delta = dt / Double(n)
         let k = 4.0 / 3.0 * tan(delta / 4)

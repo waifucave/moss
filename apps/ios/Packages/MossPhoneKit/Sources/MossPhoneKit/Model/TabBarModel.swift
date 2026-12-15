@@ -74,6 +74,7 @@ public final class TabBarModel {
     @ObservationIgnored private let store: BarStore
     @ObservationIgnored private var models: [String: ConversationModel] = [:]
     @ObservationIgnored private var requested: String?
+    @ObservationIgnored private var lastKept: [String] = []
     /// Icons the computer accepted whose `sessionChanged` has not come yet.
     @ObservationIgnored private var iconConfirmed: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -120,23 +121,33 @@ public final class TabBarModel {
         edited = true
     }
     private func setStored(_ ids: [String]) { storedIDs = ids; persist(); reconcile() }
+    /// The bar's ids as drawn now: the stored ones that are eligible. The others stay where they are in the stored list
+    /// (an offline computer's session, one not read yet): edits move and remove only what is drawn.
+    private var visibleIDs: [String] { barRows.map(\.id) }
 
     public func add(_ id: String) {
         guard !isOnBar(id), eligible.contains(where: { $0.id == id }) else { return }
         materialize()
-        let visible = barRows.map(\.id)
-        guard visible.count < Self.maxItems else { return }
-        setStored(visible + [id])
+        guard visibleIDs.count < Self.maxItems else { return }
+        setStored(storedIDs.filter { $0 != id } + [id])
     }
     public func remove(_ id: String) {
         materialize()
-        setStored(barRows.map(\.id).filter { $0 != id })
+        setStored(storedIDs.filter { $0 != id })
     }
     public func remove(atOffsets offsets: IndexSet) {
         materialize()
-        var ids = barRows.map(\.id)
-        for i in offsets.sorted(by: >) where ids.indices.contains(i) { ids.remove(at: i) }
-        setStored(ids)
+        let visible = visibleIDs
+        let gone = Set(offsets.compactMap { visible.indices.contains($0) ? visible[$0] : nil })
+        setStored(storedIDs.filter { !gone.contains($0) })
+    }
+    /// Puts the drawn ids, in this order, into the places the drawn ids hold in the stored list; the others keep theirs.
+    private func place(_ order: [String]) {
+        let drawn = Set(order)
+        var next = storedIDs
+        let slots = next.indices.filter { drawn.contains(next[$0]) }
+        for (slot, id) in zip(slots, order) { next[slot] = id }
+        setStored(next)
     }
     public func canMove(_ id: String, by step: Int) -> Bool {
         guard let i = barRows.firstIndex(where: { $0.id == id }) else { return false }
@@ -145,20 +156,20 @@ public final class TabBarModel {
     public func move(_ id: String, by step: Int) {
         guard canMove(id, by: step) else { return }
         materialize()
-        var ids = barRows.map(\.id)
+        var ids = visibleIDs
         guard let i = ids.firstIndex(of: id) else { return }
         ids.swapAt(i, i + step)
-        setStored(ids)
+        place(ids)
     }
     /// A drag in the editor's list.
     public func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         materialize()
-        var ids = barRows.map(\.id)
+        var ids = visibleIDs
         let moving = source.sorted().compactMap { ids.indices.contains($0) ? ids[$0] : nil }
         let before = source.filter { $0 < destination }.count
         for i in source.sorted(by: >) where ids.indices.contains(i) { ids.remove(at: i) }
         ids.insert(contentsOf: moving, at: max(0, min(ids.count, destination - before)))
-        setStored(ids)
+        place(ids)
     }
 
     // MARK: The picker (hundreds of sessions across the person's computers)
@@ -236,8 +247,16 @@ public final class TabBarModel {
         var keep = Set(bar.map(\.id))
         if let s = shownID { keep.insert(s) }
         if let r = requested { keep.insert(r) }
-        for id in Array(models.keys) where !keep.contains(id) { models[id] = nil }
+        let dropped = Array(models.keys).filter { !keep.contains($0) }
+        for id in dropped { models[id] = nil }
         for row in bar where models[row.id] == nil { _ = makeModel(row) }
+        // The client keeps the bar's sessions followed whatever else is opened, and lets go of what was dropped.
+        let barIDs = bar.map(\.id)
+        if barIDs != lastKept || !dropped.isEmpty {
+            lastKept = barIDs
+            let c = client
+            Task { await c.keepFollowing(barIDs); for id in dropped { await c.stopFollowing(session: id) } }
+        }
     }
     /// A session that is gone from the computer's list drops out of the person's own bar (never while the list is not read).
     private func pruneDeleted() {
