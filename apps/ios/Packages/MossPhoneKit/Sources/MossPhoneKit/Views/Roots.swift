@@ -292,7 +292,7 @@ public struct MossCodeRoot: View {
                 SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true },
                                notices: notices, onNotices: { showNotices = true }, bar: bar)
                     .navigationDestination(for: SessionRow.self) { s in
-                        SessionConversationView(session: s, model: bar.conversation(for: s, autoSend: launch.sendsOnOpen), cards: cards)
+                        SessionConversationView(model: bar.conversation(for: s, autoSend: launch.sendsOnOpen), cards: cards, session: s)
                             .id(s.id)
                     }
             }
