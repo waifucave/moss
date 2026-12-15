@@ -39,8 +39,8 @@
 // The frame's variables (`FRAME_VARIABLES`) are set by the shell and lane E's window, never by a theme: the room the
 // title bar and the window's own controls take, for what sits under them.
 
-export const TOKEN_TYPES = ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "easing", "shadow", "paint"] as const;
-/** `paint` is a CSS background: a colour or a gradient. */
+export const TOKEN_TYPES = ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "easing", "shadow", "paint", "keyword"] as const;
+/** `paint` is a CSS background: a colour or a gradient. `keyword` is one lowercase word (`light`). */
 export type TokenType = (typeof TOKEN_TYPES)[number];
 
 /** A token's value: a string, or a plain number for `number` and `fontWeight` tokens (a theme file may write
@@ -177,6 +177,40 @@ export const TOKENS: readonly TokenInfo[] = [
   t("space.xxl", "dimension", "32px", undefined, "32 on the grid."),
   t("shadow.raised", "shadow", "0 1px 2px #1C1B2214, 0 2px 8px #1C1B220F", "0 1px 2px #00000066, 0 2px 8px #0000004D", "A raised block's shadow."),
   t("shadow.float", "shadow", "0 10px 30px #1C1B2224, 0 2px 8px #1C1B2214", "0 12px 36px #00000099, 0 2px 8px #00000066", "Something floating: a menu, a popover."),
+  // Controls: the metrics MOSS Code's own shell and conversation draw today (the part-i look standard). Each `doc` names the selector
+  // the value is taken from, in `plugins/moss/plugins/<plugin>/client/styles.css`.
+  t("control.button.height", "dimension", "28px", undefined, "A button's height (conversation `.cl-conv-ui__button` min-height; composer `.cl-composer__icon-button`)."),
+  t("control.button.padding", "dimension", "12px", undefined, "A button's horizontal padding (shell `.cl-new-session__button`: `space.m`)."),
+  t("control.button.radius", "dimension", "8px", undefined, "A button's corner (shell `.cl-new-session__button`: `radius.medium`)."),
+  t("control.input.height", "dimension", "28px", undefined, "A field's height (composer `.cl-composer__field` min-height; shell `.cl-new-session__select`)."),
+  t("control.input.padding", "dimension", "8px", undefined, "A field's horizontal padding (shell `.cl-new-session__select`: `space.s`)."),
+  t("control.input.radius", "dimension", "8px", undefined, "A field's corner (shell `.cl-new-session__select`: `radius.medium`)."),
+  t("control.tab.height", "dimension", "31px", undefined, "A tab's height: the bar's height less 14px (shell `.cl-tab`)."),
+  t("control.tab.padding", "dimension", "10px", undefined, "A tab's start padding (shell `.cl-tab__main`)."),
+  t("control.tab.radius", "dimension", "12px", undefined, "A tab's corner (shell `.cl-tab`: `radius.large`)."),
+  t("control.toolbar.height", "dimension", "45px", undefined, "A toolbar's height, its rule included: the bar and a panel's header (shell `.cl-window__bar`, `.cl-panel__head`)."),
+  t("control.toolbar.padding", "dimension", "8px", undefined, "A toolbar's end padding (shell `.cl-window__bar`: `space.s`)."),
+  t("control.toolbar.radius", "dimension", "8px", undefined, "The corner of a button on a toolbar (shell `.cl-panel-toggle`, `.cl-panel__icon-button`: `radius.medium`)."),
+  // Interaction states, neutral steps of the planes (shell `.cl-tab:hover`, `.cl-tab[data-selected]`). No pressed style is drawn today: a press takes
+  // the selected step, so the standard has no colour the theme does not already have.
+  t("state.hover.background", "color", "#EFEFEF", "#2A2A2A", "A control's fill under the pointer (shell `.cl-tab:hover`: `color.hover`)."),
+  t("state.hover.text", "color", "#1F1F1F", "#F2F2F2", "A control's text under the pointer (shell `.cl-tab:hover`: `color.text`)."),
+  t("state.pressed.background", "color", "#DFDFDF", "#3D3D3D", "A control's fill while pressed: the selected step."),
+  t("state.pressed.text", "color", "#1F1F1F", "#F2F2F2", "A control's text while pressed."),
+  t("state.selected.background", "color", "#DFDFDF", "#3D3D3D", "A chosen control's fill (shell `.cl-tab[data-selected]`: `color.selected`)."),
+  t("state.selected.text", "color", "#1F1F1F", "#F2F2F2", "A chosen control's text (shell `.cl-tab[data-selected]`: `color.text`)."),
+  // The keyboard focus ring (shell `.cl-window :focus-visible`): neutral ink, never an accent.
+  t("focus.ring.color", "color", "#0A0A0A", "#F2F2F2", "The focus ring's colour: the theme's ink (`color.focus`'s value)."),
+  t("focus.ring.width", "dimension", "2px", undefined, "The focus ring's line."),
+  t("focus.ring.offset", "dimension", "1px", undefined, "The gap between a control and its focus ring (a panel's own ring sits inside it, at -2px)."),
+  // Icons: the 24px grid at stroke 2 that a panel icon is drawn on, and the sizes the shell draws it at (shell `icons.tsx`).
+  t("icon.size", "dimension", "24px", undefined, "The icon grid a panel icon is drawn on."),
+  t("icon.stroke", "number", 2, undefined, "An icon's stroke on that grid, in the grid's units."),
+  t("icon.size.bar", "dimension", "18px", undefined, "An icon in the bar and a panel's header (shell `icons.tsx`)."),
+  t("icon.stroke.bar", "number", 1.75, undefined, "That icon's stroke, so its line is as thick as a 16px icon's."),
+  t("icon.size.small", "dimension", "16px", undefined, "A small icon in a row or a tab (shell `icons.tsx`)."),
+  // The appearance in effect, set by resolution itself (never by a theme): `light` or `dark`, never `system`.
+  t("appearance", "keyword", "light", "dark", "The appearance in effect in this part: `light` or `dark`, never `system`. Set by the app, not by a theme."),
   // Motion.
   t("motion.fast", "duration", "150ms", undefined, "A hover, a press."),
   t("motion.medium", "duration", "250ms", undefined, "A state change."),
@@ -285,6 +319,7 @@ const WEIGHT = /^([1-9]\d{0,2}|1000|normal|bold|lighter|bolder)$/;
 const EASING = /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|(cubic-bezier|steps|linear)\([^()]*\))$/;
 const FAMILY = /^[A-Za-z0-9 ,"'_-]{1,200}$/;
 const SHADOW = /^[A-Za-z0-9 ,.#()%/-]{1,300}$/;
+const KEYWORD = /^[a-z]{1,20}$/;
 
 /** Whether every quoted string in a value closes, read as CSS reads it: a quote opens a string that only the same
  *  quote closes, so `'"'"` leaves a `"` open (counting quotes would pass it; review S6). Backslashes never reach here. */
@@ -326,6 +361,7 @@ export function isTokenValue(type: TokenType, value: TokenValue): boolean {
     case "easing": return EASING.test(v);
     case "shadow": return SHADOW.test(value);
     case "paint": return COLOR.test(v) || GRADIENT.test(v);
+    case "keyword": return KEYWORD.test(v);
   }
 }
 
@@ -337,13 +373,16 @@ export function isAnyTokenValue(value: unknown): value is TokenValue {
 /** Whether a value may be set for a token by name: the catalog token's own type, or any type for a plugin's own;
  *  `"system"` only for an accent token, `"auto"` only for an ink on one; never a frame variable. */
 export function isValueForToken(name: string, value: unknown): value is TokenValue {
-  if (name.startsWith("frame.")) return false;
+  if (name.startsWith("frame.") || name === APPEARANCE_TOKEN) return false;
   if (value === SYSTEM_ACCENT) return SYSTEM_ACCENT_TOKENS.includes(name);
   if (value === AUTO_INK) return Object.hasOwn(AUTO_INKS, name);
   const type = TOKENS.find((t) => t.name === name)?.type;
   if (type === undefined) return isAnyTokenValue(value);
   return (typeof value === "string" || typeof value === "number") && isTokenValue(type, value);
 }
+
+/** The token that tells a part the appearance in effect (`light` or `dark`): resolution sets it, so no theme or override can. */
+export const APPEARANCE_TOKEN = "appearance";
 
 /** The value an accent token takes to follow the OS accent colour. */
 export const SYSTEM_ACCENT = "system";

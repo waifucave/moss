@@ -97,6 +97,36 @@
     "shadow.raised": "0 1px 2px #1C1B2214, 0 2px 8px #1C1B220F",
     "shadow.float": "0 10px 30px #1C1B2224, 0 2px 8px #1C1B2214",
 
+    "control.button.height": "28px",
+    "control.button.padding": "12px",
+    "control.button.radius": "8px",
+    "control.input.height": "28px",
+    "control.input.padding": "8px",
+    "control.input.radius": "8px",
+    "control.tab.height": "31px",
+    "control.tab.padding": "10px",
+    "control.tab.radius": "12px",
+    "control.toolbar.height": "45px",
+    "control.toolbar.padding": "8px",
+    "control.toolbar.radius": "8px",
+
+    "state.hover.background": "#EFEFEF",
+    "state.hover.text": "#1F1F1F",
+    "state.pressed.background": "#DFDFDF",
+    "state.pressed.text": "#1F1F1F",
+    "state.selected.background": "#DFDFDF",
+    "state.selected.text": "#1F1F1F",
+
+    "focus.ring.color": "#0A0A0A",
+    "focus.ring.width": "2px",
+    "focus.ring.offset": "1px",
+
+    "icon.size": "24px",
+    "icon.stroke": 2,
+    "icon.size.bar": "18px",
+    "icon.stroke.bar": 1.75,
+    "icon.size.small": "16px",
+
     "motion.fast": "150ms",
     "motion.medium": "250ms",
     "motion.slow": "400ms",
@@ -207,6 +237,15 @@
       "card.approve.text": "#111111",
       "card.deny.background": "#3B3B3B",
       "card.deny.text": "#F2F2F2",
+
+      "state.hover.background": "#2A2A2A",
+      "state.hover.text": "#F2F2F2",
+      "state.pressed.background": "#3D3D3D",
+      "state.pressed.text": "#F2F2F2",
+      "state.selected.background": "#3D3D3D",
+      "state.selected.text": "#F2F2F2",
+
+      "focus.ring.color": "#F2F2F2",
 
       "shadow.raised": "0 1px 2px #00000066, 0 2px 8px #0000004D",
       "shadow.float": "0 12px 36px #00000099, 0 2px 8px #00000066",
