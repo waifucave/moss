@@ -70,7 +70,9 @@ beforeAll(async () => {
   } finally {
     console.error = original;
   }
-});
+  // The build of every part's gallery, then up to 30 s for it to render: past bun's 5 s default on a loaded runner, which
+  // failed the file as "(fail) (unnamed) [5001 ms]". Above the render's own 30 s, so its message is the one a slow run shows.
+}, 120_000);
 
 // Every test file shares one document: take the gallery out of it, so no other file finds it.
 afterAll(async () => {
@@ -83,7 +85,7 @@ afterAll(async () => {
   root?.remove();
   document.documentElement.removeAttribute("data-theme");
   rmSync(outdir, { recursive: true, force: true });
-});
+}, 30_000);
 
 describe("the gallery", () => {
   const all = [

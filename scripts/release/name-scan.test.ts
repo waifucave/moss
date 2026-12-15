@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
 import { attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { ATTACH_WAITS } from "./disk-image";
 
 // A stand-in guard with the real one's interface (`<guard> artifacts <paths…>`, non-zero on a hit), looking for a
 // planted word that is nobody's name.
@@ -88,7 +89,8 @@ describe("the release's identity scan", () => {
       // The scan let go of its mount (by its exact mount point) before the next image is made.
       expect(attachedHere()).toEqual([]);
     }
-  }, 120_000);
+    // Two scans, each of which may wait out a busy disk-image service (disk-image.ts ATTACH_WAITS, about 75 s): 36.9 s were measured with 15 s of waits.
+  }, 300_000);
 
   test("an installer the scan can't open fails it (never read raw only)", () => {
     const out = release();
@@ -195,5 +197,14 @@ describe("the disk-image attach is asked again while the service is busy", () =>
     expect(attachWithRetry(() => ({ ok: false, why: "hdiutil exit 1: no mountable file systems" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
     expect(waits).toEqual([]);
     expect(attachWithRetry(() => ({ ok: true, why: "" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
+  });
+  // Run 49056933650: eleven minutes into a fresh runner the service still attached the simulator runtimes' images, and 15 s of waits ran out.
+  test("by default the waits outlast a minute of a busy service, and stay bounded", () => {
+    const total = ATTACH_WAITS.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(60_000);
+    expect(total).toBeLessThanOrEqual(120_000);
+    let waited = 0;
+    const r = attachWithRetry(() => (waited < 60_000 ? busy : { ok: true, why: "" }), undefined, (ms) => { waited += ms; });
+    expect(r.ok).toBe(true);
   });
 });

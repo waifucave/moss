@@ -76,11 +76,12 @@ describe.skipIf(!RUN)("the headless shell, for real", () => {
     });
   });
 
+  // The real headless browser's shutdown waits on its process: ci.yml's headless step runs a plain `bun test` (bun's 5 s default).
   afterAll(async () => {
     await browser?.shutdown();
     await network?.close();
     server?.stop(true);
-  });
+  }, 30_000);
 
   async function waitFor<T>(what: string, get: () => T | undefined, ms = 20_000): Promise<T> {
     const until = Date.now() + ms;

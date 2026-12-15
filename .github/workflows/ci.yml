@@ -215,8 +215,9 @@ jobs:
         working-directory: packages/core
         run: bun test test/rename/
 
-      - name: The rename's rules, the layout, the workspaces and the CI areas
-        run: bun test scripts/rename/ scripts/layout.test.ts scripts/workspaces.test.ts scripts/ci-changes.test.ts scripts/ci/test-reads.test.ts scripts/ci/queue-map.test.ts
+      # (scripts/hook-timeouts.test.ts reads every workspace's tests: here, so a change to any of them runs it)
+      - name: The rename's rules, the layout, the workspaces, the test hooks' timeouts and the CI areas
+        run: bun test scripts/rename/ scripts/layout.test.ts scripts/workspaces.test.ts scripts/hook-timeouts.test.ts scripts/ci-changes.test.ts scripts/ci/test-reads.test.ts scripts/ci/queue-map.test.ts
 
       # The headless shell's pin (lane L's, plugins/moss/plugins/browser/headless-shell.pins.json) follows the app's
       # Electron: the same Chromium milestone (spec §12.1). It warns while the file doesn't exist yet.
@@ -1414,11 +1415,17 @@ jobs:
           - { os: debian-trixie, runner: ubuntu-24.04, container: "debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6" }
           - { os: ubuntu-26.04, runner: ubuntu-24.04, container: "ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c" }
     steps:
-      # Before the checkout and Bun: in a bare container, setup-bun needs unzip and the downloads need CA certificates.
+      # Before the checkout and Bun: in a bare container, setup-bun needs unzip and the downloads need CA certificates. No checkout yet, so not
+      # scripts/ci/apt-retry.sh: its way inline (apt's own retries, the whole update and install tried three times), and a tool still missing
+      # fails here by name, not as an exit 127 on the next line (a failed update skipped the install once, and `sqv --version` was not found).
       - name: gpgv, sqv and apt-ftparchive (container)
         if: matrix.container != ''
         run: |
-          apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip
+          for try in 1 2 3; do
+            apt-get -o Acquire::Retries=3 update -qq && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip && break
+            [ "$try" = 3 ] || { echo "apt: try $try failed; again in 20 s"; sleep 20; }
+          done
+          for tool in gpgv sqv apt-ftparchive unzip; do command -v "$tool" >/dev/null || { echo "::error::$tool is not installed after the apt install"; exit 1; }; done
           gpgv --version | head -1; sqv --version; apt-get --version | head -1
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -316,7 +316,7 @@ describe.skipIf(process.platform === "win32")("the examples' host halves run in 
   afterAll(async () => {
     await ph?.close();
     opened?.close();
-  });
+  }, 30_000);
 
   /** One MCP exchange on the real channel: its answer to `message`. */
   async function mcp(pluginId: string, server: string, messages: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {

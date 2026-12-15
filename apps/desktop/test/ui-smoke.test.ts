@@ -195,12 +195,26 @@ beforeAll(() => {
   // ("killed 1 dangling process") and no test of this file runs.
 }, 180_000);
 
+// Windows holds the folder of a binary that has just exited for a moment (the compiled fake core here; EBUSY, as the CLI's compile-core
+// cleanup met): the removal is tried again, bounded; any other error, or the last try's, is thrown.
+function removeFolder(path: string): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (attempt >= 10 || !["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
+
 afterAll(() => {
   // MOSS_UI_KEEP_HOMES=1 keeps each run's home (its log, net log and calls) for a look after a failure.
   if (process.env.MOSS_UI_KEEP_HOMES === "1") return;
-  for (const h of homes) rmSync(h, { recursive: true, force: true });
-  if (work !== undefined) rmSync(work, { recursive: true, force: true });
-});
+  for (const h of homes) removeFolder(h);
+  if (work !== undefined) removeFolder(work);
+}, 30_000);
 
 describe.if(enabled)("the app in Electron (UI test: CI, or locally with a background-only Electron)", () => {
   test("a third-party page with the files capability picks a file, plays it from the media URL, runs WebAssembly from its folder and saves through the save picker", () => {
