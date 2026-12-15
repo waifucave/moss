@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { ENDED_FROM_OUTSIDE, endedInStep, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
+import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, endedInStep, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
 const TABLE = `
@@ -85,6 +85,15 @@ describe("the acceptance unit's verdict", () => {
     expect(v.details).toContain(ENDED_FROM_OUTSIDE);
     const own = judge({ exit: 1, table: "", progress: 'acceptance: step 1 starts: x\nacceptance: ended with code 1 in step 1 "x" with no failure recorded\n', logs, end, journal: "" });
     expect(own.details).not.toContain(ENDED_FROM_OUTSIDE);
+  });
+
+  test("run.ts's own early exit (code 2) and a signal this job relayed are not called ended from outside", () => {
+    const progress = "acceptance: step 1 starts: x\n";
+    const early = judge({ exit: 2, table: "", progress, logs: [], end: { code: 2, signal: null, last: [] }, journal: "" });
+    expect(early.details).not.toContain(ENDED_FROM_OUTSIDE);
+    const relayed = judge({ exit: 128, table: "", progress, logs: [], end: { code: null, signal: "SIGTERM", last: [] }, journal: "", relayed: "SIGTERM" });
+    expect(relayed.details).toContain(ENDED_BY_RELAY("SIGTERM"));
+    expect(relayed.details).not.toContain(ENDED_FROM_OUTSIDE);
   });
 
   test("presses refused as covered or unchecked fail it, with the run's own count", () => {

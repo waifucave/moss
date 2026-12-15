@@ -49,6 +49,7 @@ export interface Verdict {
 }
 
 /** The line for a run that ended with no exit line of its own. */
+export const ENDED_BY_RELAY = (sig: string): string => `run.ts ended on ${sig}, which this job received and relayed to it`;
 export const ENDED_FROM_OUTSIDE = "run.ts wrote no line of its own as it ended: it was ended from outside (TerminateProcess, a kill, or the engine ending a silent app)";
 /** The lines run.ts (exit-line.ts) writes as it ends: a failure it caught, a non-zero exit it noticed, a signal it was sent. */
 const RUN_END_LINE = /^acceptance: (?:FAIL: (?:unhandled rejection|uncaught exception) |ended with code \d+ |SIG[A-Z]+: cleaning up)/m;
@@ -86,7 +87,7 @@ export function parseRows(table: string): { n: number; name: string; status: str
 }
 
 /** The verdict over a finished run: its exit code, its table (stdout), its progress (stderr) and the kept logs' text. */
-export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[]; end?: RunEnd; journal?: string }): Verdict {
+export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[]; end?: RunEnd; journal?: string; relayed?: string }): Verdict {
   const problems: string[] = [];
   const rows = parseRows(input.table);
   // A row the unit owns (shards.ts) and the table lacks was dropped, not passed.
@@ -147,7 +148,9 @@ export function judge(input: { exit: number; table: string; progress: string; lo
   const ending = rows.length === 0 && input.end !== undefined && (input.end.signal !== null || input.end.code !== 0) ? describeEnd(input.end) : [];
   const details: string[] = [];
   if (ending.length > 0) {
-    if (!RUN_END_LINE.test(input.progress)) details.push(ENDED_FROM_OUTSIDE);
+    // Code 2 is run.ts's own: its early exits (a bad argument, a missing build) print a line and exit 2 before the exit line is installed.
+    if (input.relayed !== undefined) details.push(ENDED_BY_RELAY(input.relayed));
+    else if (input.end?.code !== 2 && !RUN_END_LINE.test(input.progress)) details.push(ENDED_FROM_OUTSIDE);
     // Each engine's app.ping lines: "didn't answer app.ping" is the engine ending the app (the harness is the app of its pair).
     for (const f of input.logs) {
       const s = pingSilences(f.text);
@@ -231,12 +234,16 @@ function copyMissing(from: string, to: string): number {
 
 /** A run that ended with no table never copied its logs: they are still in its run folder (named in RUN_ROOT_FILE), and are copied to the kept logs from there. */
 function keepRunFolderLogs(logsOut: string): number {
-  const file = join(logsOut, RUN_ROOT_FILE);
-  if (!existsSync(file)) return 0;
-  const root = readFileSync(file, "utf8").trim();
-  if (root === "") return 0;
-  return copyMissing(join(root, "logs"), logsOut) + copyMissing(join(root, "user", ".moss", "logs"), logsOut);
+  try {
+    const file = join(logsOut, RUN_ROOT_FILE);
+    if (!existsSync(file)) return 0;
+    const root = readFileSync(file, "utf8").trim();
+    if (root === "") return 0;
+    return copyMissing(join(root, "logs"), logsOut) + copyMissing(join(root, "user", ".moss", "logs"), logsOut);
+  } catch { return 0; /* a folder a live engine still holds: the verdict never depends on the copy */ }
 }
+/** The signal this owner relayed to run.ts, if any. */
+let relayedSignal: string | undefined;
 
 /** One attempt's files judged: its verdict and its report. */
 function judgeAttempt(unit: string, out: string, exit: number, expected: readonly string[] | undefined, label: string, end?: RunEnd): { v: Verdict; text: string } {
@@ -248,7 +255,7 @@ function judgeAttempt(unit: string, out: string, exit: number, expected: readonl
   }
   const logs = keptLogs(join(out, "logs"));
   const journal = existsSync(join(out, "logs", ROWS_JOURNAL)) ? readFileSync(join(out, "logs", ROWS_JOURNAL), "utf8") : "";
-  const v = judge({ exit, table, progress, logs, ...(expected !== undefined ? { expected } : {}), ...(end !== undefined ? { end, journal } : {}) });
+  const v = judge({ exit, table, progress, logs, ...(expected !== undefined ? { expected } : {}), ...(end !== undefined ? { end, journal, ...(relayedSignal !== undefined ? { relayed: relayedSignal } : {}) } : {}) });
   if (unit !== "(judged)") console.log(`acceptance-unit: ${unit}${label}: ${pressTimings(logs, progress)}`);
   const text = report(unit, v, table, label);
   writeFileSync(join(out, "verdict.md"), text);
@@ -281,7 +288,7 @@ async function runUnit(unit: string, out: string): Promise<RunEnd> {
   });
   // The table and the progress go to the job's log as they come, and to their own files for the verdict and the artifact.
   const relay = (sig: NodeJS.Signals) => child.kill(sig);
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { writeSyncAll(2, `acceptance-unit: ${sig} received at ${new Date().toISOString()}; relaying it to run.ts (pid ${child.pid})\n`); relay(sig); });
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { relayedSignal = sig; writeSyncAll(2, `acceptance-unit: ${sig} received at ${new Date().toISOString()}; relaying it to run.ts (pid ${child.pid})\n`); relay(sig); });
   // `close`, not `exit`: it comes after the child's stdout and stderr are drained, so the table and the progress are whole when their files end (on Windows `exit` came first and the last rows of a long table were lost).
   const end = await waitForRun(child, {
     onStdout: (b) => { table.write(b); process.stdout.write(b); },
