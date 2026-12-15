@@ -44,12 +44,13 @@ struct BotTopBar: View {
         // The element's frame is the bar itself (the inset the conversation keeps clear), not the blur behind it.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")
-        // What passes under the top is blurred and faded behind the face and the name (the system's soft edge covers only
-        // the status bar's zone above a bar of our own), reaching a little past the bar's lower edge.
+        // What passes under the top is softened the way the system's own bars do it: a light blur whose strength fades to
+        // nothing over the bar's lower half and 24 points below it (nothing is drawn as a solid block: a dark bubble under
+        // it reads as a pale smear, not a heavy one). The system's soft edge covers only the status bar's zone above.
         .background(alignment: .top) {
-            Rectangle().fill(.regularMaterial)
-                .overlay(Color(uiColor: .systemBackground).opacity(0.35))
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7), .init(color: .clear, location: 1)],
+            Rectangle().fill(.ultraThinMaterial)
+                .overlay(Color(uiColor: .systemBackground).opacity(0.7))
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.4), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
                 .padding(.bottom, -24)
                 .ignoresSafeArea(edges: .top)
