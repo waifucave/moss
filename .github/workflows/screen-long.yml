@@ -34,7 +34,7 @@ on:
         default: 'cb43982560'
 
 concurrency:
-  group: screen-long-${{ github.ref }}
+  group: screen-long-${{ github.ref }}-${{ inputs.minutes }}-${{ inputs.idle_minutes }}-${{ inputs.memory_ratio }}
   cancel-in-progress: true
 
 permissions:
