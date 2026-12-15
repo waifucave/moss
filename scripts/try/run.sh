@@ -185,9 +185,9 @@ registered_under() { $LSR -dump 2>/dev/null | grep -E '^path:' | grep -cF "$1/";
 UPSTATE=""
 # The feed step's key folder (the private half, 0600) and the updater's two names for the twin: removed by these literal
 # names at the end and when the try fails (scripts/try/ship-it.ts TWIN_SHIPIT_LABEL, TWIN_SHIPIT_FOLDER). Squirrel puts its
-# folder under the account's own home (the one the system names), whatever HOME says.
+# folder under the account's own home (the one the system names: ~<user>, never HOME), whatever HOME says.
 FEEDKEY=""; FEED="not run (no --upgrade-from)"; FEEDPUB=""
-ACCOUNT_HOME="$(scripts/pinned-bun -e 'console.log(require("node:os").userInfo().homedir)' 2>/dev/null | tail -1)"
+ACCOUNT_HOME="$(eval "echo ~$(id -un)")"
 shipit_cleanup() {
   launchctl remove com.waifucave.moss-test-twin.code.ShipIt 2>/dev/null
   case "$ACCOUNT_HOME" in /?*/?*) rm -rf "$ACCOUNT_HOME/Library/Caches/com.waifucave.moss-test-twin.code.ShipIt" ;; esac
@@ -268,8 +268,8 @@ if [ "$BUILDONLY" = false ]; then
   KEPTDIR="${KEEPTWIN:-$OUT/kept-twin}"
   mkdir -p "$KEPTDIR" && KEPTDIR="$(cd "$KEPTDIR" && pwd -P)" && ditto "$WORK/twin/MOSS Code.app" "$KEPTDIR/MOSS Code.app" && ditto "$WORK/twin/MOSS.app" "$KEPTDIR/MOSS.app" && printf '%s\n' "$want" > "$KEPTDIR/BUILD-COMMIT" || die "the twin pair couldn't be kept in $KEPTDIR"
   unregister_under "$KEPTDIR"
-  # A kept folder never holds the feed key's private half (kept-twin.ts refuses one that does).
-  scripts/pinned-bun scripts/try/kept-twin.ts --no-private "$KEPTDIR" | sed 's/^/try: kept twin: /'
+  # A kept folder never holds the feed key's private half (kept-twin.ts refuses one that does); one that does fails the try.
+  timed "kept twin: no private feed key in it" scripts/pinned-bun scripts/try/kept-twin.ts --no-private "$KEPTDIR"
   echo "try: the test twin pair kept in $KEPTDIR, unregistered from Launch Services (the next try's --kept-twin takes it and deletes it; until then it is a test-marked app: never install or open it)"
 fi
 

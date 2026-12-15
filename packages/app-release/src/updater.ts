@@ -327,6 +327,9 @@ export class InstallGate {
   }
 }
 
+/** The test-build define (scripts/test-build.ts): a string in a test-marked build, folded to false in a real one. */
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
+
 export interface UpdaterDeps {
   packaged: boolean;
   /** The engine's home: the update channel is kept here (`readUpdateChannel`: the setting, else `<home>/update-channel`, else the bake once). */
@@ -387,16 +390,16 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   } catch {
     config = undefined;
   }
-  const testFeed = deps.testFeed;
-  if (config === undefined && testFeed === undefined) {
+  // The test twin's feed seam is read behind the compile-time define at each use, so a real build folds it out whole.
+  if (config === undefined && !(typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined)) {
     deps.log("updater: no GitHub publish settings in app-update.yml; this build doesn't update itself");
     return NO_UPDATER;
   }
   const { autoUpdater } = (await import("electron-updater")).default;
   autoUpdater.logger = { info: (m: unknown) => deps.log(`updater: ${String(m)}`), warn: (m: unknown) => deps.log(`updater: ${String(m)}`), error: (m: unknown) => deps.log(`updater: ${String(m)}`), debug: () => {} };
-  if (testFeed !== undefined) {
-    deps.log(testFeed.line);
-    autoUpdater.setFeedURL({ provider: "custom", updateProvider: testFeed.provider, url: testFeed.url } as never);
+  if (typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined) {
+    deps.log(deps.testFeed.line);
+    autoUpdater.setFeedURL({ provider: "custom", updateProvider: deps.testFeed.provider, url: deps.testFeed.url } as never);
   } else {
     const updateProvider = deps.feedPrefix === MOSS_APP_FEED_PREFIX ? VerifiedMossGitHubProvider : VerifiedGitHubProvider;
     autoUpdater.setFeedURL({ provider: "custom", updateProvider, owner: config!.owner, repo: config!.repo } as never);
@@ -425,7 +428,7 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
     install: (asked) => {
       // The feed seam never reopens the app: Squirrel's reopen goes through Launch Services without the try's environment
       // (its temp home, its test switches), so the install happens as the app quits and the try starts the new app itself.
-      const relaunch = testFeed === undefined ? asked : false;
+      const relaunch = typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined ? false : asked;
       // macOS (Squirrel) reads this instead of quitAndInstall's arguments: relaunch, or install as the app quits.
       autoUpdater.autoRunAppAfterInstall = relaunch;
       autoUpdater.quitAndInstall(true, relaunch);

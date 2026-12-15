@@ -8901,7 +8901,13 @@ async function feedUpdateRun(app: { exe: string; args: string[] }): Promise<void
     blockAfter(nFind, `setup: ${why(err)}`);
   } finally {
     if (appProc !== undefined) await endChild(appProc.proc, 5_000);
-    if (daemon !== undefined) { stoppingDaemon = true; await endChild(daemon.proc, 10_000); stoppingDaemon = false; }
+    if (daemon !== undefined) {
+      // The old engine leaves by itself at the install (pair.exiting{update}); ending it here is a no-op then.
+      stoppingDaemon = true; await endChild(daemon.proc, 10_000); stoppingDaemon = false;
+      // Its boot was the old twin's, which the upgrade rows don't judge (their bundled-tools row reads every boot listed).
+      const i = bundledBoots.findIndex((b) => b.log === daemon!.log);
+      if (i >= 0) { bundledBoots[i]!.watchDone = true; bundledBoots.splice(i, 1); }
+    }
     await feed.close();
     rmSync(join(root, "feed-old"), { recursive: true, force: true });
     if (!installed) asNew("the feed rows didn't pass");

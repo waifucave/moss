@@ -49,9 +49,12 @@ describe("the app's main bundle and the test-build markers", () => {
     const real = await compile(false);
     for (const t of FEED_SEAM_STRINGS) expect([t, real.includes(t)]).toEqual([t, false]);
     for (const id of Object.values(TEST_TWIN_IDENTIFIERS)) expect([id, real.includes(id)]).toEqual([id, false]);
+    // The updater's receiving half (packages/app-release/src/updater.ts's testFeed) is folded out with it.
+    expect(real.includes("testFeed")).toBe(false);
     if (UPDATE_FEED_PUBLIC_KEY !== null) expect(real.includes(UPDATE_FEED_PUBLIC_KEY)).toBe(true);
     const test = await compile(true);
     for (const t of FEED_SEAM_STRINGS) expect([t, test.includes(t)]).toEqual([t, true]);
+    expect(test.includes("testFeed")).toBe(true);
     // The source acceptance's build isn't a test build: the seam is the test twin's alone.
     const acceptance = await compile(false, true);
     for (const t of FEED_SEAM_STRINGS) expect([t, acceptance.includes(t)]).toEqual([t, false]);
