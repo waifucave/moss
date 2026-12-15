@@ -52,7 +52,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: picture-craft-${{ github.ref }}-${{ inputs.os }}
+  group: picture-craft-${{ github.ref }}-${{ inputs.os }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
