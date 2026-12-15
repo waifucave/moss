@@ -119,7 +119,7 @@ import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
 import { TOOL_SETTING_STEP, toolSettingStep } from "./tool-setting-step";
 import { CODE_TOOLS_STEP, codeToolsStep } from "./code-tools-step";
 import { FAILED_TURN_STEP, failedTurnStep } from "./failed-turn-step";
-import { CARDS_STEP, cardsStep } from "./cards-step";
+import { CARDS_STEP, cardsStep, seedNotice } from "./cards-step";
 import { ROUTER_STEP, routerStep } from "./router-step";
 import { ARRIVALS_STEP, arrivalsStep } from "./arrivals-step";
 import { ADDONS_STEP, addonsStep } from "./addons-step";
@@ -1812,18 +1812,73 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
   const placedAt = placedNow();
   const inWindow = placedAt === "strip" || placedAt === "conversation";
   let reviewed = (card.children ?? []).length === 0 || inWindow;
+  // The island's "Review in MOSS" for a card with boxes. The island folds a card nobody touched into its strip after a while (12 s for a plugin's OK
+  // card, still pending; a hovered card never folds), so the run does what a person does: the pointer goes over the card's page as soon as it is drawn
+  // (it holds the card), and a card that folded anyway is raised by pressing the island's strip, then looked for again. All inside the press's deadline.
+  const findReview = async (): Promise<{ session: string; url: string }> => {
+    const began = Date.now();
+    const budgetEnd = Math.min(deadline - 5_000, began + scaled(20_000));
+    const t = (at: number | undefined): string => (at === undefined ? "never" : `+${((at - cardSeenAt) / 1000).toFixed(1)} s`);
+    let drawnAt: number | undefined;
+    let lastDrawnAt: number | undefined;
+    let heldAt = 0;
+    let raisedAt: number | undefined;
+    let raised = 0;
+    let withoutReview = false;
+    const cardPages = async () => (await cdp.documents()).filter((d) => decodeURIComponent(d.url).startsWith(`${cardUrl}button:`));
+    const foldLine = (): string => {
+      const lines = readLog(appLog).slice(from).split("\n").filter((l) => /surface: a request regions/.test(l));
+      return lines.length > 0 ? lines.at(-1)!.slice(0, 120) : "no 'surface: a request regions' line in the app's log since the card";
+    };
+    console.error(`acceptance: the ${card.kind} card's Review in MOSS search began ${((began - cardSeenAt) / 1000).toFixed(1)} s after the card was first looked for (placed ${placedAt ?? "nowhere yet"}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")})`);
+    for (;;) {
+      if (moved?.() === true) throw new CardMoved();
+      const pages = await cardPages();
+      if (pages.length > 0) {
+        drawnAt ??= Date.now();
+        lastDrawnAt = Date.now();
+        for (const d of pages) {
+          // The pointer over the card's page, as the Approve press does: the island holds a card the pointer is on.
+          if (Date.now() - heldAt > 1_000) {
+            heldAt = Date.now();
+            const c = await cdp.centerOf(d.session, ".seal-button").catch(() => undefined);
+            if (c !== undefined) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y, button: "none", buttons: 0 }, d.session).catch(() => undefined);
+          }
+          if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve][data-review]')").catch(() => false)) === true) {
+            console.error(`acceptance: the ${card.kind} card's Review in MOSS found ${t(Date.now())} after the card was first looked for (card page first drawn ${t(drawnAt)}${raised > 0 ? `; the island's strip pressed ${raised} time(s) to raise it` : "; not folded"})`);
+            return d;
+          }
+        }
+        withoutReview = true;
+      } else if (drawnAt !== undefined || Date.now() - began > 6_000) {
+        // Folded into the strip (its card pages gone from the island) or never drawn for six seconds: raised as a person does, a press on the island's strip;
+        // again after eight seconds if it still shows nothing (twice at most).
+        if (raised < 2 && (raisedAt === undefined || Date.now() - raisedAt > 8_000)) {
+          const island = (await cdp.documents()).find((d) => /^moss-core:\/\/app\/\?surface=island/.test(d.url));
+          const strip = island === undefined ? undefined : await cdp.centerOf(island.session, ".clv-strip").catch(() => undefined);
+          if (island !== undefined && strip !== undefined) {
+            raisedAt = Date.now();
+            raised++;
+            await cdp.click(island.session, strip.x, strip.y).catch(() => undefined);
+            tried.push(`island strip pressed at ${t(raisedAt)} to raise the card`);
+          }
+        }
+      }
+      if (Date.now() > budgetEnd) break;
+      await sleep(300);
+    }
+    const words = drawnAt === undefined
+      ? `never drawn: the island showed no page of the card in ${((Date.now() - began) / 1000).toFixed(0)} s${raised > 0 ? `, and ${raised} press(es) on its strip raised none` : ""}`
+      : lastDrawnAt !== undefined && Date.now() - lastDrawnAt > 1_500
+        ? `drawn ${t(drawnAt)}, then folded (last seen ${t(lastDrawnAt)}; ${foldLine()}); the island's strip was pressed ${raised} time(s) and still no Review in MOSS`
+        : `drawn ${t(drawnAt)} ${withoutReview ? "with Approve but no Review in MOSS button" : "but never read"}${raised > 0 ? `; the strip was pressed ${raised} time(s)` : ""}`;
+    return fail(`the ${card.kind} card has ${(card.children ?? []).length} boxes but the island drew no "Review in MOSS" button for it (${words}; the search began ${((began - cardSeenAt) / 1000).toFixed(1)} s after the card was first looked for) (a part's approve on a card with boxes must say Review in MOSS: apps/desktop/src/main/ui/runtime.ts buttonPage, sealed-pages.ts)`);
+  };
   while (Date.now() < deadline) {
     if (moved?.() === true) throw new CardMoved();
     if (!reviewed) {
       reviewed = true;
-      const review = await until(`the ${card.kind} card's "Review in MOSS" on the island`, scaled(8_000), async () => {
-        for (const d of await cdp.documents()) {
-          if (!decodeURIComponent(d.url).startsWith(`${cardUrl}button:`)) continue;
-          if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve][data-review]')").catch(() => false)) === true) return d;
-        }
-        return undefined;
-      }, 300).catch(() => undefined);
-      if (review === undefined) return fail(`the ${card.kind} card has ${(card.children ?? []).length} boxes but the island drew no "Review in MOSS" button for it in 8 s (a part's approve on a card with boxes must say Review in MOSS: apps/desktop/src/main/ui/runtime.ts buttonPage, sealed-pages.ts)`);
+      const review = await findReview();
       {
         const rb = await until("the island's Review button's place", 10_000, () => cdp.centerOf(review.session, ".seal-button[data-review]"), 300).catch(() => undefined);
         if (rb !== undefined) {
@@ -2573,6 +2628,8 @@ async function main(): Promise<void> {
     // The previous app's session in the home's store before the daemon first opens it (the archive row; not on an
     // upgrade's home, which an earlier run made).
     if (runs("archive") && stateDir === undefined) seedArchive(home);
+    // One notice in the home's list for the Notices pill row (the cards row): the engine loads it at its start.
+    if (runs("cards") && stateDir === undefined) seedNotice(home);
     // What an earlier MOSS kept of the person's own figure, before the home's first daemon moves it (the figure pack row,
     // when this run's window steps include it: the chain's home is the one that row's migration must find).
     if (stateDir === undefined && (windowStepsHere()?.has(UI_STEPS.indexOf(FIGURE_PACK_STEP)) ?? true)) seedOldFigure(home);
@@ -6376,6 +6433,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   try {
     // The previous app's session in the home's store before the daemon first opens it (the archive row).
     if (ids.includes("archive")) seedArchive(home);
+    if (ids.includes("cards")) seedNotice(home);
     // What an earlier MOSS kept of the person's own figure, before the home's first daemon moves it (the figure pack row).
     if (windowIds.some((id) => windowIndexes(id)!.includes(UI_STEPS.indexOf(FIGURE_PACK_STEP)))) seedOldFigure(home);
     await startDaemonProc();
