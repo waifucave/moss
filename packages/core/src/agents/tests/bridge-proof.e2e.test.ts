@@ -325,7 +325,7 @@ interface Facts {
 }
 
 /** The three things, and the instruction, checked on what the run left: every failed check is a line of `problems`. */
-function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; calls: Call[]; served: string[]; missing: string[]; exec: boolean; requestTools: string[][]; instructionSeen: boolean; builtinsDeclared: string[]; ownMarkerLocal: boolean; builtinReply?: string }): Facts {
+function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; calls: Call[]; served: string[]; missing: string[]; exec: boolean; requestTools: string[][]; instructionSeen: boolean; builtinsDeclared: string[]; ownMarkerLocal: boolean; builtinReply?: string; builtinWire?: string[] }): Facts {
   const problems: string[] = [...f.missing];
   const fileOn = (c: TestComputer, rel: string) => existsSync(join(c.home, rel));
   // (a) the file changes only on Beta's disk; this computer's copy is untouched
@@ -358,7 +358,7 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
   }
   const own = f.calls.filter((c) => c.kind === "execute" && !/moss_|mcp[_.]/.test(c.title));
   const ownLocal = own.find((c) => /local-marker/.test(`${c.title} ${c.rawInput} ${c.output ?? ""}`)) ?? (own.length === 1 ? own[0] : undefined);
-  if (ownLocal === undefined) problems.push(`(b) the harness's own built-in call isn't among the recorded calls (execute calls: ${own.map((c) => JSON.stringify(c.title)).join(", ") || "none"}; what the harness answered the stand-in's call: ${f.builtinReply === undefined ? "no further request came" : JSON.stringify(f.builtinReply.slice(0, 600))})`);
+  if (ownLocal === undefined) problems.push(`(b) the harness's own built-in call isn't among the recorded calls (execute calls: ${own.map((c) => JSON.stringify(c.title)).join(", ") || "none"}; what the harness answered the stand-in's call: ${f.builtinReply === undefined ? "no further request came" : JSON.stringify(f.builtinReply.slice(0, 600))}; the wire lines naming the call's file: ${f.builtinWire === undefined || f.builtinWire.length === 0 ? "none (the adapter sent no update for it)" : f.builtinWire.join(" || ")})`);
   else if (!(ownLocal.displayTitle ?? "").endsWith("ran on this computer")) problems.push(`(b) the built-in call isn't shown as ran on this computer (title ${JSON.stringify(ownLocal.title)}, displayTitle ${JSON.stringify(ownLocal.displayTitle)})`);
   // (c) its own tools stay present, and its own call works and stays here
   for (const t of f.builtinsDeclared) if (!f.requestTools.some((r) => r.includes(t))) problems.push(`(c) the harness's own ${t} is missing from its request`);
@@ -399,9 +399,13 @@ async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeU
     await sleep(500);
     const calls = callsOf(w, r.sessionId);
     const marker = join(studio.home, "proj", "local-marker");
+    // The ACP lines that name the built-in call's file: what the adapter said of it, if anything.
+    let wireText = "";
+    try { wireText = readFileSync(join(w.mossHome, r.transcript), "utf8"); } catch { /* no transcript file */ }
+    const builtinWire = wireText.split("\n").filter((l) => l.includes("local-marker")).slice(0, 4).map((l) => l.slice(0, 500));
     const facts = judge({
       harness: h.id, studio, beta, calls, served: model.served, missing: model.missing, exec: exec !== undefined, requestTools: model.tools(),
-      instructionSeen: model.sees(INSTRUCTION_MARK), builtinsDeclared: h.builtins, ownMarkerLocal: existsSync(marker), ...(model.builtinReply?.() === undefined ? {} : { builtinReply: model.builtinReply() }),
+      instructionSeen: model.sees(INSTRUCTION_MARK), builtinsDeclared: h.builtins, ownMarkerLocal: existsSync(marker), builtinWire, ...(model.builtinReply?.() === undefined ? {} : { builtinReply: model.builtinReply() }),
     });
     // What the run says about itself, for a run that failed: how the delegation ended (the notice the bot got), the driver's own error
     // records, and the end of the session's transcript (the adapter's stderr and the ACP lines, the bridge's token redacted).
