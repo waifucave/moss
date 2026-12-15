@@ -24,6 +24,8 @@ export interface PanelTabs {
   shown: boolean;
   /** The next number for a tab of one of several. Only grows. */
   seq: number;
+  /** While the options page is in front: the tab that was in front before it. A tab opened from the page goes right of it. */
+  anchor?: string;
 }
 
 /** The kinds that may have several tabs: a browser page each. (Terminals keep their own strip inside the terminal panel.) */
@@ -33,6 +35,12 @@ export const isMulti = (kind: string): boolean => MULTI_KINDS.includes(kind);
 export const EMPTY_TABS: PanelTabs = { tabs: [], front: null, shown: false, seq: 0 };
 
 const frontIndex = (s: PanelTabs): number => (s.front === null ? -1 : s.tabs.findIndex((t) => t.id === s.front));
+/** Where a new tab goes: right of the front tab, or right of the tab the options page came from, else at the end. */
+const insertIndex = (s: PanelTabs): number => {
+  const at = s.front !== null ? frontIndex(s) : s.anchor !== undefined ? s.tabs.findIndex((t) => t.id === s.anchor) : -1;
+  return at < 0 ? s.tabs.length : at + 1;
+};
+const settled = (s: PanelTabs): PanelTabs => { const { anchor: _a, ...rest } = s; return rest; };
 
 /** The tab in front, if one is. */
 export const frontTab = (s: PanelTabs): PanelTab | undefined => s.tabs.find((t) => t.id === s.front);
@@ -66,29 +74,28 @@ export interface OpenOptions {
 export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelTabs {
   if (o.page !== undefined) {
     const held = s.tabs.find((t) => t.page === o.page);
-    if (held !== undefined) return { ...s, front: held.id, shown: true };
+    if (held !== undefined) return { ...settled(s), front: held.id, shown: true };
   }
   const have = tabsOfKind(s, kind);
   if (have.length > 0 && !(isMulti(kind) && (o.fresh === true || o.page !== undefined))) {
     const at = frontIndex(s);
     const near = have.slice().sort((a, b) => Math.abs(s.tabs.indexOf(a) - at) - Math.abs(s.tabs.indexOf(b) - at))[0]!;
-    return { ...s, front: near.id, shown: true };
+    return { ...settled(s), front: near.id, shown: true };
   }
   const id = isMulti(kind) ? `${kind}:${s.seq + 1}` : kind;
   const tab: PanelTab = { id, kind, ...(o.page !== undefined ? { page: o.page } : {}) };
-  const at = frontIndex(s);
-  const next = insertAt(s, tab, at < 0 ? s.tabs.length : at + 1);
+  const next = insertAt(settled(s), tab, insertIndex(s));
   return { ...next, front: id, shown: true, seq: isMulti(kind) ? s.seq + 1 : s.seq };
 }
 
 /** Brings a tab to the front (and shows the panel). An id no tab has changes nothing. */
 export function front(s: PanelTabs, id: string): PanelTabs {
-  return s.tabs.some((t) => t.id === id) ? { ...s, front: id, shown: true } : s;
+  return s.tabs.some((t) => t.id === id) ? { ...settled(s), front: id, shown: true } : s;
 }
 
 /** The options page in front: the panel's own "new tab". */
 export function showOptions(s: PanelTabs): PanelTabs {
-  return { ...s, front: null, shown: true };
+  return { ...s, front: null, shown: true, ...(s.front !== null ? { anchor: s.front } : {}) };
 }
 
 /** Shows or hides the whole panel (`to`, else the other); the tabs stay. */
@@ -102,9 +109,9 @@ export function closeTab(s: PanelTabs, id: string): PanelTabs {
   const at = s.tabs.findIndex((t) => t.id === id);
   if (at < 0) return s;
   const tabs = s.tabs.filter((t) => t.id !== id);
-  if (s.front !== id) return { ...s, tabs };
+  if (s.front !== id) return s.anchor === id ? settled({ ...s, tabs }) : { ...s, tabs };
   const next = s.tabs[at + 1] ?? s.tabs[at - 1];
-  return { ...s, tabs, front: next?.id ?? null };
+  return { ...settled(s), tabs, front: next?.id ?? null };
 }
 
 /** The tab a close of this kind means: the one in front when it is of the kind, else the last of the kind. */
@@ -131,14 +138,17 @@ export function cycle(s: PanelTabs, by: 1 | -1): PanelTabs {
   if (s.tabs.length === 0) return s;
   const at = frontIndex(s);
   const to = at < 0 ? (by > 0 ? 0 : s.tabs.length - 1) : (at + by + s.tabs.length) % s.tabs.length;
-  return { ...s, front: s.tabs[to]!.id, shown: true };
+  return { ...settled(s), front: s.tabs[to]!.id, shown: true };
 }
 
 /** Gives a tab its browser page (the page the tab's view opened or took). */
 export function setPage(s: PanelTabs, id: string, page: string): PanelTabs {
   const tab = s.tabs.find((t) => t.id === id);
   if (tab === undefined || tab.page === page) return s;
-  return { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, page } : t)) };
+  // A page is in one tab: another that already shows it gives way (the front, if it was, passes to this one).
+  const twin = s.tabs.find((t) => t.id !== id && t.page === page);
+  const base = twin === undefined ? s : { ...closeTab(s, twin.id), ...(s.front === twin.id ? { front: id } : {}) };
+  return { ...base, tabs: base.tabs.map((t) => (t.id === id ? { ...t, page } : t)) };
 }
 
 /** The pages the browser holds for this session that no tab shows yet join the row at its end, behind the tabs there, with
@@ -189,6 +199,7 @@ export function sanitize(raw: unknown): PanelTabs {
     tabs.push({ id, kind, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
+  const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;
   const seq = typeof r.seq === "number" && Number.isFinite(r.seq) && r.seq >= 0 ? Math.floor(r.seq) : 0;
-  return { tabs, front, shown: r.shown === true, seq: Math.max(seq, ...tabs.map((t) => Number(/:(\d+)$/.exec(t.id)?.[1] ?? 0))) };
+  return { tabs, front, shown: r.shown === true, ...(anchor !== undefined ? { anchor } : {}), seq: Math.max(seq, ...tabs.map((t) => Number(/:(\d+)$/.exec(t.id)?.[1] ?? 0))) };
 }
