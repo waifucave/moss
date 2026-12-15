@@ -179,6 +179,7 @@ describe("the window's title bar over the view", () => {
   test("with several cards waiting only the first pins, the later ones stay in the flow, and each takes at most half the room", () => {
     const later = parseCss(css).find((r) => r.prelude.trim() === ".cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]");
     expect(later?.declarations.find((d) => d.property === "position")?.value.trim()).toBe("relative");
+    expect(later?.declarations.find((d) => d.property === "margin-top")?.value.trim()).toBe("var(--moss-space-l)");
     const several = parseCss(css).find((r) => r.prelude.includes(":has(.cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending])"));
     expect(several?.declarations.find((d) => d.property === "max-height")?.value).toMatch(/\/ 2\)$/);
   });

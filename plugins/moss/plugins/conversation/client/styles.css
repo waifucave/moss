@@ -138,6 +138,8 @@
   position: relative;
   top: auto;
   z-index: 0;
+  /* Past the band the card above fades into, so its title is never under that fade. */
+  margin-top: var(--moss-space-l);
 }
 
 .cl-conv__column:has(.cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]) .cl-conv__unit[data-pending] .cl-conv-approval__card {
