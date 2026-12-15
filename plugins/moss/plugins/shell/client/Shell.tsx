@@ -23,7 +23,7 @@ import type { OwnPanel, PanelView } from "./panel-types";
 import { S } from "./strings";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
-import { AgentStatus } from "./Tabs";
+import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { useCloseGuard } from "./close-guard";
 
 /** An entry's ref (`<plugin id>#<entry id>`). */
@@ -47,6 +47,8 @@ export interface ShellStart {
   panels?: string[];
   /** A coding agent open in the panel. */
   agent?: string;
+  /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
+  tabs?: string[];
 }
 
 export interface ShellProps {
@@ -119,6 +121,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // a reload with the rest of where the user is, and is the window's, not a tab's).
   const [ownRecent, setOwnRecent] = useKept<string[]>("shell.ownRecent", () => []);
   const ownUsed = (pluginId: string) => setOwnRecent((r) => (r[0] === pluginId ? r : [pluginId, ...r.filter((id) => id !== pluginId)]));
+  // The open session tabs in the top bar's strip, in the order they were opened: a session the window shows has one (added below), and closing
+  // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
+  const [tabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
 
   // The code sessions, read once and followed through `sessions.watch` (`sessions.read`): one started outside the window
@@ -167,6 +172,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tabSession = sessions === undefined ? (shown?.route === "agent" ? shown.params.session : undefined) : session?.id;
   const key = tabKey(shown);
   const open = panels[key] ?? [];
+  // Opening a session opens its tab (or selects the one it has): every way in (the sidebar, a canvas block, New session, a card's open, a plugin's go) is a route change.
+  const shownId = shown?.route === "agent" ? shown.params.session : undefined;
+  const tabIds = shownId !== undefined && !tabs.includes(shownId) ? [...tabs, shownId] : tabs;
+  useEffect(() => {
+    if (tabIds !== tabs) setTabs(tabIds);
+  }, [tabIds !== tabs, shownId]);
   const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
@@ -193,15 +204,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // The sidebar's close button on a session's tab. Only the tab shown has panels to drop: it goes to the start page, asking
   // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
   // nothing of this window's to drop.
+  const dropTab = (id: string) => setTabs((t) => (t.includes(id) ? t.filter((x) => x !== id) : t));
   const closeTab = (id: string): boolean => {
-    if (shown?.route !== "agent" || shown.params.session !== id) return true;
+    if (shown?.route !== "agent" || shown.params.session !== id) {
+      dropTab(id);
+      return true;
+    }
     const away: ShellRoute = { route: "start", params: {} };
     const heldId = open.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) {
+      dropTab(id);
       go(away);
       return true;
     }
-    guard.request(titleOfView(heldId), elOfView(heldId), () => go(away));
+    guard.request(titleOfView(heldId), elOfView(heldId), () => { dropTab(id); go(away); });
     return false;
   };
   const closeDialog = () => setRoute(under ?? null);
@@ -242,6 +258,61 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const app = appButtons.find((e) => e.fields?.opens === shown.route);
     return fieldText(app?.fields?.title) ?? (shown.params.title !== undefined ? fieldText(shown.params.title) : undefined) ?? shown.route;
   })();
+
+  // The strip's tabs: a session whose record the loaded list lacks has none (it was deleted), except the one shown.
+  const openTabs: OpenTab[] = tabIds
+    .filter((id) => id === shownId || sessions === undefined || sessions.some((x) => x.id === id))
+    .map((id) => {
+      const x = sessions?.find((y) => y.id === id);
+      const mark = x !== undefined ? markOf(x) : undefined;
+      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(mark !== undefined ? { mark } : {}) };
+    });
+  // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
+  // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
+  const closeSessionTab = (id: string) => {
+    if (shownId !== id) {
+      dropTab(id);
+      return;
+    }
+    const at = openTabs.findIndex((t) => t.id === id);
+    const rest = openTabs.filter((t) => t.id !== id);
+    const next = rest[at] ?? rest[at - 1];
+    const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
+    const finish = () => { dropTab(id); go(to); };
+    const heldId = open.find((v) => guard.holds(elOfView(v)));
+    if (heldId === undefined) finish();
+    else guard.request(titleOfView(heldId), elOfView(heldId), finish);
+  };
+  const stripPage = shown !== undefined && shown.route !== "agent" && shown.route !== "start" ? title : undefined;
+  const strip = (
+    <SessionTabs
+      tabs={openTabs}
+      selected={shownId}
+      startSelected={shown?.route === "start"}
+      page={stripPage}
+      onStart={() => navigate({ route: "start", params: {} })}
+      onSelect={(id) => navigate({ route: "agent", params: { session: id } })}
+      onClose={closeSessionTab}
+    />
+  );
+  // Ctrl+Tab and Ctrl+Shift+Tab move between the tabs (the start page first), wrapping round, while this document has the key focus.
+  const cycle = useRef<(by: number) => void>(() => undefined);
+  cycle.current = (by) => {
+    if (dialog !== undefined) return;
+    const order = ["", ...openTabs.map((t) => t.id)];
+    const at = shown?.route === "start" ? 0 : shownId !== undefined ? order.indexOf(shownId) : -1;
+    const to = order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]!;
+    navigate(to === "" ? { route: "start", params: {} } : { route: "agent", params: { session: to } });
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      e.preventDefault();
+      cycle.current(e.shiftKey ? -1 : 1);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
@@ -318,7 +389,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   const toggles = kind ? (
     <>
-      {session !== undefined && <AgentStatus session={session} />}
       <PanelToggles kind={kind} open={open} onToggle={(id) => {
         const next = toggleView(open, id);
         const to = next.includes(id) ? "open" as const : "closed" as const;
@@ -438,6 +508,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       safeArea={safeArea}
       sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onClose: closeTab }} />}
       title={title}
+      tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}
       toggles={toggles}

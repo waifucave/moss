@@ -11,8 +11,8 @@ export interface OwnPlugin {
 
 /** What one bar button takes: its 28 px and the 4 px gap before it. */
 export const OWN_SLOT = 32;
-/** What the title and the session's state keep before the buttons take any room: about 16 characters of the title and a state
- *  word such as "Waiting for you", with the gaps between. */
+/** What the tab strip (or the title) keeps before the buttons take any room: the start tab and about two session tabs, with the
+ *  gaps between. (It stays as it was when the bar held the title and the state, so the same width shows the same buttons.) */
 export const OWN_RESERVE = 320;
 
 /** The plugins that add panels on this tab, in the order their panels are listed (each plugin where its first panel is). */
@@ -80,7 +80,7 @@ let seam: number | undefined;
 export function setOwnRoom(room: number | undefined): void { seam = room; }
 export const ownRoomSeam = (): number | undefined => seam;
 
-const SHRINKS = [".cl-window__title", ".cl-window__note", ".cl-window__page-bar", ".cl-agent-tab__status", ".cl-skin-paint"];
+const SHRINKS = [".cl-tabs", ".cl-window__title", ".cl-window__note", ".cl-window__page-bar", ".cl-agent-tab__status", ".cl-skin-paint"];
 const px = (v: string) => Number.parseFloat(v) || 0;
 
 /**

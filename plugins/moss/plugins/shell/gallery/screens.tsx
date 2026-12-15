@@ -333,6 +333,36 @@ PANEL_BAR.push(
   stackingStory("own-panels-corner-creative-1024", "Other panels menu (Creative's panels) over the session corner, Files open", "Other panels", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
 );
 
+// The strip of open sessions in the top bar (SessionTabs): one tab, five, so many that they narrow and scroll, the status line at the
+// bottom of the transcript, and the start page's fixed tab selected. Each in two window sizes. The sessions are the world's own; the
+// many are a screen's own (`extraSessions`), their titles of every length.
+const FIVE = ["session-panels", "session-hub", "session-docs", "session-spread", "session-icons"];
+const MANY_TITLES = [
+  "Hub migrations on staging", "README for the plugin index", "Three-card spread layout", "Card icons at every size", "Fix the lint warnings",
+  "Fix the CSV export's dates", "Weekly notes digest", "Why did the gallery job go red on Windows last night", "Split the panel host", "Files filter on Windows",
+  "Release notes for the panels", "Docs build", "Terminal paste", "Sheets panel", "Untitled",
+];
+const MANY: SessionView[] = MANY_TITLES.map((title, i): SessionView => ({
+  id: `many-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title: title === "Untitled" ? "" : title,
+  status: i % 5 === 2 ? "prompting" : "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
+  ...(i === 4 ? { needsYou: { cards: 1, questions: 0 } } : {}),
+}));
+const tabbed = (tabs: string[], session: string | undefined, transcripts: Record<string, { items: readonly ConversationItem[]; running?: boolean }>, extraSessions?: SessionView[]): ScreenConfig => ({
+  start: { route: session !== undefined ? { route: "agent", params: { session } } : { route: "start", params: {} }, tabs },
+  world: { transcripts, ...(extraSessions !== undefined ? { extraSessions } : {}) },
+});
+const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "tabs-one", title: "One session tab", notes: "The start page's fixed tab (the canvas mark, no title), then the one open session's tab, selected, with its close mark. The panel toggles at the right are as they were.", config: tabbed(["session-panels"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
+  { id: "tabs-five", title: "Five session tabs", notes: "The second one selected; its neighbours show their title and the sidebar's status mark (needs you, working, failed).", config: tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }) },
+  { id: "tabs-many", title: "Many session tabs, narrowed and scrolled", notes: "Fifteen tabs: each narrowed to its floor, the strip scrolled sideways so that the selected tab (the twelfth) is in view.", config: tabbed(MANY.map((m) => m.id), "many-11", { "many-11": { items: CODE_ITEMS } }, MANY) },
+  { id: "tabs-status", title: "The status line at the bottom of the transcript", notes: "Waiting for you is no longer in the bar: a dot, the state word and the agent's name sit as one quiet line just above the composer.", config: tabbed(FIVE, "session-docs", { "session-docs": { items: CODE_ITEMS, running: true } }) },
+  { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
+];
+const TAB_SIZES = [
+  { tag: "1440", width: 1440, height: 900 },
+  { tag: "900", width: 900, height: 700 },
+] as const;
+
 export const screenStories: Story[] = [
   ...SCREENS.flatMap((s) =>
     SIZES.map((size) => ({
@@ -347,6 +377,7 @@ export const screenStories: Story[] = [
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, render: () => <Screen config={s.config} /> })),
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, render: () => <Screen config={s.config} /> })),
+  ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, render: () => <Screen config={s.config} /> }))),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, render: () => <Screen config={s.config} /> })),
 ];
 

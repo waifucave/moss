@@ -151,6 +151,168 @@ button.cl-window__title:hover {
   gap: 4px;
 }
 
+/* The open sessions in the bar's title area (SessionTabs): the start page's fixed tab, then one tab per session. They narrow from
+   their full width to a floor, then the strip scrolls sideways (its scrollbar hidden). The strip and its tabs are not part of the
+   window's drag area; the bar's empty room after them still is. A tab's close mark keeps its room (so the title never shifts on
+   hover) and shows on hover, on focus and on the selected tab. */
+.cl-tabs {
+  display: flex;
+  flex: 0 100 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.cl-tabs__scroll {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.cl-tabs__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.cl-tab {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 1 180px;
+  align-items: center;
+  min-width: 96px;
+  max-width: 180px;
+  height: 28px;
+  border-radius: var(--moss-radius-medium);
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
+}
+
+.cl-tab:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-tab[data-selected] {
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text);
+}
+
+button.cl-tab--start {
+  flex: none;
+  justify-content: center;
+  min-width: 0;
+  width: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+button.cl-tab--start:hover {
+  background: var(--moss-color-hover);
+}
+
+button.cl-tab--start[data-selected] {
+  background: var(--moss-color-selected);
+}
+
+.cl-tab__icon {
+  flex: none;
+}
+
+.cl-tab__main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-tab[data-page] .cl-tab__main {
+  padding-right: 10px;
+  cursor: default;
+}
+
+.cl-tab__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-tab__dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-text-muted);
+}
+
+.cl-tab__dot[data-status="running"] {
+  background: var(--moss-color-accent);
+}
+
+.cl-tab__dot[data-status="needs-you"] {
+  background: var(--moss-color-attention-text);
+}
+
+/* Stalled is a ring, failed a filled dot: the same family, never the same mark as needs-you (the sidebar's row says it the same way). */
+.cl-tab__dot[data-status="stalled"] {
+  border: 1.5px solid var(--moss-color-danger);
+  background: transparent;
+}
+
+.cl-tab__dot[data-status="failed"],
+.cl-tab__dot[data-status="crashed"],
+.cl-tab__dot[data-status="sign-in"] {
+  background: var(--moss-color-danger);
+}
+
+.cl-tab__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 4px 0 2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.cl-tab:hover .cl-tab__close,
+.cl-tab:focus-within .cl-tab__close,
+.cl-tab[data-selected] .cl-tab__close {
+  visibility: visible;
+}
+
+.cl-tab__close:hover {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+}
+
 .cl-window__body {
   display: flex;
   flex: 1 1 auto;
@@ -579,58 +741,6 @@ button.cl-window__title:hover {
   gap: 6px;
 }
 
-.cl-window__toggles .cl-agent-tab__status {
-  width: auto;
-  margin: 0 var(--moss-space-s) 0 0;
-  padding: 0;
-}
-
-/* In the title bar the session's state and its "backend on computer" line are items of the bar itself (the toggles' own
-   box would not shrink), so a narrow bar takes the room from them and not from the title: the line truncates first,
-   then the title; the state keeps a floor, and the panel toggles never shrink. */
-.cl-window__toggles:has(> .cl-agent-tab__status) {
-  display: contents;
-}
-
-.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status {
-  flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status:has(.cl-agent-tab__where) {
-  min-width: 11em;
-}
-
-.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-panel-toggles {
-  flex: none;
-}
-
-/* A narrow bar (a side panel open) keeps the title readable: it holds about 12 characters (its floor) and the state keeps
-   about 6em, so the room runs out of the "<agent> on <computer>" line first (it goes entirely), then the state (an ellipsis
-   after its words), then the title down to its floor. The state's weight stays far above the title's, as above. */
-@container (max-width: 640px) {
-  .cl-window__bar .cl-window__title {
-    min-width: calc(12ch + 14px);
-  }
-
-  .cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status,
-  .cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status:has(.cl-agent-tab__where) {
-    min-width: 6em;
-  }
-
-  .cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__where {
-    display: none;
-  }
-
-  .cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__state {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
 .cl-agent-tab__status {
   box-sizing: border-box;
   display: flex;
@@ -642,6 +752,11 @@ button.cl-window__title:hover {
   padding: 0 var(--moss-space-xxl);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-label);
+}
+
+/* In main the status is one quiet line over the composer: the dot, the state word, and the agent's name beside them. */
+.cl-agent-tab__status[data-quiet] .cl-agent-tab__state {
+  color: var(--moss-color-text-secondary);
 }
 
 .cl-agent-tab__dot {

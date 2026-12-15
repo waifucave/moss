@@ -30,3 +30,15 @@ export const IconMenuMark = () => <ChevronDown className="cl-panel-toggle__mark"
 export const IconOtherPanels = icon(LayoutGrid, 18);
 export const IconSidebar = icon(PanelLeft, 18);
 export const IconEdit = icon(PencilLine, 18);
+
+/** The fixed first tab's mark: the canvas (the same three blocks the canvas's own switch draws). */
+export const IconStart = () => (
+  <svg className="cl-tab__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="7" height="5" x="2" y="4" rx="1.5" />
+    <rect width="7" height="5" x="15" y="4" rx="1.5" />
+    <rect width="7" height="5" x="15" y="15" rx="1.5" />
+    <path d="M9 6.5h6M18.5 9v6" />
+  </svg>
+);
+/** A tab's close mark. */
+export const IconTabClose = icon(X, 12, "cl-tab__icon");
