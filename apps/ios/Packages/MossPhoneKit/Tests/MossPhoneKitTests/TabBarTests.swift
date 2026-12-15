@@ -255,7 +255,8 @@ final class TabBarTests: XCTestCase {
     func testAnIconThatDidNotGoIsPutBackWithAShortLine() async {
         let (c, _, bar) = await makeBar()
         let before = bar.items.first { $0.id == "c3" }!.icon
-        await c.setFail(.init("down"))
+        // The computer can't be reached: every call fails (a one-shot failure could be taken by a read on another task).
+        await c.setConnection(.unreachable(since: nil))
         await bar.setIcon("c3", to: "star")
         XCTAssertEqual(bar.items.first { $0.id == "c3" }?.icon, before, "put back")
         XCTAssertEqual(bar.errorLine, TabBarModel.iconFailed)
