@@ -75,6 +75,9 @@ interface Computer {
   logs: string[];
 }
 
+/** Counts the `sync.heads` each computer's transport serves (one per pull started against it). */
+const headsServed = new Map<string, number>();
+
 async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number; conflictBurstMs?: number; isPluginSignIn?: (pluginId: string, name: string) => boolean } = {}) {
   const c = await makeLinkCluster(names, { clock, ...(o.pairAll === false ? { pairAll: false } : {}) });
   stops.push(() => c.close());
@@ -83,6 +86,12 @@ async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: numb
   const at = new Map<string, Computer>();
   for (const n of names) {
     const d = c.devices.get(n)!;
+    const handle = d.transport.handle.bind(d.transport);
+    (d.transport as { handle: unknown }).handle = (method: string, fn: (params: unknown, from: string) => unknown) =>
+      handle(method as never, ((params: unknown, from: string) => {
+        if (method === "sync.heads") headsServed.set(d.id, (headsServed.get(d.id) ?? 0) + 1);
+        return fn(params, from);
+      }) as never);
     const home = mkdtempSync(join(tmpdir(), "moss-ks1-keys-"));
     stops.push(() => rmSync(home, { recursive: true, force: true }));
     const inner = new MapNamed();
@@ -327,6 +336,21 @@ describe("the person's keys across his computers", () => {
       const text = [readFileSync(join(c.home, "sync", "keys.json"), "utf8"), c.logs.join("\n"), JSON.stringify(c.notices)].join("\n");
       for (const v of DUMMIES) expect(text.includes(v)).toBe(false);
     }
+  });
+
+  test("keys pull once per tick: the stream's timer pulls and the keys' own timer adds none", async () => {
+    headsServed.clear();
+    const w = await world(["Studio", "Laptop"], { scanEveryMs: 200 });
+    await w.link("Studio", "Laptop");
+    const laptop = w.get("Laptop");
+    await Bun.sleep(300); // the link-up exchange is over
+    headsServed.set(laptop.d.id, 0);
+    const from = Date.now();
+    await Bun.sleep(500);
+    const ticks = Math.ceil((Date.now() - from) / 200);
+    // The Studio's ticks pull from the Laptop once each (the Laptop's own pull from the Studio and are served there).
+    expect(headsServed.get(laptop.d.id) ?? 0).toBeGreaterThan(0);
+    expect(headsServed.get(laptop.d.id) ?? 0).toBeLessThanOrEqual(ticks);
   });
 
   test("a computer that was off when it was revoked is told as it dials back: it removes the keys others wrote, with the notice", async () => {

@@ -244,10 +244,19 @@ export class RecordStream<V> {
     });
     if (o.firstScanInBackground !== true) await first;
     if (o.scanEveryMs !== undefined && o.scanEveryMs > 0) {
-      s.#timer = setInterval(() => void s.scan(), o.scanEveryMs);
+      s.#timer = setInterval(() => void s.#tick(), o.scanEveryMs);
       (s.#timer as { unref?: () => void }).unref?.();
     }
     return s;
+  }
+
+  /** The periodic tick: scans the source, then pulls from every linked computer, so a version a peer missed while the link
+   *  stayed up (a push that failed, a stream locked at link-up) arrives without a link change. The pulls go through the
+   *  one-at-a-time, folded `#pullFrom`, so a tick never piles a second pull on one still running, and aren't waited for. */
+  async #tick(): Promise<void> {
+    await this.scan();
+    if (this.#closed) return;
+    for (const l of this.#o.transport.links()) if (l.up && this.#isComputer(l.peer)) void this.#pullFrom(l.peer);
   }
 
   /** The source wrote or removed `id` here: a new version of this computer's when its value differs from the record's. */

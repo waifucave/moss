@@ -12,8 +12,8 @@
 // nothing asks him anything.
 //
 // * **Local changes:** the named store is wrapped in a notifying store (`notifyingSecretStore`) whose writes and
-//   removals tell this stream; the contract store is watched; and every `scanEveryMs` (5 minutes) the synced items are
-//   looked at again by keyed digest, which catches a key the CLI wrote from its own process (`moss login`). A write the
+//   removals tell this stream; the contract store is watched; and every `scanEveryMs` (5 minutes) the stream's own timer looks at the synced items
+//   again by keyed digest and pulls from every linked computer, which catches a key the CLI wrote from its own process (`moss login`). A write the
 //   stream applied comes back as a change with the same digest and makes no new version.
 // * **A locked store:** an incoming entry isn't taken (nor kept anywhere); after the contract store unlocks, and on
 //   every scan, the stream pulls again.
@@ -293,6 +293,8 @@ export class KeySync {
         if (self) self.#conflict(id, kept, dropped);
       },
       ...(o.limits ? { limits: o.limits } : {}), ...(o.log ? { log: o.log } : {}),
+      // The stream's own timer scans and pulls (one folded pull per computer); the timer below only checks for revocation.
+      scanEveryMs: o.scanEveryMs ?? KEY_SCAN_MS,
     });
     self = new KeySync(o, stream, source);
     self.#watch();
@@ -355,7 +357,6 @@ export class KeySync {
     if (every > 0) {
       this.#timer = setInterval(() => {
         for (const l of o.transport.links()) this.#checkRevoked(l.peer);
-        void this.stream.scan().then(() => this.stream.catchUp()).catch(() => undefined);
       }, every);
       (this.#timer as { unref?: () => void }).unref?.();
     }
