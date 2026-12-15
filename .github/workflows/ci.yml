@@ -3159,6 +3159,10 @@ jobs:
           echo "CODEX_ACP_ENTRY=$RUNNER_TEMP/codex/node_modules/@agentclientprotocol/codex-acp/dist/index.js" >> "$GITHUB_ENV"
           echo "CLAUDE_PATH=$RUNNER_TEMP/claude/node_modules/.bin/claude" >> "$GITHUB_ENV"
           echo "CLAUDE_ACP_ENTRY=$RUNNER_TEMP/claude/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js" >> "$GITHUB_ENV"
+      # Ubuntu 24.04 limits unprivileged user namespaces through AppArmor. Codex's own sandbox (bubblewrap) needs them, as it does on any such
+      # desktop: the proof shows Codex's real sandbox, not a weakened one (its sandbox mode is not changed).
+      - name: Allow unprivileged user namespaces, as Codex's own sandbox needs them
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: The proof
         working-directory: packages/core
         env:
