@@ -354,8 +354,11 @@ export function scopeOf(input: { changed: readonly string[] | undefined; areas: 
  *   macos_legs       'false': the `macos` job stays out (no changed file names macOS)
  *   windows_legs     'false': the Windows twins of Linux jobs stay out (machine-windows, link-windows, tree-windows, cli-windows)
  *   windows_fence    'false': the Windows fence workflow stays out (none of its own sources, no core or CLI file that names Windows)
- *   parity_rows      'false': the parity workflow stays out (none of its own sources) */
-export const OWN_OUTPUTS = ["own", "workspaceslinux", "macos_legs", "windows_legs", "windows_fence", "parity_rows"] as const;
+ *   parity_rows      'false': the parity workflow stays out (none of its own sources)
+ *   corelinux_reads  'true': `core · linux` runs as ONE job of the core test files that read, import or sit beside the change (scripts/ci/plan.ts
+ *                    `--core-reads`), not the three shards: the core's own sources are not in the diff, and the core's scans of the plugins, the
+ *                    scripts, the examples and the guides are why the area is on at all; the full run and the queue run the three shards */
+export const OWN_OUTPUTS = ["own", "workspaceslinux", "macos_legs", "windows_legs", "windows_fence", "parity_rows", "corelinux_reads"] as const;
 export type OwnOutput = (typeof OWN_OUTPUTS)[number];
 
 /** What builds, packages or seals, and the workflows an own run takes only for their OWN sources (rule 4). An own run keeps an area of
@@ -588,7 +591,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   if (badUnits.length > 0) throw new Error(`ci-changes: --units takes acceptance units on GitHub (${ON_GITHUB.join(", ")}), not ${badUnits.join(", ")}`);
   const scoped = areasFor(changed, opts.parked);
   // (the scoped set's outputs: every leg; the machines run the workspaces' tests on linux-x64 already, so `workspaces-pr` stays out)
-  const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, o !== "workspaceslinux"])) as Record<OwnOutput, boolean>;
+  const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, o !== "workspaceslinux" && o !== "corelinux_reads"])) as Record<OwnOutput, boolean>;
   const fullWhy = changed === undefined ? "no diff to go on" : unmapped(changed).length > 0 ? `${unmapped(changed).length} changed path(s) no area maps, e.g. ${unmapped(changed).slice(0, 3).join(", ")}`
     : changed.some((p) => matchesAny(p, CI_GLOBAL)) ? `CI's own definition, the toolchain or a lockfile changed (${changed.filter((p) => matchesAny(p, CI_GLOBAL)).slice(0, 3).join(", ")})` : undefined;
   if (fullWhy !== undefined) {
@@ -654,11 +657,27 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     if (a === "workspaces") outputs.workspaceslinux = true;
   }
   if (areas.daemon || areas.app) outputs.windows_legs = true;
+  // The core's Linux shards for a diff that only feeds the core's scans: one job of the test files that read the change (the core's own sources,
+  // packages/core, are not in the diff, and the lane named neither core nor corelinux). A change to the core, protocol, plugin-sdk or update-feed
+  // takes `scoped.core`; a changed file of packages/core (a test, a fixture) is the core's own as well.
+  outputs.corelinux_reads = areas.corelinux && !areas.core && !scoped.core && !force.some((a) => a === "core" || a === "corelinux") && !files.some((p) => p.startsWith("packages/core/"));
   // the fence workflow's job starts on the core, the CLI or the `windows` area: the last says it runs
   if (outputs.windows_fence) areas.windows = true;
   const list = ON_GITHUB.filter((u) => units.has(u));
   areas.acceptance = list.length > 0;
   return { areas, outputs, units: list, mode, ...(macBy !== undefined ? { macBy } : {}), ...(windowsBy !== undefined ? { windowsBy } : {}) };
+}
+
+/** Which scope a manual run really gets. A `scoped` or `all` run started by hand on a lane's own branch (`lane/**`) is an OWN run unless the
+ *  starter says why (the `why` input, or `areas`): two dozen lanes each starting ~100 jobs by hand is what fills the macOS runners. Never on
+ *  main, an integration branch (`lane-int/**`, which the twice-a-day dispatch runs), a merge-queue group or a push; and a run with no base
+ *  commit already runs everything (fail closed), so there is nothing to lower. */
+export function effectiveScope(i: { asked: string; ref: string; event: string; why?: string; areas?: string; hasBase: boolean }): { scope: string; lowered?: string } {
+  const ref = i.ref.replace(/^refs\/heads\//, "");
+  const lane = ref.startsWith("lane/");
+  const given = (i.why ?? "").trim() !== "" || (i.areas ?? "").trim() !== "";
+  if (i.event !== "workflow_dispatch" || !lane || !i.hasBase || given || (i.asked !== "scoped" && i.asked !== "all")) return { scope: i.asked };
+  return { scope: "own", lowered: `asked ${i.asked}, ran own: no reason given (why=)` };
 }
 
 /** An own run's scope line: what ran, which systems' legs and why, what was left to the merge queue's full run. Never read as a full run. */
@@ -673,10 +692,11 @@ export function ownScopeOf(input: { changed: readonly string[] | undefined; own:
   }
   // (the machines have no Linux-only form: when they run, for a build's own sources or a named system, their macOS leg runs with them)
   const machines = own.areas.workspaces || own.areas.daemon || own.areas.app;
+  const reads = own.outputs.corelinux_reads ? "; core · linux ran as one job of the core tests that read the change (the full run and the queue run the three shards)" : "";
   const leg = (on: boolean, by: string | undefined, sys: string) => (on ? `${sys} legs ran${by !== undefined ? ` (${by} names ${sys})` : " (for a build's own sources or named by --areas)"}` : `no ${sys} leg (no changed file names ${sys})`);
   const what = own.mode === "tests" ? "a diff of test files only: each file's own job, nothing that builds or packages" : "the Linux tests of what changed; builds, packages, parity and acceptance only for their own sources";
   return {
-    scope: `OWN RUN, NOT A FULL RUN: ${what}; ${ran.length} of ${CI_AREA_NAMES.length} areas ran${own.outputs.workspaceslinux ? " (and the workspaces' tests on linux-x64)" : ""}; ${leg(own.outputs.macos_legs || machines, own.macBy, "macOS")}; ${leg(own.outputs.windows_legs || own.outputs.windows_fence, own.windowsBy, "Windows")}; ${units}; the merge queue's full run checks the rest (${files}; ${input.why})`,
+    scope: `OWN RUN, NOT A FULL RUN: ${what}; ${ran.length} of ${CI_AREA_NAMES.length} areas ran${own.outputs.workspaceslinux ? " (and the workspaces' tests on linux-x64)" : ""}${reads}; ${leg(own.outputs.macos_legs || machines, own.macBy, "macOS")}; ${leg(own.outputs.windows_legs || own.outputs.windows_fence, own.windowsBy, "Windows")}; ${units}; the merge queue's full run checks the rest (${files}; ${input.why})`,
     ran, skipped,
   };
 }
@@ -684,6 +704,14 @@ export function ownScopeOf(input: { changed: readonly string[] | undefined; own:
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (name: string): string | undefined => { const at = argv.indexOf(name); return at === -1 ? undefined : (argv[at + 1] ?? ""); };
+  // `--effective-scope <asked> --ref <ref> --event <event> [--has-base] [--why-input <text>] [--areas-input <list>]`: the scope a manual run really gets
+  // (effectiveScope), printed as `scope=` and, when it was lowered, `lowered=`. ci.yml's `changes` job reads it before choosing the run.
+  if (argv.includes("--effective-scope")) {
+    const r = effectiveScope({ asked: flag("--effective-scope") ?? "", ref: flag("--ref") ?? "", event: flag("--event") ?? "", why: flag("--why-input"), areas: flag("--areas-input"), hasBase: argv.includes("--has-base") });
+    console.log(`scope=${r.scope}`);
+    console.log(`lowered=${r.lowered ?? ""}`);
+    process.exit(0);
+  }
   const onlyAcceptance = argv.includes("--only-acceptance");
   const tip = argv.includes("--tip");
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
@@ -734,7 +762,10 @@ if (import.meta.main) {
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
   const also = alsoDispatchFor(changed ?? parkedDiff);
-  const scope = also.length === 0 ? scoped.scope : `${scoped.scope}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
+  // (a scope the run lowered to own says so first: which scope really ran)
+  const lowered = flag("--lowered") ?? "";
+  const named = lowered === "" ? scoped.scope : `${lowered}; ${scoped.scope}`;
+  const scope = also.length === 0 ? named : `${named}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
     // (an own run's outputs: no other run prints them, so every job reads exactly what it read before)

@@ -13,7 +13,12 @@ import { TreeRouter } from "../../src/tree/route";
 const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-read-hint-")));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 const NAMES = ["Alpha", "Beta"];
-const toTreePath = (c: string, real: string): string | null => (real === home ? `home/${c}` : real.startsWith(`${home}/`) ? `home/${c}/${relative(home, real)}` : null);
+// Both spelt with "/" so the test holds on Windows, where a real path has "\\".
+const slashed = (p: string): string => p.replaceAll("\\", "/");
+const toTreePath = (c: string, real: string): string | null => {
+  const r = slashed(real), h = slashed(home);
+  return r === h ? `home/${c}` : r.startsWith(`${h}/`) ? `home/${c}/${slashed(relative(home, real))}` : null;
+};
 
 function setup() {
   const asked: { tool: string; input: Record<string, unknown> }[] = [];
