@@ -954,6 +954,15 @@ async function cleanup(): Promise<ReapResult | undefined> {
         console.error(`acceptance: kept ${part}/: ${kept.files} file(s), ${(kept.bytes / (1024 * 1024)).toFixed(1)} MiB`);
       } catch (err) { console.error(`acceptance: the ${part} folder was not kept: ${String(err).slice(0, 120)}`); }
     }
+    // The paired peer's home (the upgrade pair's second engine, both halves): its transcripts, beside this home's; its daemon's
+    // own lines (sync, outbox) are its daemon-peer-N.log above.
+    const peerHome = keptFacts.peer?.home ?? kept?.peer?.home ?? (keepState !== undefined ? join(keepState, "peer", ".moss") : undefined);
+    if (peerHome !== undefined && existsSync(join(peerHome, "transcripts"))) {
+      try {
+        const got = keepTree(join(peerHome, "transcripts"), join(keepLogs, "peer-transcripts"));
+        console.error(`acceptance: kept the peer's transcripts/: ${got.files} file(s)`);
+      } catch (err) { console.error(`acceptance: the peer's transcripts were not kept: ${String(err).slice(0, 120)}`); }
+    }
     // Windows runs: the whole of the home's logs, beside the kept ones (not in them: the verdict reads those), to see a turn's own error.
     if (process.platform === "win32") { try { cpSync(join(home, "logs"), join(keepLogs, "..", "home-logs"), { recursive: true }); } catch { /* best effort */ } }
   }
@@ -9020,7 +9029,7 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
       if (found || !page.hasMore || first === undefined) break;
       before = first;
     }
-    if (!found) fail(`bot.conversation of ${rec!.id} (${pages + 1} page(s)) holds no reply of the old run`);
+    if (!found) fail(`bot.conversation of ${rec!.id} (${pages + 1} page(s)) holds no reply of the old run; ${oldTurnsWhere(rec!.id, botsOwn!)}`);
     const name = typeof rec!.name === "string" ? rec!.name : rec!.name.en;
     // The old run's code sessions: what MOSS Code's window lists (session.list); the old build kept none in its index.
     const listed = (await c.request<{ sessions: { id: string; kind?: string }[] }>("session.list", {}).catch(() => ({ sessions: [] }))).sessions;
@@ -9353,6 +9362,12 @@ async function appOn(h: string): Promise<MossClient> {
   return (await hello(coreEndpoint(h), "app", readFileSync(join(h, "run", "app.token"), "utf8").trim(), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
 }
 /** The computer names an engine lists (device.list), sorted. */
+/** The main computer as an engine sees it (main.get), by name. */
+const mainOn = async (cl: MossClient): Promise<string> => {
+  const main = (await cl.request<{ lease?: { main?: string } }>("main.get", {}).catch(() => undefined))?.lease?.main;
+  const devices = (await cl.request<{ devices: { id: string; name: string }[] }>("device.list", {}).catch(() => ({ devices: [] }))).devices;
+  return main === undefined ? "" : devices.find((d) => d.id === main)?.name ?? main;
+};
 const devicesOn = async (cl: MossClient): Promise<string> => (await cl.request<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join(",");
 /** One tool call of a bot (the fake model asks for exactly it); its result. */
 async function botCall(c: MossClient, session: string, tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean } | undefined> {
@@ -9460,6 +9475,12 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       };
       const ta = await terminal(home);
       const tb = await terminal(peer.home);
+      // This computer is the main one, chosen on its own terminal as a person picks it, before the pairing: the automatic main
+      // is the lower device id (lease/main-choice.ts), a coin toss between two desktops that the pair must not depend on.
+      const selfId = (await c!.request<{ devices: { id: string }[] }>("device.list", {})).devices[0]?.id;
+      if (selfId === undefined) fail("device.list names no device here before the pairing");
+      const chose = await ta.t.request<{ applied?: boolean; reason?: string }>("main.set", { device: selfId });
+      if (chose.applied !== true) fail(`main.set on this computer's terminal didn't apply: ${JSON.stringify(chose).slice(0, 200)}`);
       const begun = await c!.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
       await peerApp.request("device.pair.join", { code: begun.qr });
       const wa = await until("this engine's terminal hearing the four words", 60_000, () => ta.words[0]);
@@ -9480,6 +9501,13 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       }).catch((err: unknown) => fail(`${why(err)} (this engine lists ${seenLists.self || "none"}, the peer ${seenLists.peer || "none"})`));
       const both = seenLists.self;
       const selfName = both.split(",").find((n) => n !== PEER_NAME)!;
+      const mainSeen = { self: "", peer: "" };
+      await until(`both engines naming ${selfName} the main computer`, 60_000, async () => {
+        mainSeen.self = await mainOn(c!);
+        mainSeen.peer = await mainOn(peerApp);
+        return mainSeen.self === selfName && mainSeen.peer === selfName ? true : undefined;
+      }).catch((err: unknown) => fail(`${why(err)} (main here: ${mainSeen.self || "none"}, on ${PEER_NAME}: ${mainSeen.peer || "none"})`));
+      say(`upgrade pairing: the main computer after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}`);
       // Both computers at fully automatic for the Read, each set on its own terminal (a call is judged at the strictest of
       // them), and back to what they were after it: the new half's fenced-write row asks at the level the home had (run
       // 49673196713: left at automatic, its write landed with no card).
@@ -9500,7 +9528,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       if (before.self !== undefined) await ta.t.request("computer.setLevel", { name: selfName, level: before.self });
       if (before.peer !== undefined) await tb.t.request("computer.setLevel", { name: PEER_NAME, level: before.peer });
       keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName };
-      put(KEEP_PAIR_STEP, "PASS", `paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
+      put(KEEP_PAIR_STEP, "PASS", `${selfName} chosen main on its terminal first; main after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}; paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
     } catch (err) {
       keptFacts.peerMissing = `the old half's pairing row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
       put(KEEP_PAIR_STEP, statusOf(err), why(err));
@@ -9596,6 +9624,8 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
       const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: PEER_NAME }).catch(() => undefined);
       return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
     });
+    const mains = { self: await mainOn(c), peer: await mainOn(peerApp) };
+    say(`upgrade pairing: the main computer on this build: ${mains.self || "none"} here, ${mains.peer || "none"} on ${PEER_NAME}`);
     const asking = [...pairingCards([...(await cards(c)), ...raised]).map((x) => `here: ${x}`), ...pairingCards(await cards(peerApp)).map((x) => `on ${PEER_NAME}: ${x}`)];
     if (asking.length > 0) fail(`the pairing asks again: ${asking.join(", ")}`);
     const main = mainOf("alpha");
@@ -9604,7 +9634,7 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
     if (r === undefined || r.isError || !r.text.includes(p.text.trim())) fail(`a call over the link didn't answer: the bot's Read of home/${PEER_NAME}/${p.file} (${r?.text.slice(0, 300) ?? "no result"})`);
     const distrust = [upgradeDaemon?.log, peerEngine.log].filter((l): l is string => l !== undefined).flatMap((l) => readLog(l).match(new RegExp(DISTRUST.source, "g")) ?? []);
     if (distrust.length > 0) fail(`an engine distrusts what the old build signed: ${[...new Set(distrust.map((l) => l.trim().slice(0, 200)))].join(" | ")}`);
-    record(stepNo(UPGRADE_PAIR_STEP), "PASS", `the peer on the old build (${p.daemon}) came back on its home; both still list ${both}, ${PEER_NAME} online here, no device card on either side; the bot's Read of home/${PEER_NAME}/${p.file} answered over the link; no distrust line in either engine's log`);
+    record(stepNo(UPGRADE_PAIR_STEP), "PASS", `the peer on the old build (${p.daemon}) came back on its home; main: ${mains.self || "none"} here, ${mains.peer || "none"} on ${PEER_NAME}; both still list ${both}, ${PEER_NAME} online here, no device card on either side; the bot's Read of home/${PEER_NAME}/${p.file} answered over the link; no distrust line in either engine's log`);
   } catch (err) {
     record(stepNo(UPGRADE_PAIR_STEP), statusOf(err), why(err));
   } finally {
@@ -9634,6 +9664,25 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
   }
   // The peer ends last: every kept row ran with it up.
   if (upgradePeer !== undefined) await endChild(upgradePeer.proc);
+}
+/** Where a bot's old turns are on this home (the conversation row's detail): in its conversation's own log, or set aside in
+ *  an earlier file (the conversation another computer ran replaced this one's; `earlier` in its meta), never read as a pass. */
+function oldTurnsWhere(bot: string, session: string): string {
+  const dir = join(home, "transcripts", bot);
+  try {
+    const log = join(dir, `${session}.ndjson`);
+    const own = existsSync(log) ? readFileSync(log, "utf8") : "";
+    const meta = existsSync(join(dir, `${session}.meta.json`)) ? JSON.parse(readFileSync(join(dir, `${session}.meta.json`), "utf8")) as { computer?: string; earlier?: { id: string; records?: number; from?: string }[] } : {};
+    const ownLine = `its log ${log} has ${own.split("\n").filter((l) => l.trim() !== "").length} record(s)${own.includes("ACCEPTANCE-REPLY-OK") ? " with the old reply" : ", none the old reply"}${meta.computer !== undefined ? `, run by ${meta.computer}` : ""}`;
+    const aside = (meta.earlier ?? []).map((e) => {
+      const f = join(dir, `${session}.earlier-${e.id}.json`);
+      const has = existsSync(f) && readFileSync(f, "utf8").includes("ACCEPTANCE-REPLY-OK");
+      return `SET ASIDE in ${f}: ${e.records ?? "?"} record(s) from ${e.from ?? "?"}${has ? ", the old reply among them" : ""}`;
+    });
+    return [ownLine, ...aside].join("; ");
+  } catch (err) {
+    return `where its old turns are couldn't be read: ${why(err)}`;
+  }
 }
 /** When the upgrade's own engine started (step 1): a routine's run on this build starts after it. */
 let upgradeBootAt: number | undefined;
