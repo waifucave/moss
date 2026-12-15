@@ -39,6 +39,29 @@ describe("the bar", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
+  test("a button that arrives late takes the room held for it: every button drawn keeps its place in the row, and the panel button never moves", () => {
+    const places = () => [...document.querySelectorAll(".cl-panel-toggles > *")].map((e) => e.getAttribute("aria-label") ?? `slot:${e.getAttribute("data-slot")}`);
+    const first = render(<PanelToggles kind="coding" shortcuts={[]} shown={false} onShortcut={none} onPanel={none} loading column={{ open: false, onToggle: none }} />);
+    expect(places()).toEqual(["Session", "slot:terminal", "slot:diff", "slot:files", "slot:browser", "Panel"]);
+    first.unmount();
+    // The browser arrives first, then the files, then the terminal and the changes: in any order, each lands where its room was.
+    for (const have of [["browser"], ["browser", "files"], ["files", "browser", "terminal"], ["terminal", "diff", "files", "browser"]] as const) {
+      const view = render(<PanelToggles kind="coding" shortcuts={have} shown={false} onShortcut={none} onPanel={none} loading column={{ open: false, onToggle: none }} />);
+      const now = places();
+      expect(now).toHaveLength(6);
+      expect(now.at(-1)).toBe("Panel");
+      expect(now[0]).toBe("Session");
+      for (const [i, name] of ["Terminal", "Changes", "Files", "Browser"].entries()) {
+        const id = ["terminal", "diff", "files", "browser"][i]!;
+        expect(now[i + 1]).toBe(have.includes(id as never) ? name : `slot:${id}`);
+      }
+      view.unmount();
+    }
+    // Once everything has answered, a panel nothing fills leaves no gap.
+    render(<PanelToggles kind="coding" shortcuts={["terminal"]} shown={false} onShortcut={none} onPanel={none} column={{ open: false, onToggle: none }} />);
+    expect(places()).toEqual(["Session", "Terminal", "Panel"]);
+  });
+
   test("with the panel open the shortcuts are the panel row's, and the panel button is pressed", () => {
     render(<PanelToggles kind="coding" shortcuts={["terminal"]} shown onShortcut={none} onPanel={none} />);
     expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();

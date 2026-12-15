@@ -513,6 +513,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       shortcuts={[...filled] as PanelViewId[]}
       shown={model.shown}
       onShortcut={pressShortcut}
+      loading={!(settled && answers.every(Boolean))}
       {...(VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})}
       onPanel={() => {
         setNote((p) => ({ n: p.n + 1, press: { id: "panel", to: model.shown ? "closed" : "open" }, ...(model.shown ? { why: "press" as const } : {}) }));
