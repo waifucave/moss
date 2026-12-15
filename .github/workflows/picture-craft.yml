@@ -37,10 +37,17 @@ on:
         description: "The git ref to run (a branch, tag or commit); empty is the ref this run was dispatched on"
         type: string
         default: ""
+      route:
+        description: "Sheets' command bar: toolbar (MOSS's toolbar, GridCraft's chrome off; the default) or themed (GridCraft's ribbon in MOSS's look)"
+        type: choice
+        options: [toolbar, themed]
+        default: toolbar
 
 permissions:
   contents: read
   packages: read
+  # Sheets' editor is MOSS's own build, read from a craft-build run's artifact with this token (scripts/ci/stage-ci-artifacts.ts).
+  actions: read
 
 concurrency:
   group: picture-craft-${{ github.ref }}-${{ inputs.os }}
@@ -117,20 +124,27 @@ jobs:
           MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
 
-      # THE PLACE for locally built editor files (a later lane: lane CE2 pictures its own Sheets build from a CI artifact). Nothing is put in
-      # place today: every editor is the pinned upstream build the engine fetches when the panel's "Get the editor" is pressed. The code side of
-      # the same seam is `getEditor` in scripts/acceptance/craft-pictures.ts.
+      # THE PLACE for locally built editor files. Sheets runs MOSS's own GridCraft build (vendor/craft): the office plugin's build file pins it
+      # from a craft-build run, put in plugins/office/editors/ here; every other editor is the pinned upstream build the engine fetches when
+      # the panel's "Get the editor" is pressed. The code side of the same seam is `getEditor` in scripts/acceptance/craft-pictures.ts.
+      - name: Sheets' editor, MOSS's own build (the office plugin's build file's CI artifact)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/ci/stage-ci-artifacts.ts plugins/office
 
       - name: The pictures
         id: pictures
         shell: bash
         env:
           EDITORS: ${{ inputs.editors }}
+          ROUTE: ${{ inputs.route }}
         run: |
           set -u
           out="$RUNNER_TEMP/craft-pictures"
           logs="$RUNNER_TEMP/craft-pictures-logs"
           mkdir -p "$out" "$logs"
+          export MOSS_CRAFT_SHEETS_ROUTE="${ROUTE:-toolbar}"
+          echo "Sheets' look: $MOSS_CRAFT_SHEETS_ROUTE"
           args=(--verbose --keep-logs "$logs" --craft-pictures "$out")
           if [ -n "$EDITORS" ]; then args+=(--craft-editors "$EDITORS"); fi
           set +e

@@ -1,6 +1,7 @@
-// The three editors the Office panels run, one per panel: Documents (WordCraft), Sheets (GridCraft), Slides (DeckCraft),
-// each an unmodified web build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's
-// press). What each one's files are called inside its download, the canvas id and global its page host mode looks up,
+// The three editors the Office panels run, one per panel: Documents (WordCraft), Sheets (GridCraft), Slides (DeckCraft).
+// Documents and Slides are unmodified web builds from their GitHub releases (the manifest's `downloads`, fetched by the
+// engine on the person's press). Sheets is MOSS's own build of GridCraft (vendor/craft), shipped inside the plugin
+// (`bundled`), drawn in MOSS's look. What each one's files are called inside its download, the canvas id and global its page host mode looks up,
 // and which formats it opens and writes.
 
 export type AppId = "wordcraft" | "gridcraft" | "deckcraft";
@@ -38,6 +39,9 @@ export interface OfficeApp {
   mediaTypes: readonly string[];
   /** A name for a new document. */
   untitled: string;
+  /** MOSS's own build of the editor ships in this folder of the plugin (vendor/craft; release staging fills it, it is
+   *  never committed): the panel loads it from there and has no download for it. */
+  bundled?: string;
 }
 
 export const MEDIA = {
@@ -67,6 +71,7 @@ export const APPS: readonly OfficeApp[] = [
     native: "xlsx", writes: ["xlsx"], importOnly: ["xls", "ods", "xlsb", "csv", "tsv"], exports: ["pdf", "csv", "tsv", "html", "json"],
     copies: ["xlsx", "csv", "tsv", "json", "html"],
     mediaTypes: [MEDIA.xlsx, MEDIA.xls, MEDIA.ods], untitled: "Workbook",
+    bundled: "editors/gridcraft-web",
   },
   {
     id: "deckcraft", panel: "slides", title: "Slides", editor: "DeckCraft", kind: "a presentation editor",
@@ -143,9 +148,11 @@ export function aboutSize(bytes: number): string {
   return `about ${Math.round(bytes / 1_000_000)} MB`;
 }
 
-/** The credit line under the panel's first card. */
+/** The credit line under the panel's first card, and in the about line of a bundled editor. */
 export function creditOf(app: OfficeApp): string {
-  return `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+  return app.bundled !== undefined
+    ? `Based on ${app.editor} by the ArtCraft team (MIT or Apache-2.0), built by MOSS from its ${app.version} source with MOSS's changes.`
+    : `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
 }
 
 /** The most a document the plugin opens may be: one message on the panel's channel (CHANNEL_MESSAGE_MAX_BYTES). */

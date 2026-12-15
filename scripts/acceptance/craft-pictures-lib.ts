@@ -149,6 +149,58 @@ export function blankPicture(png: Uint8Array): { blank: boolean; reason: string 
   return { blank, reason: `${s.width}x${s.height}, the commonest colour holds ${(s.top * 100).toFixed(1)}%, ${s.colours} colours each hold 0.1% or more` };
 }
 
+/** A box of a picture in its own pixels. */
+export interface Box { x: number; y: number; w: number; h: number }
+
+const hex2 = (n: number) => n.toString(16).padStart(2, "0").toUpperCase();
+
+/** Whether a colour reads as blue: a hue between cyan and violet with some saturation (HSV), as docs/brand.md's rule 2 counts it. */
+export function blueHued(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (max === 0 || d / max < 0.15 || d < 15) return false;
+  const hue = max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+  const h = (hue + 360) % 360;
+  return h >= 185 && h <= 265;
+}
+
+/** A colour with a hue of its own, not a grey: an accent, a fill, a chart's ink. */
+export function tinted(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  return max > 0 && d >= 30 && d / max >= 0.25;
+}
+
+/** What a box of a picture is drawn in: its commonest colours with their shares (`#RRGGBB`), the share of blue-hued pixels,
+ *  the commonest colours with a hue (`tinted`), and the share of each `watch` colour (within `tolerance` on each channel). */
+export function boxColours(png: Uint8Array, box: Box, watch: readonly string[] = [], top = 6, tolerance = 3): { top: [string, number][]; blue: number; tinted: [string, number][]; watched: Record<string, number> } {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const x0 = Math.max(0, Math.floor(box.x)), x1 = Math.min(width, Math.ceil(box.x + box.w));
+  const y0 = Math.max(0, Math.floor(box.y)), y1 = Math.min(height, Math.ceil(box.y + box.h));
+  const want = watch.map((h) => [h, parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] as const);
+  const counts = new Map<number, number>();
+  const hued = new Map<number, number>();
+  const hits = new Map<string, number>();
+  let blue = 0;
+  let total = 0;
+  for (let y = y0; y < y1; y++) {
+    const line = rows[y]!;
+    for (let x = x0; x < x1; x++) {
+      const o = x * bpp;
+      const r = line[o]!, g = line[o + 1]!, b = line[o + 2]!;
+      total++;
+      counts.set((r << 16) | (g << 8) | b, (counts.get((r << 16) | (g << 8) | b) ?? 0) + 1);
+      if (blueHued(r, g, b)) blue++;
+      if (tinted(r, g, b)) { const k = (r << 16) | (g << 8) | b; hued.set(k, (hued.get(k) ?? 0) + 1); }
+      for (const [h, wr, wg, wb] of want) if (Math.abs(r - wr) <= tolerance && Math.abs(g - wg) <= tolerance && Math.abs(b - wb) <= tolerance) hits.set(h, (hits.get(h) ?? 0) + 1);
+    }
+  }
+  const share = (n: number) => (total === 0 ? 0 : Math.round((n / total) * 1000) / 1000);
+  const list = (m: Map<number, number>, k: number) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k).map(([c, n]) => [`#${hex2(c >> 16)}${hex2((c >> 8) & 255)}${hex2(c & 255)}`, share(n)] as [string, number]);
+  const topList = list(counts, top);
+  return { top: topList, blue: share(blue), tinted: list(hued, 5), watched: Object.fromEntries(watch.map((h) => [h, share(hits.get(h) ?? 0)])) };
+}
+
 /** The version in a download's title (`WordCraft 0.21.0 (word processor)`), else the whole title. */
 export function versionOf(title: string): string {
   return /\b(\d+\.\d+\.\d+(?:[-+][\w.]+)?)\b/.exec(title)?.[1] ?? title;
@@ -243,6 +295,19 @@ export function regionStats(png: Uint8Array, rect: Rect, scale: number): { light
     }
   }
   return n === 0 ? { lightness: 0, saturated: 0, pixels: 0 } : { lightness: lum / n, saturated: sat / n, pixels: n };
+}
+
+/** MOSS's own window (its left column, else its top bar), read in a picture: below this it is dark, above `SHELL_LIGHT` light. MOSS's
+ *  light fills are near white (lightness about 0.9 and up) and its dark ones near black (about 0.02): a mix in between is neither. */
+export const SHELL_DARK = 0.3;
+export const SHELL_LIGHT = 0.7;
+export function shellAppearance(lightness: number): Scheme | "unclear" {
+  return lightness <= SHELL_DARK ? "dark" : lightness >= SHELL_LIGHT ? "light" : "unclear";
+}
+/** The job's failure when a picture of MOSS's window is not in the appearance it was taken for; undefined when it is. */
+export function appearanceProblem(picture: string, asked: Scheme, lightness: number): string | undefined {
+  const seen = shellAppearance(lightness);
+  return seen === asked ? undefined : `${picture}: MOSS's window is ${seen === "unclear" ? "neither light nor dark" : seen} (lightness ${lightness.toFixed(3)}), not ${asked}`;
 }
 
 /** The measures as a table for index.md. */

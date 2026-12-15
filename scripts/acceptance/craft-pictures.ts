@@ -2,7 +2,7 @@
 // headless, a coding session's tab with the Files panel open, and for each of the nine editor panels (Documents, Sheets, Slides; Vector,
 // PDF, Design, Photo library; Video, Motion) the person's own path to it: the panel's "Get the editor" press, the engine fetching the
 // pinned upstream build, a small real document opened in it. Then the whole MOSS window is pictured (the app's own capture,
-// `moss-core app screenshot`: Electron's capturePage of the window, never the screen) at two panel widths and in both appearances:
+// the app command's `app screenshot`: Electron's capturePage of the window, never the screen) at two panel widths and in both appearances:
 //
 //   <panel>-460-<light|dark>.png      the panel at the drawer's default width (460 px, the shell's `.cl-window[data-panel-mode="drawer"]`)
 //   <panel>-column-<light|dark>.png   the panel at the column layout's width (`minmax(360px, 2fr) minmax(0, 3fr)`) in a 1440x900 window
@@ -26,7 +26,7 @@ import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import {
-  ACCENT_FLAG, ALL_PANELS, blankPicture, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, versionOf, WINDOW, widthReached,
+  ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, versionOf, WINDOW, widthReached,
   type EditorSpec, type Measure, type PictureLine, type Rect, type Scheme, type Width,
 } from "./craft-pictures-lib";
 
@@ -183,11 +183,20 @@ const PROBES: Record<string, string> = {
 /** What a Craft editor panel's first open did: pressed "Get the editor" or not, and the state it opened in. */
 interface CraftOpen { pressed: boolean; initial: string }
 
-/** THE PLACE where a Craft editor's files come from. Today: the person's own path, the panel's "Get the editor" press, and the engine fetches
- *  the pinned upstream build (the "before" set). A later lane that pictures a locally built editor changes this one function: it puts its
- *  build in place of the download (or tells the panel where it is) before the panel is opened, and returns what it used as `source`. */
+/** Sheets' look for this run (the workflow's `route` input): "themed" (GridCraft's toolbar in MOSS's colours, Route A) or "toolbar"
+ *  (MOSS's toolbar with GridCraft's chrome off, Route B); unset leaves the plugin's default. */
+const SHEETS_ROUTE = process.env.MOSS_CRAFT_SHEETS_ROUTE === "toolbar" ? "toolbar" : process.env.MOSS_CRAFT_SHEETS_ROUTE === "themed" ? "themed" : undefined;
+
+/** THE PLACE where a Craft editor's files come from. Most: the person's own path, the panel's "Get the editor" press, and the engine
+ *  fetches the pinned upstream build (the "before" set). Sheets: MOSS's own GridCraft build, staged into plugins/office/editors/ by the
+ *  workflow before the run (its build file's CI artifact), which the panel starts with no press, in the look `SHEETS_ROUTE` sets. */
 async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number } & CraftOpen> {
   const s = selectorsOf(e);
+  const bundled = e.key === "sheets";
+  if (bundled && SHEETS_ROUTE !== undefined) {
+    await ctx.rpc.request("plugin.settings.set", { id: "office", key: "sheetsLook", value: SHEETS_ROUTE }, 20_000);
+    say(`${e.key} route=${SHEETS_ROUTE}`);
+  }
   // The clock starts at the press that opens the panel and stops when its frame answers ready: a press of Get the editor and the download count.
   const t0 = Date.now();
   let state = await openPanel(ctx, e);
@@ -199,7 +208,8 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
     return v !== undefined && v !== "download-checking" ? v : undefined;
   });
   let pressed = false;
-  if (state === "download-absent" || state === "download-failed") {
+  if (bundled && state === "download-unbundled") throw new DidNotOpen("MOSS's own GridCraft build isn't staged in plugins/office/editors/ (download-unbundled)");
+  if (!bundled && (state === "download-absent" || state === "download-failed")) {
     await pressInLayer(ctx, e.plugin, "Get the editor", `${s.root} ${s.primary}`);
     pressed = true;
     say(`${e.key} pressed=Get the editor`);
@@ -208,6 +218,7 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
   await waitReady(ctx, e, 8 * 60_000, (g) => { if (g !== progress) { progress = g; say(`${e.key} progress=${g}`); } });
   const ms = Date.now() - t0;
   say(`${e.key} ready_after_ms=${ms}`);
+  if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), staged from craft-build; look ${SHEETS_ROUTE ?? "default (MOSS's toolbar)"}`, ms, pressed, initial };
   return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
 }
 
@@ -416,6 +427,71 @@ async function setScheme(ctx: ExampleCtx, scheme: Scheme, plugin: string | undef
   await sleep(1_500);
 }
 
+/** MOSS's own fills, light and dark, from the plain copy of the theme (docs/brand.md, rule 11). */
+const MOSS_FILLS = (() => {
+  const r = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "plugins", "moss", "plugins", "base-theme", "tokens.resolved.json"), "utf8")) as Record<Scheme, Record<string, string>>;
+  const of = (s: Scheme) => ["color.canvas", "color.surface", "color.raised", "color.control"].map((k) => String(r[s][k]).slice(0, 7).toUpperCase());
+  return { light: of("light"), dark: of("dark") };
+})();
+
+/** What the Sheets panel's body (below its header) is drawn in, in a picture: its commonest colours, its blue share, and the share
+ *  of MOSS's own fills of this appearance and of the other one (a theme that reached the editor shows its appearance's fills). */
+async function sheetsColours(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, innerWidth: number, scheme: Scheme): Promise<{ line: string; own: number; other: number; blue: number }> {
+  const v = await inTree<string>(ctx, `(() => { const p = document.querySelector('.cl-window__panel'); if (!p) return ''; const r = p.getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); })()`);
+  if (v === undefined || v === "") return { line: "no panel box", own: 0, other: 1, blue: 0 };
+  const [left, top, w, h] = JSON.parse(v) as [number, number, number, number];
+  const k = pngWidth / Math.max(1, innerWidth);
+  const HEADER = 48;
+  const other: Scheme = scheme === "dark" ? "light" : "dark";
+  const c = boxColours(png, { x: left * k, y: (top + HEADER) * k, w: w * k, h: Math.max(0, h - HEADER) * k }, [...MOSS_FILLS[scheme], ...MOSS_FILLS[other]]);
+  const sum = (hs: string[]) => Math.round(hs.reduce((n, x) => n + (c.watched[x] ?? 0), 0) * 1000) / 1000;
+  // The body in five bands from the top (the editor's bars, then its sheet): each band's three commonest colours.
+  const bodyH = Math.max(0, h - HEADER) / 5;
+  const bands = [0, 1, 2, 3, 4].map((i) => { const b = boxColours(png, { x: left * k, y: (top + HEADER + i * bodyH) * k, w: w * k, h: bodyH * k }, [], 3); return `${b.top.map(([x, n]) => `${x} ${n}`).join(" ")} (hued: ${b.tinted.slice(0, 3).map(([x, n]) => `${x} ${n}`).join(" ") || "none"})`; });
+  // Twenty strips top to bottom, each strip's commonest colour: where in the body each fill sits.
+  const stripH = Math.max(0, h - HEADER) / 20;
+  const strips = Array.from({ length: 20 }, (_, i) => { const t = boxColours(png, { x: left * k, y: (top + HEADER + i * stripH) * k, w: w * k, h: stripH * k }, [], 1).top[0]; return t === undefined ? "-" : `${t[0]}@${Math.round(t[1] * 100)}`; });
+  const line = `strips ${Math.round(stripH)}px: ${strips.join(" ")}; top ${c.top.map(([x, n]) => `${x} ${n}`).join(", ")}; blue ${c.blue}; MOSS ${scheme} fills ${sum(MOSS_FILLS[scheme])}, MOSS ${other} fills ${sum(MOSS_FILLS[other])}; bands ${bands.map((x, i) => `${i + 1}: ${x}`).join(" | ")}`;
+  return { line, own: sum(MOSS_FILLS[scheme]), other: sum(MOSS_FILLS[other]), blue: c.blue };
+}
+
+/** Route B: each button of MOSS's toolbar over the sheet pressed, and whether the editor refused it (the toolbar's alert). */
+/** The Sheets file as opened, before any press: no unsaved dot, no Save as… offer, and the editor's interface state (its
+ *  active cell and the first row and column it shows) as it says it. */
+async function untouched(ctx: ExampleCtx, run: Run, plugin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const dirty = (await inLayer<boolean>(ctx, plugin, `!!document.querySelector('[data-office-panel=gridcraft] [data-office-dirty]')`)) === true;
+  const offer = (await inLayer<boolean>(ctx, plugin, `!!document.querySelector('[data-office-panel=gridcraft] [data-office-saveas-offer]')`)) === true;
+  const ui = (await tool(ctx, run, "OfficeInspect", { app: "sheets", what: "ui" }, true)).text;
+  let state: { scroll?: unknown; documents?: { dirty?: unknown }[] } = {};
+  try { state = JSON.parse(ui) as typeof state; } catch { /* said below */ }
+  const scroll = Array.isArray(state.scroll) ? (state.scroll as unknown[]).slice(0, 2).join(",") : "unread";
+  const editorDirty = (state.documents ?? []).some((d) => d.dirty === true);
+  say(`sheets untouched: unsaved_dot=${dirty} saveas_offer=${offer} editor_dirty=${editorDirty} scroll=${scroll} (0,0: the sheet shown from A1)`);
+  if (dirty) problems.push("the file as opened shows the unsaved dot");
+  if (offer) problems.push("the file as opened offers Save as…");
+  if (editorDirty) problems.push("the editor counts the file as opened as changed");
+  if (scroll !== "0,0") problems.push(`the file as opened is not shown from A1 (the editor's scroll is ${scroll})`);
+  return problems;
+}
+
+async function pressToolbar(ctx: ExampleCtx, plugin: string): Promise<string[]> {
+  // The plain buttons (a menu button opens MOSS's own menu, which the core draws natively; not pressed here).
+  const ids = JSON.parse((await inLayer<string>(ctx, plugin, `JSON.stringify([...document.querySelectorAll('[data-office-toolbar] [data-command]:not([data-menu])')].map((b) => b.getAttribute('data-command')))`)) ?? "[]") as string[];
+  if (ids.length === 0) return ["MOSS's toolbar is not drawn over the sheet"];
+  const problems: string[] = [];
+  // Undo and Redo last: before an edit there is nothing to undo.
+  const order = [...ids.filter((x) => x !== "edit.undo" && x !== "edit.redo"), ...ids.filter((x) => x === "edit.undo"), ...ids.filter((x) => x === "edit.redo")];
+  for (const id of order) {
+    await pressInLayer(ctx, plugin, id, `[data-office-toolbar] [data-command="${id}"]`);
+    await sleep(600);
+    const alert = (await inLayer<string>(ctx, plugin, `(document.querySelector('[data-office-toolbar] [role=alert]') || {}).textContent || ''`)) ?? "";
+    say(`sheets toolbar ${id}: ${alert === "" ? "ran" : `refused: ${alert}`}`);
+    if (alert !== "") problems.push(`MOSS's toolbar ${id}: ${alert.slice(0, 200)}`);
+  }
+  return problems;
+}
+
 /** The panel's view in the window (CSS pixels), where the panel stack puts it; undefined when it is not there. */
 async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<Rect | undefined> {
   const v = await inTree<string>(ctx, `(() => { const v = document.querySelector(${JSON.stringify(selectorsOf(e).view)}); if (!v) return ''; const r = v.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
@@ -426,11 +502,11 @@ async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<Rect | undefine
 async function capture(ctx: ExampleCtx): Promise<Uint8Array> {
   for (const d of await treeDocs(ctx.cdp)) await ctx.cdp.evaluate(d.session, "(() => { const b = document.body; b.style.outline = '1px solid transparent'; return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { b.style.outline = ''; r(true); }))); })()").catch(() => undefined);
   await sleep(1_200);
-  const appCli = ctx.appCli ?? fail("this run has no `moss-core app` command");
+  const appCli = ctx.appCli ?? fail("this run has no app command (`app screenshot`)");
   const dir = mkdtempSync(join(ctx.root, "craft-shot-"));
   const r = await appCli(["screenshot", "--window", "main", "--out", dir]);
   const file = join(dir, "main.png");
-  if (r.code !== 0 || !existsSync(file)) fail(`moss-core app screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 300)})`);
+  if (r.code !== 0 || !existsSync(file)) fail(`the app command's screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 300)})`);
   return new Uint8Array(readFileSync(file));
 }
 
@@ -457,6 +533,21 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
     const name = pictureName(name0, width, scheme);
     try {
       await setScheme(ctx, scheme, panel?.plugin);
+      const plugin = panel?.plugin;
+      // Sheets' editor is told MOSS's look with each change (its theme message): the appearance it was last sent follows the switch.
+      if (panel?.key === "sheets" && plugin !== undefined) {
+        const sent = await until(`Sheets' editor told the ${scheme} appearance`, 20_000, async () => {
+          const v = await inLayer<string>(ctx, plugin, `(document.querySelector('[data-office-panel=gridcraft] canvas') || { getAttribute: () => '' }).getAttribute('data-moss-appearance') || ''`);
+          return v === scheme ? v : undefined;
+        }).catch(() => undefined);
+        say(`sheets editor_appearance_sent=${sent ?? "not " + scheme} (what MOSS sent; the colours below are what was drawn)`);
+        // One title: which of the editor's own chrome is off, how many bars the panel draws, and any note under them.
+        const bars = await inLayer<string>(ctx, plugin, `(() => { const p = document.querySelector('[data-office-panel=gridcraft]'); if (!p) return ''; const c = p.querySelector('canvas'); const n = p.querySelector('[data-office-note]'); return JSON.stringify({ chrome: c ? c.getAttribute('data-chrome') : null, bars: p.querySelectorAll('header').length, nameFirst: !!p.querySelector('[data-office-toolbar] > .office__toolbar-name:first-child'), saveInBar: !!p.querySelector('[data-office-toolbar] [data-office-save]'), rows: (() => { const t = p.querySelector('[data-office-toolbar]'); if (!t) return 0; return new Set([...t.children].filter((x) => x.getBoundingClientRect().height > 0 && x.getAttribute('role') !== 'alert').map((x) => { const r = x.getBoundingClientRect(); return Math.round((r.top + r.height / 2) / 12); })).size; })(), inMore: (p.querySelector('[data-office-more]') || { getAttribute: () => '' }).getAttribute('data-hidden'), note: n ? n.textContent : null }); })()`).catch(() => undefined);
+        say(`sheets one_title=${bars ?? "unread"}`);
+        const rows = (() => { try { return (JSON.parse(bars ?? "{}") as { rows?: number }).rows; } catch { return undefined; } })();
+        if (SHEETS_ROUTE !== "themed" && rows !== 1) into.problems.push(`${name}: MOSS's toolbar takes ${rows ?? "an unread number of"} rows, not one`);
+        if (sent === undefined) into.problems.push(`${name}: Sheets' editor was not told the ${scheme} appearance within 20 s of the switch`);
+      }
       const l = await readLayout(ctx);
       const rect = panel === undefined ? undefined : await viewRect(ctx, panel);
       const png = await capture(ctx);
@@ -467,6 +558,17 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       into.lines.push({ file: name, panel: name0, width: width === "drawer" ? String(DRAWER_WIDTH) : width, scheme, version, panelWidth: Math.round(l.panel), window: `${l.inner[0]}x${l.inner[1]}`, size: size === undefined ? "?" : `${size.width}x${size.height}` });
       say(`${name}: ${blank.reason}; panel ${Math.round(l.panel)}px; window ${l.inner.join("x")}`);
       if (blank.blank) into.problems.push(`${name} is blank (${blank.reason})`);
+      // The appearance the picture was taken for, read from MOSS's own window (not the panel): its left column, else its top bar.
+      if (size !== undefined) {
+        const shell = await shellRect(ctx);
+        if (shell === undefined) into.problems.push(`${name}: MOSS's left column and top bar are not in the window, so its appearance can't be read`);
+        else {
+          const lightness = regionStats(png, shell.rect, size.width / l.inner[0]).lightness;
+          say(`${name}: MOSS's ${shell.what} lightness ${lightness.toFixed(3)} (asked ${scheme})`);
+          const wrong = appearanceProblem(name, scheme, lightness);
+          if (wrong !== undefined) into.problems.push(wrong);
+        }
+      }
       if (rect !== undefined && size !== undefined && width === "column") {
         const scale = size.width / l.inner[0];
         const whole = regionStats(png, bodyOf(rect), scale);
@@ -474,12 +576,27 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
       }
+      if (panel?.key === "sheets" && size !== undefined) {
+        const drawn = await sheetsColours(ctx, png, size.width, l.inner[0], scheme);
+        say(`${name} drawn: ${drawn.line}`);
+        // MOSS's look reached the editor: its body is drawn in MOSS's fills, mostly this appearance's. In dark the grid of cells stays
+        // white (it is the document's, rule 3), which counts as the light fill; with no ribbon it is a larger share (measured 0.21 to 0.24
+        // beside Files). At full height the grid is most of the body: there the fills are printed, not judged.
+        if (width !== "full" && (drawn.own < 0.6 || drawn.own + drawn.other < 0.85 || (scheme === "light" && drawn.other > 0.15))) into.problems.push(`${name}: the Sheets panel is not drawn in MOSS's ${scheme} fills (${drawn.own} of its body, ${drawn.other} in the other appearance's)`);
+        if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of the Sheets panel's body is blue`);
+      }
     } catch (err) {
       into.problems.push(`${name}: ${(err as Error).message.slice(0, 300)}`);
     }
   }
   if (shas.length === 2 && shas[0] === shas[1]) into.problems.push(`${pictureName(name0, width, "light")} and ${pictureName(name0, width, "dark")} are the same bytes: the appearance did not change what was drawn`);
   return looks;
+}
+
+/** Where MOSS's own window shows its appearance: the left column when it is open, else the top bar (CSS pixels, a few pixels inside). */
+async function shellRect(ctx: ExampleCtx): Promise<{ what: string; rect: Rect } | undefined> {
+  const v = await inTree<string>(ctx, `(() => { for (const [what, sel] of [["left column", ".cl-window__sidebar"], ["top bar", ".cl-window__bar"]]) { const el = document.querySelector(sel); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 40 && r.height > 20) return JSON.stringify({ what, rect: { x: r.x + 4, y: r.y + 4, width: r.width - 8, height: r.height - 8 } }); } return ''; })()`);
+  return v === undefined || v === "" ? undefined : (JSON.parse(v) as { what: string; rect: Rect });
 }
 
 /** The Files panel closed or open again, by its own toggle. */
@@ -580,6 +697,8 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       row.note = `${row.note}; ${doc}`;
       if (doc.startsWith("NOT SHOWN")) taken.problems.push(`${e.key}: ${doc}`);
       await sleep(2_500);
+      // A file opened and not touched: no unsaved dot, no Save as… offered, and the editor's view where the file left it.
+      if (e.key === "sheets") for (const p of await untouched(ctx, run, e.plugin)) taken.problems.push(`sheets: ${p}`);
       // The column layout's width, in the full window; then the drawer's, the window narrowed until the panel measures 460.
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       const looks = await pictureWidth(ctx, o, e, e.key, "column", version, taken);
@@ -594,6 +713,8 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);
       try { await pictureWidth(ctx, o, e, e.key, "full", version, taken); } finally { await setFiles(ctx, true); }
+      // Sheets' toolbar presses come after every picture: they change the file (a row and a column inserted, formats).
+      if (e.key === "sheets" && SHEETS_ROUTE !== "themed") for (const p of await pressToolbar(ctx, e.plugin)) taken.problems.push(`sheets: ${p}`);
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;
       say(`FAILED ${why}`);

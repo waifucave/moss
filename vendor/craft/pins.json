@@ -1,0 +1,32 @@
+{
+  "pins": 1,
+  "libs": {
+    "repo": "storytold/craft-libs",
+    "rev": "8fa4db64a9bb943520259ea95331a303ba788f21",
+    "patches": {
+      "0001-web-host-theme-message.patch": "e8d1256d09a754e102104288e2bff8b1c1207c15c90b4486be7e10282c525a5d",
+      "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2"
+    }
+  },
+  "egui": {
+    "repo": "storytold/egui",
+    "rev": "b9770908e0f304896f9658d239a7b29cf8af1564"
+  },
+  "editors": {
+    "gridcraft": {
+      "repo": "storytold/gridcraft",
+      "tag": "v0.20.0",
+      "commit": "fc9fd456b70041e7beced6d295085b83349c3ea3",
+      "libsRev": "8fa4db64a9bb943520259ea95331a303ba788f21",
+      "patches": {
+        "0001-host-theme-and-canvas-chrome.patch": "da050f522592fbac4ca20695a46e91e428b2843e859e3d0082c46735632a3413",
+        "0002-names-out.patch": "deb40d4a5af2eb9f75f1180aa180505cf0392c0428c564567f7841450349533b",
+        "0003-moss-command-bar.patch": "3c6abd53c4aee3d001385bf27041e88e17fe8d22a3d993a0c827ce857112d0f0"
+      }
+    }
+  },
+  "twoRevs": {
+    "rev": "a4db799563c9ccd7217e1731ec34c58f6ba57248",
+    "from": "storytold/filmcraft v0.21.1 (b2853f13f27f3bafdaf96666f9c5f121bf98f7df), Cargo.toml"
+  }
+}

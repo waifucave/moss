@@ -1,0 +1,78 @@
+// The web build MOSS ships of a Craft editor (vendor/craft/README.md), from Trunk's output: only what the page needs (the
+// glue module, the wasm, wasm-bindgen's snippets, index.html), MOSS's loader for a page that runs the editor in its own
+// document (moss-boot.js, which plugins/office/client/editor.ts loads), what the build is (moss-editor.json) and the
+// licence and notice files. Runs on the craft-build runner.
+//
+//   bun scripts/craft/stage-web.ts --editor <id> --dist <trunk dist> --src <patched checkout> --out <folder>
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { readPins } from "./prepare";
+
+/** What MOSS's panel reads first: the files to load and where they come from. */
+export interface EditorManifest {
+  editor: string;
+  version: string;
+  commit: string;
+  glue: string;
+  wasm: string;
+  boot: string;
+  patches: string[];
+}
+
+/** The glue module and the wasm of `editor`'s Trunk output, by name (`<bin>[-hash].js`, `<bin>[-hash]_bg.wasm`). */
+export function pickFiles(editor: string, names: readonly string[]): { glue: string; wasm: string } {
+  const bin = `${editor}-web`;
+  const glue = names.filter((n) => new RegExp(`^${bin}(-[0-9a-f]+)?\\.js$`).test(n));
+  const wasm = names.filter((n) => new RegExp(`^${bin}(-[0-9a-f]+)?_bg\\.wasm$`).test(n));
+  if (glue.length !== 1 || wasm.length !== 1) throw new Error(`expected one ${bin} glue module and one wasm in the build, found ${JSON.stringify({ glue, wasm })}`);
+  return { glue: glue[0]!, wasm: wasm[0]! };
+}
+
+/** MOSS's loader: imports the glue (its own relative imports resolve beside it) and leaves it where the panel looks. */
+export function bootModule(editor: string, glue: string): string {
+  return `// MOSS: the ${editor} web build's glue, for a page that runs the editor in its own document (plugins/office).\nimport * as glue from "./${glue}";\n(globalThis.__mossCraftGlue ??= {})[${JSON.stringify(editor)}] = glue;\n`;
+}
+
+export const BASED_ON: Record<string, string> = { gridcraft: "Based on GridCraft by the ArtCraft team" };
+
+function main(argv: string[]): void {
+  const flag = (n: string): string => {
+    const i = argv.indexOf(n);
+    const v = i >= 0 ? argv[i + 1] : undefined;
+    if (v === undefined) throw new Error(`${n} is required`);
+    return v;
+  };
+  const editor = flag("--editor");
+  const dist = flag("--dist");
+  const src = flag("--src");
+  const out = flag("--out");
+  const pins = readPins();
+  const pin = pins.editors[editor];
+  if (pin === undefined) throw new Error(`no editor ${editor} in pins.json`);
+  const names = readdirSync(dist);
+  const { glue, wasm } = pickFiles(editor, names);
+  mkdirSync(out, { recursive: true });
+  const keep = new Set([glue, wasm, "index.html", "snippets"]);
+  for (const n of names) {
+    if (keep.has(n)) cpSync(join(dist, n), join(out, n), { recursive: true });
+    else console.log(`[stage] left out ${n}`);
+  }
+  writeFileSync(join(out, "moss-boot.js"), bootModule(editor, glue));
+  const manifest: EditorManifest = { editor, version: pin.tag.replace(/^v/, ""), commit: pin.commit, glue, wasm, boot: "moss-boot.js", patches: [...Object.keys(pins.libs.patches).map((p) => `libs/${p}`), ...Object.keys(pin.patches).map((p) => `${editor}/${p}`)] };
+  writeFileSync(join(out, "moss-editor.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) {
+    if (!existsSync(join(src, f))) throw new Error(`the checkout has no ${f}`);
+    cpSync(join(src, f), join(out, f));
+  }
+  writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of the MOSS repository: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n`);
+  console.log(`[stage] ${out}: ${glue}, ${wasm}, moss-boot.js, moss-editor.json, notices`);
+}
+
+if (import.meta.main) {
+  try {
+    main(process.argv.slice(2));
+  } catch (e) {
+    console.error(`[stage] ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+}
