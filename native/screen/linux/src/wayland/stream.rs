@@ -211,6 +211,7 @@ fn watch(op: &StartOp, opened: super::portal::Opened, portal: &mut Portal, annou
     } else {
         link.lock().unwrap_or_else(|e| e.into_inner()).size = size;
     }
+    link.lock().unwrap_or_else(|e| e.into_inner()).started = true;
 
     let video = op.codec == StreamCodec::H264;
     let fps = if video { op.video_fps() } else { 0 };
@@ -255,7 +256,7 @@ fn watch(op: &StartOp, opened: super::portal::Opened, portal: &mut Portal, annou
     // Cursor positions go out on the display the helper listed.
     let to_listed = (f64::from(announced.0.max(1)) / f64::from(size.0.max(1)), f64::from(announced.1.max(1)) / f64::from(size.1.max(1)));
     let start = Instant::now();
-    let mut s = Sender { ctl: ctl.clone(), out_w, out_h, config_sent: false, first: true, have_last: false, retry: false, i420: Vec::new(), bgra: Vec::new(), pic_w: pw_w, pic_h: pw_h };
+    let mut s = Sender { ctl: ctl.clone(), out_w, out_h, config_sent: false, first: true, have_last: false, pending: false, i420: Vec::new(), bgra: Vec::new(), pic_w: pw_w, pic_h: pw_h };
     let mut last_capture: Option<Instant> = None;
     let mut next_stats = Instant::now() + Duration::from_secs(1);
     let mut seen_shapes: HashSet<String> = HashSet::new();
@@ -345,8 +346,10 @@ struct Sender {
     config_sent: bool,
     first: bool,
     have_last: bool,
-    /// A picture did not go out (the encoder skipped it, or the pacer held it): it is offered again after `RETRY_AFTER`.
-    retry: bool,
+    /// A changed picture not yet captured: a change inside the frame interval, or a picture that did not go out (the encoder skipped it,
+    /// or the pacer held it, offered again after `RETRY_AFTER`). Kept until a capture is made, so the last change of a burst is never lost
+    /// on a screen that then goes still (PipeWire sends nothing more).
+    pending: bool,
     i420: Vec<u8>,
     bgra: Vec<u8>,
     pic_w: u32,
@@ -357,7 +360,8 @@ impl Sender {
     fn video_tick(&mut self, enc: &mut dyn H264Encoder, t0: Instant, now: Instant, changed: bool, last_capture: &mut Option<Instant>, fps: u32) -> Result<(), String> {
         let key_req = self.ctl.want_key.swap(false, Ordering::SeqCst);
         let interval = Duration::from_micros(1_000_000 / u64::from(fps.max(1)));
-        let due = self.first || ((changed || self.retry) && last_capture.is_none_or(|t| now.saturating_duration_since(t) >= interval));
+        self.pending |= changed;
+        let due = self.first || (self.pending && last_capture.is_none_or(|t| now.saturating_duration_since(t) >= interval));
         if !due && !(key_req && self.have_last) {
             if key_req {
                 self.ctl.want_key.store(true, Ordering::SeqCst);
@@ -365,7 +369,7 @@ impl Sender {
             return Ok(());
         }
         if due {
-            self.retry = false;
+            self.pending = false;
             *last_capture = Some(now);
             let (w, h) = (self.pic_w as usize, self.pic_h as usize);
             bgra_to_i420(&self.bgra, w, h, w * 4, self.out_w as usize, self.out_h as usize, &mut self.i420);
@@ -384,7 +388,7 @@ impl Sender {
                 self.offer_again(last_capture, now);
                 return Ok(());
             }
-            Err(e) => return Err(format!("the encoder failed: {e}")),
+            Err(e) => return Err(lines::encoder_failed(&e.to_string())),
         };
         if frame.key {
             self.first = false;
@@ -414,7 +418,7 @@ impl Sender {
 
     /// Keeps the picture as changed after it did not go out, and holds the next capture back by `RETRY_AFTER`.
     fn offer_again(&mut self, last_capture: &mut Option<Instant>, now: Instant) {
-        self.retry = true;
+        self.pending = true;
         *last_capture = Some(now + RETRY_AFTER);
     }
 

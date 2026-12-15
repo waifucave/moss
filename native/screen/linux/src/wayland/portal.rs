@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zbus::blocking::Connection;
 use zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -149,6 +150,22 @@ pub struct Portal {
     rx: Receiver<Signal>,
     closed: HashSet<String>,
     next: AtomicU32,
+    /// Set when the portal is dropped: the two listener threads end at the next signal (the drop sends one of each).
+    stop: Arc<AtomicBool>,
+}
+
+/// Where the drop's wake-up signals go: a path no portal request uses.
+const WAKE_PATH: &str = "/org/freedesktop/portal/desktop/request/moss_screen/stopping";
+
+impl Drop for Portal {
+    /// Ends the listener threads (each drops its match rule and its hold on the connection), so the connection closes with the last
+    /// clone: a permissions read leaves no thread or bus connection behind.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let none: HashMap<String, OwnedValue> = HashMap::new();
+        let _ = self.conn.emit_signal(None::<&str>, WAKE_PATH, REQUEST, "Response", &(2u32, &none));
+        let _ = self.conn.emit_signal(None::<&str>, WAKE_PATH, SESSION, "Closed", &(&none,));
+    }
 }
 
 /// What a started session gives the stream.
@@ -166,12 +183,15 @@ pub struct Opened {
     pub route: AppIdRoute,
 }
 
-fn listen(conn: &Connection, rule: zbus::MatchRule<'static>, tx: mpsc::Sender<Signal>, closed: bool) -> Result<(), String> {
-    let it = zbus::blocking::MessageIterator::for_match_rule(rule, conn, Some(64)).map_err(|e| format!("the session bus refused a match: {e}"))?;
+fn listen(conn: &Connection, rule: zbus::MatchRule<'static>, tx: mpsc::Sender<Signal>, closed: bool, stop: Arc<AtomicBool>) -> Result<(), String> {
+    let it = zbus::blocking::MessageIterator::for_match_rule(rule, conn, Some(64)).map_err(|_| lines::BUS_REFUSED_MATCH.to_string())?;
     std::thread::Builder::new()
         .name("moss-screen-portal".into())
         .spawn(move || {
             for msg in it.flatten() {
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
                 let path = msg.header().path().map(|p| p.to_string()).unwrap_or_default();
                 let sig = if closed { Signal::Closed { path } } else { Signal::Response { path, msg } };
                 if tx.send(sig).is_err() {
@@ -179,7 +199,7 @@ fn listen(conn: &Connection, rule: zbus::MatchRule<'static>, tx: mpsc::Sender<Si
                 }
             }
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| lines::BUS_REFUSED_MATCH.to_string())?;
     Ok(())
 }
 
@@ -191,23 +211,28 @@ impl Portal {
         let conn = Connection::session().map_err(|_| lines::NO_BUS.to_string())?;
         let unique = conn.unique_name().map(|n| n.to_string()).ok_or_else(|| lines::NO_BUS.to_string())?;
         let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
         let resp = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .interface(REQUEST)
-            .map_err(|e| e.to_string())?
+            .map_err(|_| lines::BUS_REFUSED_MATCH.to_string())?
             .member("Response")
-            .map_err(|e| e.to_string())?
+            .map_err(|_| lines::BUS_REFUSED_MATCH.to_string())?
             .build();
-        listen(&conn, resp, tx.clone(), false)?;
+        listen(&conn, resp, tx.clone(), false, stop.clone())?;
         let closed = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .interface(SESSION)
-            .map_err(|e| e.to_string())?
+            .map_err(|_| lines::BUS_REFUSED_MATCH.to_string())?
             .member("Closed")
-            .map_err(|e| e.to_string())?
+            .map_err(|_| lines::BUS_REFUSED_MATCH.to_string())?
             .build();
-        listen(&conn, closed, tx, true)?;
-        Ok(Portal { conn, unique, rx, closed: HashSet::new(), next: AtomicU32::new(1) })
+        if let Err(e) = listen(&conn, closed, tx, true, stop.clone()) {
+            // The first listener is woken and ends with the portal this would have been.
+            drop(Portal { conn, unique, rx, closed: HashSet::new(), next: AtomicU32::new(1), stop });
+            return Err(e);
+        }
+        Ok(Portal { conn, unique, rx, closed: HashSet::new(), next: AtomicU32::new(1), stop })
     }
 
     pub fn connection(&self) -> &Connection {
@@ -229,21 +254,13 @@ impl Portal {
         u32::try_from(v).ok()
     }
 
-    /// Whether the portal offers the Registry (newer portals): read from its introspection, which asks nothing of the portal's apps.
-    pub fn has_registry(&self) -> bool {
-        let Ok(reply) = self.conn.call_method(Some(DEST), PATH, Some("org.freedesktop.DBus.Introspectable"), "Introspect", &()) else { return false };
-        let xml: String = reply.body().deserialize().unwrap_or_default();
-        xml.contains(REGISTRY)
-    }
-
-    /// Names this program to the portal before any other call: the Registry where the portal has it, else a transient systemd scope
-    /// `app-com.waifucave.moss.screen-<pid>.scope` this process moves itself into (the portal reads a host program's app id from it).
+    /// Names this program to the portal before any other call on the connection: the Registry where the portal has it (a portal
+    /// without one refuses the call), else a transient systemd scope `app-com.waifucave.moss.screen-<pid>.scope` this process moves
+    /// itself into (the portal reads a host program's app id from it).
     pub fn identify(&self) -> AppIdRoute {
-        if self.has_registry() {
-            let opts: Options = HashMap::new();
-            if self.conn.call_method(Some(DEST), PATH, Some(REGISTRY), "Register", &(APP_ID, opts)).is_ok() {
-                return AppIdRoute::Registry;
-            }
+        let opts: Options = HashMap::new();
+        if self.conn.call_method(Some(DEST), PATH, Some(REGISTRY), "Register", &(APP_ID, opts)).is_ok() {
+            return AppIdRoute::Registry;
         }
         if in_app_scope(&std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default()) {
             return AppIdRoute::Scope;
@@ -282,7 +299,7 @@ impl Portal {
         let mut opts: Options<'static> = HashMap::new();
         opts.insert("handle_token", Value::from(token));
         let b = body(opts);
-        b.call(&self.conn, iface, method).map_err(|e| Fail::Failed(format!("the desktop's portal refused {method}: {}", short(&e))))?;
+        b.call(&self.conn, iface, method).map_err(|e| Fail::Failed(lines::portal_refused(method, &e.to_string())))?;
         self.wait(&path, cancel, waiting)
     }
 
@@ -333,11 +350,12 @@ impl Portal {
     /// Opens a session and starts it (the desktop's dialog, unless it kept the choice), then hands over the PipeWire remote. `want_control`
     /// false (an `ask` for watching only is never made; kept for a ScreenCast-only desktop) skips RemoteDesktop.
     pub fn open(&mut self, restore_token: Option<&str>, cancel: &AtomicBool, waiting: &mut dyn FnMut()) -> Result<Opened, Fail> {
+        // The app id first: the portal takes Register only as a connection's first call to it.
+        let route = self.identify();
         if self.version(SCREENCAST).is_none() {
             return Err(Fail::Failed(lines::NO_PORTAL.to_string()));
         }
         let remote = self.version(REMOTE).is_some();
-        let route = self.identify();
         let sc_cursor = cursor_mode(self.property(SCREENCAST, "AvailableCursorModes").unwrap_or(0));
         let st = self.token();
         let session = session_path(&self.unique, &st);
@@ -388,7 +406,7 @@ impl Portal {
             let reply = self
                 .conn
                 .call_method(Some(DEST), PATH, Some(SCREENCAST), "OpenPipeWireRemote", &(&sp, empty))
-                .map_err(|e| Fail::Failed(format!("the desktop's portal refused OpenPipeWireRemote: {}", short(&e))))?;
+                .map_err(|e| Fail::Failed(lines::portal_refused("OpenPipeWireRemote", &e.to_string())))?;
             let fd: zvariant::OwnedFd = reply.body().deserialize().map_err(|_| Fail::Failed(lines::NO_STREAM.to_string()))?;
             Ok(Opened {
                 session: session.clone(),
@@ -419,10 +437,6 @@ impl Portal {
 /// Whether `/proc/self/cgroup` puts this process in a scope named for the app id.
 pub fn in_app_scope(cgroup: &str) -> bool {
     cgroup.lines().any(|l| l.contains(&format!("/app-{APP_ID}-")) && l.trim_end().ends_with(".scope"))
-}
-
-fn short(e: &zbus::Error) -> String {
-    e.to_string().chars().take(120).collect()
 }
 
 /// The body of one request, whatever its shape: zbus serialises each shape on its own.

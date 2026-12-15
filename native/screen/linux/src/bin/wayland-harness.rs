@@ -282,9 +282,13 @@ struct Producer {
 
 impl Producer {
     fn start(bin: &str, format: &str, dir: &std::path::Path) -> Option<Producer> {
-        let file = dir.join(format!("node-{format}"));
+        Producer::start_with(bin, format, dir, &[])
+    }
+
+    fn start_with(bin: &str, format: &str, dir: &std::path::Path, extra: &[&str]) -> Option<Producer> {
+        let file = dir.join(format!("node-{format}{}", extra.join("-")));
         let _ = std::fs::remove_file(&file);
-        let child = Command::new(bin).arg(format).arg(&file).stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn().ok()?;
+        let child = Command::new(bin).arg(format).arg(&file).args(extra).stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn().ok()?;
         let end = Instant::now() + Duration::from_secs(10);
         while Instant::now() < end {
             if let Some(n) = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse().ok()) {
@@ -377,6 +381,14 @@ fn portal_rows(rows: &mut Rows, t: &Tools) {
         rows.check("wl_permissions_without_a_kept_token_are_off", none == (false, false), format!("{none:?}"));
         let held = permissions(&mut h, json!({"restoreToken": "held-token"}));
         rows.check("wl_permissions_with_a_kept_token_are_on", held == (true, true), format!("{held:?}"));
+        let before = threads_and_sockets(&h);
+        for _ in 0..10 {
+            permissions(&mut h, json!({"restoreToken": "held-token"}));
+        }
+        h.pump(Duration::from_secs(2));
+        let after = threads_and_sockets(&h);
+        rows.row("wl_threads_and_bus_sockets_before_and_after_10_reads", format!("{before:?} {after:?}"));
+        rows.check("wl_permissions_reads_leave_no_thread_or_connection", after.0 <= before.0 && after.1 <= before.1, format!("{before:?} -> {after:?}"));
         rows.check("wl_permissions_raise_no_dialog", !sp.sequence().iter().any(|c| c.ends_with(".Start") || c.ends_with("CreateSession")), format!("{:?}", sp.sequence()));
 
         h.start(json!({}));
@@ -630,6 +642,35 @@ fn pipewire_rows(rows: &mut Rows, t: &Tools) {
         prod.end();
     }
 
+    // A burst of damage 4 ms apart, the last one inside the frame interval, then a still screen: that last picture is the one shown.
+    if let Some(prod) = Producer::start_with(&t.producer, "BGRx", &t.dir, &["burst"]) {
+        let sp = Standin::start(&t.standin, "grant", prod.node, &t.dir);
+        let mut h = Helper::spawn(&t.helper);
+        h.ready(rows, "wl_pw_burst");
+        h.start(json!({}));
+        h.wait_for(Duration::from_secs(25), |h| h.event("started").is_some());
+        h.pump(Duration::from_secs(2));
+        let mut annexb = Vec::new();
+        let mut from_key = false;
+        for f in h.frames.iter().filter(|f| f.kind == KIND_FRAME) {
+            from_key |= f.key;
+            if from_key {
+                annexb.extend_from_slice(&f.payload);
+            }
+        }
+        let all = ffmpeg_all_rgb(&annexb, &t.dir);
+        let last = if all.len() >= 320 * 240 * 3 { all[all.len() - 320 * 240 * 3..].to_vec() } else { Vec::new() };
+        let g = last.get((120 * 320 + 40) * 3 + 1).copied().unwrap_or(0);
+        rows.row("wl_pw_burst_frames_sent", h.frame_count());
+        rows.row("wl_pw_burst_last_picture_green", g);
+        rows.check("wl_pw_burst_last_change_is_the_picture_shown_on_a_still_screen", (i32::from(g) - 250).abs() <= 20, format!("green {g}, want 250"));
+        h.shutdown();
+        sp.end();
+        prod.end();
+    } else {
+        rows.check("wl_pw_burst_producer", false, "no node id");
+    }
+
     // H.264 through libopenh264 from the PipeWire picture: it decodes to a picture that is not black.
     let Some(prod) = Producer::start(&t.producer, "BGRx", &t.dir) else {
         rows.check("wl_pw_h264_producer", false, "no node id");
@@ -692,6 +733,30 @@ fn ffmpeg_rgb(data: &[u8], dir: &std::path::Path, kind: &str, w: usize, h: usize
     } else {
         Vec::new()
     }
+}
+
+/// Every frame of an Annex B stream, decoded to RGB one after another.
+fn ffmpeg_all_rgb(annexb: &[u8], dir: &std::path::Path) -> Vec<u8> {
+    let input = dir.join("all.h264");
+    let out = dir.join("all.rgb");
+    let _ = std::fs::write(&input, annexb);
+    let _ = std::fs::remove_file(&out);
+    let ok = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "h264", "-i"]).arg(&input).args(["-f", "rawvideo", "-pix_fmt", "rgb24"]).arg(&out).status().map(|s| s.success()).unwrap_or(false);
+    if ok {
+        std::fs::read(&out).unwrap_or_default()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The helper's threads, and its open sockets (its bus connections among them), from /proc.
+fn threads_and_sockets(h: &Helper) -> (usize, usize) {
+    let pid = h.child.id();
+    let threads = std::fs::read_dir(format!("/proc/{pid}/task")).map(|d| d.count()).unwrap_or(0);
+    let sockets = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .map(|d| d.filter_map(Result::ok).filter(|e| std::fs::read_link(e.path()).is_ok_and(|l| l.to_string_lossy().starts_with("socket:"))).count())
+        .unwrap_or(0);
+    (threads, sockets)
 }
 
 fn ffmpeg_gray(annexb: &[u8], dir: &std::path::Path, w: usize, h: usize) -> Vec<u8> {

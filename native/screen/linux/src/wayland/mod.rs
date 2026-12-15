@@ -84,7 +84,6 @@ impl Wayland {
                     (false, false)
                 }
                 Ok(mut p) => {
-                    let rd = p.version(portal::REMOTE).is_some();
                     let mut quiet = || {};
                     match p.open(token.as_deref(), &cancel, &mut quiet) {
                         Ok(o) => {
@@ -95,13 +94,13 @@ impl Wayland {
                             }
                             p.close(&o.session);
                             drop(o.fd);
-                            grants(held, true, rd)
+                            grants(held, true, o.remote)
                         }
                         Err(f) => {
                             if f != Fail::Cancelled {
                                 out::event(&ErrorMessage::event(f.line()));
                             }
-                            grants(token.is_some(), p.version(portal::SCREENCAST).is_some(), rd)
+                            grants(token.is_some(), p.version(portal::SCREENCAST).is_some(), p.version(portal::REMOTE).is_some())
                         }
                     }
                 }
@@ -163,7 +162,14 @@ impl Wayland {
             out::event(&ErrorMessage::event(lines::INPUT_NOT_WATCHING));
             return;
         };
-        let has_remote = s.link.lock().unwrap_or_else(|e| e.into_inner()).remote.is_some();
+        let (started, has_remote) = {
+            let g = s.link.lock().unwrap_or_else(|e| e.into_inner());
+            (g.started, g.remote.is_some())
+        };
+        if !started {
+            // The desktop's dialog may still be up: whether control will be offered isn't known yet, and the waiting line was said.
+            return;
+        }
         if !has_remote {
             // A ScreenCast-only desktop (or one where the person allowed no input device): said once a watch, on the control stream.
             if !self.said_no_control {

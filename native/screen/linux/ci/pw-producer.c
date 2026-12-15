@@ -3,7 +3,9 @@
  * four and marks those with VideoDamage (the fourth carries an empty damage list), and sends the cursor as metadata (position each frame,
  * a 16x16 picture on the first frames). It prints its node id. Built on the runner against the distribution's libpipewire-0.3-dev.
  *
- *   pw-producer BGRx|RGBx|RGBA <file the node id is written to>
+ *   pw-producer BGRx|RGBx|RGBA <file the node id is written to> [burst]
+ *
+ * burst: twenty changed frames 4 ms apart (green 0 to 57, then 250 on the last), then a still screen (empty damage) at 10 a second.
  */
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +30,8 @@ struct data {
   int said;
   const char *node_file;
   uint8_t shade;
+  int burst;
+  int period_ms;
 };
 
 static void put(uint8_t *px, uint32_t fmt, uint8_t r, uint8_t g, uint8_t b) {
@@ -48,6 +52,15 @@ static void on_process(void *userdata) {
   d->seq++;
   int changed = (d->seq % 4) != 0;
   if (changed) d->shade += 37;
+  if (d->burst) {
+    changed = d->seq <= 20;
+    if (changed) d->shade = d->seq == 20 ? 250 : (uint8_t)(d->seq * 3);
+    if (d->seq == 20) {
+      d->period_ms = 100;
+      struct timespec t = { 0, 100 * 1000 * 1000 };
+      pw_loop_update_timer(pw_main_loop_get_loop(d->loop), d->timer, &t, &t, false);
+    }
+  }
   int stride = W * 4;
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++)
@@ -107,7 +120,7 @@ static void on_state(void *userdata, enum pw_stream_state old, enum pw_stream_st
     }
   }
   fflush(stdout);
-  struct timespec t = { 0, 100 * 1000 * 1000 };
+  struct timespec t = { 0, (long)d->period_ms * 1000 * 1000 };
   if (state == PW_STREAM_STATE_STREAMING)
     pw_loop_update_timer(pw_main_loop_get_loop(d->loop), d->timer, &t, &t, false);
   else if (state == PW_STREAM_STATE_PAUSED)
@@ -147,6 +160,8 @@ int main(int argc, char *argv[]) {
   if (argc < 3) { fprintf(stderr, "usage: pw-producer BGRx|RGBx|RGBA <node file>\n"); return 2; }
   d.format = strcmp(argv[1], "RGBx") == 0 ? SPA_VIDEO_FORMAT_RGBx : strcmp(argv[1], "RGBA") == 0 ? SPA_VIDEO_FORMAT_RGBA : SPA_VIDEO_FORMAT_BGRx;
   d.node_file = argv[2];
+  d.burst = argc > 3 && strcmp(argv[3], "burst") == 0;
+  d.period_ms = d.burst ? 4 : 100;
   pw_init(&argc, &argv);
   d.loop = pw_main_loop_new(NULL);
   d.timer = pw_loop_add_timer(pw_main_loop_get_loop(d.loop), on_timeout, &d);

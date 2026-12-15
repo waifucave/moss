@@ -139,7 +139,7 @@ unsafe fn sym<T: Copy>(h: *mut c_void, name: &str) -> Result<T, String> {
     let c = CString::new(name).map_err(|e| e.to_string())?;
     let p = libc::dlsym(h, c.as_ptr());
     if p.is_null() {
-        return Err(format!("libpipewire has no {name}"));
+        return Err(super::lines::pw_missing(name));
     }
     Ok(std::mem::transmute_copy::<*mut c_void, T>(&p))
 }
@@ -419,17 +419,17 @@ impl Stream {
             let name = CString::new("moss-screen").unwrap_or_default();
             let tloop = (lib.tl_new)(name.as_ptr(), std::ptr::null());
             if tloop.is_null() {
-                return Err("PipeWire's thread loop didn't start".into());
+                return Err(super::lines::PW_LOOP.to_string());
             }
             let context = (lib.ctx_new)((lib.tl_get_loop)(tloop), std::ptr::null_mut(), 0);
             if context.is_null() {
                 (lib.tl_destroy)(tloop);
-                return Err("PipeWire's context didn't start".into());
+                return Err(super::lines::PW_CONTEXT.to_string());
             }
             if (lib.tl_start)(tloop) < 0 {
                 (lib.ctx_destroy)(context);
                 (lib.tl_destroy)(tloop);
-                return Err("PipeWire's thread loop didn't start".into());
+                return Err(super::lines::PW_LOOP.to_string());
             }
             (lib.tl_lock)(tloop);
             let core = (lib.ctx_connect_fd)(context, fd.into_raw_fd(), std::ptr::null_mut(), 0);
@@ -438,7 +438,7 @@ impl Stream {
                 (lib.tl_stop)(tloop);
                 (lib.ctx_destroy)(context);
                 (lib.tl_destroy)(tloop);
-                return Err("the desktop's PipeWire connection was refused".into());
+                return Err(super::lines::PW_CONNECTION_REFUSED.to_string());
             }
             let props = CString::new("media.type=Video media.category=Capture media.role=Screen").unwrap_or_default();
             let stream = (lib.stream_new)(core, name.as_ptr(), (lib.props_new_string)(props.as_ptr()));
@@ -447,7 +447,7 @@ impl Stream {
             let mut s = Stream { lib, tloop, context, core, stream, _hook: Box::new([0; 8]), ctx, shared: shared.clone() };
             if stream.is_null() {
                 (lib.tl_unlock)(tloop);
-                return Err("PipeWire's stream didn't start".into());
+                return Err(super::lines::PW_STREAM.to_string());
             }
             (lib.stream_add_listener)(stream, hook.as_mut_ptr() as P, &EVENTS, ctx as P);
             s._hook = hook;
@@ -456,7 +456,7 @@ impl Stream {
             let r = (lib.stream_connect)(stream, PW_DIRECTION_INPUT, node_id, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS, params.as_ptr(), 1);
             (lib.tl_unlock)(tloop);
             if r < 0 {
-                return Err(format!("PipeWire refused the stream ({r})"));
+                return Err(super::lines::pw_stream_refused(r));
             }
             Ok(s)
         }

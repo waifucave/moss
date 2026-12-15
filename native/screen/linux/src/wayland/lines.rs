@@ -32,11 +32,68 @@ pub const TIMED_OUT: &str = "nobody allowed it at the computer in time";
 /// Input while no watch runs (the X11 path's sentence, the same words).
 pub const INPUT_NOT_WATCHING: &str = "input is taken only while a screen is being watched";
 
+/// PipeWire's own setup failed (the system's library, not the desktop).
+pub const PW_LOOP: &str = "PipeWire's thread loop didn't start";
+pub const PW_CONTEXT: &str = "PipeWire's context didn't start";
+pub const PW_CONNECTION_REFUSED: &str = "the desktop's PipeWire connection was refused";
+pub const PW_STREAM: &str = "PipeWire's stream didn't start";
+/// The session bus would not take the helper's listening rule.
+pub const BUS_REFUSED_MATCH: &str = "the session bus refused to pass on the portal's answers";
+
 /// All of them, for the length row.
 pub const ALL: &[&str] = &[
     WAITING, DECLINED, FAILED_TO_START, CLOSED, NO_CONTROL, NO_PIPEWIRE, NO_PORTAL, NO_BUS, CURSOR_EMBEDDED, NO_PICTURE, STREAM_LOST, NO_STREAM,
-    BAD_FORMAT, TIMED_OUT, INPUT_NOT_WATCHING,
+    BAD_FORMAT, TIMED_OUT, INPUT_NOT_WATCHING, PW_LOOP, PW_CONTEXT, PW_CONNECTION_REFUSED, PW_STREAM, BUS_REFUSED_MATCH,
 ];
+
+/// The most UTF-16 units a sentence may have (the engine drops a longer notice).
+pub const MAX_UNITS: usize = 200;
+
+/// `head` and a reason after a colon, cut so the whole is at most `MAX_UNITS` UTF-16 units (the reason is cut, never the head).
+pub fn with_reason(head: &str, why: &str) -> String {
+    let mut out = String::from(head);
+    let why: String = why.chars().filter(|c| !c.is_control()).collect();
+    let why = why.trim();
+    if why.is_empty() {
+        return out;
+    }
+    out.push_str(": ");
+    let mut units = out.encode_utf16().count();
+    for c in why.chars() {
+        let n = c.len_utf16();
+        if units + n > MAX_UNITS {
+            break;
+        }
+        units += n;
+        out.push(c);
+    }
+    out
+}
+
+/// A portal call the desktop refused.
+pub fn portal_refused(method: &str, why: &str) -> String {
+    with_reason(&format!("the desktop's portal refused {method}"), why)
+}
+
+/// A Notify* call that did not go through.
+pub fn input_not_sent(why: &str) -> String {
+    with_reason("input could not be sent", why)
+}
+
+/// PipeWire would not connect the stream (its error code).
+pub fn pw_stream_refused(code: i32) -> String {
+    with_reason("PipeWire refused the stream", &code.to_string())
+}
+
+/// The system's libpipewire lacks a function this helper needs.
+pub fn pw_missing(name: &str) -> String {
+    with_reason("this system's PipeWire library is missing a function", name)
+}
+
+/// The H.264 encoder failed mid-stream.
+pub fn encoder_failed(why: &str) -> String {
+    with_reason("the encoder failed", why)
+}
 
 #[cfg(test)]
 mod tests {
@@ -52,6 +109,19 @@ mod tests {
         }
         let mut seen = std::collections::HashSet::new();
         assert!(ALL.iter().all(|s| seen.insert(*s)), "a sentence is listed twice");
+    }
+
+    #[test]
+    fn a_sentence_with_a_reason_is_cut_to_200_units_never_its_head() {
+        let long = "é😀x".repeat(200);
+        for line in [portal_refused("OpenPipeWireRemote", &long), input_not_sent(&long), pw_missing(&long), encoder_failed(&long), with_reason(&"h".repeat(190), &long)] {
+            assert!(line.encode_utf16().count() <= MAX_UNITS, "{} units", line.encode_utf16().count());
+            assert!(line.chars().all(|c| !c.is_control()));
+        }
+        assert!(portal_refused("Start", &long).starts_with("the desktop's portal refused Start: "));
+        assert_eq!(portal_refused("Start", "org.freedesktop.DBus.Error.AccessDenied"), "the desktop's portal refused Start: org.freedesktop.DBus.Error.AccessDenied");
+        assert_eq!(input_not_sent("\n"), "input could not be sent");
+        assert_eq!(pw_stream_refused(-22), "PipeWire refused the stream: -22");
     }
 
     #[test]

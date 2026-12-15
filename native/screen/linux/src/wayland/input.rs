@@ -153,7 +153,7 @@ impl Remote {
             Call::Key { code, down } => self.conn.call_method(Some(DEST), PATH, Some(REMOTE), "NotifyKeyboardKeycode", &(s, o, code, u32::from(down))),
             Call::Keysym { sym, down } => self.conn.call_method(Some(DEST), PATH, Some(REMOTE), "NotifyKeyboardKeysym", &(s, o, sym, u32::from(down))),
         };
-        r.map(|_| ()).map_err(|e| format!("input could not be sent: {}", e.to_string().chars().take(120).collect::<String>()))
+        r.map(|_| ()).map_err(|e| super::lines::input_not_sent(&e.to_string()))
     }
 }
 
@@ -162,6 +162,8 @@ impl Remote {
 pub struct Link {
     pub remote: Option<Remote>,
     pub size: (u32, u32),
+    /// The session started and its first picture came: whether control is offered is known from here on.
+    pub started: bool,
 }
 
 /// The input backend of a Wayland watch.
