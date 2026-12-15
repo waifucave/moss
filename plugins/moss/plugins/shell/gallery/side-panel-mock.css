@@ -46,3 +46,10 @@
 .spm-option__text { display: flex; flex-direction: column; min-width: 0; }
 .spm-option__name { font-weight: 500; font-size: var(--moss-font-size-label); }
 .spm-option__hint { overflow: hidden; color: var(--moss-color-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+/* The resize handle: the panel's inner edge, a 10 px hit area over the hairline; hovered or focused it shows a line and a grip. */
+.spm-panel { position: relative; }
+.spm-handle { position: absolute; z-index: 2; top: 0; bottom: 0; left: -5px; width: 10px; cursor: col-resize; display: flex; align-items: center; justify-content: center; outline: none; }
+.spm-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: var(--moss-color-text-muted); opacity: 0.55; }
+.spm-handle[data-state="focus"]::before { background: var(--moss-color-focus); opacity: 1; width: 3px; left: 3.5px; }
+.spm-handle__grip { position: relative; width: 4px; height: 36px; border-radius: 2px; background: var(--moss-color-text-secondary); }
+.spm-handle[data-state="focus"] .spm-handle__grip { background: var(--moss-color-focus); }

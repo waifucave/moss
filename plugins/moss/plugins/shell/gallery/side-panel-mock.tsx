@@ -96,7 +96,7 @@ function Options() {
   );
 }
 
-function Mock({ width, height, options, active = "t1" }: { width: number; height: number; options?: boolean; active?: string }) {
+function Mock({ width, height, options, active = "t1", handle }: { width: number; height: number; options?: boolean; active?: string; handle?: "hover" | "focus" }) {
   const panelW = width >= 1300 ? 560 : 420;
   return (
     <div className="spm" style={{ width, height }}>
@@ -115,6 +115,7 @@ function Mock({ width, height, options, active = "t1" }: { width: number; height
             <div className="spm-composer">Message MOSS</div>
           </div>
           <aside className="spm-panel" style={{ width: panelW }} aria-label="Side panel">
+            {handle !== undefined && <div className="spm-handle" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" aria-valuenow={panelW} aria-valuemin={320} aria-valuemax={Math.round(width * 0.6)} tabIndex={0} data-state={handle}><span className="spm-handle__grip" /></div>}
             <Strip active={active} options={options} />
             {options ? <Options /> : <PageBody active={active} />}
           </aside>
@@ -129,10 +130,10 @@ export const sidePanelMockStories: Story[] = [
   ...SIZES.map(({ w, h }) => ({
     id: `shell/side-panel-tabs-${w}`,
     title: `Side panel mock: four mixed tabs (${w} × ${h})`,
-    notes: "MOCK for the plan, not shipped code. One side-panel button in the bar. The strip holds a browser page, Terminal, a document and Changes as tabs of the same strip; the browser page is in front.",
+    notes: "MOCK for the plan, not shipped code. The panel's inner edge is the resize handle (1024: hovered, 1440: keyboard-focused). One side-panel button in the bar. The strip holds a browser page, Terminal, a document and Changes as tabs of the same strip; the browser page is in front.",
     width: w,
     height: h,
-    render: () => <Mock width={w} height={h} />,
+    render: () => <Mock width={w} height={h} handle={w === 1440 ? "focus" : "hover"} />,
   })),
   ...SIZES.map(({ w, h }) => ({
     id: `shell/side-panel-options-${w}`,
