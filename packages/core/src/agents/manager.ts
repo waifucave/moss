@@ -81,7 +81,7 @@ import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { sessionScratchDir } from "../bots/paths";
 import type { BotSessionContext } from "../bots/service";
-import { mintHereJudge, type HereJudgeOp } from "../tree/here-judge";
+import { hereJudgeForHarness, type HereJudgeOp } from "../tree/here-judge";
 import { agentCheckContext } from "./plugin-reach";
 import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { writable } from "./sandbox/writers";
@@ -2095,7 +2095,7 @@ export class AgentManager {
       attachedChanged: (device) => { try { host.update?.(e.id, { attachedComputer: device }); } catch { /* an ended session records nothing */ } },
       harness: true,
       ...(this.#o.judgeHere === undefined ? {} : {
-        here: (command: string, signal?: AbortSignal) => mintHereJudge(command, this.#o.judgeHere!(agentCheckContext(this.#facts(e), level), () => e.driver.currentOrigin(), signal)),
+        here: (command: string, signal?: AbortSignal) => hereJudgeForHarness(command, this.#o.judgeHere!(agentCheckContext(this.#facts(e), level), () => e.driver.currentOrigin(), signal)),
       }),
     });
     if (routing === undefined) return undefined;

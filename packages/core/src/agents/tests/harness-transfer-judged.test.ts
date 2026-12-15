@@ -6,7 +6,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { botPathsJudge } from "../../approvals/bot-check";
+import type { BotSessionContext } from "../../bots/service";
 import { MossFence } from "../../fence/fence";
 import { hostOs } from "../../tree/names";
 import { Cluster, until, type TestComputer } from "../../../test/tree/cluster-support";
@@ -52,7 +54,7 @@ async function started(judged: boolean) {
   mkdirSync(join(studio.home, "tmp"), { recursive: true });
   // As the daemon builds it (daemon.ts `agentReach.judgeHere`), through the late wrapper the manager is given.
   const broker = { request: async () => ({ allowed: true as const, by: "level" as const }) };
-  const late = lateAgentPlugins(() => (judged ? ({ judgeHere: (ctx, origin, signal) => botPathsJudge(broker, { fence, mossHome: join(studio.home, ".moss"), levelOf: () => "automatic", localComputer: "Studio" })(ctx, origin, signal) } as never) : undefined));
+  const late = lateAgentPlugins(() => (judged ? ({ judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, { fence, mossHome: join(studio.home, ".moss"), levelOf: () => "automatic", localComputer: "Studio" })(ctx, origin, signal) } as never) : undefined));
   world = new World({
     durableHost: true, shellMode: () => "attached",
     group: { routing: agentRouting({ tree: treeOf(studio), home: join(studio.home, ".moss"), os: hostOs() }) },
