@@ -142,6 +142,21 @@ class EngineFlowTests: XCTestCase {
         try await eventually("the reply") { conversation.messages.contains { $0.text == expected } }
         XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "Hello from the phone" })
 
+        if app == .code, let sid = codingSession {
+            // An icon the person picks goes to the real engine and comes back on the session's row; clearing it leaves none,
+            // and the phone draws its default pick for it.
+            try await client.setSessionIcon(session: sid, icon: "rocket")
+            var row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.icon != "rocket" { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertEqual(row?.icon, "rocket", "the icon shows on the session's row")
+            try await client.setSessionIcon(session: sid, icon: nil)
+            row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.icon != nil { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertNil(row?.icon, "cleared")
+            XCTAssertEqual(SessionIcons.shown(icon: row?.icon, session: sid), SessionIcons.defaultID(for: sid))
+            print("IW icon: set, read back on the row, cleared")
+        }
+
         if app == .moss {
             // A reply with interface, through the real engine: the bot echoes an openui-lang block, the phone draws it
             // (a "Tuesday" button, not code), and a press of it is the person's next message, which the bot echoes.

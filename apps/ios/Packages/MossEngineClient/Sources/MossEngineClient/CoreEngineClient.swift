@@ -641,9 +641,12 @@ public actor CoreEngineClient: EngineClient {
             return ComposerOffers(efforts: models.first { $0.id == row?.model }?.efforts ?? [], models: models, model: row?.model)
         }
     }
-    /// S1: `session.setIcon` through the core's `Connection.set_session_icon` once phone-core has it (lane S1); until then
-    /// this computer's MOSS can't keep icons.
-    public func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    /// `session.setIcon`: the person's icon for a session, `nil` to clear it. The change comes back to every device as the
+    /// session's own `sessionChanged`. A computer whose engine doesn't offer it (an older one) can't keep icons.
+    public func setSessionIcon(session: String, icon: String?) async throws {
+        let c = try await link()
+        do { try await c.setSessionIcon(session: session, icon: icon) } catch let e as LinkError where e.isNotOffered { throw IconsNotKept() }
+    }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()
         // `session.setModel` always names the model: an effort alone keeps the session's model now.
