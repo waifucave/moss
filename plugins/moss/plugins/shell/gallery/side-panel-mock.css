@@ -17,7 +17,8 @@
 .spm-composer { margin-top: auto; padding: 12px 14px; border: 1px solid var(--moss-composer-rim); border-radius: 12px; color: var(--moss-color-text-placeholder); }
 .spm-line { height: 9px; margin: 0; border-radius: 5px; background: var(--moss-color-control); }
 .spm-w90 { width: 90%; } .spm-w85 { width: 85%; } .spm-w80 { width: 80%; } .spm-w75 { width: 75%; } .spm-w70 { width: 70%; } .spm-w65 { width: 65%; } .spm-w60 { width: 60%; }
-.spm-panel { display: flex; flex: none; flex-direction: column; min-width: 0; border-left: 1px solid var(--moss-color-hairline-raised); background: var(--moss-color-surface); }
+.spm-area { position: relative; display: flex; flex: none; min-width: 0; border-left: 1px solid var(--moss-color-hairline-raised); background: var(--moss-color-surface); }
+.spm-group { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
 .spm-strip { display: flex; flex: none; align-items: center; gap: 2px; height: 45px; padding: 0 6px; overflow: hidden; border-bottom: 1px solid var(--moss-color-hairline-raised); }
 .spm-tab { display: flex; flex: 0 1 140px; align-items: center; gap: 6px; min-width: 40px; height: 30px; padding: 0 6px 0 9px; border-radius: var(--moss-radius-medium); color: var(--moss-color-text-muted); font-size: var(--moss-font-size-label); }
 .spm-tab[data-active] { background: var(--moss-color-control); color: var(--moss-color-text); }
@@ -47,9 +48,27 @@
 .spm-option__name { font-weight: 500; font-size: var(--moss-font-size-label); }
 .spm-option__hint { overflow: hidden; color: var(--moss-color-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 /* The resize handle: the panel's inner edge, a 10 px hit area over the hairline; hovered or focused it shows a line and a grip. */
-.spm-panel { position: relative; }
 .spm-handle { position: absolute; z-index: 2; top: 0; bottom: 0; left: -5px; width: 10px; cursor: col-resize; display: flex; align-items: center; justify-content: center; outline: none; }
 .spm-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: var(--moss-color-text-muted); opacity: 0.55; }
 .spm-handle[data-state="focus"]::before { background: var(--moss-color-focus); opacity: 1; width: 3px; left: 3.5px; }
 .spm-handle__grip { position: relative; width: 4px; height: 36px; border-radius: 2px; background: var(--moss-color-text-secondary); }
 .spm-handle[data-state="focus"] .spm-handle__grip { background: var(--moss-color-focus); }
+
+.spm { position: relative; }
+.spm-content { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
+.spm-term, .spm-diff { overflow: hidden; }
+.spm-bar__sessions { display: flex; gap: 2px; min-width: 0; }
+.spm-stab { padding: 5px 10px; border-radius: var(--moss-radius-medium); color: var(--moss-color-text-muted); font-size: var(--moss-font-size-label); white-space: nowrap; }
+.spm-stab[data-current] { background: var(--moss-color-control); color: var(--moss-color-text); font-weight: 500; }
+.spm-bar__sep { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--moss-color-hairline-raised); }
+.spm-strip__fill { flex: 1 1 0; }
+.spm-strip[data-narrow] { padding: 0 4px; gap: 1px; }
+.spm-strip[data-narrow] .spm-tab { flex-basis: 70px; min-width: 38px; padding: 0 5px; gap: 4px; }
+.spm-strip[data-narrow] .spm-tab:not([data-active]) .spm-tab__close { display: none; }
+.spm-tab[data-dragging] { opacity: 0.35; }
+.spm-divider { flex: none; position: relative; width: 2px; background: color-mix(in srgb, var(--moss-color-text-muted) 55%, transparent); cursor: col-resize; }
+.spm-area--full { position: absolute; z-index: 5; top: 45px; right: 0; bottom: 0; left: 0; border-left: none; border-top: 1px solid var(--moss-color-hairline-raised); }
+.spm-drop { position: absolute; z-index: 3; top: 45px; right: 0; bottom: 0; width: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 1px dashed var(--moss-color-hairline-raised); background: color-mix(in srgb, var(--moss-color-raised) 88%, transparent); color: var(--moss-color-text-secondary); }
+.spm-drop__text { font-weight: 500; }
+.spm-drop__hint { color: var(--moss-color-text-muted); font-size: 12px; }
+.spm-ghost { position: absolute; z-index: 4; top: 120px; left: 62%; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border: 1px solid var(--moss-color-hairline-raised); border-radius: var(--moss-radius-medium); background: var(--moss-color-float); color: var(--moss-color-text); font-size: var(--moss-font-size-label); box-shadow: 0 6px 20px color-mix(in srgb, var(--moss-color-text) 22%, transparent); }
