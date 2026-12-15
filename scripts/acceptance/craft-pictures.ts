@@ -142,6 +142,8 @@ async function openPanel(ctx: ExampleCtx, e: EditorSpec): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       if (!(await isOpen(ctx, e))) await openOwnPanel(ctx.cdp, e.title, attempt === 0 ? 45_000 : 15_000);
+      // A Craft editor's frame says its state at once; another plugin's panel is open when its view is in the window (waitReady then reads its own marks).
+      if (e.ready !== "craft") return await until(`the ${e.title} panel's view`, 20_000, async () => ((await isOpen(ctx, e)) ? "open" : undefined));
       return await until(`the ${e.title} panel's frame`, 20_000, async () => (await stateOf(ctx, e)) || undefined);
     } catch (err) {
       why = String((err as Error).message ?? err).slice(0, 300);
@@ -231,7 +233,7 @@ async function waitReady(ctx: ExampleCtx, e: EditorSpec, ms: number, progress?: 
 /** The other panels' first open: the press that opens the panel, until its frame says ready. */
 async function startPanel(ctx: ExampleCtx, e: EditorSpec): Promise<{ ms: number; note: string }> {
   const t0 = Date.now();
-  await openPanel(ctx, e).catch((err) => { throw new DidNotOpen(`the panel did not open (${String((err as Error).message).slice(0, 200)})`); });
+  await openPanel(ctx, e).catch((err) => { throw new DidNotOpen(String((err as Error).message).slice(0, 240)); });
   await waitReady(ctx, e, 12 * 60_000);
   const ms = Date.now() - t0;
   const r = await readyOf(ctx, e);
