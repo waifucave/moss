@@ -325,10 +325,16 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       break;
     }
     case "library": {
+      // The status names the panel's photo count once the panel has answered; an early read has only the editor's line, so it is asked again for up to 40 s.
       const count = async (): Promise<string> => {
-        const t = (await tool(ctx, run, "LibraryStatus", {}, true)).text;
-        const m = /^panel[^\n]*, (\d+) photos/m.exec(t);
-        return m === null ? `unread (${t.split("\n")[0]?.slice(0, 120)})` : m[1]!;
+        let last = "";
+        for (let i = 0; i < 20; i++) {
+          last = (await tool(ctx, run, "LibraryStatus", {}, true)).text;
+          const m = /^panel[^\n]*, (\d+) photos/m.exec(last);
+          if (m !== null) return m[1]!;
+          await sleep(2_000);
+        }
+        return `unread (${last.split("\n")[0]?.slice(0, 120)})`;
       };
       const before = await count();
       for (const name of [DOCS.photoA, DOCS.photoB]) {
