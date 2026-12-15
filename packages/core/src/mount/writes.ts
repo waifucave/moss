@@ -165,9 +165,9 @@ export class MountWrites {
   readonly #seen = new Map<string, Set<string>>();
   /** What waits for a key's grants to be let go (the macOS write lock, Linux's link). */
   readonly #waiters = new Map<string, (() => void)[]>();
-  /** Per key: the computers a grant was asked of, and the holder's refusals said as sentences. */
   /** Windows background jobs running, by id: the session and the key of the command that started each. */
   readonly #jobs = new Map<string, { session: string; key: string }>();
+  /** Per key: the computers a grant was asked of, and the holder's refusals said as sentences. */
   readonly #asked = new Map<string, Set<string>>();
   readonly #refusals = new Map<string, string[]>();
   constructor(private readonly d: MountWritesDeps) {
