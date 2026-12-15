@@ -356,8 +356,12 @@ export function signOptions(o: { restrict?: boolean } = {}): string {
   return o.restrict === true ? RESTRICTED_SIGN_OPTIONS : "runtime";
 }
 
-export function codesignArgs(path: string, identity: string, identifier: string, entitlements?: string, o: { restrict?: boolean } = {}): string[] {
-  return ["codesign", "--force", "--sign", identity, "--options", signOptions(o), "--timestamp", "--identifier", identifier,
+/** codesign's timestamp argument: Apple's secure timestamp for a release build; none for a test build (a test twin is never notarized, and
+ *  nothing it is used for reads the timestamp: signing it needs no round trip to Apple's timestamp service). */
+export const timestampArg = (o: { testBuild?: boolean } = {}): string => (o.testBuild === true ? "--timestamp=none" : "--timestamp");
+
+export function codesignArgs(path: string, identity: string, identifier: string, entitlements?: string, o: { restrict?: boolean; testBuild?: boolean } = {}): string[] {
+  return ["codesign", "--force", "--sign", identity, "--options", signOptions(o), timestampArg(o), "--identifier", identifier,
     ...(entitlements === undefined ? [] : ["--entitlements", entitlements]), path];
 }
 
@@ -386,8 +390,8 @@ export function teamRequirement(identifier: string, teamId: string): string {
 }
 
 /** A disk image is signed without the hardened runtime (it isn't code that runs). */
-export function codesignDmgArgs(path: string, identity: string): string[] {
-  return ["codesign", "--force", "--sign", identity, "--timestamp", path];
+export function codesignDmgArgs(path: string, identity: string, o: { testBuild?: boolean } = {}): string[] {
+  return ["codesign", "--force", "--sign", identity, timestampArg(o), path];
 }
 
 /** How long one submission is waited for. Past it notarytool exits with the submission still in Apple's queue, and the build
@@ -569,14 +573,15 @@ export function authenticodeCommand(path: string): string[] {
 }
 
 /** What's wrong with one signed file for a release by `teamId` (notarization refuses each of these). A dev-signed
- *  alpha (`dev: true`) is held to the same, but for the secure timestamp: nothing notarizes it. */
-export function signatureProblems(name: string, sig: CodeSignature, teamId: string, identifier?: string, o: { dev?: boolean; restrict?: boolean } = {}): string[] {
+ *  alpha (`dev: true`) is held to the same, but for the secure timestamp: nothing notarizes it. A test build's own signatures
+ *  (`testBuild: true`) are held to the Developer ID, the team, the runtime and the identifier, but for the timestamp likewise. */
+export function signatureProblems(name: string, sig: CodeSignature, teamId: string, identifier?: string, o: { dev?: boolean; restrict?: boolean; testBuild?: boolean } = {}): string[] {
   const problems: string[] = [];
   if (sig.adhoc || sig.teamId === undefined) problems.push(`${name} is not signed with ${o.dev === true ? `team ${teamId}'s identity` : "a Developer ID"}`);
   else if (sig.teamId !== teamId) problems.push(`${name} is signed by team ${sig.teamId}, not ${teamId}`);
   if (!sig.runtime) problems.push(`${name} has no hardened runtime`);
   if (o.restrict === true && !sig.restrict) problems.push(`${name} isn't signed with the restrict flag (its environment would be readable by any process of the user)`);
-  if (!sig.timestamped && o.dev !== true) problems.push(`${name} has no secure timestamp`);
+  if (!sig.timestamped && o.dev !== true && o.testBuild !== true) problems.push(`${name} has no secure timestamp`);
   if (identifier !== undefined && sig.identifier !== identifier) problems.push(`${name}'s identifier is ${sig.identifier ?? "(none)"}, not ${identifier}`);
   return problems;
 }

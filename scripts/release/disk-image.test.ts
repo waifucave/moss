@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { attachDmg, detachDmg, diskutilAttachCommand, hdiutilAttachCommand, type Runner } from "./disk-image";
 
 /** A runner that answers by the command's tool, and keeps what it was asked. */
@@ -49,5 +50,10 @@ describe("mounting a dmg (scripts/release/disk-image.ts)", () => {
     const asked: string[][] = [];
     expect(detachDmg("/m", runner({}, asked), { force: true }).ok).toBe(false);
     expect(asked.map((c) => c.join(" "))).toEqual(["diskutil eject /m", "hdiutil detach /m -force"]);
+  });
+
+  test("the command line entry (for scripts/try/verify.sh) answers a usage line and exit 1 when it is asked nothing it knows", () => {
+    const r = spawnSync(process.execPath, [`${import.meta.dir}/disk-image.ts`, "frobnicate"], { encoding: "utf8" });
+    expect([r.status, r.stderr.trim()]).toEqual([1, "usage: disk-image.ts attach <dmg> <mountpoint> | detach <mountpoint>"]);
   });
 });
