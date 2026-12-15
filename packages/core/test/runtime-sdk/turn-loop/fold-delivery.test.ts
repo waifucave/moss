@@ -13,6 +13,7 @@ import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hooks";
 import { DurableSessionHost } from "../../../src/sessions/durable-host";
+import { observeCounts, observeNamedSteps } from "../../../src/loop-watch";
 import { FakeClock } from "../../../src/contracts/fakes/clock";
 import type { CoreToolDef } from "../../../src/runtime-sdk/turn-loop/servers";
 
@@ -207,6 +208,11 @@ class ScriptedRuntime {
     if (n === 0) return;
     this.seen.push(...this.waiting.splice(0));
     this.#emit({ type: "system", subtype: "host_input_folded", count: n });
+  }
+
+  /** The runtime's own compaction ended (its context was summarized). */
+  compactBoundary(): void {
+    this.#emit({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto", pre_tokens: 1 } });
   }
 
   /** A background task of the model's starts. */
@@ -658,3 +664,83 @@ test("a Stop during a reopen stops the turn: nothing reaches the runtime, no tur
   console.log(`[stop-during-reopen] runtimes opened ${rt.opened}; the model saw ${rt.seen.length} input(s); turns started ${records("turn_started").length}`);
   await host.close();
 }, 10_000);
+
+/** One turn that ends at once, on the scripted runtime. */
+async function oneTurn(d: BotSessionDriver, rt: ScriptedRuntime, text: string): Promise<void> {
+  const ctl = control();
+  const turn = d.turn(user(text), ctl);
+  await until(`${text}: the model has it`, () => rt.seen.includes(text) || rt.seen.some((x) => x.includes(text)));
+  rt.finish();
+  await turn;
+}
+
+test("a runtime's opens are said and counted by reason: a first open says opening, a cold cache and a compaction's rebuild each say their own line, and no line holds a path", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  const lines: string[] = [];
+  const counts: string[] = [];
+  const stopCounts = observeCounts((n) => counts.push(n));
+  let cold = false;
+  const d = bot(home, rt, undefined, "b_luna", { ctx: { cacheCold: () => cold }, deps: { log: (l) => lines.push(l) } });
+  try {
+    await oneTurn(d, rt, "one");
+    expect(lines.filter((l) => l.endsWith("bot driver b_luna: opening"))).toHaveLength(1);
+    expect(lines.some((l) => l.includes("reopening"))).toBe(false);
+    expect(counts.filter((n) => n === "bot runtime opened")).toHaveLength(1);
+    expect(counts.includes("bot runtime reopened")).toBe(false);
+    await oneTurn(d, rt, "two");
+    expect(rt.opened).toBe(1);
+    cold = true;
+    await oneTurn(d, rt, "three");
+    cold = false;
+    expect(rt.opened).toBe(2);
+    expect(lines.filter((l) => l.includes("reopening: the cache is cold"))).toHaveLength(1);
+    // A compaction of the runtime's own (its boundary frame) rebuilds the harness blocks at the next turn.
+    const ctl = control();
+    const turn = d.turn(user("four"), ctl);
+    await until("four reached the model", () => rt.seen.some((x) => x.includes("four")));
+    rt.compactBoundary();
+    rt.finish();
+    await turn;
+    await oneTurn(d, rt, "five");
+    expect(rt.opened).toBe(3);
+    expect(lines.filter((l) => l.includes("reopening: rebuilt after a compaction"))).toHaveLength(1);
+    expect(counts.filter((n) => n === "bot runtime reopened")).toHaveLength(2);
+    expect(counts).toContain("bot runtime reopen: the cache is cold");
+    expect(counts).toContain("bot runtime reopen: rebuilt after a compaction");
+    for (const l of lines.filter((x) => x.includes("opening"))) expect(l).not.toMatch(/\//);
+  } finally {
+    stopCounts();
+    await d.stop();
+  }
+}, 15_000);
+
+test("a reopen names its steps: the close (the wait for its loop, then the abort leg), the transcript check, the network namespace, the provider fill, the runtime's start", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  // The old runtime outlasts the grace: the abort leg is taken.
+  rt.closeDelayMs = 800;
+  const names: string[] = [];
+  const stop = observeNamedSteps((n) => names.push(n));
+  let cold = false;
+  const acme = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "acme/model", modelFrom: "user", userLayer: [] } as EffectiveBot;
+  const d = bot(home, rt, undefined, "b_luna", {
+    ctx: { cacheCold: () => cold, bot: acme, current: () => acme } as never,
+    deps: { provider: async () => {}, localNetwork: { open: async () => undefined, close: () => {} } },
+  });
+  try {
+    await oneTurn(d, rt, "one");
+    names.length = 0;
+    cold = true;
+    await oneTurn(d, rt, "two");
+    for (const n of ["bot runtime: close, wait for its loop", "bot runtime: close, abort leg", "bot runtime: transcript check", "bot runtime: network namespace", "bot runtime: provider fill", "bot runtime: query start"]) {
+      expect([n, names.includes(n)]).toEqual([n, true]);
+    }
+    expect(names.indexOf("bot runtime: close, wait for its loop")).toBeLessThan(names.indexOf("bot runtime: close, abort leg"));
+    expect(names.indexOf("bot runtime: close, abort leg")).toBeLessThan(names.indexOf("bot runtime: transcript check"));
+    expect(names.indexOf("bot runtime: transcript check")).toBeLessThan(names.indexOf("bot runtime: query start"));
+  } finally {
+    stop();
+    await d.stop();
+  }
+}, 15_000);

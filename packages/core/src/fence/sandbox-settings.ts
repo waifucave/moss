@@ -136,6 +136,17 @@ function recordedList(home: string, real: (dir: string) => readonly string[]): (
   };
 }
 
+/** The agent runtime's own Seatbelt profile folder: macOS, `/private/tmp/sandbox-profiles-<mkdtemp's six characters>`, made at a
+ *  Worker's first sandboxed command and removed when it exits (clover-sdk `packages/runtime/src/sandbox/spawn.ts`, `seatbeltProfileDir`).
+ *  The runtime write-denies it for every sandboxed command itself (the same file, the `denyWritePaths` of each profile it draws), so
+ *  leaving it out of a bot's write roots narrows nothing. Written out as a root it would make every new Worker's folder a change of
+ *  the settings and so a reopen of the bot's runtime. Only that folder, only directly under that root. */
+const RUNTIME_PROFILE_PARENT = "/private/tmp";
+const RUNTIME_PROFILE_NAME = /^sandbox-profiles-[A-Za-z0-9]{6}$/;
+function isRuntimeProfileFolder(entry: string, same: (a: string, b: string) => boolean): boolean {
+  return RUNTIME_PROFILE_NAME.test(posix.basename(entry)) && same(posix.dirname(entry), RUNTIME_PROFILE_PARENT);
+}
+
 /** The policy as the runtime's sandbox settings: literal paths and the policy's globs, no allow inside any deny. */
 export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: SandboxSettingsOptions = {}): SandboxSettingsConfig {
   return blocking("bot sandbox: MOSS home settings", () => settingsOfPolicy(policy, home, o));
@@ -251,6 +262,7 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
         // would refuse every command over a root it can't open.
         for (const e of except(a, [home], null)) {
           if (inside(e, home) || !plain(e)) continue;
+          if (!o.windows && isRuntimeProfileFolder(e, same) && !file(e)) continue;
           if (!openable(e)) { leftOut++; continue; }
           allowWrite.push(e); listedRoots.push(e);
         }
