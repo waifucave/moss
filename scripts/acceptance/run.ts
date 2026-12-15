@@ -92,7 +92,7 @@ import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
-import { describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts } from "./exit-line";
+import { RUN_ROOT_FILE, ROWS_JOURNAL, describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts, watchLoop, writeSyncAll } from "./exit-line";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
@@ -379,7 +379,10 @@ const record = (n: number, status: Status, detailIn: string): void => {
   const now = Date.now();
   // A step that fails right after the one before it failed says so: its failure is read as a consequence (the unit's app or card was left as that step left it), not a second fault.
   const detail = status === "FAIL" && rows.at(-1)?.n === n - 1 && rows.at(-1)?.status === "FAIL" ? `(follows step ${n - 1}'s failure, so likely only a consequence of it) ${detailIn}` : detailIn;
-  rows.push({ n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 });
+  const row: TimedRow = { n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 };
+  rows.push(row);
+  // The row also goes to the journal in the kept logs (exit-line.ts ROWS_JOURNAL), one JSON line, written before the next step starts: a run ended from outside leaves its rows there.
+  if (keepLogs !== undefined) { try { appendFileSync(join(keepLogs, ROWS_JOURNAL), `${JSON.stringify(row)}\n`); } catch { /* best effort */ } }
   lastRecordAt = now;
   stepDone(n, STEPS[n - 1]!);
   say(`step ${n}: ${status}: ${detail}`);
@@ -407,6 +410,8 @@ function whereOf(err: RpcError): string {
 const root = mkdtempSync(join((process.platform === "linux" || process.platform === "win32") && process.env.RUNNER_TEMP !== undefined && process.env.RUNNER_TEMP !== "" ? process.env.RUNNER_TEMP : tmpdir(), "clv-acc-"));
 // A --keep-state or --upgrade-from run keeps the home, the user home and the keychain file in its state dir; the rest
 // (logs, TMPDIR, the stub, a packaged core's copy) stays in the temp folder and goes.
+// Where the run's temp folder is goes into the kept logs at once (exit-line.ts RUN_ROOT_FILE): a run ended from outside never reaches the copy of its logs, and its owner reads them from there.
+if (keepLogs !== undefined) { try { mkdirSync(keepLogs, { recursive: true }); writeFileSync(join(keepLogs, RUN_ROOT_FILE), `${root}\n`); } catch { /* best effort */ } }
 const kept_ = stateDir === undefined ? undefined : statePaths(stateDir);
 // The MOSS home is `.moss` in the user home, as on the owner's Mac (the product's own default): a sibling folder hid
 // what the folder rules do with a home inside the user's (lane G's Browser screenshot into the bot's scratch).
@@ -491,12 +496,14 @@ watchTimeouts((what) => {
   const n = stateLooks;
   for (const e of engines) {
     const pid = e.proc.pid!;
-    const pids = supervisedPids.has(pid) ? [pid, ...processTable().filter((x) => x.ppid === pid).map((x) => x.pid).slice(0, 2)] : [pid];
-    for (const p of pids) {
-      void procState(p).then((line) => {
-        if (line !== undefined) say(`${what}: the engine ${e.name}${p === pid ? "" : `'s child`} (pid ${p}) over the next second: ${line} (look ${n} of at most 6)`);
-      });
-    }
+    void (async () => {
+      const pids = supervisedPids.has(pid) ? [pid, ...(await processTable()).filter((x) => x.ppid === pid).map((x) => x.pid).slice(0, 2)] : [pid];
+      for (const p of pids) {
+        void procState(p).then((line) => {
+          if (line !== undefined) say(`${what}: the engine ${e.name}${p === pid ? "" : `'s child`} (pid ${p}) over the next second: ${line} (look ${n} of at most 6)`);
+        });
+      }
+    })();
   }
 });
 // A daemon that ended (the run ended it, or it ended itself), on a CI runner where the engine says when its loop ran late
@@ -602,6 +609,20 @@ function alive(proc: ChildProcess): boolean {
   return proc.exitCode === null && proc.signalCode === null;
 }
 
+/** A command's standard output, read without holding this run's loop (a synchronous wait here kept the run from answering the engine's app.ping while a slow Windows process list ran); "" when it cannot start or is not done in `timeoutMs`. */
+function capture(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((done) => {
+    let out = "";
+    let child: ChildProcess;
+    try { child = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true }); } catch { done(""); return; }
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } done(out); }, timeoutMs);
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (t: string) => { out += t; });
+    child.on("error", () => { clearTimeout(timer); done(out); });
+    child.on("close", () => { clearTimeout(timer); done(out); });
+  });
+}
+
 /** One process of the system's table; `started` (ms since the epoch) on Windows only. */
 interface TableProcess { pid: number; ppid: number; name: string; started?: number }
 
@@ -609,19 +630,17 @@ interface TableProcess { pid: number; ppid: number; name: string; started?: numb
  *  is matched here: the callers walk it from a pid this run started). On Windows each comes with its start: the parent pid
  *  Windows records is never updated when that parent ends, and pids are given out again, so a process older than the one
  *  its parent pid names now isn't that one's child. */
-function processTable(): TableProcess[] {
+async function processTable(): Promise<TableProcess[]> {
   const out: TableProcess[] = [];
   if (process.platform === "win32") {
     const ps = "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; \"$($_.ProcessId) $($_.ParentProcessId) $t $($_.Name)\" }";
-    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8", timeout: 60_000, windowsHide: true });
-    for (const l of (r.stdout ?? "").split(/\r?\n/)) {
+    for (const l of (await capture("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], 60_000)).split(/\r?\n/)) {
       const m = /^(\d+) (\d+) (\d+) (.+)$/.exec(l.trim());
       if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[4]!, ...(Number(m[3]) > 0 ? { started: Number(m[3]) } : {}) });
     }
     return out;
   }
-  const r = spawnSync("ps", ["-A", "-o", "pid=,ppid=,comm="], { encoding: "utf8", timeout: 30_000 });
-  for (const l of (r.stdout ?? "").split("\n")) { const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: basename(m[3]!.trim()) }); }
+  for (const l of (await capture("ps", ["-A", "-o", "pid=,ppid=,comm="], 30_000)).split("\n")) { const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: basename(m[3]!.trim()) }); }
   return out;
 }
 
@@ -629,8 +648,8 @@ function processTable(): TableProcess[] {
  *  account of every such process on the machine (each one's start and its parent's) for a row that finds other than one.
  *  A process that started before the one its recorded parent pid names now is not walked through (that pid was given out
  *  again after its own parent ended); such a link process is printed, not counted. */
-function linkSidecarsUnder(root: number, binary: string): { pids: number[]; account: string } {
-  const table = processTable();
+async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string }> {
+  const table = await processTable();
   const byPid = new Map(table.map((p) => [p.pid, p]));
   const childOf = (p: TableProcess): boolean => {
     const parent = byPid.get(p.ppid);
@@ -964,12 +983,14 @@ function leftoverProblem(r: ReapResult | undefined): string | undefined {
   if (r === undefined || r.leftovers.length === 0) return undefined;
   return `${r.leftovers.length} process(es) the run started outlived it (ended now): ${nameLeftovers(r.leftovers)}${r.survivors.length > 0 ? `; still alive after SIGKILL: ${nameLeftovers(r.survivors)}` : ""}`;
 }
-const onSignal = (sig: string) => { noteWritten(); console.error(`acceptance: ${sig}: cleaning up`); void cleanup().then((r) => { const p = leftoverProblem(r); if (p !== undefined) console.error(`acceptance: FAIL: ${p}`); process.exit(130); }); };
+const onSignal = (sig: string) => { noteWritten(); writeSyncAll(2, `acceptance: ${sig}: cleaning up\n`); void cleanup().then((r) => { const p = leftoverProblem(r); if (p !== undefined) console.error(`acceptance: FAIL: ${p}`); process.exit(130); }); };
 process.on("SIGINT", () => onSignal("SIGINT"));
 process.on("SIGTERM", () => onSignal("SIGTERM"));
 process.on("SIGHUP", () => onSignal("SIGHUP"));
 // An unhandled rejection, an uncaught exception or an exit that wrote nothing says what it was and in which step (exit-line.ts).
 installExitLine({ cleanup: () => cleanup() });
+// The run's own loop watched from inside: a tick more than 5 s late writes one line, with the step and the seconds held (exit-line.ts).
+watchLoop();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined> | T | undefined, everyMs = 300, why?: () => string): Promise<T> {
@@ -5968,16 +5989,16 @@ async function computersRun(): Promise<void> {
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta before the drop (${r0?.text.slice(0, 300) ?? "no result"})`);
       const from = readLog(alpha.log).length;
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
-      const sidecar = (who: string, root: number | undefined): number => {
+      const sidecar = async (who: string, root: number | undefined): Promise<number> => {
         if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
-        const seen = root === undefined ? { pids: [], account: "no engine pid" } : linkSidecarsUnder(root, bin!);
+        const seen = root === undefined ? { pids: [], account: "no engine pid" } : await linkSidecarsUnder(root, bin!);
         const found = seen.pids;
         if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one (${seen.account})`);
         return found[0]!;
       };
       // Beta's link process first; when Alpha's own engine never sees the link end (it takes the new connection of the same peer
       // for the old one's successor), Alpha's own is ended too. The row says which ended it.
-      const betaPid = sidecar("Beta", betaProc.pid);
+      const betaPid = await sidecar("Beta", betaProc.pid);
       process.kill(betaPid, "SIGKILL");
       console.error(`acceptance: the link-drop row: ended Beta's link process (pid ${betaPid}) at ${new Date().toISOString()}; waiting up to ${scaled(40_000) / 1000} s for Alpha's engine to end Beta's live folder`);
       let by = `Beta's link process (pid ${betaPid})`;
@@ -5987,7 +6008,7 @@ async function computersRun(): Promise<void> {
         console.error(`acceptance: the link-drop row: the first wait ended at ${new Date().toISOString()}: ${seen ? "seen" : "not seen"}; Alpha's last links lines: ${last === "" ? "none" : last}`);
       }
       if (!seen) {
-        const alphaPid = sidecar("Alpha", alpha.proc.pid);
+        const alphaPid = await sidecar("Alpha", alpha.proc.pid);
         process.kill(alphaPid, "SIGKILL");
         by = `Beta's link process (pid ${betaPid}), then Alpha's (pid ${alphaPid})`;
         seen = await until("Alpha's engine to end Beta's live folder", 60_000, () => (ended() ? true : undefined), 250).then(() => true, () => false);
