@@ -129,7 +129,7 @@ async function scenario(s: Scenario, ws: string): Promise<Outcome> {
   let base = 0;
   const script: Script = (req) => {
     if (req.guardian) return text(GUARDIAN);
-    if (req.outputs > 0 && !answers.some((a) => a.n === req.outputs)) answers.push({ n: req.outputs, at: req.at, text: (req.lastOutput ?? "").slice(0, 500) });
+    if (req.outputs > 0 && !answers.some((a) => a.n === req.outputs)) answers.push({ n: req.outputs, at: req.at, text: (req.lastOutput ?? "").slice(0, 1500) });
     return s.turns[Math.min(turn, s.turns.length - 1)]!.script({ ...req, outputs: req.outputs - base });
   };
   const fake = startFakeResponses(script, undefined, SERVER);
@@ -317,16 +317,27 @@ async function main(): Promise<void> {
     note(`Q1 | ${route.name} | named ${JSON.stringify(named && { t: named.inTools, i: named.inInstructions })} | mcp calls ${o.mcpCalls.length} | log ${o.logHits.slice(0, 3).join(" // ")}`);
     addMd(`| ${route.name} | tools ${String(named?.inTools)}, instructions ${String(named?.inInstructions)} | ${o.mcpCalls.length} | ${o.logHits.slice(0, 3).join(" // ").replace(/\|/g, "/").slice(0, 300)} |`);
   }
-  // Is it behind tool_search? Ask for it by name, with the arguments the declared schema names.
+  // Is it behind tool_search? The group is named as a deferred namespace in the request's input (`has.input`); here the
+  // client-executed tool_search is called the way the Responses API does it (a `tool_search_call` item, not a function
+  // call), then the namespaced tool it returns is called, and the server must see that call.
   {
     let schemaSeen: string | undefined;
-    let used: ReturnType<typeof argsFor> | undefined;
-    const o = await scenario({ name: "tool_search probe", model: direct, turns: [{ script: seq([], ["tool_search", (req) => { const t = req.tools.find((x) => x.name === "tool_search"); schemaSeen = t?.schema; used = argsFor(t?.schema, `${SERVER} Bash stand-in command`); return fn("tool_search", "tool_search", used.args); }]) }] }, ws);
+    let sent: Record<string, unknown> | undefined;
+    let called: { name: string; namespace?: string } | undefined;
+    const o = await scenario({ name: "tool_search probe", model: direct, turns: [{ script: seq([],
+      ["tool_search_call", (req) => { schemaSeen = req.tools.find((x) => x.type === "tool_search")?.schema; sent = { query: `${SERVER} Bash stand-in command`, limit: 10 }; return { type: "tool_search_call", arguments: sent, label: "tool_search_call" }; }],
+      ["namespaced tool from the search output", (req) => {
+        const out = req.lastOutput ?? "";
+        const namespace = new RegExp(`"name":"(mcp__${SERVER}[^"]*)"`).exec(out)?.[1];
+        const name = namespace ? /"name":"(Bash)"/.exec(out)?.[1] ?? "Bash" : `mcp__${SERVER}__Bash`;
+        called = { name, ...(namespace ? { namespace } : {}) };
+        return { type: "function_call", name, ...(namespace ? { namespace } : {}), arguments: JSON.stringify({ command: "x" }), label: "mcp call" };
+      }]) }] }, ws);
     const after = o.requests.at(-1);
-    const probe = { toolSearchSchema: schemaSeen, argumentsSent: used?.args, schemaPropertyNames: used?.names, answers: o.answers, declaredAfter: o.lastTools, mentionedAfter: after?.has, mcpNotes: o.mcpNotes, logHits: o.logHits, error: o.error };
+    const probe = { toolSearchDeclaredAs: o.requests[0]?.tools.filter((t) => t.type === "tool_search").map((t) => ({ type: t.type, schema: t.schema })), argumentsSent: sent, searchOutput: o.answers[0]?.text, then: called, answerToTheMcpCall: o.answers[1]?.text, mcpCallsReceivedByTheServer: o.mcpCalls, declaredAfter: o.lastTools, mentionedAfter: after?.has, error: o.error };
     placements.push({ case: "tool_search probe", ...probe });
-    note(`Q1 | tool_search probe | schema ${schemaSeen?.slice(0, 300)} | sent ${JSON.stringify(used?.args)} | answer ${o.answers[0]?.text.slice(0, 160)}`);
-    addMd("", `tool_search schema: \`${(schemaSeen ?? "not declared").slice(0, 400)}\`; sent ${JSON.stringify(used?.args)}; answer \`${(o.answers[0]?.text ?? "none").slice(0, 200).replace(/\n/g, " ")}\`; the server named in the next request's tools: ${String(after?.has.tools)}`);
+    note(`Q1 | tool_search probe | search output ${o.answers[0]?.text.slice(0, 300)} | then ${JSON.stringify(called)} | server saw ${JSON.stringify(o.mcpCalls)} | answer ${o.answers[1]?.text.slice(0, 160)}`);
+    addMd("", `tool_search (client-executed): sent ${JSON.stringify(sent)}; Codex's search output \`${(o.answers[0]?.text ?? "none").slice(0, 300).replace(/\n/g, " ")}\`; then called ${JSON.stringify(called)}; the server received ${JSON.stringify(o.mcpCalls)}; answer \`${(o.answers[1]?.text ?? "none").slice(0, 200).replace(/\n/g, " ")}\``);
   }
   report.q1 = placements;
 
@@ -493,12 +504,14 @@ async function main(): Promise<void> {
     const answered: Record<string, string> = {};
     for (const r of stand.raw) if (r.dir === "s2c" && (r.text.includes("environmentInfo") || r.text.includes("codexHomeDir") || r.text.includes("platformOs"))) answered[r.text.includes("codexHomeDir") ? "environmentConfig/read" : "initialize or environment/info"] = r.text.slice(0, 1800);
     const pathsSent = { workspace: ws, otherRoot: rootB, processStartCwd: /"cwd":"([^"]*)"/.exec(firstOf["process/start"] ?? "")?.[1], processStartArgv: /"argv":(\[[^\]]*\])/.exec(firstOf["process/start"] ?? "")?.[1]?.slice(0, 200), fsPaths: stand.raw.filter((r) => r.dir === "c2s" && /"fs\//.test(r.text)).slice(0, 4).map((r) => r.text.slice(0, 300)) };
-    const usedOther = JSON.stringify(pathsSent).includes(rootB);
-    const row = { case: v.name, answeredWith: answered, firstEnvironmentConfigRequest: firstOf["environmentConfig/read"], pathsSent, nextCallsUsedTheOtherRoot: usedOther, modelSaw: o.answers.map((a) => a.text.slice(0, 160)), error: o.error };
+    const observed = JSON.stringify({ cwd: pathsSent.processStartCwd, argv: pathsSent.processStartArgv, fs: pathsSent.fsPaths });
+    const usedOther = observed.includes(rootB);
+    const messagesWithTheOtherRoot = stand.raw.filter((m) => m.dir === "c2s" && m.text.includes(rootB)).length;
+    const row = { case: v.name, answeredWith: answered, firstEnvironmentConfigRequest: firstOf["environmentConfig/read"], pathsSent, nextCallsUsedTheOtherRoot: usedOther, clientMessagesCarryingTheOtherRoot: messagesWithTheOtherRoot, shellInProcessStart: /"argv":\["([^"]*)"/.exec(firstOf["process/start"] ?? "")?.[1], modelSaw: o.answers.map((a) => a.text.slice(0, 160)), error: o.error };
     q6.push(row);
     writeFileSync(join(out, `exec-q6-${slug(v.name)}.jsonl`), stand.raw.map((r) => JSON.stringify(r)).join("\n"));
     note(`Q6 | ${v.name} | process/start cwd ${pathsSent.processStartCwd} | argv ${pathsSent.processStartArgv} | used the other root: ${usedOther}`);
-    addMd(`- ${v.name}: Codex's process/start cwd \`${pathsSent.processStartCwd}\`, argv \`${pathsSent.processStartArgv}\`; used the other root in any path: ${usedOther}; environmentConfig/read request \`${(firstOf["environmentConfig/read"] ?? "none").slice(0, 300)}\``);
+    addMd(`- ${v.name}: Codex's process/start cwd \`${pathsSent.processStartCwd}\`, argv \`${pathsSent.processStartArgv}\`; used the other root in a process/start or fs path: ${usedOther} (${messagesWithTheOtherRoot} client messages carried it); shell ${/"argv":\["([^"]*)"/.exec(firstOf["process/start"] ?? "")?.[1]}; environmentConfig/read request \`${(firstOf["environmentConfig/read"] ?? "none").slice(0, 300)}\``);
     stand.stop();
     for (const f of ["q6_marker", "q6_patched.txt"]) { for (const d of [ws, A.cwd]) { try { rmSync(join(d, f)); } catch { /* none */ } } }
   }

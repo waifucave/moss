@@ -33,7 +33,9 @@ export interface CapturedRequest {
 
 export type ScriptedCall =
   | { type: "function_call"; name: string; namespace?: string; arguments: string; label: string }
-  | { type: "custom_tool_call"; name: string; input: string; label: string };
+  | { type: "custom_tool_call"; name: string; input: string; label: string }
+  /** A call of the client-executed `tool_search` tool (declared as `{type:"tool_search", execution:"client"}`): Codex runs the search itself. */
+  | { type: "tool_search_call"; arguments: Record<string, unknown>; label: string };
 
 export type Reply = { kind: "text"; text: string } | { kind: "call"; call: ScriptedCall };
 
@@ -56,7 +58,7 @@ export function declaredOf(tools: unknown): DeclaredTool[] {
 function outputText(item: Record<string, unknown>): string {
   const o = item.output;
   if (typeof o === "string") return o;
-  try { return JSON.stringify(o); } catch { return ""; }
+  try { return JSON.stringify(o ?? item.tools ?? item); } catch { return ""; }
 }
 
 const mentions = (v: unknown, needle: string): boolean => { try { return JSON.stringify(v ?? null).includes(needle); } catch { return false; } };
@@ -75,7 +77,7 @@ export function capture(path: string, body: unknown, at = Date.now(), needle = "
     at, path, guardian: text.format?.type === "json_schema" || /guardian/i.test(String(b.instructions ?? "").slice(0, 2000)), keys,
     has: { tools: mentions(b.tools, needle), instructions: mentions(b.instructions, needle), input: mentions(b.input, needle) },
     ...(typeof b.model === "string" ? { model: b.model } : {}), tools: declaredOf(b.tools), outputs: outs.length,
-    ...(last ? { lastOutput: outputText(last).slice(0, 600) } : {}),
+    ...(last ? { lastOutput: outputText(last).slice(0, 3000) } : {}),
   };
 }
 
@@ -86,7 +88,9 @@ export function replyBody(reply: Reply, n: number): string {
   const usage = { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 };
   const item = reply.kind === "text"
     ? { type: "message", id: `msg_${n}`, role: "assistant", content: [{ type: "output_text", text: reply.text }] }
-    : reply.call.type === "function_call"
+    : reply.call.type === "tool_search_call"
+      ? { type: "tool_search_call", id: `ts_${n}`, call_id: `call_${n}`, execution: "client", arguments: reply.call.arguments }
+      : reply.call.type === "function_call"
       ? { type: "function_call", id: `fc_${n}`, call_id: `call_${n}`, name: reply.call.name, ...(reply.call.namespace ? { namespace: reply.call.namespace } : {}), arguments: reply.call.arguments }
       : { type: "custom_tool_call", id: `ct_${n}`, call_id: `call_${n}`, name: reply.call.name, input: reply.call.input };
   return sse([

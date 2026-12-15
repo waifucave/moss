@@ -55,7 +55,7 @@ describe("the scripted calls and their attribution", () => {
     const r1 = script({ at: 2, path: "", tools, outputs: 1, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
     const r2 = script({ at: 3, path: "", tools, outputs: 2, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
     const r3 = script({ at: 4, path: "", tools, outputs: 3, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
-    expect([r0, r1, r2].map((r) => (r.kind === "call" ? r.call.name : "text"))).toEqual(["exec_command", "exec_command", "apply_patch"]);
+    expect([r0, r1, r2].map((r) => (r.kind === "call" ? (r.call as { name?: string }).name : "text"))).toEqual(["exec_command", "exec_command", "apply_patch"]);
     expect(r3.kind).toBe("text");
     expect(served.map((s) => s.label)).toEqual(["exec_command", "exec_command (long)", "apply_patch"]);
     const patch = r2.kind === "call" && r2.call.type === "custom_tool_call" ? r2.call.input : "";
