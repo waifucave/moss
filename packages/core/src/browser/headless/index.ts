@@ -13,7 +13,7 @@ export { CdpError, PipeConnection, splitFrames, type BrowserProcess, type CdpCon
 export { DISABLED_FEATURES, browserEnv, headlessArgs, profileDir, profileName, windowsBrowserDirs, windowsBrowserEnv } from "./flags";
 export { imageSize } from "./image";
 export {
-  CFT_BASE, HEADLESS_PIN, InstallError, pinFrom, archiveUrl, binaryIn, cftPlatform, installDirFor, installHeadlessShell, renameIntoPlace, renameNewCopy, treeDigestOfArchive,
+  CFT_BASE, HEADLESS_PIN, InstallError, pinFrom, archiveUrl, binaryIn, cftPlatform, installDirFor, installHeadlessShell, retryDelayMs, renameIntoPlace, renameNewCopy, treeDigestOfArchive,
   stageForLaunch, tightenTree, treeDigestOfDir, type StagedLaunch, type HeadlessShellPins, type HeadlessPin, type InstallOptions, type Installed, type PlatformPin,
 } from "./install";
 export { launchHeadlessShell, type LaunchSpec, type Launcher } from "./launch";
