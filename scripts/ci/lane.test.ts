@@ -247,6 +247,10 @@ describe("lane start", () => {
     expect(r.out).toContain("run 100");
     expect(r.out).toContain("run 101");
     expect(lane(["start", "--only", "acceptance,nope"]).code).toBe(2);
+    // An --only with no value (the last argument, or an empty list) is refused at once, never a loop or a run of nothing.
+    expect(lane(["start", "--only"]).code).toBe(2);
+    expect(lane(["start", "--only", ""]).code).toBe(2);
+    expect(lane(["start", "--only", ","]).code).toBe(2);
   });
 
   test("the usage names the own run as the default, the other scopes, and that the phone apps have workflows of their own", () => {

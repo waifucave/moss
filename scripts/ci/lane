@@ -120,6 +120,7 @@ case "$cmd" in
         --areas) areas="${2:-}"; [ -n "$areas" ] || die "--areas takes a comma list of area names"; shift 2 ;;
         --units) units="${2:-}"; [ -n "$units" ] || die "--units takes a comma list of acceptance units"; shift 2 ;;
         --only) onlys="${2:-}"
+          [ -n "${onlys//,/}" ] || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows or win-peer-probe (a comma list: one run each)"
           for o in ${onlys//,/ }; do
             { [ "$o" = acceptance ] || [ "$o" = acceptance-linux ] || [ "$o" = acceptance-windows ] || [ "$o" = computers-windows ] || [ "$o" = win-peer-probe ]; } || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows or win-peer-probe (a comma list: one run each)"
           done
@@ -283,5 +284,5 @@ case "$cmd" in
     '
     # The scope the lane gate reported, for each run that has one.
     printf '%s\n' "$all" | jq -r 'select(.name == "lane gate") | .id' | while read -r id; do scope_lines "$id" | head -3; done ;;
-  *) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
