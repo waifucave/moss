@@ -7,14 +7,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.ConversationScreen
+import com.waifucave.moss.phone.ui.AppLaunch.Screen
+import com.waifucave.moss.phone.ui.LocalStill
+import com.waifucave.moss.phone.ui.MossCodeApp
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
@@ -46,11 +51,15 @@ class LastAnswerVisibleTest {
         val cards = CardsModel(client, PhoneApp.code) { SampleData.now }
         compose.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), LocalStill provides true) {
                 MossTheme(false) { ConversationScreen(model, cards, onBack = {}) }
             }
         }
         compose.waitUntil(10_000) { model.messages.isNotEmpty() }
+        finish(fontScale)
+    }
+
+    private fun finish(fontScale: Float) {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
@@ -69,6 +78,17 @@ class LastAnswerVisibleTest {
 
     @Test fun aCodingSessionsLastAnswerIsClearOfTheComposerAtTheLargestText() =
         check({ ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }) }, 2f)
+
+    /** The app as a person meets it: the tab bar appears after the sessions load, taking height from the conversation that was already placed at its end. */
+    @Test fun aCodingSessionsLastAnswerStaysClearOfTheComposerWhenTheTabBarAppearsAfterItWasPlaced() {
+        val start = FakeLaunch.of(Screen.session, scenario = Scenario.tabBar).still()
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) { MossCodeApp(start.client(), start.launch, false) }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("bar-item-c1").fetchSemanticsNodes().isNotEmpty() }
+        finish(2f)
+    }
 
     @Test fun aBotsLastAnswerIsClearOfTheComposerAtTheLargestText() =
         check({ ConversationModel.Source.OfBot(SampleData.bots[0]) }, 2f)
