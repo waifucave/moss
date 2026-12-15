@@ -80,13 +80,16 @@
   /* Its height is its content's, up to what the view has room for under the bar. A card taller than that scrolls inside
      itself (its sealed frames keep their own heights), so its buttons are always reachable inside the box it shows and
      it never grows past the view. */
-  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-s));
+  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s));
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Its edge against the transcript under it: a band of about 24px below the box, from the content plane's colour to nothing
-     (a shadow in `color.surface` pushed down past the box, so it shows only below it and never over the card or its frames):
-     a line passing under the card is covered at the edge and fades in below it, never cut flat. */
-  box-shadow: 0 calc(var(--moss-space-xl) + var(--moss-space-xs)) var(--moss-space-l) calc(var(--moss-space-xs) * -1) var(--moss-color-surface);
+  /* Its edge against the transcript under it: a band of about 32px below the box, from the content plane's colour to nothing
+     (a shadow in `color.surface`, as wide as the card plus its spread so a line's first letters at the card's side are covered
+     too, pushed down so it shows below the box and hardly above it, never over the card or its frames): a line passing under the
+     card is covered at the edge and fades in below it, never cut flat. The room under the card holds the band, so the next
+     message in the flow starts past it. */
+  box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
+  margin-bottom: calc(var(--moss-space-xl) + var(--moss-space-xs));
 }
 
 /* With more than one card waiting, only the first pins: the later ones stay in the flow under it (two stuck at the same place would
