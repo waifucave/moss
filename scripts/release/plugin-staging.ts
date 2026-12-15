@@ -4,7 +4,7 @@
 // that makes it fetch or run anything. What the engine and the OK card need stays in moss.json (`botCode`,
 // `helper.bin`, `helper.identifier`).
 //
-// Two kinds of declaration, each keyed by the target it is for (`darwin-arm64`, `linux-x64`, `linux-arm64`,
+// Three kinds of declaration, each keyed by the target it is for (`darwin-arm64`, `linux-x64`, `linux-arm64`,
 // `windows-x64`; a fetch may also be keyed `all`):
 //   - a pinned fetch (`fetch`): a public URL, its SHA-256, the folder it goes into (`into`), and for an archive which of
 //     its paths to keep (`include`, `exclude`). The download is checked against the hash before anything is unpacked; an
@@ -15,6 +15,13 @@
 //     macOS each is signed again under MOSS's identity with the entitlements it declares (`sign: "resign"`, the
 //     default), or keeps its publisher's signature (`sign: "publisher"`, with the publisher's `team`), which the
 //     release's checks hold it to;
+//   - a CI artifact (a `fetch` entry with `"source": "ci-artifact"`): the files a workflow run uploaded, named by
+//     `workflow` (its file name), `run` (the run id) and `artifact`, with `files` (each path in the artifact and its
+//     SHA-256) and `into` as for a fetch, and `executables` as for a fetch. The artifact is downloaded with the
+//     caller's own GitHub token (GITHUB_TOKEN, else `gh auth token`); the run must belong to `workflow`; every listed
+//     file must be there and match, and no other file may be, before anything is placed. An artifact expires, so a
+//     release (`release/build --sign`) refuses one before any download; dry runs, test builds, sign-only and dev-signed
+//     builds and CI's packaged stages (`allowCiArtifacts`) accept it;
 //   - a helper build (`helper`): a command run in the plugin's folder (no shell) and the app it makes (`app`, the
 //     manifest's `helper.bin` for that target), which the release signs as a bundle under `helper.identifier`.
 //
@@ -56,6 +63,23 @@ export interface FetchDecl {
   executables?: Record<string, ExecutableDecl>;
 }
 
+/** The files a CI workflow run uploaded as an artifact, staged like a fetch (`source: "ci-artifact"` in the build file). */
+export interface CiArtifactDecl {
+  source: "ci-artifact";
+  /** The workflow's file name (`<name>.yml`, in .github/workflows). */
+  workflow: string;
+  /** The run's id. */
+  run: number;
+  /** The artifact's name in that run. */
+  artifact: string;
+  /** Every file the artifact holds (path in it -> SHA-256); a file not listed refuses the artifact. */
+  files: Record<string, string>;
+  /** The folder they go into, relative to the plugin's folder. */
+  into: string;
+  /** Programs among them (relative to `into`), as for a fetch. */
+  executables?: Record<string, ExecutableDecl>;
+}
+
 /** A program a fetch brings, as macOS signs it: again under MOSS's identity with these entitlements, or as its
  *  publisher signed it (a file, or a folder of them), by the publisher's team. */
 export type ExecutableDecl = { sign?: "resign"; entitlements?: string[] } | { sign: "publisher"; team: string };
@@ -69,6 +93,8 @@ export interface HelperBuildDecl {
 
 export interface BuildFile {
   fetch: Partial<Record<ShipTarget | "all", FetchDecl[]>>;
+  /** The `fetch` entries whose source is a CI artifact, by the same keys. */
+  ci: Partial<Record<ShipTarget | "all", CiArtifactDecl[]>>;
   helper: Partial<Record<ShipTarget, HelperBuildDecl>>;
 }
 
@@ -96,7 +122,7 @@ export function parseBuildFile(text: string, where: string): BuildFile {
   if (!isObject(raw)) throw new Error(`${where}: not a JSON object`);
   for (const k of Object.keys(raw)) if (!["$comment", "build", "fetch", "helper"].includes(k)) bad(`unknown field ${k}`);
   if (raw.build !== 1) bad("`build` is 1");
-  const out: BuildFile = { fetch: {}, helper: {} };
+  const out: BuildFile = { fetch: {}, ci: {}, helper: {} };
   const fetches = raw.fetch === undefined ? {} : raw.fetch;
   if (!isObject(fetches)) bad("`fetch` is an object keyed by target");
   else {
@@ -104,10 +130,18 @@ export function parseBuildFile(text: string, where: string): BuildFile {
       if (key !== "all" && !(STAGE_TARGETS as readonly string[]).includes(key)) { bad(`fetch.${key}: not a target (${STAGE_TARGETS.join(", ")}, or all)`); continue; }
       if (!Array.isArray(list) || list.length === 0 || list.length > 16) { bad(`fetch.${key}: a list of 1 to 16 fetches`); continue; }
       const decls: FetchDecl[] = [];
+      const cis: CiArtifactDecl[] = [];
       list.forEach((d, i) => {
         const at = `fetch.${key}[${i}]`;
         if (!isObject(d)) return bad(`${at}: not an object`);
-        for (const k of Object.keys(d)) if (!["url", "sha256", "into", "format", "strip", "include", "exclude", "name", "executables"].includes(k)) bad(`${at}: unknown field ${k}`);
+        if (d.source !== undefined && d.source !== "url" && d.source !== "ci-artifact") return bad(`${at}.source: url (the default) or ci-artifact`);
+        if (d.source === "ci-artifact") {
+          const ci = parseCiArtifact(d, at, bad);
+          if (ci !== undefined) cis.push(ci);
+          return;
+        }
+        if (d.source === "url" && Object.keys(d).length === 1) return bad(`${at}: a url fetch names its url and sha256`);
+        for (const k of Object.keys(d)) if (!["source", "url", "sha256", "into", "format", "strip", "include", "exclude", "name", "executables"].includes(k)) bad(`${at}: unknown field ${k}`);
         if (typeof d.url !== "string" || !d.url.startsWith("https://")) bad(`${at}.url: an https URL`);
         if (typeof d.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(d.sha256)) bad(`${at}.sha256: 64 lower-case hex digits, the download's SHA-256`);
         if (!plainRel(d.into)) bad(`${at}.into: a folder of the plugin's, a plain relative path`);
@@ -136,7 +170,8 @@ export function parseBuildFile(text: string, where: string): BuildFile {
           ...(d.name !== undefined ? { name: d.name as string } : {}), ...(Object.keys(executables).length > 0 ? { executables } : {}),
         });
       });
-      out.fetch[key as ShipTarget | "all"] = decls;
+      if (decls.length > 0) out.fetch[key as ShipTarget | "all"] = decls;
+      if (cis.length > 0) out.ci[key as ShipTarget | "all"] = cis;
     }
   }
   const helpers = raw.helper === undefined ? {} : raw.helper;
@@ -150,7 +185,7 @@ export function parseBuildFile(text: string, where: string): BuildFile {
   }
   // One target's fetches and helper never write over one another.
   for (const t of STAGE_TARGETS) {
-    const folders = [...(out.fetch.all ?? []), ...(out.fetch[t] ?? [])].map((d) => d.into).concat(out.helper[t]?.app ?? []);
+    const folders = [...(out.fetch.all ?? []), ...(out.fetch[t] ?? []), ...(out.ci.all ?? []), ...(out.ci[t] ?? [])].map((d) => d.into).concat(out.helper[t]?.app ?? []);
     for (let i = 0; i < folders.length; i++) for (let j = i + 1; j < folders.length; j++) {
       if (plainRel(folders[i]) && plainRel(folders[j]) && overlaps(folders[i]!, folders[j]!)) bad(`${folders[i]} and ${folders[j]} overlap for ${t}`);
     }
@@ -159,6 +194,37 @@ export function parseBuildFile(text: string, where: string): BuildFile {
   return out;
 }
 
+/** A CI artifact declaration, checked (each problem reported through `bad`), or undefined. */
+function parseCiArtifact(d: Json, at: string, bad: (why: string) => void): CiArtifactDecl | undefined {
+  let failed = false;
+  const fail = (why: string) => { failed = true; bad(why); };
+  for (const k of Object.keys(d)) if (!["source", "workflow", "run", "artifact", "files", "into", "executables"].includes(k)) fail(`${at}: unknown field ${k}`);
+  if (typeof d.workflow !== "string" || !/^[A-Za-z0-9._-]+\.ya?ml$/.test(d.workflow)) fail(`${at}.workflow: a workflow file name ending in .yml`);
+  if (typeof d.run !== "number" || !Number.isSafeInteger(d.run) || d.run <= 0) fail(`${at}.run: a positive integer, the workflow run's id`);
+  if (typeof d.artifact !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(d.artifact)) fail(`${at}.artifact: the artifact's name (letters, digits, . _ -)`);
+  if (!plainRel(d.into)) fail(`${at}.into: a folder of the plugin's, a plain relative path`);
+  const files: Record<string, string> = {};
+  if (!isObject(d.files) || Object.keys(d.files).length === 0) fail(`${at}.files: a non-empty object of each path in the artifact and its SHA-256`);
+  else for (const [p, h] of Object.entries(d.files)) {
+    if (!plainRel(p)) fail(`${at}.files.${p}: a plain relative path`);
+    else if (typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)) fail(`${at}.files.${p}: 64 lower-case hex digits, the file's SHA-256`);
+    else files[p] = h;
+  }
+  const paths = Object.keys(files);
+  for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) if (overlaps(paths[i]!, paths[j]!)) fail(`${at}.files: ${paths[i]} and ${paths[j]} overlap`);
+  const executables: Record<string, ExecutableDecl> = {};
+  if (d.executables !== undefined) {
+    if (!isObject(d.executables)) fail(`${at}.executables: an object keyed by the program's path in \`into\``);
+    else for (const [p, e] of Object.entries(d.executables)) {
+      const parsed = isObject(e) && plainRel(p) ? executableDecl(e) : undefined;
+      if (parsed === undefined) fail(`${at}.executables.${p}: { "entitlements": [<entitlement keys>] } to sign it again, or { "sign": "publisher", "team": "<team id>" } to keep its publisher's signature`);
+      else if (!paths.some((f) => within(f, p))) fail(`${at}.executables.${p}: not among the files`);
+      else executables[p] = parsed;
+    }
+  }
+  if (failed) return undefined;
+  return { source: "ci-artifact", workflow: d.workflow as string, run: d.run as number, artifact: d.artifact as string, files, into: d.into as string, ...(Object.keys(executables).length > 0 ? { executables } : {}) };
+}
 /** An `executables` entry, checked, or undefined. */
 function executableDecl(e: Json): ExecutableDecl | undefined {
   if (e.sign === "publisher") {
@@ -269,6 +335,15 @@ export function tarProgram(platform: string = process.platform, env: Record<stri
   return win32.join(env.SystemRoot ?? env.windir ?? "C:\\Windows", "System32", "tar.exe");
 }
 
+/** Unpacks a zip's bytes into `raw` (the zip itself is written in `work`). */
+function unzipInto(bytes: Uint8Array, work: string, raw: string): void {
+  const file = join(work, "archive.zip");
+  writeFileSync(file, bytes);
+  const r = process.platform === "linux" ? spawnSync("unzip", ["-q", file, "-d", raw]) : spawnSync(tarProgram(), ["-xf", file, "-C", raw]);
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`the zip didn't unpack (${r.status}): ${String(r.stderr).trim()}`);
+}
+
 function tar(args: string[], input: Uint8Array): void {
   const r = spawnSync(tarProgram(), args, { input, maxBuffer: 512 * 1024 * 1024 });
   if (r.error) throw r.error;
@@ -294,11 +369,7 @@ export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, 
       mkdirSync(raw);
       if (decl.format === "zip") {
         // bsdtar reads a zip (macOS, Windows); GNU tar doesn't, so Linux uses unzip.
-        const file = join(work, "archive.zip");
-        writeFileSync(file, bytes);
-        const r = process.platform === "linux" ? spawnSync("unzip", ["-q", file, "-d", raw]) : spawnSync(tarProgram(), ["-xf", file, "-C", raw]);
-        if (r.error) throw r.error;
-        if (r.status !== 0) throw new Error(`the zip didn't unpack (${r.status}): ${String(r.stderr).trim()}`);
+        unzipInto(bytes, work, raw);
       } else tar([o.tar === true ? "-xf" : "-xzf", "-", "-C", raw], bytes);
       let top = raw;
       if ((decl.strip ?? 1) === 1) {
@@ -348,6 +419,115 @@ export async function fetchDeclared(unitDir: string, decl: FetchDecl, get?: type
   return dest;
 }
 
+/** A CI artifact as the API gives it: the zip, and the path of the workflow file the run belongs to
+ *  (`.github/workflows/<name>.yml`, as the run reports it). Throws `CiArtifactGone` for an artifact that expired or was removed. */
+export interface CiArtifactDownload { workflowPath: string; zip: Uint8Array }
+export class CiArtifactGone extends Error {}
+
+/** The message for an artifact that is no longer there. */
+export const ciArtifactGone = (d: Pick<CiArtifactDecl, "artifact" | "run" | "workflow">): string =>
+  `the artifact ${d.artifact} of run ${d.run} (${d.workflow}) is expired or gone: dispatch ${d.workflow} again and pin the new run`;
+
+/** The `owner/name` of the repository: GITHUB_REPOSITORY, else the `origin` remote of the checkout at `cwd`. */
+export function repositoryOf(cwd: string, env: Record<string, string | undefined> = process.env): string {
+  if (env.GITHUB_REPOSITORY !== undefined && /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY)) return env.GITHUB_REPOSITORY;
+  const r = spawnSync("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8" });
+  const m = r.status === 0 ? /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\s*$/.exec(r.stdout) : null;
+  if (m === null) throw new Error("a CI artifact is read from the repository on GitHub: set GITHUB_REPOSITORY, or run in a checkout whose origin is on GitHub");
+  return m[1]!;
+}
+
+/** The caller's GitHub token: GITHUB_TOKEN (CI), else `gh auth token` (a Mac with gh signed in). */
+export function githubToken(env: Record<string, string | undefined> = process.env): string {
+  if (env.GITHUB_TOKEN) return env.GITHUB_TOKEN;
+  const r = spawnSync("gh", ["auth", "token"], { encoding: "utf8" });
+  const t = r.status === 0 ? r.stdout.trim() : "";
+  if (t === "") throw new Error("a CI artifact needs your GitHub token: set GITHUB_TOKEN, or sign in with `gh auth login`");
+  return t;
+}
+
+/** Downloads a run's artifact through the GitHub API with the caller's token: the run (its workflow's path), the run's
+ *  artifact of that name, then its zip (the redirect to the storage is followed without the token). */
+export async function downloadCiArtifact(decl: CiArtifactDecl, o: { repo: string; token: string; get?: typeof fetch }): Promise<CiArtifactDownload> {
+  const get = o.get ?? fetch;
+  const api = `https://api.github.com/repos/${o.repo}/actions`;
+  const headers = { authorization: `Bearer ${o.token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "moss-release-fetch" };
+  const json = async (url: string): Promise<Json> => {
+    const res = await get(url, { headers });
+    if (res.status === 404 || res.status === 410) throw new CiArtifactGone(ciArtifactGone(decl));
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    const body: unknown = await res.json();
+    if (!isObject(body)) throw new Error(`${url}: not a JSON object`);
+    return body;
+  };
+  const run = await json(`${api}/runs/${decl.run}`);
+  const workflowPath = typeof run.path === "string" ? run.path : "";
+  const list = await json(`${api}/runs/${decl.run}/artifacts?per_page=100`);
+  const found = (Array.isArray(list.artifacts) ? list.artifacts : []).find((a): a is Json => isObject(a) && a.name === decl.artifact && a.expired !== true);
+  if (found === undefined || typeof found.archive_download_url !== "string") throw new CiArtifactGone(ciArtifactGone(decl));
+  let res = await get(found.archive_download_url, { headers, redirect: "manual" });
+  const next = res.headers.get("location");
+  if (res.status >= 300 && res.status < 400 && next !== null) res = await get(next, { headers: { "user-agent": "moss-release-fetch" } });
+  if (res.status === 404 || res.status === 410) throw new CiArtifactGone(ciArtifactGone(decl));
+  if (!res.ok) throw new Error(`the artifact ${decl.artifact}: HTTP ${res.status}`);
+  return { workflowPath, zip: new Uint8Array(await res.arrayBuffer()) };
+}
+
+/** The file name of the workflow a run's `path` names (`.github/workflows/ci.yml`, or `….yml@refs/heads/x`). */
+const workflowFileOf = (path: string): string | undefined => {
+  const m = /^\.github\/workflows\/([^/@]+)(?:@.*)?$/.exec(path);
+  return m?.[1];
+};
+
+/**
+ * Puts a CI artifact into `dest`, replacing what was there: the run must belong to the declared workflow, every listed
+ * file must be in the artifact and match its SHA-256, and no other file may be there (a symlink or a bundle refuses
+ * it too); all of that is read from a temporary folder first, and `dest` is not touched until it all holds.
+ */
+export async function fetchCiArtifact(unitDir: string, decl: CiArtifactDecl, download: (decl: CiArtifactDecl) => Promise<CiArtifactDownload>): Promise<string> {
+  const dest = join(unitDir, ...decl.into.split("/"));
+  const got = await download(decl);
+  if (workflowFileOf(got.workflowPath) !== decl.workflow) throw new Error(`run ${decl.run} is not a run of ${decl.workflow} (it is ${got.workflowPath === "" ? "unknown" : got.workflowPath}): pin a run of ${decl.workflow}`);
+  mkdirSync(dirname(dest), { recursive: true });
+  const work = mkdtempSync(join(dirname(dest), ".moss-fetch-"));
+  try {
+    const raw = join(work, "raw");
+    mkdirSync(raw);
+    unzipInto(got.zip, work, raw);
+    const link = firstSymlink(raw);
+    if (link !== undefined) throw new Error(`the artifact ${decl.artifact} holds a symlink, ${link}: it is refused, and nothing was unpacked`);
+    const present = new Set<string>();
+    const walk = (rel: string): void => {
+      for (const name of readdirSync(rel === "" ? raw : join(raw, ...rel.split("/")))) {
+        const r = rel === "" ? name : `${rel}/${name}`;
+        if (lstatSync(join(raw, ...r.split("/"))).isDirectory()) walk(r);
+        else present.add(r);
+      }
+    };
+    walk("");
+    for (const f of [...present].sort()) if (decl.files[f] === undefined) throw new Error(`the artifact ${decl.artifact} holds ${f}, which the build file does not list: it is refused, and nothing was placed`);
+    for (const [f, want] of Object.entries(decl.files)) {
+      if (!present.has(f)) throw new Error(`the artifact ${decl.artifact} has no ${f}, which the build file lists: nothing was placed`);
+      const have = createHash("sha256").update(readFileSync(join(raw, ...f.split("/")))).digest("hex");
+      if (have !== want) throw new Error(`${f} of the artifact ${decl.artifact}: SHA-256 ${have}, but the build file says ${want}: nothing was placed`);
+    }
+    const bundle = firstBundle(raw);
+    if (bundle !== undefined) throw new Error(`the artifact ${decl.artifact} holds a bundle, ${bundle}: a fetch brings loose files only, so it is refused, and nothing was placed`);
+    for (const [p, e] of Object.entries(decl.executables ?? {})) {
+      const at = join(raw, ...p.split("/"));
+      if (lstatSync(at).isDirectory() && e.sign === "publisher") continue;
+      chmodSync(at, 0o755);
+    }
+    const stamp = { source: "ci-artifact", workflow: decl.workflow, run: decl.run, artifact: decl.artifact, files: decl.files };
+    writeFileSync(join(raw, FETCH_STAMP), `${JSON.stringify(stamp, null, 2)}\n`);
+    rmSync(dest, { recursive: true, force: true });
+    renameSync(raw, dest);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  return dest;
+}
+
 /** A program a fetch declares, by its path in the plugin folder (`<base><into>/<path>`): its entitlements when the
  *  release signs it again, or its publisher's team when it keeps the publisher's signature (a file or a folder). */
 export interface DeclaredExecutable { file: string; entitlements: string[]; publisher?: string }
@@ -370,6 +550,12 @@ export interface StageOptions {
   /** Runs a helper build's command in a folder; throws when it fails. */
   run?: (command: readonly string[], cwd: string) => void;
   log?: (line: string) => void;
+  /** Whether a declaration from a CI artifact may be staged (default false: it refuses one). A real release
+   *  (release/build --sign, which publish takes) leaves it off; dry runs, test builds, sign-only and dev-signed builds
+   *  and CI's packaged stages set it. */
+  allowCiArtifacts?: boolean;
+  /** Reads a CI artifact (default: the GitHub API with the caller's token, `downloadCiArtifact`). */
+  ciArtifact?: (decl: CiArtifactDecl) => Promise<CiArtifactDownload>;
 }
 
 function runCommand(command: readonly string[], cwd: string): void {
@@ -380,13 +566,13 @@ function runCommand(command: readonly string[], cwd: string): void {
 }
 
 /** What a top-level plugin folder's build files declare for `target`, without making anything. */
-export function declaredFor(dir: string, target: ShipTarget): { base: string; fetches: FetchDecl[]; helper?: HelperBuildDecl }[] {
-  const out: { base: string; fetches: FetchDecl[]; helper?: HelperBuildDecl }[] = [];
+export function declaredFor(dir: string, target: ShipTarget): { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl }[] {
+  const out: { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl }[] = [];
   for (const base of unitsOf(dir)) {
     const bf = readBuildFileAt(dir, base);
     if (bf === undefined) continue;
     const helper = bf.helper[target];
-    out.push({ base, fetches: [...(bf.fetch.all ?? []), ...(bf.fetch[target] ?? [])], ...(helper !== undefined ? { helper } : {}) });
+    out.push({ base, fetches: [...(bf.fetch.all ?? []), ...(bf.fetch[target] ?? [])], ciArtifacts: [...(bf.ci.all ?? []), ...(bf.ci[target] ?? [])], ...(helper !== undefined ? { helper } : {}) });
   }
   return out;
 }
@@ -400,11 +586,24 @@ export function declaredFor(dir: string, target: ShipTarget): { base: string; fe
 export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: StageOptions = {}): Promise<StagedPlugin> {
   const staged: StagedFolder[] = [];
   const executables: DeclaredExecutable[] = [];
-  for (const unit of declaredFor(dir, target)) {
+  const units = declaredFor(dir, target);
+  // A release ships nothing from a CI artifact: refused before anything is fetched.
+  if (o.allowCiArtifacts !== true) {
+    const first = units.flatMap((u) => u.ciArtifacts.map((c) => `${u.base}${c.into}`))[0];
+    if (first !== undefined) throw new Error(`${first}: a release ships nothing from a CI artifact (it expires): host it and pin a url + sha256`);
+  }
+  for (const unit of units) {
     const unitDir = join(dir, ...unit.base.split("/").filter(Boolean));
     for (const decl of unit.fetches) {
       o.log?.(`fetch ${decl.url} into ${unit.base}${decl.into} (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
       await fetchDeclared(unitDir, decl, o.get, { ...(o.sleep !== undefined ? { sleep: o.sleep } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
+      staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
+      for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push(declaredExecutable(`${unit.base}${decl.into}/${p}`, e));
+    }
+    for (const decl of unit.ciArtifacts) {
+      o.log?.(`fetch the artifact ${decl.artifact} of run ${decl.run} (${decl.workflow}) into ${unit.base}${decl.into}`);
+      const download = o.ciArtifact ?? ((d: CiArtifactDecl) => downloadCiArtifact(d, { repo: repositoryOf(dir), token: githubToken(), ...(o.get !== undefined ? { get: o.get } : {}) }));
+      await fetchCiArtifact(unitDir, decl, download);
       staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
       for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push(declaredExecutable(`${unit.base}${decl.into}/${p}`, e));
     }
@@ -440,7 +639,7 @@ export function botCodeSourceProblems(dir: string, id: string, committed: Readon
     const file = join(dir, ...base.split("/").filter(Boolean), "moss.json");
     const m = existsSync(file) ? readManifest(file) : {};
     const bf = readBuildFileAt(dir, base);
-    const intos = Object.values(bf?.fetch ?? {}).flatMap((l) => (l ?? []).map((d) => d.into));
+    const intos = [...Object.values(bf?.fetch ?? {}), ...Object.values(bf?.ci ?? {})].flatMap((l) => (l ?? []).map((d) => d.into));
     const apps = Object.values(bf?.helper ?? {}).map((h) => h!.app);
     for (const into of new Set(intos)) if (committedUnder(`${base}${into}`)) problems.push(`${id}/${base}${into}: a fetch goes into a folder that holds committed files`);
     for (const raw of Array.isArray(m.botCode) ? (m.botCode as unknown[]) : []) {

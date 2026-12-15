@@ -565,6 +565,12 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
   return files.flatMap(([name, path]) => authenticodeProblems(name, run(authenticodeCommand(path), outDir).out, publisher));
 }
 
+/** Whether this build may stage a plugin's CI-artifact declaration: not the real release (--sign, notarized, the one
+ *  publish takes); a test build, a sign-only build, a dev-signed one and an unsigned local one may. */
+export function allowsCiArtifacts(a: Pick<ReleaseBuildArgs, "sign" | "testBuild" | "signOnly">): boolean {
+  return !(a.sign && a.testBuild !== true && a.signOnly !== true);
+}
+
 export async function main(argv: readonly string[], root: string): Promise<number> {
   let a: ReleaseBuildArgs;
   try {
@@ -668,7 +674,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     try {
       // Built for this target from the committed files (lane B's buildPluginForShipping), natives included, then
       // measured: the manifest the daemon carries names exactly the built tree.
-      const builtPlugins = await buildBundledPlugins(root, stagedPlugins, target);
+      // A real release (--sign, the notarized build publish takes) refuses a plugin's CI-artifact declaration (it expires); a
+      // test build, a sign-only build, a dev-signed one and an unsigned local one accept it (plugin-staging.ts).
+      const builtPlugins = await buildBundledPlugins(root, stagedPlugins, target, { stage: { allowCiArtifacts: allowsCiArtifacts(a) } });
       // A signed macOS build signs the plugins' native code (their addons) here, before the tree is measured, and
       // electron-builder.yml's signIgnore keeps the app's signing off it: signing changes a file's bytes, so the
       // manifest the core carries must name the signed ones. Notarization needs every Mach-O in the app signed.
