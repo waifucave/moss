@@ -65,7 +65,7 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
    button inside it as not visible, and a card could not be pressed). The list opens inside the strip and the stage shrinks for it. */
 /* The strip paints the shell's own surface and a hairline above it (the window root paints nothing, so without it the window's raw material shows
    under the strip); it sits above the core's page (z-index 10), so the pill stays in reach while a page is open: in the flow, it covers nothing of the stage. */
-#moss-notices { position: relative; z-index: 11; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 6px 12px 10px; background: var(--moss-color-surface, Canvas); border-top: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); -webkit-app-region: no-drag; }
+#moss-notices { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 6px 12px 10px; background: var(--moss-color-surface, Canvas); border-top: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); -webkit-app-region: no-drag; }
 #moss-notices[hidden] { display: none; }
 .moss-notices__pill { display: inline-flex; align-items: center; gap: 6px; font: inherit; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 18%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text-muted, GrayText); cursor: default; }
 .moss-notices__pill:hover { color: var(--moss-color-text, CanvasText); }
