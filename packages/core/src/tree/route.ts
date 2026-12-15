@@ -28,6 +28,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
 import { MEMORY_FOLDER } from "./holder";
+import { incompleteCdMessage, movesFolder, parseLeadingCd } from "./leading-cd";
 import { transferParse, type Transfer } from "./tools";
 import type { TreeDirectory } from "./tree";
 
@@ -66,11 +67,9 @@ export type TreeRoute =
 type Place = { here: string } | { other: string; online: boolean } | { refused: string };
 
 const LOCAL: TreeRoute = { kind: "local" };
-// A leading `cd`, alone or followed by `&&`, `;` or a NEW LINE and the rest. The bot's prompt promises these three forms
+// A leading `cd`, alone or followed by `&&`, `;` or a NEW LINE and the rest, is read by `parseLeadingCd` (leading-cd.ts):
+// the one reading the dispatch (`tools.ts` `bashTarget`) uses too. The bot's prompt promises these three forms
 // (`otherComputersLine`: "start the command with `cd home/<Computer>/…`: it runs on that computer"); route.test.ts pins them.
-const LEADING_CD = /^\s*cd\s+("([^"]+)"|'([^']+)'|([^\s;&|]+))[ \t]*(?:(&&|;|\n)\s*([\s\S]*))?\s*$/;
-/** A command that may move the shell's folder: after it, Bash's relative paths aren't the start folder's. */
-const MOVES_FOLDER = /(^|[^A-Za-z0-9_-])(cd|pushd|popd)([^A-Za-z0-9_-]|$)/;
 const GLOB_CHARS = /[*?[\]{}!]/;
 
 /** A path in single quotes for a POSIX shell. */
@@ -191,25 +190,28 @@ export class TreeRouter {
   #bash(i: Record<string, unknown>): TreeRoute {
     const command = i.command;
     if (typeof command !== "string") return LOCAL;
-    const m = LEADING_CD.exec(command);
+    const m = parseLeadingCd(command);
     if (m) {
-      const folder = m[2] ?? m[3] ?? m[4]!;
+      const folder = m.folder;
       // Into another computer's folder, a `cd` goes there wherever the shell is (the spec's `cd home/Studio/x && …`;
       // nothing of this computer's is touched). Into this computer's tree, only from the start folder.
       const anywhere = this.#place(folder);
+      // `cd <folder> &&` with nothing after it is a syntax error in a shell, never a folder choice: refused before anything
+      // runs or any folder is remembered.
+      if (m.incomplete && (anywhere !== null || this.#treeCwd !== undefined)) return { kind: "refused", reason: incompleteCdMessage(command) };
       // Into this computer's tree (a tree path naming this computer): always the session's own shell on the real path,
       // under the runtime's sandbox, wherever the shell has been. Its folder is here now, so no later call inherits a
       // folder on another computer (lane XC's C: never the tree's own executor for this computer's folders).
       if (anywhere !== null && "here" in anywhere) {
         this.#treeCwd = undefined;
-        const rest = m[6]?.trim();
+        const rest = m.rest;
         // `cd <a folder here> && cp|mv …` with an end on another computer: the transfer goes from that folder (its
         // relative paths are the folder's), by the direct path, judged on this computer as the bot's own Read (and for
         // a move its Write) of what leaves and its Write of what lands (tools.ts `#transfer`).
         const away = rest ? this.#transferAway(rest, folder) : null;
         if (away !== null && "refused" in away) return { kind: "refused", reason: away.refused };
         if (away !== null) return { kind: "other", computer: away.other, online: away.online, cwd: folder };
-        return { kind: "here", input: { ...i, command: `cd ${shellQuote(anywhere.here)}${rest ? ` ${m[5]} ${rest}` : ""}` } };
+        return { kind: "here", input: { ...i, command: `cd ${shellQuote(anywhere.here)}${rest ? ` ${m.separator} ${rest}` : ""}` } };
       }
       const p = anywhere !== null && "other" in anywhere ? anywhere : this.#bashPlace(folder, true);
       if (p === null) {
@@ -222,13 +224,13 @@ export class TreeRouter {
       }
       if ("refused" in p) return { kind: "refused", reason: p.refused };
       if ("here" in p) {
-        const rest = m[6]?.trim();
+        const rest = m.rest;
         // `cd <a folder here> && cp|mv …` with an end on another computer: the transfer goes from that folder (its
         // relative paths are the folder's), by the direct path.
         const away = rest ? this.#transferAway(rest, folder) : null;
         if (away !== null && "refused" in away) return { kind: "refused", reason: away.refused };
         if (away !== null) return { kind: "other", computer: away.other, online: away.online, cwd: folder };
-        return { kind: "here", input: { ...i, command: `cd ${shellQuote(p.here)}${rest ? ` ${m[5]} ${rest}` : ""}` } };
+        return { kind: "here", input: { ...i, command: `cd ${shellQuote(p.here)}${rest ? ` ${m.separator} ${rest}` : ""}` } };
       }
       return { kind: "other", computer: p.other, online: p.online, ...(this.#treeCwd === undefined ? {} : { cwd: this.#treeCwd }) };
     }
@@ -307,15 +309,15 @@ export class TreeRouter {
     // The command as it ran here. Our own leading `cd` to a tree folder, with nothing after it that moves the shell,
     // leaves it in a known tree folder; any other `cd`, `pushd` or `popd` leaves it anywhere.
     if (route.kind === "here" && typeof command === "string") {
-      const m = LEADING_CD.exec(command);
-      const rest = m?.[6] ?? "";
-      if (m && !MOVES_FOLDER.test(rest)) {
+      const m = parseLeadingCd(command);
+      const rest = m?.rest ?? "";
+      if (m && !movesFolder(rest)) {
         if (this.#shellAt !== "moved") this.#shellAt = "tree";
         return;
       }
     }
     const ran = route.kind === "here" ? route.input.command : command;
-    if (typeof ran === "string" && MOVES_FOLDER.test(ran)) this.#shellAt = "moved";
+    if (typeof ran === "string" && movesFolder(ran)) this.#shellAt = "moved";
   }
 }
 
@@ -337,9 +339,9 @@ function splitPattern(pattern: string): { root: string; rest: string } | undefin
  *  have a real folder of that name, so this never refuses, and is said only after a failure. */
 export function elsewhereHint(command: string, here: string, names: readonly string[]): string | undefined {
   // A cp or mv between computers is the direct path, not a command run on one of them: its own errors say it all.
-  const cd = LEADING_CD.exec(command);
-  const rest = cd ? (cd[6] ?? "").trim() : command;
-  if (rest !== "" && transferParse(rest, cd ? (cd[2] ?? cd[3] ?? cd[4]!) : "\0") !== null) return undefined;
+  const cd = parseLeadingCd(command);
+  const rest = cd ? (cd.rest ?? "") : command;
+  if (rest !== "" && transferParse(rest, cd ? cd.folder : "\0") !== null) return undefined;
   const token = /(?:^|[\s'"=:(<>|;&`])(home\/([^/\s'"`;&|<>()]+)(?:\/[^\s'"`;&|<>()]*)?)/g;
   for (let m = token.exec(command); m !== null; m = token.exec(command)) {
     const name = names.find((n) => n.toLowerCase() === m![2]!.toLowerCase());

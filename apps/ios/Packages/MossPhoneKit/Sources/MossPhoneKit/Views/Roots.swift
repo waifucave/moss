@@ -39,6 +39,7 @@ public struct AppLaunch {
             case "pluginOK": l.scenario = .pluginOK
             case "browserTab": l.scenario = .browserTab
             case "visualReply": l.scenario = .visualReply
+            case "cardColours": l.scenario = .cardColours
             case "approvals": l.scenario = .approvals
             case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare

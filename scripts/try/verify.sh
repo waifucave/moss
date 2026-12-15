@@ -18,6 +18,8 @@ SIGN_ONLY=false; [ "${3:-}" = "--sign-only" ] && SIGN_ONLY=true; [ -n "${3:-}" ]
 note() { echo "$1"; }
 LSR_U="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u"
 bad() { echo "FAIL: $1"; fail=1; }
+# A dmg is mounted read-only and not browsable, and let go of again, through scripts/release/disk-image.ts (diskutil image, hdiutil as its fallback).
+DI() { "$W/scripts/pinned-bun" "$W/scripts/release/disk-image.ts" "$@" >/dev/null; }
 cd "$T" || exit 2
 note "commit: $(head -1 BUILD-COMMIT-mac.txt)"
 if [ "$SIGN_ONLY" = true ]; then
@@ -48,11 +50,11 @@ for f in "$R"/daemon/* "$A"; do o=$(codesign -dvvv "$f" 2>&1)
   note "  $(basename "$f") | $(echo "$o" | sed -n 's/^Identifier=//p') | $(echo "$o" | grep -oE 'flags=0x[0-9a-f]+\([^)]*\)' | head -1) | team $(echo "$o" | sed -n 's/^TeamIdentifier=//p') | timestamp $(echo "$o" | grep -c '^Timestamp=') | $(codesign -d --entitlements - --xml "$f" 2>/dev/null | grep -oE 'cs\.[a-z-]+' | tr '\n' ' ')"
 done
 M=$(mktemp -d "${TMPDIR:-/tmp}/moss-try-mnt.XXXX")
-if hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$M" "$DMG" >/dev/null; then
+if DI "attach" "$DMG" "$M"; then
   [ -L "$M/Applications" ] && note "dmg: Applications link present" || bad "dmg: no Applications link"
   a=$(codesign -dvvv "$M/MOSS Code.app" 2>&1 | grep ^CDHash=); b=$(codesign -dvvv "$A" 2>&1 | grep ^CDHash=)
   [ "$a" = "$b" ] && note "dmg app == built app ($a)" || bad "dmg app differs from built app"
-  hdiutil detach -quiet "$M"
+  DI detach "$M"
 else bad "dmg mount"; fi
 rmdir "$M" 2>/dev/null
 C="$R/daemon/moss-core"; H=$(mktemp -d "${TMPDIR:-/tmp}/moss-try-home.XXXX")
@@ -63,10 +65,16 @@ done
 rm -rf "$H"
 if [ "$SIGN_ONLY" = true ]; then note "feed core: not applicable: a sign-only build has no update files"
 else cmp -s "$C" moss-core-*-darwin-arm64 && note "feed core == app core" || bad "feed core differs from app core"; fi
+# One line per fuse in the wire, named by its place in it (@electron/fuses prints its tool's lines in wire order, and a fuse its own enum
+# doesn't know yet prints no name): the ninth (index 8) is Electron's WasmTrapHandlers. `fuse_lines PREFIX` reads that tool's output.
+fuse_lines() {
+  awk -v pre="$1" 'BEGIN { split("RunAsNode EnableCookieEncryption EnableNodeOptionsEnvironmentVariable EnableNodeCliInspectArguments EnableEmbeddedAsarIntegrityValidation OnlyLoadAppFromAsar LoadBrowserProcessSpecificV8Snapshot GrantFileProtocolExtraPrivileges WasmTrapHandlers", N, " ") }
+    / is (Enabled|Disabled|Inherited|Removed)[[:space:]]*$/ { i++; n = N[i]; if (n == "") n = "fuse #" (i - 1); print pre n " is " $NF }'
+}
 F=$(ls -d "$W"/node_modules/.bun/@electron+fuses@*/node_modules/@electron/fuses/dist/bin.js 2>/dev/null | tail -1)
 if [ -n "$F" ]; then
   FU=$("$W/scripts/pinned-bun" "$F" read --app "$A" 2>&1)
-  echo "$FU" | grep -E " is (Enabled|Disabled)" | sed 's/^ */fuse: /'
+  echo "$FU" | fuse_lines "fuse: "
   for want in "RunAsNode is Disabled" "EnableNodeOptionsEnvironmentVariable is Disabled" "EnableNodeCliInspectArguments is Disabled" "EnableEmbeddedAsarIntegrityValidation is Enabled" "OnlyLoadAppFromAsar is Enabled"; do
     echo "$FU" | grep -q "$want" && note "fuse ok: $want" || bad "fuse: wanted '$want'"
   done
@@ -175,15 +183,16 @@ else
   [ "$(codesign -d --entitlements - --xml "$MA" 2>/dev/null | grep -cE 'get-task-allow|allow-dyld-environment-variables|disable-library-validation')" = 0 ] && note "appPeer: MOSS has none of OPENING_ENTITLEMENTS" || bad "appPeer: MOSS carries an opening entitlement"
   if [ -n "$F" ]; then
     MFU=$("$W/scripts/pinned-bun" "$F" read --app "$MA" 2>&1)
+    echo "$MFU" | fuse_lines "MOSS fuse: "
     for want in "RunAsNode is Disabled" "EnableNodeOptionsEnvironmentVariable is Disabled" "EnableNodeCliInspectArguments is Disabled" "EnableEmbeddedAsarIntegrityValidation is Enabled" "OnlyLoadAppFromAsar is Enabled"; do
       echo "$MFU" | grep -q "$want" && note "MOSS fuse ok: $want" || bad "MOSS fuse: wanted '$want'"
     done
   fi
   MM=$(mktemp -d "${TMPDIR:-/tmp}/moss-try-mnt.XXXX")
-  if hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$MM" "$MDMG" >/dev/null; then
+  if DI attach "$MDMG" "$MM"; then
     a=$(codesign -dvvv "$MM/MOSS.app" 2>&1 | grep ^CDHash=); b=$(codesign -dvvv "$MA" 2>&1 | grep ^CDHash=)
     [ "$a" = "$b" ] && note "MOSS: dmg app == built app ($a)" || bad "MOSS: dmg app differs from built app"
-    $LSR_U "$MM/MOSS.app" 2>/dev/null; hdiutil detach -quiet "$MM"
+    $LSR_U "$MM/MOSS.app" 2>/dev/null; DI detach "$MM"
   else bad "MOSS: dmg mount"; fi
   rmdir "$MM" 2>/dev/null
   # One release: the same version, engine, sidecars and tree in both apps, and the host helper of the same code in both.
@@ -198,6 +207,11 @@ else
   PD=$(cd "$W" && scripts/pinned-bun scripts/release/helper-programs-check.ts --packaged "$A" "$MA" 2>&1); pdx=$?
   echo "$PD" | grep '^packaged ' | while IFS= read -r l; do note "deno: $l"; done
   [ "$pdx" = 0 ] && note "deno: the publisher's signature is intact in both apps" || bad "deno: the publisher's signature is not intact in both apps: $(echo "$PD" | grep -E 'FAIL|rror' | tr '\n' ' ')"
+  # The yt-dlp in each app: MOSS's own signature (the pinned file is signed by MOSS's team, not its publisher's), the hardened runtime, and
+  # `codesign --verify --strict` (scripts/release/helper-programs-check.ts --packaged-yt-dlp prints one line per app: team and true/false only).
+  YD=$(cd "$W" && scripts/pinned-bun scripts/release/helper-programs-check.ts --packaged-yt-dlp "$A" "$MA" 2>&1); ydx=$?
+  echo "$YD" | grep '^packaged ' | while IFS= read -r l; do note "yt-dlp: $l"; done
+  [ "$ydx" = 0 ] && note "yt-dlp: signed by MOSS's team, hardened and strict-valid in both apps" || bad "yt-dlp: not signed by MOSS's team, hardened and strict-valid in both apps: $(echo "$YD" | grep -E 'FAIL|rror' | tr '\n' ' ')"
   HREQ=$(cd "$W" && scripts/pinned-bun -e 'const w = await import("./packages/core/src/host/world.ts"); console.log(w.hostRequirement("dist"))')
   for app in "$A" "$MA"; do
     h="$app/Contents/Frameworks/MOSS Host.app"
@@ -223,6 +237,9 @@ for root in "${ROOTS[@]}"; do
   while IFS= read -r p; do $LSR -u "$p" 2>/dev/null; done < <($LSR -dump 2>/dev/null | grep -E '^path:' | grep -F "$root/" | sed -E 's/^path: *//; s/ \(0x[0-9a-f]+\)$//')
   n=$($LSR -dump 2>/dev/null | grep -E '^path:' | grep -cF "$root/"); left=$((left + n))
 done
+# Any other registered copy of MOSS Code or MOSS (their bundle ids), but the installed apps in /Applications: unregistered when it is in one of the roots
+# above or the temp folder (counted when it stays), printed and not counted when it is elsewhere: not made by the try (scripts/try/ls-leftovers.ts).
+while IFS= read -r p; do [ -n "$p" ] || continue; case "$p" in "not the try's: "*) echo "launch services: registered, not made by this try (left, not counted): ${p#not the try\'s: }" ;; *) echo "launch services: still registered: $p"; left=$((left + 1)) ;; esac; done < <("$W/scripts/pinned-bun" "$W/scripts/try/ls-leftovers.ts" --unregister "${ROOTS[@]}" 2>/dev/null)
 [ "$left" = 0 ] && note "launch services: none of the try's copies registered: true" || bad "launch services: none of the try's copies registered: false ($left)"
 echo "verify: $([ $fail = 0 ] && echo PASS || echo FAIL)"
 exit $fail

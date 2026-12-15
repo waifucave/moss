@@ -27,6 +27,7 @@
 //   The CI builds are unsigned, so this is the only place the signing of these files is exercised before a release.
 //
 //   bun scripts/release/helper-programs-check.ts --packaged <a packaged .app> [<another .app> ...]     (macOS, after the build)
+//   bun scripts/release/helper-programs-check.ts --packaged-yt-dlp <a packaged .app> [...]   (macOS: each app's yt-dlp is signed by MOSS's team, hardened, `--verify --strict` passes)
 //
 // prints one line per packaged app and nothing else of deno's signature: `packaged <app name>: deno team=<id> verify-strict=<bool>
 // version-exit0=<bool>`, and fails when the team is not the one moss.build.json declares or either value is false: MOSS's own
@@ -43,6 +44,7 @@ import { machOFiles, nativeIdentifier } from "./build";
 import { codesignArgs, parseCodesignDisplay, parseEntitlementKeys } from "./lib";
 import { declaredFor, fetchDeclared, type DeclaredExecutable, type FetchDecl } from "./plugin-staging";
 import { declaredExecutables, executableEntitlementProblems, publisherDisplayProblems, publisherSigned, signPluginTree } from "./plugin-signing";
+import { MOSS_TEAM_ID } from "../../packages/core/src/bundled-identities";
 import type { ShipTarget } from "../../packages/core/src/registry/ship";
 
 export type Run = (cmd: readonly string[], env?: Record<string, string>) => { status: number; out: string };
@@ -291,6 +293,21 @@ export function packagedDeno(appPath: string, run: Run, team: string | undefined
   return { line: `packaged ${appName}: deno team=${seen ?? "none"} verify-strict=${strict} version-exit0=${version}`, problems };
 }
 
+/** One packaged macOS app's yt-dlp, as MOSS's packaging left it: signed by MOSS's own team (the pinned file is re-signed with MOSS's identity, not
+ *  its publisher's), the hardened runtime on, and `codesign --verify --strict` passing. */
+export function packagedYtDlp(appPath: string, run: Run, team: string = MOSS_TEAM_ID): { line: string; problems: string[] } {
+  const appName = basename(appPath).replace(/\.app$/, "");
+  const ytDlp = helperPaths(join(appPath, "Contents", "Resources", "plugins", "moss"), "darwin").ytDlp;
+  if (!existsSync(ytDlp)) return { line: `packaged ${appName}: yt-dlp is not in the app`, problems: [`${appName}.app carries no bin/yt-dlp`] };
+  const sig = parseCodesignDisplay(display(run, ytDlp));
+  const strict = run(["codesign", "--verify", "--strict", ytDlp]).status === 0;
+  const problems: string[] = [];
+  if (sig.teamId !== team) problems.push(`${appName}.app's bin/yt-dlp is signed by team ${sig.teamId ?? "(none)"}, not MOSS's ${team}`);
+  if (!sig.runtime) problems.push(`${appName}.app's bin/yt-dlp has no hardened runtime`);
+  if (!strict) problems.push(`codesign --verify --strict refuses ${appName}.app's bin/yt-dlp`);
+  return { line: `packaged ${appName}: yt-dlp team=${sig.teamId ?? "none"} hardened=${sig.runtime} verify-strict=${strict}`, problems };
+}
+
 const run: Run = (cmd, env) => {
   const r = spawnSync(cmd[0]!, cmd.slice(1), { encoding: "utf8", timeout: 120_000, maxBuffer: 16 * 1024 * 1024, ...(env !== undefined ? { env } : {}) });
   return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
@@ -305,6 +322,17 @@ const runAsync: RunAsync = (cmd, env) => new Promise((resolveRun) => {
   child.on("error", (e) => resolveRun({ status: 1, out: `${out}${e.message}` }));
   child.on("close", (code) => resolveRun({ status: code ?? 1, out }));
 });
+
+function packagedYtDlpMain(apps: string[]): number {
+  if (process.platform !== "darwin") { console.error("helper-check: --packaged-yt-dlp is for macOS apps"); return 2; }
+  let failed = 0;
+  for (const app of apps) {
+    const r = packagedYtDlp(resolve(app), run);
+    console.log(r.line);
+    for (const problem of r.problems) { console.error(`helper-check: FAIL: ${problem}`); failed++; }
+  }
+  return failed === 0 && apps.length > 0 ? 0 : 1;
+}
 
 function packagedMain(apps: string[]): number {
   if (process.platform !== "darwin") { console.error("helper-check: --packaged is for macOS apps"); return 2; }
@@ -328,6 +356,7 @@ export function fetchModeRefusal(env: Record<string, string | undefined>): strin
 
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "--packaged") return packagedMain(argv.slice(1));
+  if (argv[0] === "--packaged-yt-dlp") return packagedYtDlpMain(argv.slice(1));
   if (argv.length !== 1) { console.error("usage: bun scripts/release/helper-programs-check.ts <the built app's plugins folder>  |  --packaged <a packaged .app>..."); return 2; }
   const refusal = fetchModeRefusal(process.env);
   if (refusal !== undefined) { console.error(`helper-check: ${refusal}`); return 2; }

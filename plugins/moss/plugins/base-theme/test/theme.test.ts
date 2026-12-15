@@ -109,6 +109,12 @@ describe("contrast", () => {
     ["island.accept.text", "island.accept", 3],
     ["island.refuse.text", "island.refuse", 4.5],
     ["pill.muted", "pill.surface", 4.5],
+    // The look standard's states and focus ring: text reads on each state's fill, and the ring is seen against the plane it rings.
+    ["state.hover.text", "state.hover.background", 7],
+    ["state.pressed.text", "state.pressed.background", 7],
+    ["state.selected.text", "state.selected.background", 7],
+    ["focus.ring.color", "color.surface", 3],
+    ["focus.ring.color", "color.canvas", 3],
   ];
   for (const [appearance, tokens] of [["light", light], ["dark", dark]] as const) {
     for (const [fg, bg, floor] of floors) {

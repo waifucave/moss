@@ -14,6 +14,8 @@ struct VisualBlock<Fallback: View>: View {
     var live: Bool
     var canSend: Bool
     var send: (String) async -> Bool
+    /// The colour a card in a bot's reply wears: one of the ten names, or nil (an agent's reply, or a face colour pinned as a hex).
+    var accent: String? = nil
     @ViewBuilder var fallback: () -> Fallback
 
     @State private var gate = VisualPressGate()
@@ -42,6 +44,7 @@ struct VisualBlock<Fallback: View>: View {
         OpenUIView(code, isStreaming: false, state: $state)
             .openUILibrary(VisualLibrary.library)
             .onOpenUIAction { gate.handle($0) }
+            .environment(\.visualAccent, accent)
             .environment(\.visualBlock, VisualBlockAPI(
                 live: live || sent,
                 canSend: canSend,
@@ -70,6 +73,8 @@ struct ReplyInterfaceContext {
     var running: Bool
     var canPress: Bool
     var send: @MainActor (String) async -> Bool
+    /// The colour a card in this conversation's replies wears (a bot's face colour, one of the ten names); nil for neutral.
+    var accent: String? = nil
 }
 
 extension EnvironmentValues {
@@ -82,7 +87,8 @@ func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: 
     VisualBlock(code: code,
                 live: context.running && context.newestReplyID == messageID,
                 canSend: context.canPress,
-                send: context.send) {
+                send: context.send,
+                accent: context.accent) {
         MarkdownBlockView(block: block)
     }
 }

@@ -20,6 +20,7 @@ import { CLIENT_BARE_IMPORTS } from "../../packages/plugin-sdk/src/manifest/sche
 import { formatBundledManifest, measureBundledTree, type BundledManifest } from "../../packages/core/src/bundled-plugins-dir";
 import { buildPluginForShipping, untarGz, type ShippedPlugin, type ShipTarget, type StagedFolder } from "../../packages/core/src/registry/ship";
 import { botCodeSourceProblems, stagePluginArtifacts, type DeclaredExecutable, type StageOptions } from "./plugin-staging";
+import { fetchWithRetry } from "../fetch-retry";
 
 /** The bundled plugins' folder in the app's resources (electron-builder.yml), beside `daemon/`. */
 export const BUNDLED_PLUGINS_DIR = "plugins";
@@ -187,8 +188,9 @@ export function tarballUrl(name: string, version: string, registry: string): str
 /** Downloads a URL with the given headers. */
 export type Download = (url: string, headers: Record<string, string>) => Promise<Uint8Array>;
 
+// A busy registry (429, 503) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts); the bytes are checked against bun.lock after.
 const fetchBytes: Download = async (url, headers) => {
-  const res = await fetch(url, { headers, redirect: "follow" });
+  const res = await fetchWithRetry(url, { headers, redirect: "follow" }, { log: (line) => console.error(`bundled plugins: ${line.replace(/^\S+: /, "")}`) });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return new Uint8Array(await res.arrayBuffer());
 };

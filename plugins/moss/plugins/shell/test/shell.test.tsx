@@ -39,6 +39,12 @@ const SidebarStub: EntryComponent = ({ props }) => (
     <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "agent", params: { session: "code-new" } })}>
       go new
     </button>
+    <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "agent", params: { session: "code-0" } })}>
+      go older
+    </button>
+    <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "agent", params: { session: "agent-1" } })}>
+      go agent
+    </button>
     <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "settings", params: {} })}>
       go settings
     </button>
@@ -130,7 +136,8 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   return { core, approvals, send };
 }
 
-const title = () => document.querySelector(".cl-window__title-text")?.textContent ?? null;
+/** The shown tab's name: the selected tab of the strip in the title bar. */
+const title = () => document.querySelector(".cl-window__bar .cl-tab[data-selected] .cl-tab__title")?.textContent ?? null;
 const toggles = () => [...document.querySelectorAll(".cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
 const stubText = (label: string) => document.querySelector(`[data-stub="${label}"]`)?.textContent ?? null;
 
@@ -494,9 +501,11 @@ describe("the start page and a session tab's corner (spec revision 20, §9.5)", 
   test("a page's own line and controls on the bar (`page.bar`): from the plugin whose start page shows, in the title's place; that page runs under the bar, told its height", async () => {
     const bar = () => document.querySelector(".cl-window__bar")!;
     const title = () => document.querySelector(".cl-window__bar .cl-window__title")?.textContent ?? null;
-    // No plugin's start page: the bar reads as it always did.
+    const startTab = () => bar().querySelector(".cl-tab--start[data-selected]");
+    // No plugin's start page: the strip's fixed first tab is the selected one, and the bar holds no title of its own.
     await mount({ route: { route: "start", params: {} } }, [], SESSIONS, undefined, {}, { "agent.backends": backends, "computer.list": () => ({ computers: [] }) });
-    expect(title()).toBe("New session");
+    expect(title()).toBeNull();
+    expect(startTab()).not.toBeNull();
     expect(document.querySelector("[data-under-bar]")).toBeNull();
     cleanup();
     // The canvas fills both: its line takes the title's place, the page and the line get the bar's height.
@@ -514,7 +523,8 @@ describe("the start page and a session tab's corner (spec revision 20, §9.5)", 
     // Another plugin's line for the start page, while the canvas's page shows: not taken.
     await mount({ route: { route: "start", params: {} } }, [entry("canvas", "main", "StartPage", { key: "start", source: "installed" }), entry("weather", "page.bar", "PageBar", { key: "start", source: "installed" })], SESSIONS, undefined, {}, { "agent.backends": backends });
     expect(stubText("page.bar:start")).toBeNull();
-    expect(title()).toBe("New session");
+    expect(title()).toBeNull();
+    expect(startTab()).not.toBeNull();
     expect(stubText("main:start")).not.toContain("barHeight");
     expect(document.querySelector("[data-under-bar]")).toBeNull();
     cleanup();
@@ -523,7 +533,7 @@ describe("the start page and a session tab's corner (spec revision 20, §9.5)", 
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("canvas", "main", "StartPage", { key: "start", source: "installed" }), entry("canvas", "page.bar", "PageBar", { key: "start", source: "installed" })]);
     expect(stubText("page.bar:start")).toBeNull();
     expect(document.querySelector("[data-under-bar]")).toBeNull();
-    expect(title()).not.toBeNull();
+    expect(document.querySelector(".cl-window__bar .cl-tab[data-selected] .cl-tab__title")?.textContent).toBe("The panels");
   });
 
   test("a window that kept the route `new` (before the canvas) opens the start page", async () => {
@@ -959,9 +969,172 @@ describe("the shell", () => {
 
   test("an app's title bar says its name from the route's `title` (the shell does not list the sidebar's apps itself), the key when none", async () => {
     await mount({ route: { route: "reel", params: { title: "Reel" } } });
-    expect(document.querySelector(".cl-window__title-text")?.textContent).toBe("Reel");
+    expect(document.querySelector(".cl-tab[data-page] .cl-tab__title")?.textContent).toBe("Reel");
     cleanup();
     await mount({ route: { route: "reel", params: {} } });
-    expect(document.querySelector(".cl-window__title-text")?.textContent).toBe("reel");
+    expect(document.querySelector(".cl-tab[data-page] .cl-tab__title")?.textContent).toBe("reel");
+  });
+});
+
+describe("the session tabs in the top bar", () => {
+  const tabTitles = () => [...document.querySelectorAll(".cl-window__bar .cl-tab[data-tab] .cl-tab__title")].map((e) => e.textContent);
+  const selectedId = () => document.querySelector(".cl-window__bar .cl-tab[data-selected]")?.getAttribute("data-tab") ?? null;
+  const route = () => stubText("sidebar") ?? "";
+  const press = async (name: string) => { fireEvent.click(screen.getByRole("button", { name })); await act(() => settle(20)); };
+
+  test("opening a session opens its tab and switches to it; opening it again selects the tab it has", async () => {
+    await mount({ route: { route: "start", params: {} } });
+    expect(tabTitles()).toEqual([]);
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+    await press("go code");
+    expect(tabTitles()).toEqual(["The panels"]);
+    expect(selectedId()).toBe("code-1");
+    expect(document.querySelector(".cl-tab--start[data-selected]")).toBeNull();
+    await press("go older");
+    expect(tabTitles()).toEqual(["The panels", "Older"]);
+    expect(selectedId()).toBe("code-0");
+    // Back to the first by its tab, and by the sidebar's row again: no second tab.
+    fireEvent.click(screen.getByRole("tab", { name: "The panels" }));
+    await act(() => settle(20));
+    expect(route()).toContain('"session":"code-1"');
+    await press("go older");
+    await press("go code");
+    expect(tabTitles()).toEqual(["The panels", "Older"]);
+    expect(selectedId()).toBe("code-1");
+  });
+
+  test("closing a tab leaves the session; the neighbour on the right is selected, else the left, else the start page", async () => {
+    const { core } = await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    await press("go older");
+    await press("go agent");
+    expect(tabTitles()).toEqual(["The panels", "Older", "Fix the dates"]);
+    // The middle one, shown: its right neighbour.
+    fireEvent.click(screen.getByRole("tab", { name: "Older" }));
+    await act(() => settle(20));
+    await press("Close Older");
+    expect(tabTitles()).toEqual(["The panels", "Fix the dates"]);
+    expect(selectedId()).toBe("agent-1");
+    // The last, shown: its left neighbour.
+    await press("Close Fix the dates");
+    expect(tabTitles()).toEqual(["The panels"]);
+    expect(selectedId()).toBe("code-1");
+    // The only one: the start page.
+    await press("Close The panels");
+    expect(tabTitles()).toEqual([]);
+    expect(route()).toContain('"route":"start"');
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+    // A tab that is not shown closes without leaving the shown one.
+    await press("go code");
+    await press("go older");
+    await press("Close The panels");
+    expect(tabTitles()).toEqual(["Older"]);
+    expect(selectedId()).toBe("code-0");
+    // Only tabs closed: no session was stopped, interrupted or removed.
+    expect(core.calls.filter((c) => /^session\./.test(c.method))).toEqual([]);
+  });
+
+  test("exactly one tab has the selected state: the start page's, a session's, or a page's; a tab that is only hovered is not selected", async () => {
+    const selected = () => document.querySelectorAll(".cl-window__bar .cl-tab[data-selected]").length;
+    await mount({ route: { route: "start", params: {} } });
+    expect(selected()).toBe(1);
+    await press("go code");
+    await press("go older");
+    await press("go agent");
+    expect(selected()).toBe(1);
+    fireEvent.mouseOver(document.querySelector('.cl-tab[data-tab="code-1"]')!);
+    expect(selected()).toBe(1);
+    expect(document.querySelector(".cl-tab[data-selected]")?.getAttribute("data-tab")).toBe("agent-1");
+    await press("go plugins");
+    expect(selected()).toBe(1);
+    expect(document.querySelector(".cl-tab[data-selected]")?.hasAttribute("data-page")).toBe(true);
+    fireEvent.click(document.querySelector(".cl-tab--start")!);
+    await act(() => settle(20));
+    expect(selected()).toBe(1);
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+  });
+
+  test("a middle click closes a tab; the start page's tab has no close and a middle click does nothing to it", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    await press("go older");
+    const first = document.querySelector('.cl-tab[data-tab="code-1"]')!;
+    fireEvent.mouseDown(first, { button: 1 });
+    fireEvent(first, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    await act(() => settle(20));
+    expect(tabTitles()).toEqual(["Older"]);
+    const start = document.querySelector(".cl-tab--start")!;
+    expect(start.querySelector(".cl-tab__close")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Start/ })).toBeNull();
+    fireEvent(start, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    await act(() => settle(20));
+    expect(document.querySelector(".cl-tab--start")).not.toBeNull();
+    expect(selectedId()).toBe("code-0");
+    fireEvent.click(start);
+    await act(() => settle(20));
+    expect(route()).toContain('"route":"start"');
+    expect(tabTitles()).toEqual(["Older"]);
+  });
+
+  test("Ctrl+Tab and Ctrl+Shift+Tab move between the tabs, the start page first, round the ends; no other press does", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    await press("go older");
+    const key = async (init: KeyboardEventInit) => { fireEvent.keyDown(document.body, { key: "Tab", ...init }); await act(() => settle(20)); };
+    await key({ ctrlKey: true });
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+    await key({ ctrlKey: true });
+    expect(selectedId()).toBe("code-1");
+    await key({ ctrlKey: true, shiftKey: true });
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+    await key({ ctrlKey: true, shiftKey: true });
+    expect(selectedId()).toBe("code-0");
+    await key({});
+    await key({ metaKey: true });
+    expect(selectedId()).toBe("code-0");
+  });
+
+  test("the session's status is one quiet line at the bottom of the transcript, never in the bar; the panel toggles stay as they were", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    await waitFor(() => expect(document.querySelector(".cl-agent-tab[data-place=\"main\"] .cl-bot-tab__composer .cl-agent-tab__status")).not.toBeNull());
+    const line = document.querySelector(".cl-agent-tab__status")!;
+    expect(line.textContent).toContain("Waiting for you");
+    // Only the dot and the state word: the composer names the agent and the computer.
+    expect(line.textContent).toBe("Waiting for you");
+    expect(document.querySelector(".cl-window__bar .cl-agent-tab__status")).toBeNull();
+    expect(document.querySelector(".cl-window__bar")!.textContent).not.toContain("Waiting for you");
+    // The toggles are the last thing in the bar, in their own toolbar, with nothing else in it.
+    const bar = document.querySelector(".cl-window__bar")!;
+    const toolbar = bar.querySelector(".cl-window__toggles")!;
+    expect(bar.lastElementChild).toBe(toolbar);
+    expect(toolbar.querySelector(".cl-agent-tab__status")).toBeNull();
+    expect(toolbar.firstElementChild?.classList.contains("cl-panel-toggles")).toBe(true);
+    expect(toggles()).toContain("Terminal");
+  });
+
+  test("a turn blocked on a card reads Waiting for you, in the line and on the tab's mark, though the engine keeps it at prompting; after the answer the engine's word returns", async () => {
+    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
+    const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
+    const line = () => document.querySelector(".cl-agent-tab__status")?.textContent ?? null;
+    const mark = () => document.querySelector('.cl-tab[data-tab="code-1"] .cl-tab__dot')?.getAttribute("data-status") ?? null;
+    await waitFor(() => expect(line()).toBe("Working"));
+    expect(mark()).toBe("running");
+    act(() => approvals.set([card("c-wait", { session: "code-1" })]));
+    await act(() => settle(20));
+    expect(line()).toBe("Waiting for you");
+    expect(mark()).toBe("needs-you");
+    act(() => approvals.set([]));
+    await act(() => settle(20));
+    expect(line()).toBe("Working");
+    expect(mark()).toBe("running");
+  });
+
+  test("a session whose own list says a card or question waits reads Waiting for you; a failure's name still comes first", () => {
+    const line = (extra: Partial<SessionView>) => {
+      cleanup();
+      render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}) })}><AgentStatus session={s("a", extra)} /></TestLayer>);
+      return document.querySelector(".cl-agent-tab__state")?.textContent;
+    };
+    expect(line({ status: "prompting", needsYou: { cards: 1, questions: 0 } })).toBe("Waiting for you");
+    expect(line({ status: "prompting", needsYou: { cards: 0, questions: 1 } })).toBe("Waiting for you");
+    expect(line({ status: "prompting", needsYou: { cards: 0, questions: 0 } })).toBe("Working");
+    expect(line({ status: "idle", failure: "crashed", needsYou: { cards: 1, questions: 0 } })).toBe("Crashed");
   });
 });

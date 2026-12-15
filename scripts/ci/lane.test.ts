@@ -27,7 +27,7 @@ case "$1 $2" in
   "run list") jq_expr=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && jq_expr="$2"; shift; done; jq -rc "$jq_expr" "$fix/runlist.json" ;;
   "run view") jq_expr=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && jq_expr="$2"; shift; done; jq -rc "$jq_expr" "$fix/runview.json" ;;
   "run rerun") exit 0 ;;
-  "workflow run") printf '[{"databaseId":100,"headSha":"%s"}]' "$FAKE_SHA" > "$fix/runlist.json"; exit 0 ;;
+  "workflow run") n=$(( 99 + $(grep -c '^workflow run' "$FAKE_LOG") )); printf '[{"databaseId":%s,"headSha":"%s"}]' "$n" "$FAKE_SHA" > "$fix/runlist.json"; exit 0 ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 1 ;;
 esac
 `;
@@ -101,17 +101,24 @@ function fixtures(over: { conclusion?: string; attempt?: number; scope?: string 
 const SCOPE = "SCOPED RUN: 5 of 22 areas ran, 17 skipped as untouched; 1 of 25 acceptance units (2 file(s) changed since abc; a manual scoped run). Ran: typecheck scripts acceptance. Skipped as untouched: workspaces daemon.";
 
 describe("lane start", () => {
-  test("a lane's own branch is started SCOPED from its merge-base with the integration branch; --all and --only are not", () => {
+  test("a lane's own branch is started as an OWN run from its merge-base with the integration branch; --scoped, --all and --only are not", () => {
     fixtures({});
     writeFileSync(join(fixDir, "runlist.json"), "[]"); // no run of this commit yet: the fake's `workflow run` makes one
     const mergeBase = sh(["git", "merge-base", "HEAD", "origin/lane-int/moss"], repo);
     writeFileSync(join(dir, "gh.log"), "");
     const r = lane(["start"]);
     expect(r.code).toBe(0);
-    expect(r.err).toContain(`scoped run: your changes since ${mergeBase.slice(0, 9)}`);
+    expect(r.err).toContain(`own run: your own checks for your changes since ${mergeBase.slice(0, 9)}`);
+    expect(r.err).toContain("NOT a full run");
     expect(r.out).toContain("run 100");
     const log = readFileSync(join(dir, "gh.log"), "utf8");
-    expect(log).toContain(`workflow run ci.yml --ref lane/x -f only=all -f scope=scoped -f base=${mergeBase}`);
+    expect(log).toContain(`workflow run ci.yml --ref lane/x -f only=all -f scope=own -f base=${mergeBase}`);
+
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    const scoped = lane(["start", "--scoped"]);
+    expect(scoped.err).toContain(`scoped run: your changes since ${mergeBase.slice(0, 9)}`);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(`-f only=all -f scope=scoped -f base=${mergeBase}`);
 
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
@@ -124,7 +131,7 @@ describe("lane start", () => {
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
     lane(["start", "--parked"]);
-    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(`-f scope=scoped -f base=${mergeBase} -f parked=true`);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(`-f scope=own -f base=${mergeBase} -f parked=true`);
 
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
@@ -206,6 +213,54 @@ describe("lane start", () => {
   test("an unknown option is refused", () => {
     expect(lane(["start", "--wide"]).code).toBe(2);
   });
+
+  test("own: --areas and --units go to the run; --areas is for an own run only, --units for an own or an acceptance run", () => {
+    fixtures({});
+    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo); // (an earlier row pushed a commit it then took back)
+    const mergeBase = sh(["git", "merge-base", "HEAD", "origin/lane-int/moss"], repo);
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    expect(lane(["start", "--areas", "packages,installers", "--units", "cards"]).code).toBe(0);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(`-f only=all -f scope=own -f base=${mergeBase} -f areas=packages,installers -f units=cards`);
+    for (const args of [["--scoped", "--areas", "packages"], ["--all", "--areas", "packages"], ["--scoped", "--units", "cards"], ["--areas"]]) {
+      writeFileSync(join(dir, "gh.log"), "");
+      const r = lane(["start", ...args]);
+      expect([args.join(" "), r.code]).toEqual([args.join(" "), 2]);
+      expect(readFileSync(join(dir, "gh.log"), "utf8")).not.toContain("workflow run");
+    }
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    expect(lane(["start", "--only", "acceptance", "--units", "cards"]).code).toBe(0);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("-f only=acceptance -f scope=all -f units=cards");
+  });
+
+  test("--only takes a comma list: one run per item, each as one --only run starts", () => {
+    fixtures({});
+    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo); // (an earlier row pushed a commit it then took back)
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    const r = lane(["start", "--only", "acceptance,acceptance-windows"]);
+    expect(r.code).toBe(0);
+    const log = readFileSync(join(dir, "gh.log"), "utf8");
+    expect(log).toContain("workflow run ci.yml --ref lane/x -f only=acceptance -f scope=all");
+    expect(log).toContain("workflow run ci.yml --ref lane/x -f only=acceptance-windows -f scope=all");
+    expect(r.out).toContain("run 100");
+    expect(r.out).toContain("run 101");
+    expect(lane(["start", "--only", "acceptance,nope"]).code).toBe(2);
+    // An --only with no value (the last argument, or an empty list) is refused at once, never a loop or a run of nothing.
+    expect(lane(["start", "--only"]).code).toBe(2);
+    expect(lane(["start", "--only", ""]).code).toBe(2);
+    expect(lane(["start", "--only", ","]).code).toBe(2);
+  });
+
+  test("the usage names the own run as the default, the other scopes, and that the phone apps have workflows of their own", () => {
+    const r = lane([]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("The run is an OWN run (the default)");
+    expect(r.err).toContain("--scoped");
+    expect(r.err).toContain("--areas a,b");
+    expect(r.err).toContain("The phone apps (MOSS, MOSS Code) have workflows of their own, not ci.yml");
+  });
 });
 
 describe("lane wait and result", () => {
@@ -226,6 +281,15 @@ describe("lane wait and result", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("lane gate: success");
     expect(r.out).toContain("SCOPED");
+  });
+
+  test("wait of a green OWN run says it is the lane's own checks and not a full run", () => {
+    fixtures({ conclusion: "success", scope: "OWN RUN, NOT A FULL RUN: a diff of test files only: each file's own job, nothing that builds or packages; 5 of 27 areas ran; no macOS leg (no changed file names macOS); no Windows leg (no changed file names Windows); 0 of 29 acceptance units; the merge queue's full run checks the rest (1 file(s) changed since abc; a lane's own run)" });
+    const r = lane(["wait"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("this is an OWN run");
+    expect(r.out).toContain("It is NOT a full run");
+    expect(r.out).not.toContain("this is a SCOPED run");
   });
 
   test("a full run's green does not carry the warning, and a run with no scope annotation says it reports none", () => {

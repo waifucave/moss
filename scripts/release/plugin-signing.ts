@@ -43,7 +43,7 @@ export function declaredExecutables(pluginsRoot: string, target: ShipTarget): De
   for (const id of readdirSync(pluginsRoot).sort()) {
     if (!existsSync(join(pluginsRoot, id, "moss.json"))) continue;
     for (const unit of declaredFor(join(pluginsRoot, id), target)) {
-      for (const d of unit.fetches) for (const [p, e] of Object.entries(d.executables ?? {})) out.push(declaredExecutable(`${id}/${unit.base}${d.into}/${p}`, e));
+      for (const d of [...unit.fetches, ...unit.ciArtifacts]) for (const [p, e] of Object.entries(d.executables ?? {})) out.push(declaredExecutable(`${id}/${unit.base}${d.into}/${p}`, e));
     }
   }
   return out;
@@ -102,14 +102,14 @@ export type Runner = (cmd: readonly string[]) => { status: number; out: string }
  * identifier (`signatureProblems`, as the app's other binaries), its Info.plist's CFBundleIdentifier the same, and
  * `codesign --verify --strict` passing against the team's requirement on that identifier.
  */
-export function helperAppProblems(label: string, pluginsDir: string, teamId: string, run: Runner, o: { dev?: boolean; helpers?: readonly DeclaredHelper[] } = {}): string[] {
+export function helperAppProblems(label: string, pluginsDir: string, teamId: string, run: Runner, o: { dev?: boolean; testBuild?: boolean; helpers?: readonly DeclaredHelper[] } = {}): string[] {
   const problems: string[] = [];
   for (const h of o.helpers ?? declaredHelpers(pluginsDir)) {
     const name = `${label}'s plugins/${h.app}`;
     const path = join(pluginsDir, ...h.app.split("/"));
     if (!existsSync(path)) { problems.push(`${name} is missing`); continue; }
     if (h.identifier === undefined) { problems.push(`${name}: its manifest names no helper.identifier`); continue; }
-    problems.push(...signatureProblems(name, parseCodesignDisplay(run(["codesign", "-dvvv", path]).out), teamId, h.identifier, { dev: o.dev === true }));
+    problems.push(...signatureProblems(name, parseCodesignDisplay(run(["codesign", "-dvvv", path]).out), teamId, h.identifier, { dev: o.dev === true, testBuild: o.testBuild === true }));
     const plist = run(["plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", join(path, "Contents", "Info.plist")]);
     const bundleId = plist.status === 0 ? plist.out.trim() : "(none)";
     if (bundleId !== h.identifier) problems.push(`${name}'s Info.plist names the bundle ${bundleId}, not ${h.identifier}`);

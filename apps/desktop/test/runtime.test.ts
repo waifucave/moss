@@ -243,6 +243,19 @@ describe("each part themed by its tab (decision 77)", () => {
     expect(tokens).toBeDefined();
     expect((tokens!.m as { tokens: Record<string, Record<string, unknown>> }).tokens[shell.info.mount]!["color.accent"]).toBe("#F2F2F2");
   });
+
+  test("every mount's tokens carry the appearance in effect, and each switch tells the document the new one", () => {
+    const s = setup();
+    const shell = mountShell(s);
+    const to = `${shell.shellFrame.processId}:${shell.shellFrame.routingId}`;
+    const told = () => s.sent.filter((x) => x.m.type === "tokens" && x.to === to).map((x) => (x.m as { tokens: Record<string, Record<string, unknown>> }).tokens[shell.info.mount]!.appearance);
+    expect((shell.info.tokens as Record<string, unknown>).appearance).toBe("light");
+    s.sent.length = 0;
+    s.rt.setAppearance("dark", undefined);
+    expect(told()).toEqual(["dark"]);
+    s.rt.setAppearance("light", undefined);
+    expect(told()).toEqual(["dark", "light"]);
+  });
 });
 
 describe("the themes' CSS (§5.5's stack, E-M2)", () => {

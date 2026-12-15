@@ -2780,6 +2780,176 @@
       "doc": "Something floating: a menu, a popover."
     },
     {
+      "name": "control.button.height",
+      "type": "dimension",
+      "default": "28px",
+      "doc": "A button's height (conversation `.cl-conv-ui__button` min-height; composer `.cl-composer__icon-button`)."
+    },
+    {
+      "name": "control.button.padding",
+      "type": "dimension",
+      "default": "12px",
+      "doc": "A button's horizontal padding (shell `.cl-new-session__button`: `space.m`)."
+    },
+    {
+      "name": "control.button.radius",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A button's corner (shell `.cl-new-session__button`: `radius.medium`)."
+    },
+    {
+      "name": "control.input.height",
+      "type": "dimension",
+      "default": "28px",
+      "doc": "A field's height (composer `.cl-composer__field` min-height; shell `.cl-new-session__select`)."
+    },
+    {
+      "name": "control.input.padding",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A field's horizontal padding (shell `.cl-new-session__select`: `space.s`)."
+    },
+    {
+      "name": "control.input.radius",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A field's corner (shell `.cl-new-session__select`: `radius.medium`)."
+    },
+    {
+      "name": "control.tab.height",
+      "type": "dimension",
+      "default": "31px",
+      "doc": "A tab's height: the bar's height less 14px (shell `.cl-tab`)."
+    },
+    {
+      "name": "control.tab.padding",
+      "type": "dimension",
+      "default": "10px",
+      "doc": "A tab's start padding (shell `.cl-tab__main`)."
+    },
+    {
+      "name": "control.tab.radius",
+      "type": "dimension",
+      "default": "12px",
+      "doc": "A tab's corner (shell `.cl-tab`: `radius.large`)."
+    },
+    {
+      "name": "control.toolbar.height",
+      "type": "dimension",
+      "default": "45px",
+      "doc": "A toolbar's height, its rule included: the bar and a panel's header (shell `.cl-window__bar`, `.cl-panel__head`)."
+    },
+    {
+      "name": "control.toolbar.padding",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A toolbar's end padding (shell `.cl-window__bar`: `space.s`)."
+    },
+    {
+      "name": "control.toolbar.radius",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "The corner of a button on a toolbar (shell `.cl-panel-toggle`, `.cl-panel__icon-button`: `radius.medium`)."
+    },
+    {
+      "name": "state.hover.background",
+      "type": "color",
+      "default": "#EFEFEF",
+      "dark": "#2A2A2A",
+      "doc": "A control's fill under the pointer (shell `.cl-tab:hover`: `color.hover`)."
+    },
+    {
+      "name": "state.hover.text",
+      "type": "color",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
+      "doc": "A control's text under the pointer (shell `.cl-tab:hover`: `color.text`)."
+    },
+    {
+      "name": "state.pressed.background",
+      "type": "color",
+      "default": "#DFDFDF",
+      "dark": "#3D3D3D",
+      "doc": "A control's fill while pressed: the selected step."
+    },
+    {
+      "name": "state.pressed.text",
+      "type": "color",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
+      "doc": "A control's text while pressed."
+    },
+    {
+      "name": "state.selected.background",
+      "type": "color",
+      "default": "#DFDFDF",
+      "dark": "#3D3D3D",
+      "doc": "A chosen control's fill (shell `.cl-tab[data-selected]`: `color.selected`)."
+    },
+    {
+      "name": "state.selected.text",
+      "type": "color",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
+      "doc": "A chosen control's text (shell `.cl-tab[data-selected]`: `color.text`)."
+    },
+    {
+      "name": "focus.ring.color",
+      "type": "color",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
+      "doc": "The focus ring's colour: the theme's ink (`color.focus`'s value)."
+    },
+    {
+      "name": "focus.ring.width",
+      "type": "dimension",
+      "default": "2px",
+      "doc": "The focus ring's line."
+    },
+    {
+      "name": "focus.ring.offset",
+      "type": "dimension",
+      "default": "1px",
+      "doc": "The gap between a control and its focus ring (a panel's own ring sits inside it, at -2px)."
+    },
+    {
+      "name": "icon.size",
+      "type": "dimension",
+      "default": "24px",
+      "doc": "The icon grid a panel icon is drawn on."
+    },
+    {
+      "name": "icon.stroke",
+      "type": "number",
+      "default": 2,
+      "doc": "An icon's stroke on that grid, in the grid's units."
+    },
+    {
+      "name": "icon.size.bar",
+      "type": "dimension",
+      "default": "18px",
+      "doc": "An icon in the bar and a panel's header (shell `icons.tsx`)."
+    },
+    {
+      "name": "icon.stroke.bar",
+      "type": "number",
+      "default": 1.75,
+      "doc": "That icon's stroke, so its line is as thick as a 16px icon's."
+    },
+    {
+      "name": "icon.size.small",
+      "type": "dimension",
+      "default": "16px",
+      "doc": "A small icon in a row or a tab (shell `icons.tsx`)."
+    },
+    {
+      "name": "appearance",
+      "type": "keyword",
+      "default": "light",
+      "dark": "dark",
+      "doc": "The appearance in effect in this part: `light` or `dark`, never `system`. Set by the app, not by a theme."
+    },
+    {
       "name": "motion.fast",
       "type": "duration",
       "default": "150ms",

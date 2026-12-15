@@ -20,6 +20,7 @@
       {
         "spot": "panel",
         "key": "screen",
+        "icon": "assets/panel.svg",
         "title": "Screen",
         "component": "ScreenPanel"
       }

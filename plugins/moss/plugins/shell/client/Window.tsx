@@ -103,6 +103,8 @@ export interface WindowProps {
   title: string;
   /** Opens the tab's menu (rename, fork, archive…) when the host has one. */
   onTitleMenu?: () => void;
+  /** The strip of open sessions (`SessionTabs`): it takes the title's place at the bar's start, and a page's own line follows it. */
+  tabs?: ReactNode;
   /** The panel toggles, at the title bar's end. */
   toggles?: ReactNode;
   /** The `main` spot: the bot tab (conversation and composer), a settings page, or an app. */
@@ -212,7 +214,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ sidebar, title, onTitleMenu, toggles, children, side, panel, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight }: WindowProps) {
+export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, side, panel, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -299,9 +301,10 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
 
   const stockBar = (
     <>
+          {tabs}
           {pageBar !== undefined ? (
             <div className="cl-window__page-bar">{pageBar}</div>
-          ) : placed.has("title") ? null : onTitleMenu ? (
+          ) : tabs !== undefined || placed.has("title") ? null : onTitleMenu ? (
             <button type="button" className="cl-window__title" aria-haspopup="menu" aria-label={S.sessionMenu(title)} onClick={onTitleMenu}>
               <span className="cl-window__title-text" title={title}>{title}</span>
               <IconChevronDown />

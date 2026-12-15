@@ -181,6 +181,41 @@ public enum SampleData {
 
     static func fenced(_ program: String) -> String { "```openui-lang\n\(program)\n```" }
 
+    // MARK: Replies whose cards wear colour (`-scenario cardColours`)
+
+    /// A chart of three people's week, drawn in the bot's colours.
+    static let colourLines = """
+        root = Card([header, chart])
+        header = CardHeader("Steps this week", "Three people, one week")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400]), Series("Ben", [3100, 3600, 4800, 4400, 5200]), Series("Caro", [2500, 2900, 3300, 3000, 3900])], "Steps")
+        """
+    /// The same chart in colours an agent picked, with a figure and two buttons that name theirs.
+    static let colourPicked = """
+        root = Card([header, chart, best, choose])
+        header = CardHeader("Steps this week", "Colours picked by the agent")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400], "ember"), Series("Ben", [3100, 3600, 4800, 4400, 5200], "violet"), Series("Caro", [2500, 2900, 3300, 3000, 3900], "lagoon")], "Steps")
+        best = Stat("Best day", 7000, "ember")
+        choose = Buttons([Button("Show Ben", null, "primary", "violet"), Button("Show Caro", null, "secondary", "lagoon")])
+        """
+    /// A text card with bold, italic, code and links.
+    static let colourText = """
+        root = Card([header, notes, heads, rows])
+        header = CardHeader("Release notes", "Version 2.4")
+        notes = TextContent("Fixed **three crashes**, made *search* faster and renamed the `--fast` flag. Read the [changelog](https://example.com/changelog) for the rest.")
+        heads = Callout("Heads up", "Run `moss update` once, then restart.", "warning")
+        rows = List([ListItem("**Search** is faster", "now under *50 ms* on a cold start"), ListItem("A [new theme](https://example.com/theme)", "set in `Settings`")])
+        """
+
+    /// A conversation of the card-colours pictures: the trip card, and one more reply (`extra`) with its own id.
+    public static func cardColoursConversation(role: MessageRole, extra: (id: String, said: String, program: String)? = nil) -> [ChatMessage] {
+        var out = [
+            ChatMessage(id: "t1", role: .user, text: "Which weekend in May is best for the coast?", at: ago(900)),
+            ChatMessage(id: "t2", role: role, text: "Here are the three May weekends side by side:\n\n\(fenced(visualTrip))", at: ago(880)),
+        ]
+        if let extra { out.append(ChatMessage(id: extra.id, role: role, text: "\(extra.said)\n\n\(fenced(extra.program))", at: ago(400))) }
+        return out
+    }
+
     /// A conversation whose replies draw interface: the desktop's gallery replies (a table and a bar chart, a form, a
     /// calculator with a line chart, a block that can't be drawn), and last the phone's own choice. `role` is the
     /// replies' (a bot's or a coding agent's).

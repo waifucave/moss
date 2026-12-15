@@ -11,9 +11,12 @@ name: deb mount
 on:
   schedule:
     - cron: "41 5 * * 2"
+  # In the merge queue and the twice-a-day run (nightly-lane-int.yml), not on a push to an integration branch (ci.yml's quick checks only).
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
   push:
-    branches: ["main", "lane-int/moss", "lane/fs2-mount-distros"]
+    branches: ["main", "lane/fs2-mount-distros"]
     paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/deb-mount.yml", "scripts/release/headless-keyring-check.sh", "packages/core/src/secrets/**", "packages/core/src/contracts/secret-store.ts", "scripts/release/local-ports-label.sh", "packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "bun.lock", "pnpm-lock.yaml"]
 
 permissions:
