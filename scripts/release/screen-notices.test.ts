@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { authorsField, buildNotices, IJG_LINE, licenceField, licenceFilesIn, registryCrates, spdxText, TextGroups } from "./screen-notices";
+import { authorsField, buildNotices, chosenLicence, IJG_LINE, licenceField, licenceFilesIn, pureOrIds, registryCrates, spdxText, TextGroups } from "./screen-notices";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -49,10 +49,43 @@ describe("the lock and the crates", () => {
     expect(spdxText("MIT OR Apache-2.0", ["A"])).toContain("Copyright (c) A");
     expect(spdxText("Apache-2.0", ["A"])).toContain("Apache License");
     expect(spdxText("GPL-3.0", ["A"])).toBeUndefined();
-    expect(spdxText("MIT OR BSD-3-Clause", ["A"])).toBeUndefined();
+    expect(spdxText("MIT OR BSD-3-Clause", ["A"])).toBe(spdxText("MIT", ["A"]));
     expect(spdxText("(MIT OR Apache-2.0) AND Unicode-3.0", ["A"])).toBeUndefined();
     expect(spdxText("MIT AND Apache-2.0", ["A"])).toContain("Apache License");
     expect(spdxText("MIT", [])).toBeUndefined();
+  });
+
+  test("a pure OR takes the first licence the maker has a text for, and says which; one with none known still gives up", () => {
+    expect(pureOrIds("MIT OR Apache-2.0 OR LGPL-2.1-or-later")).toEqual(["MIT", "Apache-2.0", "LGPL-2.1-or-later"]);
+    expect(pureOrIds("(MIT OR BSD-3-Clause)")).toEqual(["MIT", "BSD-3-Clause"]);
+    expect(chosenLicence("MIT OR BSD-3-Clause")).toBe("MIT");
+    expect(chosenLicence("BSD-3-Clause OR Apache-2.0")).toBe("Apache-2.0");
+    expect(spdxText("BSD-3-Clause OR Apache-2.0", ["A"])).toContain("Apache License");
+    expect(spdxText("MIT OR Apache-2.0 OR LGPL-2.1-or-later", ["A"])).toBe(spdxText("MIT", ["A"]));
+    expect(chosenLicence("GPL-3.0 OR LGPL-2.1-or-later")).toBeUndefined();
+    expect(spdxText("GPL-3.0 OR LGPL-2.1-or-later", ["A"])).toBeUndefined();
+    expect(chosenLicence("MIT")).toBeUndefined();
+  });
+
+  test("the notices entry of a crate whose pure OR was chosen from says which licence", () => {
+    const root = mkdtempSync(join(tmpdir(), "moss-screen-notices-"));
+    temps.push(root);
+    const lock = join(root, "Cargo.lock");
+    writeFileSync(lock, pkg("r-efi", "7.2.0"));
+    put(join(root, "registry", "index.crates.io-x", "r-efi-7.2.0", "Cargo.toml"), `[package]\nname = "r-efi"\nlicense = "MIT OR Apache-2.0 OR LGPL-2.1-or-later"\nauthors = ["R. Author"]\n`);
+    const { text, problems } = buildNotices({ lock, registry: join(root, "registry") });
+    expect(problems).toEqual([]);
+    expect(text).toContain("r-efi 7.2.0: MIT (chosen from MIT OR Apache-2.0 OR LGPL-2.1-or-later); authors: R. Author");
+    expect(text).toContain("Crates: r-efi 7.2.0\n\nMIT License\n\nCopyright (c) R. Author");
+  });
+
+  test("a mixed (A OR B) AND C is not a pure OR: every text is still required", () => {
+    expect(pureOrIds("(MIT OR Apache-2.0) AND Unicode-3.0")).toBeUndefined();
+    expect(pureOrIds("Apache-2.0 WITH LLVM-exception OR MIT")).toBeUndefined();
+    expect(chosenLicence("(MIT OR Apache-2.0) AND Unicode-3.0")).toBeUndefined();
+    expect(spdxText("(MIT OR Apache-2.0) AND Unicode-3.0", ["A"])).toBeUndefined();
+    expect(spdxText("(MIT OR Apache-2.0) AND ISC", ["A"])).toContain("ISC License");
+    expect(spdxText("(MIT OR Apache-2.0) AND ISC", ["A"])).toContain("Apache License");
   });
 
   test("equal texts are one group with every name that carries them", () => {
@@ -71,7 +104,7 @@ describe("the notices file", () => {
     expect(text).toContain("Crates: alpha 1.0.0, zeta 2.0.0\n\nApache terms");
     expect(text).toContain("Crates: alpha 1.0.0\n\nMIT\nCopyright (c) Alpha");
     expect(text.match(/Apache terms/g)?.length).toBe(1);
-    expect(text).toContain("nofile 0.3.0: MIT OR Apache-2.0; authors: A. Person <a@example.org>, B. Person");
+    expect(text).toContain("nofile 0.3.0: MIT (chosen from MIT OR Apache-2.0); authors: A. Person <a@example.org>, B. Person");
     expect(text).toContain("Copyright (c) A. Person <a@example.org>, B. Person");
     expect(text).not.toContain("fn main");
     expect(text).not.toContain(w.root);
