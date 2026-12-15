@@ -52,8 +52,9 @@ class FollowSetTest {
         assertEquals(emptyList<String>(), f.follow("c", 0))
         assertEquals(3, f.size)
         f.pin(listOf("a"))
-        assertEquals(listOf("b"), f.follow("d", 0))
-        assertEquals(listOf("a", "c", "d"), f.order.sorted())
+        // Room is made until it fits again: b and c go, a (pinned) and d (just followed) stay.
+        assertEquals(listOf("b", "c"), f.follow("d", 0))
+        assertEquals(listOf("a", "d"), f.order.sorted())
     }
 
     @Test fun pinningTakesTheNewestPlaceWithoutFollowingAnythingNew() {

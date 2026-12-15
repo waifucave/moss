@@ -12,7 +12,7 @@ import com.waifucave.moss.phone.ui.CodeDest
 import com.waifucave.moss.phone.ui.selectOnBar
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -32,9 +32,12 @@ class TabBarTest {
         val list = SessionsListModel(client(fake))
         val bar = TabBarModel(client(fake), list, store, computer, backgroundScope)
         bar.start()
-        advanceUntilIdle()
+        settle()
         return Rig(fake, list, bar, store)
     }
+
+    /** Runs what is ready now, background work included (`advanceUntilIdle` leaves a background scope's tasks alone). */
+    private fun TestScope.settle() { testScheduler.runCurrent(); testScheduler.runCurrent() }
 
     private fun ids(bar: TabBarModel) = bar.items.map { it.id }
 
@@ -47,10 +50,10 @@ class TabBarTest {
         assertFalse(r.bar.edited)
         // A session that starts running joins at the front; one that stops leaves.
         r.fake.changeSession(row("idle1", running = true, started = 5_000))
-        advanceUntilIdle()
+        settle()
         assertEquals(listOf("idle1", "r6", "r5", "r4"), ids(r.bar))
         r.fake.changeSession(row("idle1"))
-        advanceUntilIdle()
+        settle()
         assertEquals(listOf("r6", "r5", "r4", "r3"), ids(r.bar))
     }
 
@@ -65,7 +68,7 @@ class TabBarTest {
         assertEquals(listOf("s4", "s3", "s2", "s1", "s10"), store.lists[SampleData.computerName])
         // A running session no longer joins by itself.
         r.fake.changeSession(rows[10].copy(status = SessionStatus.prompting, startedAt = 99_000))
-        advanceUntilIdle()
+        settle()
         assertEquals(listOf("s4", "s3", "s2", "s1", "s10"), ids(r.bar))
         // Another computer's bar is its own, and the first one is read back from the store.
         r.bar.computer = "Laptop"
@@ -114,7 +117,7 @@ class TabBarTest {
         assertEquals(listOf("b", "x", "a", "c"), store.lists[SampleData.computerName])
         // When the session comes back it is where it was.
         r.fake.changeSession(row("x"))
-        advanceUntilIdle()
+        settle()
         assertEquals(listOf("b", "x", "a", "c"), ids(r.bar))
     }
 
@@ -141,7 +144,7 @@ class TabBarTest {
         fake.failNext = Exception("down")
         val list = SessionsListModel(fake)
         val bar = TabBarModel(fake, list, store2, SampleData.computerName, backgroundScope)
-        bar.start(); advanceUntilIdle()
+        bar.start(); settle()
         assertTrue(list.loadFailed)
         assertEquals(listOf("c1", "gone"), store2.lists[SampleData.computerName])
     }
@@ -197,9 +200,9 @@ class TabBarTest {
         val r = rig()
         assertEquals(listOf("c1", "c2", "c3", "c4"), r.fake.historyCalls)
         r.bar.show("c2")
-        advanceUntilIdle()
+        settle()
         r.fake.inject("c3", "Found it.", "n1")
-        advanceUntilIdle()
+        settle()
         val c3 = r.bar.conversation(SampleData.tabBarSessions[2])
         assertEquals("Found it.", c3.messages.last().text)
         // Switching to it read nothing again, and the follow order holds all four.
@@ -213,13 +216,13 @@ class TabBarTest {
     @Test fun lettingGoOfAnItemFreesItsConversationButNotTheOneShown() = runTest {
         val r = rig()
         r.bar.show("c1")
-        advanceUntilIdle()
+        settle()
         r.bar.remove("c1")
         r.bar.remove("c2")
         assertFalse("c2 is let go", r.bar.hasConversation("c2"))
         assertTrue("c1 is on screen", r.bar.hasConversation("c1"))
         r.bar.show(null)
-        advanceUntilIdle()
+        settle()
         assertFalse(r.bar.hasConversation("c1"))
         assertTrue(r.bar.hasConversation("c3"))
         // The client was told which to keep and which to let go of: c1 and c2 are no longer followed, c3 and c4 stay.
@@ -233,7 +236,7 @@ class TabBarTest {
         val c5 = SampleData.tabBarSessions[4]
         val m = r.bar.conversation(c5)
         r.bar.show("c5")
-        advanceUntilIdle()
+        settle()
         assertTrue(r.bar.hasConversation("c5"))
         assertTrue(m.messages.isNotEmpty())
         r.bar.show(null)
@@ -243,16 +246,16 @@ class TabBarTest {
     @Test fun catchUpAfterAReturnToFrontReattachesEveryBarSessionFromItsLastSeqInOnePassAndReadsNoHistoryAgain() = runTest {
         val r = rig()
         r.fake.inject("c1", "one", "e1")            // heard: c1's seq is 1
-        advanceUntilIdle()
+        settle()
         r.fake.dropLink()                            // the app was put away
         r.fake.inject("c1", "two", "e2")
         r.fake.inject("c1", "three", "e3")
         r.fake.inject("c3", "four", "e4")
-        advanceUntilIdle()
+        settle()
         val c1 = r.bar.conversation(SampleData.tabBarSessions[0])
         assertEquals("one", c1.messages.last().text)
         r.bar.returnedToFront()
-        advanceUntilIdle()
+        settle()
         assertEquals(1, r.fake.attachPasses.size)
         assertEquals(listOf("c1" to 1L, "c2" to 0L, "c3" to 0L, "c4" to 0L), r.fake.attachPasses.single())
         assertEquals(listOf("one", "two", "three"), c1.messages.takeLast(3).map { it.text })
@@ -268,17 +271,17 @@ class TabBarTest {
         val c3 = SampleData.tabBarSessions[2]
         assertEquals(SessionIcons.defaultId("c3"), r.bar.shownIcon(c3))
         r.bar.setIcon("c3", "rocket")
-        advanceUntilIdle()
+        settle()
         assertEquals(listOf("c3" to "rocket"), r.fake.iconCalls)
         assertEquals("rocket", r.bar.shownIcon(c3))
         assertEquals("rocket", r.bar.items.first { it.id == "c3" }.icon)
         // Another device changes it: the item follows.
         r.fake.setIconElsewhere("c3", "moon")
-        advanceUntilIdle()
+        settle()
         assertEquals("moon", r.bar.items.first { it.id == "c3" }.icon)
         // None: the default pick returns.
         r.bar.setIcon("c3", null)
-        advanceUntilIdle()
+        settle()
         assertEquals(SessionIcons.defaultId("c3"), r.bar.items.first { it.id == "c3" }.icon)
         assertNull(r.bar.errorLine)
     }

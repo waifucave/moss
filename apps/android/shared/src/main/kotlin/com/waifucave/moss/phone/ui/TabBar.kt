@@ -165,6 +165,15 @@ private fun BarItemView(
 fun IconPickerSheet(row: SessionRow, current: String, onPick: (String) -> Unit, onDefault: () -> Unit, onDone: () -> Unit) {
     val c = MossTheme.colors
     ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+        IconPickerContent(row, current, onPick, onDefault, onDone)
+    }
+}
+
+/** What the picker sheet holds (the tests draw it without the sheet). */
+@Composable
+fun IconPickerContent(row: SessionRow, current: String, onPick: (String) -> Unit, onDefault: () -> Unit, onDone: () -> Unit) {
+    val c = MossTheme.colors
+    run {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("icon-picker")) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(row.title ?: "Choose an icon", style = MossType.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -203,11 +212,20 @@ fun IconPickerSheet(row: SessionRow, current: String, onPick: (String) -> Unit, 
 @Composable
 fun BarEditorSheet(model: TabBarModel, initialQuery: String = "", onDone: () -> Unit) {
     val c = MossTheme.colors
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+        BarEditorContent(model, initialQuery, onDone)
+    }
+}
+
+/** What the Edit bar sheet holds (the tests draw it without the sheet). */
+@Composable
+fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -> Unit) {
+    val c = MossTheme.colors
     var query by remember { mutableStateOf(initialQuery) }
     val barItems = model.items
     val searching = query.isNotBlank()
     val sections = model.pickerSections(query)
-    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    run {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).testTag("bar-editor")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Edit bar", style = MossType.title, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })

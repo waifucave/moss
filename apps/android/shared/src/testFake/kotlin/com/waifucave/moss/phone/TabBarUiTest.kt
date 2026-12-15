@@ -18,8 +18,8 @@ import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.client.tabBarSessions
-import com.waifucave.moss.phone.ui.BarEditorSheet
-import com.waifucave.moss.phone.ui.IconPickerSheet
+import com.waifucave.moss.phone.ui.BarEditorContent
+import com.waifucave.moss.phone.ui.IconPickerContent
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.TabBar
 import com.waifucave.moss.phone.vm.MemoryBarStore
@@ -98,7 +98,7 @@ class TabBarUiTest {
     @Test fun theIconPickerShowsTheSetWithTheCurrentOneSelectedAndAPickAppliesAtOnce() {
         val row = SampleData.tabBarSessions[0]
         val picked = ArrayList<String>(); var default = 0
-        compose.setContent { MossTheme(false) { IconPickerSheet(row, "bug", { picked.add(it) }, { default++ }, {}) } }
+        compose.setContent { MossTheme(false) { IconPickerContent(row, "bug", { picked.add(it) }, { default++ }, {}) } }
         compose.onNodeWithTag("icon-bug").assertIsSelected()
         compose.onNodeWithTag("icon-code").assertIsNotSelected()
         compose.onNodeWithTag("icon-code").performClick()
@@ -109,7 +109,7 @@ class TabBarUiTest {
 
     @Test fun editBarSearchFindsASessionAmongSixtyOthers() {
         val bar = model(Scenario.tabBarMany, listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2"))
-        compose.setContent { MossTheme(false) { BarEditorSheet(bar, "", {}) } }
+        compose.setContent { MossTheme(false) { BarEditorContent(bar, "", {}) } }
         compose.onNodeWithText("On the bar").assertExists()
         // m9 is far down the list (the Studio section comes last), so it is not drawn until it is searched for.
         compose.onNodeWithTag("bar-add-m9").assertDoesNotExist()
