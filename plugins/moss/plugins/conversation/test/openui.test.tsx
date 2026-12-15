@@ -13,7 +13,6 @@ import { MAX_BLOCK, openUIFence } from "../client/openui/Block";
 import { TurnLiveContext } from "../client/openui/press";
 import { AccentContext } from "../client/openui/block-context";
 import { COLOUR_NAMES, colourName, seriesColours, type ColourName } from "../client/openui/palette";
-import { PALETTE } from "../../../../../packages/plugin-sdk/src/ui/faces/living-bots";
 import { catalog, COMPONENTS, FENCE_TAG, visualAnswersPrompt } from "../client/openui/catalog";
 import { library } from "../client/openui/library";
 import { DEVTOOLS_OFF } from "../client/openui/no-devtools";
@@ -683,10 +682,14 @@ describe("light and dark", () => {
   test("every colour the interface wears is a theme token (so light, dark and a theme's own all apply)", () => {
     expect(rules.length).toBeGreaterThan(20);
     const colourProps = /^(color|background|background-color|border|border-color|border-left|border-left-color|border-top|border-bottom|fill|stroke|accent-color|outline)$/;
+    // A colour is a theme token, the card's own variable, `color-mix` of those with the text's colour, or none/0/inherit/currentColor.
+    const allowed = /^(?:var\(--(?:moss|cl-conv-ui)-[a-z0-9-]+\)|none|0|inherit|currentColor|color-mix\(in srgb, (?:currentColor|var\(--cl-conv-ui-accent\)) \d+%, var\(--moss-color-text\)\))$/;
+    // A shorthand border passes when its colour part is one of those: `1px solid <colour>`.
+    const ok = (property: string, value: string) => allowed.test(value) || (/^border(-left|-top|-bottom)?$/.test(property) && allowed.test(value.replace(/^\d+px solid /, "")));
     const offenders = rules.flatMap((r) =>
       r.declarations
         .filter((d) => colourProps.test(d.property))
-        .filter((d) => !/^var\(--(?:moss|cl-conv-ui)-[a-z0-9-]+\)$|^(none|0|inherit|currentColor)$|^color-mix\(in srgb, (?:currentColor|var\(--cl-conv-ui-accent\)) \d+%, var\(--moss-color-text\)\)$/.test(d.value.trim()))
+        .filter((d) => !ok(d.property, d.value.trim()))
         .map((d) => `${r.prelude} { ${d.property}: ${d.value} }`),
     );
     expect(offenders).toEqual([]);
@@ -778,6 +781,13 @@ const SURFACES = {
   light: [theme.tokens["color.raised"]!, theme.tokens["color.surface"]!, "#E3E3E3"],
   dark: [theme.dark.tokens["color.raised"]!, theme.dark.tokens["color.surface"]!, "#373737"],
 };
+
+/** The bots' ten face colours as the faces kit has them (packages/plugin-sdk/src/ui/faces/living-bots.js, PALETTE, line 29), pinned
+ *  here because a bundled plugin's tests may import only public packages. The kit's own test holds its list; this one holds the card's. */
+const PALETTE: readonly (readonly [string, string])[] = [
+  ["gold", "#E5A72E"], ["coral", "#F0694C"], ["sky", "#4A9CEC"], ["mint", "#3DBE8B"], ["violet", "#9A7BF0"],
+  ["lagoon", "#1FB2BE"], ["lime", "#A2C73B"], ["orchid", "#C86FD6"], ["ember", "#F4893A"], ["iris", "#5F70E2"],
+];
 
 const palette = (() => {
   const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");

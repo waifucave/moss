@@ -4,7 +4,10 @@ import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
+import { MarkdownText } from "../client/Markdown";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
+import { openUIFence } from "../client/openui/Block";
+import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
 import type { BotItem, ConversationItem, ToolCall } from "../client/types";
 import {
@@ -38,14 +41,15 @@ import {
   TOOLS_OPEN,
   VISUAL,
   VISUAL_FALLBACK,
-  VISUAL_LINES,
-  VISUAL_LINES_PICKED,
+  VISUAL_PROGRAM_LINES,
+  VISUAL_PROGRAM_LINES_PICKED,
+  VISUAL_PROGRAM_TRIP,
   VISUAL_STREAMING,
   VISUAL_WIDE,
   VISUAL_TEXT,
-  VISUAL_TRIP_ONLY,
   at,
   longConversation,
+  openuiBlock,
   thinking,
 } from "./fixtures";
 import { mockRuntime } from "./mock-runtime";
@@ -277,32 +281,43 @@ export const stories: Story[] = [
   {
     id: "conversation/visual-colours-trip",
     title: "A card in a bot's colours",
-    height: 2700,
-    notes: "The trip card (table, bar chart, buttons) as the reply of three bots, each in its own face colour: the first bar series, the primary button and a figure wear it; the text, the table and the card stay neutral.",
+    notes: "The trip card (table, bar chart, buttons) as the reply of three bots, each in its own face colour: the first bar series wears it (the second takes the next palette colour); the text, the table, the buttons and the card stay neutral.",
     render: () => (
-      <div style={{ display: "flex", flexDirection: "column" }}>
+      <Parts>
         {(["coral", "mint", "violet"] as const).map((accent, i) => (
-          <div key={accent} style={{ height: 900, flex: "none", borderBottom: "1px solid var(--moss-color-hairline)" }}>
-            <View items={VISUAL_TRIP_ONLY} accent={accent} bot={{ id: `b${i}`, name: ["Juniper", "Basil", "Mauve"][i]! }} onVisualPress={noop} />
+          <div key={accent} style={{ marginBottom: 24 }}>
+            <div className="cl-conv-md" style={{ marginBottom: 8 }}>
+              <strong>{["Juniper", "Basil", "Mauve"][i]}</strong> ({accent})
+            </div>
+            <AccentContext.Provider value={accent}>
+              <div className="cl-conv-md">
+                <MarkdownText text={openuiBlock(VISUAL_PROGRAM_TRIP)} renderFence={openUIFence} onAction={noop} />
+              </div>
+            </AccentContext.Provider>
           </div>
         ))}
-      </div>
+      </Parts>
     ),
   },
   {
     id: "conversation/visual-colours-lines",
     title: "A line chart of three series",
-    height: 1900,
     notes: "Above, a bot's own colours: the first series is the bot's colour and the others take the next palette colours in a fixed order. Below, the agent picked each series' colour, a figure's and the buttons'. Each line also has its own dash and marker, so the series stay apart without hue.",
     render: () => (
-      <div style={{ display: "flex", flexDirection: "column" }}>
-        <div style={{ height: 900, flex: "none", borderBottom: "1px solid var(--moss-color-hairline)" }}>
-          <View items={VISUAL_LINES} accent="mint" onVisualPress={noop} />
-        </div>
-        <div style={{ height: 1000, flex: "none" }}>
-          <View items={VISUAL_LINES_PICKED} accent="mint" onVisualPress={noop} />
-        </div>
-      </div>
+      <Parts>
+        {([["A bot's own colours (Basil, mint)", VISUAL_PROGRAM_LINES], ["Colours the agent picked", VISUAL_PROGRAM_LINES_PICKED]] as const).map(([label, program]) => (
+          <div key={label} style={{ marginBottom: 24 }}>
+            <div className="cl-conv-md" style={{ marginBottom: 8 }}>
+              <strong>{label}</strong>
+            </div>
+            <AccentContext.Provider value="mint">
+              <div className="cl-conv-md">
+                <MarkdownText text={openuiBlock(program)} renderFence={openUIFence} onAction={noop} />
+              </div>
+            </AccentContext.Provider>
+          </div>
+        ))}
+      </Parts>
     ),
   },
   {
