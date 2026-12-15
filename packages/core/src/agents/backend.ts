@@ -482,7 +482,10 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       clock: this.#opts.clock,
       process: proc,
       cwd: spec.root,
-      mcpServers: [stdioServerOf(spec.bridge)],
+      // Codex takes our server from its config alone (`CODEX_CONFIG`, above): a server handed in at `session/new` cannot carry `omit_tools_from`,
+      // and one of the same name there takes the config's entry's place, which leaves our tools deferred behind `tool_search` (measured:
+      // codex-measure's every working row hands it in the config only, and the proof's first Codex run saw no tool of ours declared).
+      mcpServers: this.id === "codex" ? [] : [stdioServerOf(spec.bridge)],
       ...(spec.instructions === undefined ? {} : { instructions: spec.instructions }),
       ...(meta ? { meta } : {}),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
