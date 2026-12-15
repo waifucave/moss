@@ -2,6 +2,7 @@
 
 package com.waifucave.moss.phone.ui.openui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -67,6 +68,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openui.annotations.OpenUIComponent
@@ -79,6 +81,7 @@ import com.openui.compose.OpenUIChildren
 import com.openui.compose.OpenUIForm
 import com.openui.compose.rememberOpenUIField
 import com.openui.lang.OpenUIValue
+import com.waifucave.moss.phone.ui.CardPalette
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.MossType
 import com.waifucave.moss.phone.ui.cardSurface
@@ -111,10 +114,13 @@ enum class VaColor { gold, coral, sky, mint, violet, lagoon, lime, orchid, ember
 @OpenUIComponent
 @Composable
 fun VaCard(children: OpenUIChildren, color: VaColor? = null) {
-    // The colour is accepted and kept; drawing it is the next slice (the card draws as before).
+    // A card's own colour (by name) replaces the bot's for everything in it; with none, the bot's stands.
     val c = MossTheme.colors
-    Column(Modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (child in children) child.Content()
+    val accent = color?.name ?: LocalCardAccent.current
+    CompositionLocalProvider(LocalCardAccent provides accent) {
+        Column(Modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (child in children) child.Content()
+        }
     }
 }
 
@@ -143,7 +149,7 @@ fun VaTextContent(text: String, size: VaTextSize? = null) {
         VaTextSize.large -> MossType.title.copy(fontWeight = FontWeight.Normal)
         else -> MossType.body
     }
-    Text(text, style = style, color = MossTheme.colors.text, modifier = Modifier.fillMaxWidth())
+    Text(visualInlineText(text), style = style, color = MossTheme.colors.text, modifier = Modifier.fillMaxWidth())
 }
 
 /** Callout's variants (the catalogue's enum, in its order). */
@@ -168,8 +174,8 @@ fun VaCallout(title: String, description: String? = null, variant: VaCalloutVari
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(bar, RoundedCornerShape(2.dp)).clearAndSetSemantics {})
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MossType.line.copy(fontWeight = FontWeight.SemiBold), color = c.text)
-            if (!description.isNullOrEmpty()) Text(description, style = MossType.line, color = c.text)
+            Text(visualInlineText(title), style = MossType.line.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+            if (!description.isNullOrEmpty()) Text(visualInlineText(description), style = MossType.line, color = c.text)
         }
     }
 }
@@ -191,11 +197,12 @@ sealed interface VaScalar {
 @OpenUIComponent
 @Composable
 fun VaStat(label: String, value: VaScalar, color: VaColor? = null) {
-    // The colour is drawn in the next slice.
     val c = MossTheme.colors
+    // The figure wears its own colour, else the card's accent, else the text's colour.
+    val figure = accentColour(color?.name ?: LocalCardAccent.current) ?: c.text
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MossType.caption, color = c.secondary)
-        Text(value.words, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = c.text)
+        Text(value.words, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = figure)
     }
 }
 
@@ -256,8 +263,9 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
     val trigger = LocalOpenUITrigger.current
     val words: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = MossType.line, color = c.text)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MossType.footnote, color = c.secondary)
+            // A link shows as a link in a plain row; in a pressable row it shows as its words and where it goes.
+            Text(visualInlineText(title, links = action == null), style = MossType.line, color = c.text)
+            if (!subtitle.isNullOrEmpty()) Text(visualInlineText(subtitle, links = action == null), style = MossType.footnote, color = c.secondary)
         }
     }
     if (action == null) {
@@ -296,7 +304,8 @@ fun VaTable(headers: List<String>, rows: List<List<OpenUIValue>>) {
                 for (row in rows) {
                     val cell = row.getOrNull(col) ?: OpenUIValue.NULL
                     Text(
-                        VisualWords.of(cell), style = MossType.footnote, color = c.text, softWrap = false,
+                        if (cell is OpenUIValue.Str) visualInlineText(cell.value) else AnnotatedString(VisualWords.of(cell)),
+                        style = MossType.footnote, color = c.text, softWrap = false,
                         modifier = Modifier.align(if (cell is OpenUIValue.Num) Alignment.End else Alignment.Start),
                     )
                 }
@@ -315,13 +324,18 @@ enum class VaButtonVariant { primary, secondary }
 @OpenUIComponent
 @Composable
 fun VaButton(label: String, action: OpenUIActionPlan? = null, variant: VaButtonVariant? = null, color: VaColor? = null) {
-    // The colour is drawn in the next slice.
     val c = MossTheme.colors
     val block = LocalVisualBlock.current
     val form = LocalVisualForm.current
     val trigger = LocalOpenUITrigger.current
     val primary = (variant ?: if (form != null) VaButtonVariant.primary else VaButtonVariant.secondary) == VaButtonVariant.primary
     val on = block.pressable(label)
+    // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
+    // outlined in its own colour only. The words on a coloured fill are black (the palette's ink).
+    val fill = accentColour(color?.name ?: LocalCardAccent.current)
+    val outline = if (!primary) accentColour(color?.name) else null
+    val container = if (primary) (fill ?: c.inverse) else c.softButton
+    val content = if (primary) (if (fill != null) CardPalette.INK else c.onInverse) else c.text
     Button(
         onClick = {
             val words = visualMessage(label, form)
@@ -330,10 +344,11 @@ fun VaButton(label: String, action: OpenUIActionPlan? = null, variant: VaButtonV
         enabled = on,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) c.inverse else c.softButton, contentColor = if (primary) c.onInverse else c.text,
-            disabledContainerColor = (if (primary) c.inverse else c.softButton).copy(alpha = WAITING),
-            disabledContentColor = (if (primary) c.onInverse else c.text).copy(alpha = WAITING),
+            containerColor = container, contentColor = content,
+            disabledContainerColor = container.copy(alpha = WAITING),
+            disabledContentColor = content.copy(alpha = WAITING),
         ),
+        border = if (outline != null && on) BorderStroke(1.dp, outline) else null,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         modifier = Modifier.heightIn(min = 48.dp),
     ) {
