@@ -120,7 +120,7 @@ impl Run<'_> {
             self.slot_idx += 1;
             self.long.outstanding(el, self.outstanding);
             self.h.send(json!({"op": "stats"}));
-            if self.slot_idx % 60 == 0 {
+            if self.slot_idx.is_multiple_of(60) {
                 let (rss, cpu) = proc_stats(self.pid).unwrap_or((0.0, 0.0));
                 self.long.minute_end(self.slot_idx / 60, rss, cpu, el, self.dropped);
             }

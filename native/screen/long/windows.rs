@@ -108,7 +108,7 @@ impl Run<'_> {
             if let Some(s) = &stats {
                 self.long.outstanding(el, s["outstanding"].as_u64().unwrap_or(0) as u32);
             }
-            if self.slot_idx % 60 == 0 {
+            if self.slot_idx.is_multiple_of(60) {
                 let dropped = stats.as_ref().and_then(|s| s["dropped"].as_u64()).unwrap_or(0);
                 let (rss, cpu) = proc_stats(self.c).unwrap_or((0.0, 0.0));
                 self.long.minute_end(self.slot_idx / 60, rss, cpu, el, dropped);
