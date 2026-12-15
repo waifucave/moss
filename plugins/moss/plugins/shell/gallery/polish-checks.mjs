@@ -10,6 +10,8 @@ export async function readStill(page, id) {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const out = { problems: [], notes: [] };
     if (!story) return out;
+    // A colour still easing in after the theme was switched (the bar's 260 ms transition) is read at its end, as it is drawn a moment later.
+    for (const t of story.getAnimations({ subtree: true })) if (typeof CSSTransition === "function" && t instanceof CSSTransition) t.finish();
     const NAMES = ".cl-tab__title, .cl-tab__stem, .cl-tab__tail, .cl-sidebar__title, .cl-sidebar__project-name, .cl-sidebar__line";
     // 1. No "…" or "..." in a tab's or a sidebar name's drawn text, and none drawn by the stylesheet either (text-overflow).
     for (const el of story.querySelectorAll(NAMES)) {
@@ -192,7 +194,7 @@ export async function checkFloat(page, id) {
   }, id);
 }
 
-/** The frame series: the pointer down the panel's edge (6 frames), then pressed and dragged 120 px (6 frames), each frame a numbered picture. */
+/** The frame series: the pointer down the panel's edge (6 frames), then pressed and dragged 120 px to the right (6 frames), each frame a numbered picture. */
 export async function frames(page, id, frameLocator, out) {
   const dir = join(out, "frames");
   mkdirSync(dir, { recursive: true });
@@ -210,7 +212,8 @@ export async function frames(page, id, frameLocator, out) {
   }
   await page.mouse.down();
   for (let i = 0; i < 6; i++) {
-    await page.mouse.move(x - 20 * (i + 1), y, { steps: 3 });
+    // To the right: the panel opens at its widest in this window, so the drag narrows it, 120 px in six steps.
+    await page.mouse.move(x + 20 * (i + 1), y, { steps: 3 });
     await page.waitForTimeout(120);
     await page.screenshot({ path: name(i + 7), clip: await clip(), animations: "disabled", caret: "hide" });
   }
