@@ -23,7 +23,7 @@ import { MountError, MountLink, type MountRequests } from "./link";
 import type { MountHandle, MountStarter } from "./manager";
 import { mountTrace, mountTraceOn } from "./trace";
 import { ACCOUNT_SID_RE } from "./windows-leases";
-import { blocking } from "../loop-watch";
+import { blocking, point as passed } from "../loop-watch";
 
 /** What a person reads when WinFsp isn't on this computer (the bot passes it on). */
 export const WINFSP_MISSING = "WinFsp isn't installed on this computer; install it from https://winfsp.dev (the free installer, as it comes), and the other computers' folders appear here at the next command";
@@ -384,6 +384,7 @@ export function windowsLeaser(o: {
     if (key !== undefined) o.holds(account, key);
     const lets: (() => Promise<void>)[] = [];
     for (const m of mounts) {
+      passed("live folder: lease asked");
       try { lets.push(await m.lease(account)); } catch (e) {
         if (e instanceof LeaseLate) lets.push(e.letGo);
         o.log?.(`mount: ${m.computer}: ${e instanceof Error ? e.message : String(e)}`);
@@ -391,6 +392,7 @@ export function windowsLeaser(o: {
         o.tell?.(session, leaseLateLine(m.computer));
       }
     }
+    passed("live folder: leases held");
     return async () => {
       await Promise.all(lets.map((f) => f().catch(() => { /* logged by the mount */ })));
       if (key !== undefined) { o.holds(account, undefined); await o.releaseGrants?.(key); }

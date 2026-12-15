@@ -76,6 +76,42 @@ describe("loop watch", () => {
     expect(said).toEqual(["[loop] the event loop was blocked 3.0 s; this process used 0.0 s of CPU in the time; no named step ran in it"]);
   });
 
+  test("a gap the named steps don't account for lists the points passed in it and the longest stretch between them", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.point("a before");
+    k.c.t += 250;
+    w.tick();
+    k.c.t += 100;
+    w.point("b");
+    k.c.t += 40_000;
+    w.point("c");
+    k.c.t += 400;
+    w.tick();
+    expect(said).toEqual([
+      "[loop] the event loop was blocked 40.3 s; this process used 0.0 s of CPU in the time; no named step ran in it",
+      "[loop] points passed in it: b +0.1 s, c +40.1 s; the longest stretch 40.0 s, from b to c; the last point before it: a before (0.3 s before it)",
+    ]);
+  });
+
+  test("a gap with no point in it names the last point before it; a gap a named step accounts for has no points line", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    w.point("x");
+    k.c.t += 3_250;
+    w.tick();
+    expect(said[1]).toBe("[loop] no point was passed in it; the last point before it: x (0.0 s before it)");
+    said.length = 0;
+    w.point("y");
+    w.blocking("long step", () => { k.c.t += 5_000; });
+    k.c.t += 250;
+    w.tick();
+    expect(said.filter((l) => l.includes("point"))).toEqual([]);
+  });
+
   test("a step that throws is noted and the error goes on; a quick step is not noted", () => {
     const k = clock();
     const said: string[] = [];

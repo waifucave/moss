@@ -38,7 +38,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import type { FencedSpawner } from "./spawn";
-import { blocking, count } from "../loop-watch";
+import { blocking, count, point } from "../loop-watch";
 import { SANDBOX_POOL_SIZE } from "./win-sandbox";
 import { NO_PERSON_READ_RULES, personReadDenies, personReadRulesNotice, type PersonReadRulesFor } from "./win-read-rules";
 
@@ -305,6 +305,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       const person = personReadDenies(rules);
       if (o.onPersonReadRules !== undefined) { const n = personReadRulesNotice(rules, toldRules); if (n !== null) o.onPersonReadRules(n); }
       if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, i.description);
+      point("win shell tool: run asked");
       const r = await o.spawner.run({
         command: i.command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
         who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}),
@@ -314,6 +315,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
         // (`runCommand` kills the broker, whose kill-on-close job takes the rest), never waiting for the time limit.
         ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
       });
+      point("win shell tool: run answered");
       if (r.kind === "refused") return { text: `${name} was refused: ${r.reason}`, isError: true };
       if (extra?.signal?.aborted === true) return { text: `${name}: stopped`, isError: true };
       if (r.kind === "timeout") return { text: resultText({ ...r, timedOut: true }), isError: true };

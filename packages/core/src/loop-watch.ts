@@ -11,6 +11,10 @@
 // 250 ms tick while something was tallied (a Windows engine is ended without its stop running, so its log had no totals line).
 // One line per gap, in the engine's log: "[loop] the event loop was blocked 6.3 s ...". A step of one second or more also
 // says so itself when it ends, so a named step shows even where no timer runs (a worker).
+// A `point` is a fixed name passed on the way (a phase of a command, a stage of a tool call), kept with its time in a small
+// ring. A gap whose named steps don't account for it gets one more line: the points passed in it, in order, and the longest
+// stretch between two of them (or between the tick before and the first, or the last and the late tick), so the part of
+// the code the loop was held in is bracketed even where no step there is named. Print only: nothing waits on it.
 
 const TICK_MS = 250;
 const SAY_MS = 1_000;
@@ -30,7 +34,11 @@ const TOTALS_LATE_EVERY_MS = 600_000;
 /** The names the line always carries whatever their rank (the bot sandbox's draw, a turn or a Windows command started): fixed strings, bounded. */
 const ALWAYS_SAID = /^bot (sandbox|turn started|command started)/;
 const ALWAYS_SAID_MAX = 60;
+/** The points kept (the newest), and the most one gap's line lists (the last ones in it). */
+const POINTS_KEPT = 64;
+const POINTS_SAID = 16;
 
+interface Point { name: string; at: number }
 interface Span { name: string; from: number; to: number; cpu: number; async: boolean }
 interface Tally { n: number; wall: number; cpu: number; max: number }
 interface OpenSpan { name: string; from: number; cpu0: number }
@@ -57,6 +65,8 @@ export interface LoopWatch {
   during<T>(name: string, fn: () => Promise<T>): Promise<T>;
   /** Adds `n` to the tally of a plain event (a folder read, a turn started), by a fixed name. */
   count(name: string, n?: number): void;
+  /** Notes that the code passed the place `name` (a fixed string, never a path) now: said only in a gap's points line. */
+  point(name: string): void;
   /** Says the totals of every named step and count since the last time, in one line, and starts the tallies again (the engine's watch at its stop; the tick says it too every 30 s while something was tallied). */
   stopSummary(): void;
   /** Says the start's named steps of 200 ms or more, once (the first call; later calls and the 60 s tick say nothing more). */
@@ -120,6 +130,31 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     sayTotals();
     lastTotalsAt = now();
   };
+  // The newest points, oldest first (a ring kept as a bounded array: one shift per point past the cap).
+  const points: Point[] = [];
+  const point = (name: string): void => {
+    points.push({ name, at: now() });
+    if (points.length > POINTS_KEPT) points.shift();
+  };
+  /** The points line of a gap from `from` (the tick before) to `to` (the late tick), or undefined when no point is kept. */
+  const pointsLine = (from: number, to: number): string | undefined => {
+    const inIt = points.filter((p) => p.at > from && p.at <= to);
+    const before = [...points].reverse().find((p) => p.at <= from);
+    if (inIt.length === 0 && before === undefined) return undefined;
+    const beforeText = before === undefined ? "" : `; the last point before it: ${before.name} (${seconds(from - before.at)} before it)`;
+    if (inIt.length === 0) return `[loop] no point was passed in it${beforeText}`;
+    // The stretches: the tick before to the first point, point to point, the last point to the late tick.
+    const ends: { name: string; at: number }[] = [{ name: "the tick before", at: from }, ...inIt, { name: "the late tick", at: to }];
+    let longest = 0, widest = -1;
+    for (let i = 1; i < ends.length; i++) {
+      const d = ends[i]!.at - ends[i - 1]!.at;
+      if (d > widest) { widest = d; longest = i - 1; }
+    }
+    const a = ends[longest]!, b = ends[longest + 1]!;
+    const listed = inIt.slice(-POINTS_SAID).map((p) => `${p.name} +${seconds(p.at - from)}`);
+    const more = inIt.length > POINTS_SAID ? `${inIt.length - POINTS_SAID} earlier, then ` : "";
+    return `[loop] points passed in it: ${more}${listed.join(", ")}; the longest stretch ${seconds(b.at - a.at)}, from ${a.name} to ${b.name}${beforeText}`;
+  };
   let summarised = false;
   let lastAt = now();
   let lastCpu = cpu();
@@ -172,6 +207,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       }
     },
     count,
+    point,
     stopSummary,
     startSummary,
     tick() {
@@ -191,6 +227,12 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
           ...(under.length === 0 ? [] : [`under way in it: ${under.join(", ")}`]),
         ].join("; ");
         say(`[loop] the event loop was blocked ${seconds(late)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}`);
+        // A second or more the named steps don't account for: where the code was, by the points passed.
+        const namedMs = within.filter((s) => !s.async).reduce((n, s) => n + (Math.min(s.to, at) - Math.max(s.from, lastAt)), 0);
+        if (late - namedMs >= SAY_MS) {
+          const line = pointsLine(lastAt, at);
+          if (line !== undefined) say(line);
+        }
       }
       lastAt = at;
       lastCpu = total;
@@ -270,3 +312,7 @@ export const sayStartSummary = (): void => shared.startSummary();
 
 /** Adds `n` to the engine's tally of a plain event, by a fixed name (never a path); said with the step totals at the watch's stop. */
 export const count = (name: string, n = 1): void => shared.count(name, n);
+
+/** Notes that the code passed the place `name` (a fixed string, never a path): a gap the named steps don't account for
+ *  lists the points passed in it and the longest stretch between them. Print only. */
+export const point = (name: string): void => shared.point(name);
