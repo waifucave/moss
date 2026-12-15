@@ -17,5 +17,6 @@ export const ON_GITHUB: readonly string[] = [
 export const NOT_ON_GITHUB: Readonly<Record<string, string>> = {
   cold: "measures the cold start's deadline, alone on the machine: the Mac's merge check runs it",
   idle: "measures idle CPU, alone on the machine: the Mac's merge check runs it",
+  "preview-device": "runs the device preview plugin against the real tool (baguette) and fetches it on the runner: ci.yml's own `preview-device` job runs it (only=preview-device, or a change to plugins/preview), never this matrix",
   release: "needs a packaged test build signed with the Developer ID, which a GitHub runner does not have: the Mac's merge check runs it on the try build",
 };

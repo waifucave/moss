@@ -1,6 +1,6 @@
 // scripts/ci/plan.ts: what a run of ci.yml starts for a change.
 import { describe, expect, test } from "bun:test";
-import { areasFor, CI_AREA_NAMES } from "../ci-changes";
+import { areasFor, CI_AREA_NAMES, type CiArea } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 import { evaluate, planFor, planForFiles } from "./plan";
 
@@ -45,7 +45,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     const dispatch = ids(undefined, "workflow_dispatch");
     expect(dispatch.filter((id) => !push.includes(id)).sort()).toEqual([]); // (the Windows acceptance runs only with `--only acceptance-windows` and nightly, until it is green)
     const parked = planForFiles(undefined, "workflow_dispatch", "all", undefined, "all").jobs.map((j) => j.id);
-    expect(parked.filter((id) => !push.includes(id)).sort()).toEqual(["libkrun-queue", "swift", "swift-cowork-launcher"]);
+    expect(parked.filter((id) => !push.includes(id)).sort()).toEqual(["libkrun-queue", "preview-device", "swift", "swift-cowork-launcher"]);
     // ... and the lane's own diff does it (what `lane start --all` sends): the host's folder runs the host's job and not Cowork's.
     const own = planForFiles(undefined, "workflow_dispatch", "all", undefined, ["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).jobs.map((j) => j.id);
     expect(own).toContain("swift");
@@ -58,6 +58,18 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     for (const id of ["acceptance", "acceptance-linux"]) expect(win).not.toContain(id);
     expect(planForFiles(undefined, "workflow_dispatch", "acceptance-windows").jobs.find((j) => j.id === "acceptance-windows")!.checks).toBe(ON_GITHUB.length);
     for (const only of ["all", "acceptance", "acceptance-linux"]) expect(planForFiles(undefined, "workflow_dispatch", only).jobs.map((j) => j.id)).not.toContain("acceptance-windows");
+
+  test("the device preview job: one macOS runner for `only=preview-device` (and for a scoped run that changes the plugin), never a push's", () => {
+    const none = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>;
+    const only = planFor(none, [], "workflow_dispatch", "preview-device");
+    expect(only.jobs.find((j) => j.id === "preview-device")).toMatchObject({ checks: 1, macos: 1 });
+    expect(only.macos).toBe(1);
+    expect(only.jobs.map((j) => j.id)).not.toContain("acceptance");
+    expect(planFor({ ...none, previewdevice: true }, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).toContain("preview-device");
+    expect(planFor(none, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).not.toContain("preview-device");
+    expect(planFor({ ...none, previewdevice: true }, [], "push", "all").jobs.map((j) => j.id)).not.toContain("preview-device");
+    expect(planForFiles(["plugins/preview/host/index.ts"]).jobs.map((j) => j.id)).toContain("preview-device");
+  });
 
   test("a document starts the names-and-layout check and the gates, and no runner but Linux's", () => {
     const p = planForFiles(["docs/moss-spec.md"]);

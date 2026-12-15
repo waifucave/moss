@@ -139,7 +139,7 @@ describe("ci-changes", () => {
     const runners = (j: Job): string[] => [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...(j.strategy?.matrix?.include ?? []).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])];
     const on = (event: Event): string[] => Object.keys(jobs).filter((id) => id !== "gate" && can(jobs[id]!, event)).sort();
     // What only a push to an integration branch and a manual run take, besides the dispatch-only jobs.
-    const LANE_ONLY = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "lane-gate", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe"];
+    const LANE_ONLY = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "lane-gate", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe", "preview-device"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
@@ -148,8 +148,8 @@ describe("ci-changes", () => {
       expect([id, on("merge_group").includes(id), on("workflow_dispatch").includes(id), on("push").includes(id), on("pull_request").includes(id)]).toEqual([id, true, true, true, false]);
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
-    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe"].includes(id)));
-    for (const id of LANE_ONLY.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe"))expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
+    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device"].includes(id)));
+    for (const id of LANE_ONLY.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && x !== "preview-device"))expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
     // The Linux acceptance (lane LX) is on a push to an integration branch and a manual run: not on a pull request or in the merge queue, and neither gate waits for it.
     for (const id of ["acceptance-linux", "acceptance-linux-packaged"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
     // The Windows acceptance (lane WA) is a manual run's only (and the nightly dispatch's, nightly-lane-int.yml): 25 jobs of half an hour each are not for every push.
@@ -160,6 +160,8 @@ describe("ci-changes", () => {
     for (const id of ["cli-linux", "cli-windows", "mount-tests"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
     // And the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0).
     expect(["win-peer-probe", on("pull_request").includes("win-peer-probe"), on("merge_group").includes("win-peer-probe"), on("push").includes("win-peer-probe"), on("workflow_dispatch").includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false, false, true]);
+    // The device preview against the real tool: a manual run's (and a scoped run that changes the plugin), never a push, a pull request or a queue group; in no gate.
+    expect(["preview-device", on("pull_request").includes("preview-device"), on("merge_group").includes("preview-device"), on("push").includes("preview-device"), on("workflow_dispatch").includes("preview-device")]).toEqual(["preview-device", false, false, false, true]);
     // The machines: Windows is its own job, so the lane gate can leave it out.
     expect(runners(jobs.machine!).sort()).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
     expect(runners(jobs["machine-windows"]!)).toEqual(["windows-latest"]);
@@ -254,7 +256,7 @@ describe("ci-changes", () => {
   });
 
   test("the parked areas (swift, cowork): not for --all, a no-diff run or an unmapped path; for their own sources in another diff, a base that could not be read, or --parked", () => {
-    expect([...PARKED]).toEqual(["swift", "cowork"]);
+    expect([...PARKED]).toEqual(["swift", "cowork", "previewdevice"]);
     for (const a of PARKED) {
       expect(areasFor(undefined)[a], `${a}: no diff`).toBe(false);
       expect(areasFor(["newtop/x.ts"])[a], `${a}: unmapped`).toBe(false);
@@ -263,7 +265,7 @@ describe("ci-changes", () => {
     }
     // `--all` with the lane's own diff: every other area (the first release's own), and the parked ones for their own sources.
     expect(CI_AREA_NAMES.filter((x) => areasFor(undefined, ["docs/a.md"])[x])).toEqual(EVERY);
-    expect(CI_AREA_NAMES.filter((x) => areasFor(undefined, ["apple/Cowork/WinterCoworkLauncher/Package.swift"])[x])).toEqual(CI_AREA_NAMES.filter((x) => x !== "swift"));
+    expect(CI_AREA_NAMES.filter((x) => areasFor(undefined, ["apple/Cowork/WinterCoworkLauncher/Package.swift"])[x])).toEqual(CI_AREA_NAMES.filter((x) => x !== "swift" && x !== "previewdevice"));
     expect(areasFor(undefined, ["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).swift).toBe(true);
     expect(areasFor(undefined, ["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).cowork).toBe(false);
   });
@@ -280,7 +282,7 @@ describe("ci-changes", () => {
     const gated = Object.values(jobs).flatMap((j) => [...(j.if ?? "").matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map((m) => m[1]!));
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES].sort());
     const gateNeeds = jobs.gate?.needs;
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe", "cli-linux", "cli-windows", "mount-tests", "lane-gate", "swift-cowork-launcher", "libkrun-queue"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe", "cli-linux", "cli-windows", "mount-tests", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -388,8 +390,8 @@ describe("CI for the lanes", () => {
         expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
       });
     }
-    // Eleven upload steps in the file; machine-windows runs machine's steps (a YAML alias), so its two count again.
-    expect(uploads).toBe(13);
+    // Twelve upload steps in the file; machine-windows runs machine's steps (a YAML alias), so its two count again.
+    expect(uploads).toBe(14);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
@@ -681,18 +683,30 @@ describe("the scope a run states", () => {
 
   test("a scoped run says SCOPED RUN, how many areas ran and were skipped, and the acceptance units; a full one says FULL RUN", () => {
     const s = all(["apps/ios/project.yml"]);
-    expect(s.scope).toBe("SCOPED RUN: 1 of 26 areas ran, 25 skipped as untouched; 0 of 29 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
+    expect(s.scope).toBe("SCOPED RUN: 1 of 27 areas ran, 26 skipped as untouched; 0 of 29 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
     expect(s.ran).toEqual(["scripts"]);
     expect(s.skipped).toContain("acceptance");
     expect(all(undefined).scope).toStartWith("FULL RUN: every area, 29 of 29 acceptance units");
     // ... and it says the parked areas stayed out, and how to run them.
-    expect(all(undefined).scope).toContain("parked, not run (none of their own sources changed): swift cowork; lane start --parked runs them");
+    expect(all(undefined).scope).toContain("parked, not run (none of their own sources changed): swift cowork previewdevice; lane start --parked runs them");
     // CI's own definition runs every area but the installers and the parked ones: still a scoped run, which says so.
-    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 23 of 26 areas ran, 3 skipped as untouched; 29 of 29 acceptance units");
+    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 23 of 27 areas ran, 4 skipped as untouched; 29 of 29 acceptance units");
     expect(all([".github/workflows/ci.yml", "packaging/linux/after-install.sh"]).scope).toStartWith("FULL RUN: every area, 29 of 29 acceptance units, as the 2 file(s) changed since 8ce5aef0b touched them all");
     // A change to a parked area's own sources runs it, and the full run then has nothing left out but the installers' kind of skips.
     expect(all(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).ran).toContain("swift");
     expect(all(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).scope).not.toContain("parked, not run");
+  });
+
+  test("the device preview area (parked): its own sources only, and `--only-area` runs it alone with no acceptance unit", () => {
+    for (const f of ["plugins/preview/moss.json", "plugins/preview/host/index.ts", "packages/core/src/plugin-host/api/outside-spawns.ts", "packages/core/src/plugin-downloads/store.ts", "scripts/acceptance/preview-device-step.ts"]) expect(areasFor([f]).previewdevice, f).toBe(true);
+    for (const f of [".github/workflows/ci.yml", "package.json", "plugins/media/moss.json", "scripts/ci-changes.ts"]) expect(areasFor([f]).previewdevice, f).toBe(false);
+    expect(areasFor(undefined).previewdevice).toBe(false);
+    const out = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--only-area", "previewdevice", "--why", "a manual run of only: preview-device"], { stdout: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }).stdout.toString();
+    expect(out).toContain("previewdevice=true\n");
+    expect(out).toContain("acceptance=false\n");
+    expect(out).toContain("workspaces=false\n");
+    expect(out).toContain("acceptance_units=[]\n");
+    expect(out).toContain("scope=SCOPED RUN: 1 of 27 areas ran");
   });
 
   test("a path no area maps says so in the scope: the run is full because it could not be sure", () => {

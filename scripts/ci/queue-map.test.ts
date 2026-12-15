@@ -40,7 +40,7 @@ describe("queueAreasFor: what a pull request and a merge-queue group take", () =
   });
 
   test("no diff to go on is every area the old map had, as it always was (the parked Cowork area is new, and stays with its own sources)", () => {
-    expect(CI_AREA_NAMES.filter((a) => queueAreasFor(undefined)[a])).toEqual(CI_AREA_NAMES.filter((a) => a !== "cowork"));
+    expect(CI_AREA_NAMES.filter((a) => queueAreasFor(undefined)[a])).toEqual(CI_AREA_NAMES.filter((a) => a !== "cowork" && a !== "previewdevice"));
     expect(queueAreasFor(undefined, "all").cowork).toBe(true);
   });
 });
