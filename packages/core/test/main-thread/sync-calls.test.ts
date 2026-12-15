@@ -49,7 +49,14 @@ describe("the engine's synchronous calls", () => {
       `Bun.spawnSync(["f"]); Bun.spawn(["g"]); Bun.sleepSync(1);`,
       `k.CreateFileW!(p); c.openat(1, p, 0); other.readFileSync("h");`,
       `const o2 = { readFileSync: 1 };`,
+      `const { readSync: rs } = require("node:fs"); rs(1);`,
+      `require("node:fs").realpathSync("i");`,
+      `async function f() { const fsp = await import("node:fs"); fsp.existsSync("j"); }`,
+      `new Glob("*").scanSync(".");`,
+      `sock.close(); stream.write("k");`,
     ].join("\n");
-    expect(Object.fromEntries(syncCallsIn(text))).toEqual({ readFileSync: 2, lstatSync: 1, statSync: 1, spawnSync: 1, "Bun.spawnSync": 1, "Bun.sleepSync": 1, "ffi CreateFileW": 1, "ffi openat": 1 });
+    expect(Object.fromEntries(syncCallsIn(text))).toEqual({ readFileSync: 2, lstatSync: 1, statSync: 1, spawnSync: 1, "Bun.spawnSync": 1, "Bun.sleepSync": 1, "ffi CreateFileW": 1, "ffi openat": 1, readSync: 1, realpathSync: 1, existsSync: 1, "Glob.scanSync": 1 });
+    // A plain name (close, poll) counts only in a file that uses FFI.
+    expect(Object.fromEntries(syncCallsIn(`import { ffiLib } from "../platform/ffi";\nlib.close!(fd); lib.poll(p, 1, -1); lib.symbols.recvmsg(s); this.close(); stream.write("x");`))).toEqual({ "ffi close": 1, "ffi poll": 1, "ffi recvmsg": 1 });
   });
 });

@@ -1,7 +1,8 @@
 // The inventory of synchronous calls in the engine's source that can wait on a folder, a process or another program:
 // every reference to a sync function of `node:fs` or `node:child_process` (called, or passed on as a value: `lstat =
-// lstatSync`, `o.rename ?? renameSync`), `Bun.spawnSync`, `Bun.sleepSync`, `Bun.which`, `Atomics.wait`, and the file,
-// security, process and wait functions of the system libraries called through FFI (`k.CreateFileW!(…)`, `c.openat(…)`).
+// lstatSync`, `o.rename ?? renameSync`; imported, required or `await import`ed), `Bun.spawnSync`, `Bun.sleepSync`, `Bun.which`,
+// a Glob's `scanSync`, `Atomics.wait`, and the file, security, process and wait functions of the system libraries called
+// through FFI (`k.CreateFileW!(…)`, `c.openat(…)`; a plain name such as `close` or `poll` only in a file that uses FFI).
 //
 // Read with the TypeScript parser, so comments and strings never count and an import's local name (`readFileSync as rf`)
 // is followed. Keyed by file, call and count, never by line: an edit that moves a call changes nothing here.
@@ -34,8 +35,12 @@ export const FFI_CALLS = new Set([
   "ConnectNamedPipe", "CreateProcessW", "CreateProcessAsUserW", "CreateProcessWithLogonW", "LogonUserW", "CreateToolhelp32Snapshot",
   "openat", "unlinkat", "mkdirat", "renameat", "renameatx_np", "renameat2", "fstatat", "readlinkat", "linkat", "symlinkat", "fchmodat", "fchownat",
   "getattrlist", "fgetattrlist", "statfs", "fstatfs", "getxattr", "fgetxattr", "setxattr", "fsetxattr", "waitpid", "flock",
-  "CloseHandle", "FindFirstFileNameW", "FindNextFileNameW", "TerminateProcess", "AssignProcessToJobObject",
+  "CloseHandle", "FindFirstFileNameW", "FindNextFileNameW", "TerminateProcess", "TerminateJobObject", "AssignProcessToJobObject", "LockFileEx",
+  "UnlockFileEx", "GetFileType", "NtQueryInformationFile", "GetNamedPipeInfo", "RmStartSession", "RmRegisterResources", "RmGetList", "RmEndSession",
+  "waitid", "acl_get_file", "fclonefileat", "mknodat", "renamex_np",
 ]);
+/** The same for names too plain to tell from a method of anything else (`x.close()`): counted only in a file that uses FFI. */
+export const FFI_PLAIN_CALLS = new Set(["close", "read", "write", "poll", "connect", "recvmsg", "sendmsg", "readdir", "fdopendir", "closedir", "fcntl", "ioctl", "dup2"]);
 
 /** The folders inside src that hold test support only. */
 const TEST_SUPPORT = /(^|\/)(tests|testing|fakes)\//;
@@ -58,8 +63,10 @@ export function syncCallsIn(text: string, file = "x.ts"): Map<string, number> {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const named = new Map<string, string>(); // a local binding → the module's own name
   const spaces = new Map<string, Set<string>>(); // `fs` of `import * as fs`, `import fs` → its sync set
+  let usesFfi = false;
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+    if (st.moduleSpecifier.text === "bun:ffi" || /(^|\/)ffi$/.test(st.moduleSpecifier.text)) usesFfi = true;
     const set = MODULES[st.moduleSpecifier.text];
     const c = st.importClause;
     if (set === undefined || c === undefined || c.isTypeOnly) continue;
@@ -82,12 +89,35 @@ export function syncCallsIn(text: string, file = "x.ts"): Map<string, number> {
     }
     return false;
   };
+  /** The module set of `require("node:fs")` or `import("node:fs")` (awaited or not), else undefined. */
+  const loaded = (e: ts.Expression | undefined): Set<string> | undefined => {
+    while (e !== undefined && (ts.isAwaitExpression(e) || ts.isParenthesizedExpression(e) || ts.isAsExpression(e))) e = e.expression;
+    if (e === undefined || !ts.isCallExpression(e) || e.arguments.length !== 1 || !ts.isStringLiteral(e.arguments[0]!)) return undefined;
+    const isRequire = ts.isIdentifier(e.expression) && e.expression.text === "require";
+    if (!isRequire && e.expression.kind !== ts.SyntaxKind.ImportKeyword) return undefined;
+    return MODULES[(e.arguments[0] as ts.StringLiteral).text];
+  };
   const visit = (n: ts.Node): void => {
     if (ts.isImportDeclaration(n)) return;
+    // `const { readSync } = require("node:fs")`, `const fs = await import("node:fs")`.
+    if (ts.isVariableDeclaration(n)) {
+      const set = loaded(n.initializer);
+      if (set !== undefined && ts.isIdentifier(n.name)) spaces.set(n.name.text, set);
+      if (set !== undefined && ts.isObjectBindingPattern(n.name)) {
+        for (const el of n.name.elements) {
+          const orig = el.propertyName !== undefined && ts.isIdentifier(el.propertyName) ? el.propertyName.text : ts.isIdentifier(el.name) ? el.name.text : undefined;
+          if (orig !== undefined && set.has(orig) && ts.isIdentifier(el.name)) named.set(el.name.text, orig);
+        }
+      }
+    }
+    // `require("node:fs").realpathSync(…)`.
+    if (ts.isPropertyAccessExpression(n) && !ts.isIdentifier(n.expression) && loaded(n.expression)?.has(n.name.text) === true) add(n.name.text);
+    // Bun's Glob walks a folder synchronously in `scanSync`.
+    if (ts.isPropertyAccessExpression(n) && n.name.text === "scanSync") add("Glob.scanSync");
     if (ts.isIdentifier(n) && named.has(n.text) && !inType(n)) {
       const p = n.parent;
       // Not the name of a property (`x.readFileSync` of something else, `{ lstat: … }`'s key), nor a declaration.
-      const asProperty = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n) || ((ts.isFunctionDeclaration(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isMethodDeclaration(p)) && p.name === n);
+      const asProperty = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n) || ((ts.isFunctionDeclaration(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isMethodDeclaration(p) || ts.isBindingElement(p)) && (p.name === n || (ts.isBindingElement(p) && p.propertyName === n)));
       if (!asProperty) add(named.get(n.text)!);
     }
     if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) {
@@ -98,8 +128,13 @@ export function syncCallsIn(text: string, file = "x.ts"): Map<string, number> {
     }
     if (ts.isCallExpression(n)) {
       let callee: ts.Expression = n.expression;
+      const asserted = ts.isNonNullExpression(callee);
       while (ts.isNonNullExpression(callee) || ts.isParenthesizedExpression(callee)) callee = callee.expression;
-      if (ts.isPropertyAccessExpression(callee) && FFI_CALLS.has(callee.name.text) && !(ts.isIdentifier(callee.expression) && (callee.expression.text === "Bun" || spaces.has(callee.expression.text)))) add(`ffi ${callee.name.text}`);
+      // A plain name is a library's when it is called through the library's symbols: `lib.symbols.close(…)`, `c.close!(…)`,
+      // `lib.poll(…)` (the names the engine gives its FFI handles), never `this.close()` or `stream.write(…)`.
+      const ffiHandle = (e: ts.Expression): boolean => (ts.isPropertyAccessExpression(e) && e.name.text === "symbols") || (ts.isIdentifier(e) && /^(lib|libc|c|k|l|at|sys)$/.test(e.text));
+      const plainOk = usesFfi && ts.isPropertyAccessExpression(callee) && FFI_PLAIN_CALLS.has(callee.name.text) && (asserted || ffiHandle(callee.expression));
+      if (ts.isPropertyAccessExpression(callee) && (FFI_CALLS.has(callee.name.text) || plainOk) && !(ts.isIdentifier(callee.expression) && (callee.expression.text === "Bun" || spaces.has(callee.expression.text)))) add(`ffi ${callee.name.text}`);
     }
     ts.forEachChild(n, visit);
   };
