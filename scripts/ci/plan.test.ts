@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acceptanceUnits, areasFor, CI_AREA_NAMES, queueAreasFor, TIP_AREAS, type CiArea, type ReadFile } from "../ci-changes";
+import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TIP_AREAS, type CiArea, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 import { evaluate, planFor, planForFiles, planForOwn } from "./plan";
 
@@ -255,6 +255,7 @@ describe("own: a lane's own checks", () => {
     expect(u.jobs.find((j) => j.id === "acceptance")!.checks).toBe(1);
     expect(() => own([f], {}, { force: ["nope"] })).toThrow("--areas takes area names");
     expect(() => own([f], {}, { units: ["nope"] })).toThrow("--units takes acceptance units");
+    expect(() => own([f], {}, { force: ["acceptance"] })).toThrow("name the units with --units");
   });
 
   test("own: an unmapped path is every area", () => {
@@ -278,8 +279,15 @@ describe("own: a lane's own checks", () => {
     // the engine at large: no acceptance unit (the merge queue's run has them all); a unit's step file: that unit
     expect(own(["packages/core/src/sessions/store.ts"]).units).toEqual([]);
     expect(own(["scripts/acceptance/canvas-step.ts"]).units).toEqual(["canvas"]);
-    // the daemon's build: the machines (with Windows) and the sealed core; the parity workflow's own file: parity
-    expect(jobIds(own(["scripts/build-daemon.ts"]))).toEqual(expect.arrayContaining(["machine", "machine-windows", "sealed-core"]));
+    // the daemon's build: the machines (with Windows) and the sealed core, and the scope line says the machines' macOS leg ran; the parity workflow's own file: parity
+    const build = own(["scripts/build-daemon.ts"]);
+    expect(jobIds(build)).toEqual(expect.arrayContaining(["machine", "machine-windows", "sealed-core"]));
+    expect(ownScopeOf({ changed: ["scripts/build-daemon.ts"], own: build.own, why: "t" }).scope).toContain("macOS legs ran");
+    // a bundled plugin's manifest or panel picture (the bar's buttons): the window units too
+    expect(own(["plugins/scene/moss.json"]).units).toEqual(["window-1", "window-2", "window-3", "cards"]);
+    // the fence guard's own test, named by path in its area: the guard (a Windows job of the lane gate), and a test the tree's list names: the tree job
+    expect(jobIds(own(["packages/core/test/fence/win-fenced.e2e.test.ts"]))).toContain("windows-fence-guard");
+    expect(jobIds(own(["packages/core/src/contracts/tests/computer-registry.test.ts"]))).toContain("tree");
     expect(jobIds(own([".github/workflows/parity.yml"]))).toContain("parity");
     expect(jobIds(own(["packages/core/test/parity/linux/x.test.ts"]))).toEqual(expect.arrayContaining(["parity"]));
   });

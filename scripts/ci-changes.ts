@@ -383,7 +383,9 @@ export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity", readonly Pa
  *  its tests or gallery) is what the window units press on, and the cards unit approves in a frame of it. Lane g5-bar-buttons'
  *  run 49599991397 went red in `acceptance · window-3` over its own bar change; g5-panel-resize's 49610463987 in `acceptance-linux · cards`. */
 export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [
-  { paths: ["plugins/moss/plugins/shell/", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/"], units: ["window-1", "window-2", "window-3", "cards"] },
+  // (and the bundled plugins' manifests and panel pictures: the bar's buttons come from them, and that run's diff changed both)
+  { paths: ["plugins/moss/plugins/shell/", "plugins/*/moss.json", "plugins/*/plugins/*/moss.json", "plugins/**/assets/panel.svg", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/"],
+    units: ["window-1", "window-2", "window-3", "cards"] },
 ];
 
 /** What only the acceptance run reads of the scripts: its harness and step files, and its driver and pins (ACCEPTANCE_ALL's scripts). */
@@ -580,6 +582,8 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   const force = opts.force ?? [];
   const bad = force.filter((a) => a !== "parity" && !CI_AREA_NAMES.includes(a as CiArea));
   if (bad.length > 0) throw new Error(`ci-changes: --areas takes area names (${CI_AREA_NAMES.join(", ")}, parity), not ${bad.join(", ")}`);
+  // (the acceptance run is its units: named with --units, never as an area)
+  if (force.includes("acceptance")) throw new Error("ci-changes: --areas does not take acceptance: name the units with --units (e.g. --units cards,window-1)");
   const badUnits = (opts.units ?? []).filter((u) => !ON_GITHUB.includes(u));
   if (badUnits.length > 0) throw new Error(`ci-changes: --units takes acceptance units on GitHub (${ON_GITHUB.join(", ")}), not ${badUnits.join(", ")}`);
   const scoped = areasFor(changed, opts.parked);
@@ -609,6 +613,11 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   const mode: "tests" | "code" = homes !== undefined && homes.every((h) => h !== undefined) ? "tests" : "code";
   if (mode === "tests") {
     for (const h of homes!) for (const s of h!) turnOn(s);
+    // A test an area's list names by its exact path is that area's (the fence guard's end-to-end test, the tree's conformance suites); the
+    // fence guard runs for every change it guards (its tests included), and the parked areas for their own sources, as in every run.
+    for (const p of files) for (const a of CI_AREA_NAMES) if (CI_AREAS[a].includes(p)) turnOn(a);
+    for (const a of ["fenceguard", ...PARKED] as CiArea[]) if (scoped[a]) areas[a] = true;
+    if (areas.windows) outputs.windows_fence = true;
   } else {
     const touches = (patterns: readonly Pattern[], only?: (p: string) => boolean) => files.some((p) => (only === undefined || only(p)) && matchesAny(p, patterns));
     const namesIn = (a: CiArea, sys: "mac" | "windows") => files.some((p) => named.get(p)![sys] && matchesAny(p, a === "workspaces" ? WORKSPACE_FILES : CI_AREAS[a]));
@@ -662,10 +671,12 @@ export function ownScopeOf(input: { changed: readonly string[] | undefined; own:
   if (own.mode === "full") {
     return { scope: `OWN RUN, NOT A FULL RUN, as big as a scoped run (fail closed: ${own.fullWhy}): ${ran.length} of ${CI_AREA_NAMES.length} areas ran, every leg; ${units} (${files}; ${input.why})`, ran, skipped };
   }
-  const leg = (on: boolean, by: string | undefined, sys: string) => (on ? `${sys} legs ran${by !== undefined ? ` (${by} names ${sys})` : " (named by --areas)"}` : `no ${sys} leg (no changed file names ${sys})`);
+  // (the machines have no Linux-only form: when they run, for a build's own sources or a named system, their macOS leg runs with them)
+  const machines = own.areas.workspaces || own.areas.daemon || own.areas.app;
+  const leg = (on: boolean, by: string | undefined, sys: string) => (on ? `${sys} legs ran${by !== undefined ? ` (${by} names ${sys})` : " (for a build's own sources or named by --areas)"}` : `no ${sys} leg (no changed file names ${sys})`);
   const what = own.mode === "tests" ? "a diff of test files only: each file's own job, nothing that builds or packages" : "the Linux tests of what changed; builds, packages, parity and acceptance only for their own sources";
   return {
-    scope: `OWN RUN, NOT A FULL RUN: ${what}; ${ran.length} of ${CI_AREA_NAMES.length} areas ran${own.outputs.workspaceslinux ? " (and the workspaces' tests on linux-x64)" : ""}; ${leg(own.outputs.macos_legs, own.macBy, "macOS")}; ${leg(own.outputs.windows_legs || own.outputs.windows_fence, own.windowsBy, "Windows")}; ${units}; the merge queue's full run checks the rest (${files}; ${input.why})`,
+    scope: `OWN RUN, NOT A FULL RUN: ${what}; ${ran.length} of ${CI_AREA_NAMES.length} areas ran${own.outputs.workspaceslinux ? " (and the workspaces' tests on linux-x64)" : ""}; ${leg(own.outputs.macos_legs || machines, own.macBy, "macOS")}; ${leg(own.outputs.windows_legs || own.outputs.windows_fence, own.windowsBy, "Windows")}; ${units}; the merge queue's full run checks the rest (${files}; ${input.why})`,
     ran, skipped,
   };
 }

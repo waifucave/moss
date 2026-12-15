@@ -3114,12 +3114,15 @@ jobs:
           RAN: ${{ needs.changes.outputs.scope_ran }}
           SKIPPED: ${{ needs.changes.outputs.scope_skipped }}
           UNITS: ${{ needs.changes.outputs.acceptance_units }}
+          OWN: ${{ needs.changes.outputs.own }}
         run: |
+          # (an own run leaves areas out that the lane did touch: the merge queue's full run checks them)
+          label="skipped as untouched"; [ "$OWN" = true ] && label="not run in this own run (the merge queue's full run checks them)"
           echo "scope: ${SCOPE:-unknown (the changes job gave no scope: read it as a partial run)}"
           echo "scope: ran: ${RAN:-none}"
-          echo "scope: skipped as untouched: ${SKIPPED:-none}"
+          echo "scope: $label: ${SKIPPED:-none}"
           echo "scope: acceptance units: ${UNITS:-none}"
-          echo "::notice title=scope::${SCOPE:-unknown}. Ran: ${RAN:-none}. Skipped as untouched: ${SKIPPED:-none}."
+          echo "::notice title=scope::${SCOPE:-unknown}. Ran: ${RAN:-none}. ${label^}: ${SKIPPED:-none}."
           echo "::notice title=scope units::acceptance units: ${UNITS:-none}"
           {
             echo "### Scope of this run"
@@ -3127,7 +3130,7 @@ jobs:
             echo "${SCOPE:-unknown}"
             echo
             echo "- ran: ${RAN:-none}"
-            echo "- skipped as untouched: ${SKIPPED:-none}"
+            echo "- $label: ${SKIPPED:-none}"
             echo "- acceptance units: ${UNITS:-none}"
           } >> "$GITHUB_STEP_SUMMARY"
 
