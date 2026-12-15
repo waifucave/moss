@@ -2,13 +2,25 @@ import Charts
 import SwiftUI
 
 // Bar and line charts with Swift Charts (Apple's own; no new dependency): the desktop's charts.tsx in native form.
-// Series wear four neutral shades and, for lines, dashes; a legend shows when there is more than one series. The chart
-// is one accessibility element whose label is the desktop's spoken summary.
+// A series wears one of four neutral shades, or, when it has a colour (the bot's for the first, the next palette names for
+// the rest, or the agent's own pick: `CardPalette.seriesColours`), that colour; lines keep their dashes and bars their own
+// shade step, so hue is never the only difference. A legend shows when there is more than one series. The chart is one
+// accessibility element whose label is the desktop's spoken summary.
 struct VisualChart: View {
     let kind: VisualStrings.ChartKind
     let labels: [String]
     let series: [VASeries]
     let title: String?
+    @Environment(\.visualAccent) private var accent
+
+    /// Each series' colour name: its own pick, else (with a bot's accent) the accent and the next names in the fixed order.
+    private var hues: [String?] { CardPalette.seriesColours(accent: accent, picks: series.map { $0.color?.rawValue }) }
+
+    /// A series' colour: its name's value (a bar's or a swatch's stepped toward the text colour, three steps), else its neutral shade.
+    private func look(_ i: Int, stepped: Bool) -> Color {
+        guard let name = hues[i] else { return VisualTheme.series[i % VisualTheme.series.count] }
+        return CardPalette.color(name, step: stepped ? i % 3 : 0)
+    }
 
     /// The labels the x axis shows: the bot's, else 1, 2, 3… for as many values as the longest series has.
     private var names: [String] {
@@ -37,6 +49,7 @@ struct VisualChart: View {
 
     var body: some View {
         let keys = series.enumerated().map { "\($0.offset + 1). \($0.element.name)" }
+        let colours = series.indices.map { look($0, stepped: kind == .bar) }
         VStack(alignment: .leading, spacing: 6) {
             if let title, !title.isEmpty {
                 Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
@@ -56,7 +69,7 @@ struct VisualChart: View {
                 }
             }
             .chartXScale(domain: names)
-            .chartForegroundStyleScale(domain: keys, range: keys.indices.map { VisualTheme.series[$0 % VisualTheme.series.count] })
+            .chartForegroundStyleScale(domain: keys, range: colours)
             .chartLineStyleScale(domain: keys, range: keys.indices.map { StrokeStyle(lineWidth: 2, dash: VisualTheme.dashes[$0 % VisualTheme.dashes.count]) })
             .chartLegend(.hidden)
             .frame(height: 180)
@@ -64,7 +77,7 @@ struct VisualChart: View {
                 VisualFlow(spacing: 12) {
                     ForEach(series.indices, id: \.self) { i in
                         HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2).fill(VisualTheme.series[i % VisualTheme.series.count]).frame(width: 10, height: 10)
+                            RoundedRectangle(cornerRadius: 2).fill(colours[i]).frame(width: 10, height: 10)
                             Text(verbatim: series[i].name).font(.caption).foregroundStyle(Color.primary)
                         }
                     }

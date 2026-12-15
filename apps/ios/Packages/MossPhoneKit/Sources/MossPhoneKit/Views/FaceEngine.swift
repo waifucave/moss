@@ -37,6 +37,10 @@ final class FaceEngine {
           return JSON.stringify(poseOf(B, S, px, { dark: dark }));
         }
         function __drop(key) { delete __bots[key]; delete __lives[key]; }
+        function __colorName(name, shape, color, eyes, temper) {
+          var o = {}; if (shape) o.shape = shape; if (color) o.color = color; if (eyes) o.eyes = eyes; if (temper) o.temper = temper;
+          return makeBot(name, o).colorName;
+        }
         """)
         ready = context.exception == nil
     }
@@ -54,6 +58,20 @@ final class FaceEngine {
               let d = s.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(FacePose.self, from: d)
     }
+    private var colourNames: [String: String] = [:]
+
+    /// The kit's own name for the colour of the bot with this name and these pins (`makeBot(...).colorName`): one of the ten,
+    /// or `custom` for a face colour pinned as a hex. What a card in this bot's reply wears is decided by this, the desktop's function.
+    func colorName(name: String, face: BotFaceSpec?) -> String? {
+        guard ready else { return nil }
+        let pins = [face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? ""]
+        let key = ([name] + pins).joined(separator: "\u{1}")
+        if let hit = colourNames[key] { return hit }
+        guard let named = context.objectForKeyedSubscript("__colorName").call(withArguments: [name] + pins)?.toString(), named != "undefined" else { return nil }
+        colourNames[key] = named
+        return named
+    }
+
     func drop(key: String) {
         guard ready else { return }
         context.objectForKeyedSubscript("__drop").call(withArguments: [key])
