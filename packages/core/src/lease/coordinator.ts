@@ -140,6 +140,8 @@ export class LeaseCoordinator {
   /** When this computer started the bots by itself (no choice of the person's), on the shared clock; undefined while it does not hold them so. */
   #autoSince: number | undefined;
   #lettingGo = false;
+  /** Linked computers that run the bots by an automatic start, and since when they said (`LEASE_LINK.runner`); the earliest is where the bots stay. */
+  readonly #peerStarts = new Map<string, number>();
   /** After a hand-over (a quit or a sleep): don't take the lease back until a wake, or until no one took it. */
   #yieldedAt: number | undefined;
   /** The holder and epoch the main last asked to hand back, so it asks once each. */
@@ -169,6 +171,7 @@ export class LeaseCoordinator {
     this.#offs.push(t.watch((v) => {
       // Since when each link has been up without a break: only those up since before the deadline count (mayOutlast).
       if (!v.up) this.#upSince.delete(v.peer);
+      if (!v.up) this.#peerStarts.delete(v.peer);
       else if (!this.#upSince.has(v.peer)) this.#upSince.set(v.peer, o.clock.monotonic());
       if (!v.up) this.#peerScopes.delete(v.peer);
       this.lease.recheck();
@@ -534,7 +537,10 @@ export class LeaseCoordinator {
     }
     // Not running them here: they run there, which is where they start again after a restart.
     if (!this.lease.holds()) {
-      this.choice.noteRunner(from);
+      // The keeper among every computer that said so (a third computer hears each one): the earliest start, a tie to the lower device id.
+      this.#peerStarts.set(from, startedAt);
+      const keeper = [...this.#peerStarts.entries()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))[0]![0];
+      this.choice.noteRunner(keeper);
       this.#kick();
     }
   }

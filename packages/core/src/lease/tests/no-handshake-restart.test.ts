@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
+import type { Clock } from "../../contracts/clock";
+import { mainForList } from "../../devices/rpc";
 import { makeLinkCluster } from "../../links/testing";
 import { startMainComputer, type MainComputerHandle } from "../main";
 
@@ -27,15 +29,15 @@ async function waitFor(cond: () => boolean, ms = 6_000): Promise<void> {
 }
 
 /** Two paired computers with no lease record to ask; each can be started again on its own home (a restart). */
-async function pair() {
-  const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
+async function pair(names: string[] = ["Alpha", "Beta"], atClock: Clock = clock) {
+  const c = await makeLinkCluster(names, { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
   stops.push(() => c.close());
-  const homes = { Alpha: mkdtempSync(join(tmpdir(), "moss-nh-")), Beta: mkdtempSync(join(tmpdir(), "moss-nh-")) };
+  const homes: Record<string, string> = Object.fromEntries(names.map((n) => [n, mkdtempSync(join(tmpdir(), "moss-nh-"))]));
   const live = new Map<string, MainComputerHandle>();
-  const start = (name: "Alpha" | "Beta"): MainComputerHandle => {
+  const start = (name: string): MainComputerHandle => {
     const device = c.devices.get(name)!;
     const mc = startMainComputer({
-      home: homes[name], self: device.id, registry: device.registry, transport: device.transport, clock, scope: () => undefined,
+      home: homes[name], self: device.id, registry: device.registry, transport: device.transport, clock: atClock, scope: () => undefined,
       monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS,
     });
     live.set(name, mc);
@@ -46,7 +48,7 @@ async function pair() {
   const id = (n: string) => c.devices.get(n)!.id;
   const cut = (n: string, on: boolean) => { const k = c.devices.get(n)!.key.publicKey; if (on) c.net.partition(k); else c.net.heal(k); };
   /** What Beta's coordinator sends a computer whose link comes up (a restart makes a new link; the in-memory wire here keeps its link, so the same message is sent by hand). */
-  const claim = async (from: "Alpha" | "Beta", to: "Alpha" | "Beta") => {
+  const claim = async (from: string, to: string) => {
     const at = live.get(from)!.choice.record()!.at;
     await (await c.devices.get(from)!.transport.connect(id(to))).notify("link.lease.main", { at });
   };
@@ -173,7 +175,7 @@ describe("a paired pair with no handshake service", () => {
   }, 30_000);
 
   /** Each computer's own memory of where the bots ran: itself (they both ran them alone before they were paired). */
-  const remember = (w: Awaited<ReturnType<typeof pair>>, n: "Alpha" | "Beta", device: string) => {
+  const remember = (w: Awaited<ReturnType<typeof pair>>, n: string, device: string) => {
     mkdirSync(join(w.homes[n], "lease"), { recursive: true });
     writeFileSync(join(w.homes[n], "lease", "main.json"), JSON.stringify({ lastRunner: device }));
   };
@@ -233,4 +235,60 @@ describe("a paired pair with no handshake service", () => {
     expect(w.c.devices.get("Alpha")!.transport.links().some((l) => l.peer === w.id("Beta") && l.up)).toBe(true);
     expect(await to.request<{ ready?: boolean }>("link.lease.ready", {}, { timeoutMs: 2_000 })).toBeDefined();
   }, 20_000);
+
+  test("two automatic starts at the same instant: the lower device id keeps the bots, and both name it", async () => {
+    // A shared clock that reads the same at both starts, so `startedAt` is equal.
+    const fixed: Clock = { now: () => 1_800_000_000_000, monotonic: () => performance.now(), setTimeout: (fn, ms) => clock.setTimeout(fn, ms), clearTimeout: (h) => clock.clearTimeout(h), status: () => clock.status() };
+    const w = await pair(["Alpha", "Beta"], fixed);
+    remember(w, "Alpha", w.id("Alpha"));
+    remember(w, "Beta", w.id("Beta"));
+    w.start("Alpha"); w.start("Beta");
+    await link(w);
+    const lower = w.id("Alpha") < w.id("Beta") ? "Alpha" : "Beta";
+    const higher = lower === "Alpha" ? "Beta" : "Alpha";
+    await waitFor(() => w.holds(lower) && !w.holds(higher), 15_000);
+    await Bun.sleep(1_500);
+    expect({ lower: w.holds(lower), higher: w.holds(higher) }).toEqual({ lower: true, higher: false });
+    expect(w.live.get("Alpha")!.choice.lastRunner()).toBe(w.id(lower));
+    expect(w.live.get("Beta")!.choice.lastRunner()).toBe(w.id(lower));
+  }, 30_000);
+
+  test("a third computer hears both starts, in either order, and names the earlier one", async () => {
+    const w = await pair(["Alpha", "Beta", "Gamma"]);
+    remember(w, "Alpha", w.id("Alpha"));
+    remember(w, "Beta", w.id("Beta"));
+    // Gamma runs nothing here: it last saw the bots on Beta.
+    remember(w, "Gamma", w.id("Beta"));
+    w.start("Alpha");
+    await Bun.sleep(150);
+    w.start("Beta");
+    w.start("Gamma");
+    for (const a of ["Alpha", "Beta"]) for (const b of ["Beta", "Gamma", "Alpha"]) if (a !== b) await w.c.devices.get(a)!.transport.connect(w.id(b));
+    await waitFor(() => w.holds("Alpha") && !w.holds("Beta"), 15_000);
+    await waitFor(() => w.live.get("Gamma")!.choice.lastRunner() === w.id("Alpha"), 10_000);
+    expect(w.holds("Gamma")).toBe(false);
+    expect(w.live.get("Gamma")!.choice.expected()).toBe(w.id("Alpha"));
+  }, 30_000);
+
+  test("the 'Make main' button the refusal line names is shown for this computer exactly when the line names it (Settings reads the list's main)", async () => {
+    const w = await pair();
+    w.start("Alpha");
+    const auto = w.live.get("Alpha")!.choice.expected()!;
+    w.stop("Alpha");
+    const [autoName, otherName] = auto === w.id("Alpha") ? (["Alpha", "Beta"] as const) : (["Beta", "Alpha"] as const);
+    const shownFor = (name: string) => mainForList(w.live.get(name)!) !== w.id(name);
+    // Ending 1: waiting for another computer (it ran the bots last, and it is not this one): the button is shown on this computer.
+    remember(w, otherName, w.id(autoName));
+    w.start(otherName);
+    expect(w.live.get(otherName)!.choice.expected()).toBe(w.id(autoName));
+    expect(shownFor(otherName)).toBe(true);
+    w.stop(otherName);
+    // Ending 2: this computer is starting them (it ran them last): the list marks it main, the button is hidden, and that line names none.
+    remember(w, otherName, w.id(otherName));
+    w.start(otherName);
+    expect(shownFor(otherName)).toBe(false);
+    w.stop(otherName);
+    // Ending 3 ("no computer is set to start it") happens only when no device runs a core at all: the list then marks none, and the button is shown.
+    expect(mainForList({ lease: { hasScope: () => false, state: () => ({ main: null }) }, coordinator: { choice: { expected: () => null } } } as never)).toBeNull();
+  }, 30_000);
 });

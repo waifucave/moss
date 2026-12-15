@@ -81,8 +81,14 @@ export class LeaseMainComputer implements MainComputer {
   }
 
   runner(): string | undefined {
-    if (this.runsHere()) return this.self;
     const state = this.#state();
+    // This computer lost the bots to another (the lease is handing over, and the keeper is named): from that moment every message goes to the
+    // keeper, never to this computer, while the turns already running end where they are.
+    if (state.state === "handing-over") {
+      const next = this.expectedRunner();
+      if (next !== undefined && next !== this.self) return next;
+    }
+    if (this.runsHere()) return this.self;
     // While nobody holds the lease: where the bots are expected (the person's choice, else where they ran last, else the automatic main).
     return this.#name(state.holder) ?? this.expectedRunner() ?? this.#name(state.main);
   }

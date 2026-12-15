@@ -622,8 +622,8 @@ export class BotService {
     // that tell the person what to do, never a refusal naming a code.
     if (runner === undefined && !this.#o.gate.main.runsHere()) {
       const next = this.#o.gate.main.expectedRunner?.();
-      const press = `press "Make this computer the main computer" here to run ${id} on this one`;
-      const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or ${press}`;
+      const press = `open Settings > Devices and press "Make main" on ${this.#o.computer} to run ${id} here`;
+      const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;
       // `detail.runHere` marks the refusal for an app that offers the same takeover as a button, so it never reads the words.
       throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
     }
@@ -1113,7 +1113,6 @@ export class BotService {
 
   /** The runner when it is another computer. */
   #remoteRunner(): string | undefined {
-    if (this.#o.gate.main.runsHere()) return undefined;
     const runner = this.#o.gate.main.runner();
     return runner === undefined || runner === this.#o.computer ? undefined : runner;
   }
