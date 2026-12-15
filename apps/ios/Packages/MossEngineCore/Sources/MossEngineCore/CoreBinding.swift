@@ -114,7 +114,8 @@ enum Records {
         return MossPhoneKit.SessionRow(id: r.id, kind: kind, bot: r.bot, parent: r.parent, computer: r.computer, title: r.title, status: status,
                                        startedAt: r.startedAt, updatedAt: r.updatedAt, backend: r.backend, model: r.model, root: r.root, branch: r.branch,
                                        changes: r.changes.map { Int($0) }, needsYou: r.needsYou.map { MossPhoneKit.NeedsYou(cards: Int($0.cards), questions: Int($0.questions)) },
-                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children)) }, archived: r.archived)
+                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children)) }, archived: r.archived,
+                                       icon: nil /* S1: r.icon, once phone-core's SessionRow carries it */)
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {

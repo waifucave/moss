@@ -3,7 +3,7 @@ import SwiftUI
 /// What the process was asked to show, for pictures and tests of the apps (`-screen`, `-scenario`). Real runs pass none.
 /// The launch arguments are read in a Debug build only: a Release build ignores every one of them, so there is no debugging door in it.
 public struct AppLaunch {
-    public enum Screen: String { case home, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession, notices }
+    public enum Screen: String { case home, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession, notices, barIcons, barEdit }
     public var screen: Screen = .home
     #if DEBUG
     public var scenario: FakeEngineClient.Scenario = .idle
@@ -43,6 +43,8 @@ public struct AppLaunch {
             case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
+            case "tabBar": l.scenario = .tabBar
+            case "tabBarMany": l.scenario = .tabBarMany
             default: break
             }
         }
@@ -82,8 +84,11 @@ public struct AppLaunch {
     public var explicit = false
     #if DEBUG
     var sendsOnOpen: String? { scenario == .sendFails ? "Can you also look at the invoice?" : nil }
+    /// The bar the person already made (for the picture of a long bar).
+    var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : nil }
     #else
     var sendsOnOpen: String? { nil }
+    var barSeed: [String]? { nil }
     #endif
 }
 
@@ -97,7 +102,7 @@ enum Fake {
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
     static var bots: [Bot] { SampleData.bots }
-    static var sessions: [SessionRow] { SampleData.sessions }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
@@ -229,6 +234,13 @@ public struct MossCodeRoot: View {
     @State private var path: [SessionRow] = []
     @State private var showCards = false
     @State private var checked: Bool
+    /// The tab bar, its sheets, and the grace the app asks for when it is put away.
+    @State private var bar: TabBarModel
+    @State private var iconRow: SessionRow? = nil
+    @State private var showEditor: Bool
+    @State private var keyboardUp = false
+    @State private var grace = BackgroundGrace()
+    @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     private let real: Bool
 
@@ -247,7 +259,12 @@ public struct MossCodeRoot: View {
         _checked = State(initialValue: !real)
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
-        _sessions = State(initialValue: SessionsListModel(client: c))
+        let list = SessionsListModel(client: c)
+        _sessions = State(initialValue: list)
+        let tabBar = TabBarModel(client: c, sessions: list,
+                                 store: real ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:]),
+                                 computer: real ? "" : Fake.computerName)
+        _bar = State(initialValue: tabBar)
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .code) : CardsModel(client: c, app: .code, now: { Fake.now }))
@@ -260,21 +277,58 @@ public struct MossCodeRoot: View {
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
-        if launch.screen == .session, let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) { _path = State(initialValue: [s]) }
+        _showEditor = State(initialValue: launch.screen == .barEdit)
+        if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+            _path = State(initialValue: [s])
+            _iconRow = State(initialValue: launch.screen == .barIcons ? s : nil)
+            tabBar.show(s.id)
+        }
     }
 
     public var body: some View {
         Group {
             if let paired {
+              // The tab bar sits under the whole stack: under the composer in a conversation, and under the list.
+              VStack(spacing: 0) {
                 NavigationStack(path: $path) {
                     SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true },
-                                   notices: notices, onNotices: { showNotices = true })
+                                   notices: notices, onNotices: { showNotices = true }, bar: bar)
                         .navigationDestination(for: SessionRow.self) { s in
-                            SessionConversationView(session: s, client: client, cards: cards, autoSend: launch.sendsOnOpen)
+                            SessionConversationView(session: s, model: bar.conversation(for: s, autoSend: launch.sendsOnOpen), cards: cards)
+                                .id(s.id)
                         }
                 }
+                if !keyboardUp {
+                    TabBarView(model: bar, selected: path.last?.id,
+                               onSelect: { row in if path.last?.id != row.id { path = [row] } },
+                               onChangeIcon: { iconRow = $0 }, onEdit: { showEditor = true })
+                }
+              }
+                .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+                .onChange(of: path) { _, p in bar.show(p.last?.id) }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
+                    case .background: grace.begin()
+                    // Back: give the time back and dial at once; the core follows every bar session again from its last event.
+                    case .active: grace.end(); Task { await bar.returnedToFront() }
+                    default: break
+                    }
+                }
+                .task { bar.computer = paired.name; await bar.start() }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, showCards || showSettings || showNew || showNotices)
+                .environment(\.cardsCovered, showCards || showSettings || showNew || showNotices || iconRow != nil || showEditor)
+                .sheet(item: $iconRow) { row in
+                    IconPickerSheet(row: row, current: bar.shownIcon(row),
+                                    onPick: { id in iconRow = nil; Task { await bar.setIcon(row.id, to: id) } },
+                                    onDefault: { iconRow = nil; Task { await bar.setIcon(row.id, to: nil) } },
+                                    onDone: { iconRow = nil })
+                }
+                .sheet(isPresented: $showEditor) {
+                    BarEditorSheet(model: bar, query: launch.screen == .barEdit ? "test" : "", onDone: { showEditor = false })
+                }
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })
@@ -349,13 +403,10 @@ struct BotTitle: View {
 }
 
 struct SessionConversationView: View {
-    @State private var model: ConversationModel
+    /// Kept by the tab bar (read once, heard live while it is on the bar or on screen).
+    let model: ConversationModel
     let cards: CardsModel
     let session: SessionRow
-    init(session: SessionRow, client: EngineClient, cards: CardsModel, autoSend: String? = nil) {
-        self.session = session; self.cards = cards
-        _model = State(initialValue: ConversationModel(source: .session(session), client: client, autoSend: autoSend))
-    }
     var body: some View {
         ConversationScreen(model: model, cards: cards)
             .navigationTitle(session.title ?? "Session")

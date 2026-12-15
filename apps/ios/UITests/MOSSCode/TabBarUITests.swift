@@ -1,0 +1,72 @@
+import XCTest
+
+/// MOSS Code's tab bar, on the fake, headless in a simulator: a tap switches the session in place, a long press on a
+/// session in the list adds it to the bar, and a long press on an item opens its menu.
+final class TabBarUITests: XCTestCase {
+    private var running: XCUIApplication?
+    private func launch(_ args: [String]) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = args + ["-stillMotion"]
+        app.launch()
+        running = app
+        return app
+    }
+    override func record(_ issue: XCTIssue) {
+        var issue = issue
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "screen at failure"; shot.lifetime = .keepAlways
+        issue.add(shot)
+        if let app = running, app.state == .runningForeground {
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "view hierarchy at failure"; tree.lifetime = .keepAlways
+            issue.add(tree)
+        }
+        super.record(issue)
+    }
+    private func barItems(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bar-item-'"))
+    }
+    private func text(_ app: XCUIApplication, containing words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch
+    }
+
+    func testATapOnTheBarSwitchesTheSessionInPlace() {
+        let app = launch(["-screen", "session", "-open", "c2", "-scenario", "tabBar"])
+        XCTAssertTrue(text(app, containing: "Done in 12 files").waitForExistence(timeout: 30), "session c2 is shown")
+        XCTAssertEqual(barItems(app).count, 4)
+        XCTAssertTrue(app.buttons["bar-item-c2"].isSelected, "the shown session is the selected item")
+        app.buttons["bar-item-c1"].tap()
+        XCTAssertTrue(text(app, containing: "running it fifty times now").waitForExistence(timeout: 15), "session c1 is shown")
+        XCTAssertTrue(app.buttons["bar-item-c1"].isSelected)
+        XCTAssertFalse(app.buttons["bar-item-c2"].isSelected)
+        // Replaced, not stacked: one Back goes to the list, which still has the bar.
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(text(app, containing: "Rebuild the landing page header").waitForExistence(timeout: 15), "the list")
+        XCTAssertEqual(barItems(app).count, 4)
+    }
+
+    func testALongPressOnASessionInTheListAddsItToTheBar() {
+        let app = launch(["-screen", "sessions", "-scenario", "tabBar"])
+        let row = text(app, containing: "Rebuild the landing page header")
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        XCTAssertEqual(barItems(app).count, 4)
+        row.press(forDuration: 1.2)
+        let add = app.buttons["Add to bar"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        XCTAssertTrue(app.buttons["bar-item-c5"].waitForExistence(timeout: 10))
+        XCTAssertEqual(barItems(app).count, 5)
+    }
+
+    func testALongPressOnAnItemOpensItsMenuAndRemovingTakesItOff() {
+        let app = launch(["-screen", "session", "-open", "c2", "-scenario", "tabBar"])
+        let item = app.buttons["bar-item-c3"]
+        XCTAssertTrue(item.waitForExistence(timeout: 30))
+        item.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Change icon"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Edit bar…"].exists)
+        app.buttons["Remove from bar"].tap()
+        XCTAssertFalse(app.buttons["bar-item-c3"].waitForExistence(timeout: 3))
+        XCTAssertEqual(barItems(app).count, 3)
+    }
+}

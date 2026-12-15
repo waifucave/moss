@@ -437,6 +437,24 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.pagesRead, [nil], "only the first page, read when the conversation opened")
     }
 
+    /// MOSS Code's tab bar follows several sessions at once. When the app comes back and the link is dialled again, every
+    /// followed session is followed again, each from the last event seen in it, in one pass (none twice, none left out).
+    func testAReconnectFollowsEverySessionAgainFromItsOwnLastEventInOnePass() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        for s in ["s1", "s2", "s3"] { _ = try await c.history(session: s, before: nil, limit: 60) }
+        XCTAssertEqual(conn.attachSince, [nil, nil, nil], "each followed from now when first read")
+        conn.push(.sessionItem(session: "s1", seq: 12, item: .other))
+        conn.push(.sessionItem(session: "s3", seq: 11, item: .other))
+        conn.push(.up)
+        var lines = 0
+        var it = stream.makeAsyncIterator()
+        while lines < 3, let e = await it.next() { if case .statusLine = e { lines += 1 } }
+        XCTAssertEqual(conn.attachSince, [nil, nil, nil, 12, 10, 11], "one pass, in the order followed, each from its own last seq")
+    }
+
     func testTheEnginesReasonsAreToldApart() {
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: false), .answeredElsewhere)
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: true), .expired)

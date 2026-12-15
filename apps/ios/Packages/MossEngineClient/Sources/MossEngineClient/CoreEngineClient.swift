@@ -404,6 +404,7 @@ public actor CoreEngineClient: EngineClient {
         try? factory.wipeStore()
         // Nothing of that computer stays in this app's own settings either (the pinned bots were its bots).
         DefaultsPinStore.clear()
+        DefaultsBarStore.clearAll()   // the tab bar named that computer's sessions
         shelf.clear()
         attached = [:]; attachOrder = []; oldestSeq = [:]; pairings = [:]
     }
@@ -623,6 +624,9 @@ public actor CoreEngineClient: EngineClient {
             return ComposerOffers(efforts: models.first { $0.id == row?.model }?.efforts ?? [], models: models, model: row?.model)
         }
     }
+    /// S1: `session.setIcon` through the core's `Connection.set_session_icon` once phone-core has it (lane S1); until then
+    /// this computer's MOSS can't keep icons.
+    public func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()
         // `session.setModel` always names the model: an effort alone keeps the session's model now.
