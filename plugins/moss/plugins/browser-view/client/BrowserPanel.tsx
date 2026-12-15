@@ -289,27 +289,20 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     }
   };
 
-  // As the host's page tab (see `PageHost`): a tab with no page takes an unclaimed page of the owner, else opens a new one; the host is
-  // told every page there is and each page's name, and gets a handle that closes a page.
-  const claiming = useRef(false);
+  // As the host's page tab (see `PageHost`): a tab with no page takes an unclaimed page of the owner; with none free it shows an empty
+  // page, and a page opens only when the person types an address (never of its own accord: opening one at once on a press, with the
+  // window and the engine still starting, kept the Browser tool's own page from loading). The host is told every page there is and
+  // each page's name, and gets a handle that closes a page.
   const hostTab = host?.tab;
   const hostPage = host?.page;
   const taken = host?.taken.join("\n");
   useEffect(() => {
-    if (host === undefined || !api || !loaded || hostTab === undefined || hostPage !== undefined || claiming.current) return;
+    if (host === undefined || !api || !loaded || hostTab === undefined || hostPage !== undefined) return;
     const free = tabs.find((t) => !host.taken.includes(t.id) && !closed.current.has(t.id));
     if (free !== undefined) {
       host.onPage(hostTab, free.id);
       return;
     }
-    claiming.current = true;
-    api.open({ owner, ...(size ? { show: { view: VIEW, viewport: size } } : {}) }).then(
-      (tab) => {
-        setTabs((cur) => upsert(cur, tab));
-        host.onPage(hostTab, tab.id);
-      },
-      (e) => fail(S.failed.open, e),
-    ).finally(() => { claiming.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, loaded, hostTab, hostPage, tabs, taken]);
   useEffect(() => {
@@ -329,6 +322,19 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
 
   const navigate = async (input: string): Promise<boolean> => {
     const url = normalizeAddress(input);
+    // A host's page-less tab: the address typed opens the page, in this panel's view when it has a size.
+    if (api && !active && host !== undefined && hostTab !== undefined && hostPage === undefined && url !== "") {
+      setError(null);
+      try {
+        const tab = await api.open({ owner, url, ...(size ? { show: { view: VIEW, viewport: size } } : {}) });
+        setTabs((cur) => upsert(cur, tab));
+        host.onPage(hostTab, tab.id);
+        return true;
+      } catch (e) {
+        setError(describe(S.failed.open, e));
+        return false;
+      }
+    }
     if (!api || !active || url === "") return false;
     setError(null);
     try {
@@ -378,6 +384,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       {host !== undefined ? null : header ? createPortal(<div className="cl-panel__head-own cl-browser-panel__head-own">{tabRow}</div>, header) : <div className="cl-browser-panel__head">{tabRow}</div>}
       <BrowserChrome
         tab={current}
+        canOpen={host !== undefined && hostTab !== undefined && hostPage === undefined && active === undefined}
         live={active?.place === "shown"}
         paused={paused ? { picture: still?.id === active.id ? still.picture : undefined, onResume: live.claim } : undefined}
         error={error ?? (api ? null : S.unavailable)}

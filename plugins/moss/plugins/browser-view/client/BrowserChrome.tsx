@@ -14,7 +14,7 @@ import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
+export function BrowserChrome({ tab, canOpen, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -28,12 +28,12 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
     deviceButton.current?.focus();
   };
   const [draft, setDraft] = useState<{ tab: string; text: string } | null>(null);
-  const typed = draft !== null && draft.tab === tab?.id ? draft.text : undefined;
+  const typed = draft !== null && draft.tab === (tab?.id ?? "") ? draft.text : undefined;
   const address = typed ?? tab?.url ?? "";
   useEffect(() => setDraft(null), [tab?.id]);
 
   const submit = async (text: string) => {
-    if (!tab || !onNavigate || text.trim().length === 0) return;
+    if ((!tab && canOpen !== true) || !onNavigate || text.trim().length === 0) return;
     // A failed address stays in the bar so a typo can be fixed; an opened one hands the bar back to the page.
     const result = await onNavigate(text.trim());
     if (result !== false) setDraft(null);
@@ -82,9 +82,9 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
             value={address}
-            disabled={!tab}
+            disabled={!tab && canOpen !== true}
             onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => tab && setDraft({ tab: tab.id, text: e.target.value })}
+            onChange={(e) => (tab || canOpen === true) && setDraft({ tab: tab?.id ?? "", text: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();

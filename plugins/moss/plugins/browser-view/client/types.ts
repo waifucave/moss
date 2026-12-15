@@ -148,6 +148,8 @@ export interface BrowserTabsProps {
 /** The chrome around the live view: back, forward, reload, the address bar, the frame, and the annotate strip. */
 export interface BrowserChromeProps {
   tab: BrowserTab | undefined;
+  /** No page yet, but an address typed opens one (a host's page-less tab): the address line is live without a tab. */
+  canOpen?: boolean;
   /** Whether the browser's live view is on screen in the frame (the tab is `shown`): nothing then sits under it. */
   live?: boolean;
   onBack?: () => void;
