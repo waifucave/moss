@@ -369,7 +369,8 @@ async function sizeWindow(ctx: ExampleCtx, seams: CraftSeams, width: number, hei
   seams.setWindowSize(width, height);
   const got = await until(`the window ${width}x${height}`, 20_000, async () => {
     const l = await readLayout(ctx);
-    return Math.abs(l.inner[0] - width) <= 1 && Math.abs(l.inner[1] - height) <= 1 ? l : undefined;
+    // The width is the one that decides the layout; a display shorter than asked (Windows' work area) gives the height it has, and the index says it.
+    return Math.abs(l.inner[0] - width) <= 1 ? l : undefined;
   }, async () => `the page says ${JSON.stringify(await readLayout(ctx).catch(() => "?"))}`);
   await sleep(1_200);
   return readLayout(ctx).catch(() => got);
