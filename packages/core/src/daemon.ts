@@ -213,6 +213,7 @@ import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
+import { AttachmentBook } from "./tree/computer-tools";
 import { homedir, hostname } from "node:os";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
@@ -221,7 +222,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { defaultEffortFor, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, type Settings } from "./settings";
+import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -5248,6 +5249,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length };
       },
       defaultModel: () => ({ model: liveModel?.() ?? "", ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
+      // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
+      // records its own at its start.
+      shellMode: () => computersModeFrom(settings),
       // Lane D's bot-side inputs (daemon-parts.ts `botSideOptions`): a plugin's model only where the user holds its
       // key (§6.1), from the same stored credentials the provider fill reads (`credentialPresenceFrom`), else the bot
       // falls back to the user's default and nothing asks; the routines' secrets and the user's time zone; and the
@@ -5717,7 +5721,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name),
             // A file tool given a live folder's own path runs there under its tree path, `home/<Computer>/…` (mount/live-folder-input.ts);
             // on Windows `home\<Computer>\…` written relative to the scratch folder too (`windowsMountTreePath`).
-            tools: liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)),
+            tools: { ...liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)), transferFiles: (i: Parameters<typeof node.tools.transferFiles>[0], c: Parameters<typeof node.tools.transferFiles>[1]) => node.tools.transferFiles(i, c) },
+            // The attached computer of each session, for a side thread to begin on its bot conversation's.
+            attachments: new AttachmentBook(),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
             mountTreePath: (path: string) => windowsMountTreePath(liveMounts, hostOs(), path),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs
