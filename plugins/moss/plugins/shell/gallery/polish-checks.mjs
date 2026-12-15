@@ -1,0 +1,213 @@
+// The checks for the line, the handle and the fade (docs/brand.md; lane g5-panel-polish), run by shoot.mjs on every story, and what a story's
+// `data-act` asks the pointer to do before its picture. Each check reads the real layout in headless Chromium and returns its problems as
+// lines; none changes what is drawn.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+/** What every story is checked for before anything is pressed: the names, the separators, the tab rows, the window's buttons. */
+export async function readStill(page, id) {
+  return page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const out = { problems: [], notes: [] };
+    if (!story) return out;
+    const NAMES = ".cl-tab__title, .cl-tab__stem, .cl-tab__tail, .cl-sidebar__title, .cl-sidebar__project-name, .cl-sidebar__line";
+    // 1. No "…" or "..." in a tab's or a sidebar name's drawn text, and none drawn by the stylesheet either (text-overflow).
+    for (const el of story.querySelectorAll(NAMES)) {
+      const text = el.textContent ?? "";
+      if (/…|\.\.\./.test(text)) out.problems.push(`a name holds an ellipsis: "${text}"`);
+      const cs = getComputedStyle(el);
+      if (cs.textOverflow === "ellipsis") out.problems.push(`a name is cut with an ellipsis by the stylesheet: ${el.className} "${text.slice(0, 40)}"`);
+      // 2. The fade only where the name does not fit, and always there.
+      // (A sidebar row's second line is the bot's doing-now words, not a name: clipped, never an ellipsis, not checked for its fade.)
+      if (el.matches(".cl-tab__title--split, .cl-sidebar__line")) continue;
+      const over = el.scrollWidth > el.clientWidth + 0.5;
+      const masked = (cs.maskImage || cs.webkitMaskImage || "none") !== "none";
+      if (over !== el.hasAttribute("data-cut") || over !== masked) out.problems.push(`a name ${over ? "that does not fit" : "that fits"} is ${masked ? "" : "not "}faded: ${el.className} "${text.slice(0, 40)}"`);
+    }
+    // 3. Every separator: one colour, one width.
+    const win = story.querySelector(".cl-window");
+    if (win) {
+      const lines = [];
+      const side = (el, which, name) => { if (el) { const cs = getComputedStyle(el); lines.push({ name, color: cs[`border${which}Color`], width: cs[`border${which}Width`] }); } };
+      side(win.querySelector(".cl-window__sidebar"), "Right", "sidebar | conversation");
+      side(win.querySelector(".cl-window__bar"), "Bottom", "the bar's rule");
+      side(win.querySelector(".cl-window__panel"), "Left", "conversation | panel");
+      side(win.querySelector(".cl-panel-tabs"), "Bottom", "the panel row's rule");
+      for (const [sel, name] of [[".cl-tabs__scroll .cl-tab + .cl-tab", "between session tabs"], [".cl-panel-tabs .cl-tab + .cl-tab", "between panel tabs"]]) {
+        const el = win.querySelector(sel);
+        if (el) { const cs = getComputedStyle(el, "::before"); lines.push({ name, color: cs.backgroundColor, width: cs.width }); }
+      }
+      const first = lines[0];
+      for (const l of lines) if (first && (l.color !== first.color || l.width !== first.width)) out.problems.push(`the separator ${l.name} is ${l.color} ${l.width}, not ${first.name}'s ${first.color} ${first.width}`);
+      if (lines.length > 0) out.notes.push(`${lines.length} separators, all ${first.color} ${first.width}`);
+      // 4. Mac-shaped (the window's three buttons drawn at the top left): the first tab in the bar and the sidebar clear them.
+      const controls = story.querySelector(".g-frame__controls");
+      const firstTab = win.querySelector(".cl-window__bar .cl-tab");
+      const sidebar = win.querySelector(".cl-window__sidebar .cl-sidebar:not([data-collapsed])");
+      if (controls && firstTab) {
+        const c = controls.getBoundingClientRect();
+        const t = firstTab.getBoundingClientRect();
+        if (t.left < c.right + 2) out.problems.push(`the first tab (left ${t.left.toFixed(1)}) runs under the window's buttons (right ${c.right.toFixed(1)})`);
+        if (sidebar) {
+          const s = sidebar.getBoundingClientRect();
+          if (s.right < c.right + 2) out.problems.push(`the sidebar (right ${s.right.toFixed(1)}) does not clear the window's buttons (right ${c.right.toFixed(1)})`);
+          out.notes.push(`window buttons end at ${(c.right - c.left).toFixed(0)}; first tab starts ${(t.left - c.left).toFixed(0)}; sidebar ${(s.width / (win.getBoundingClientRect().width / win.offsetWidth)).toFixed(0)} px`);
+        }
+      }
+    }
+    // 5. In each tab row, what shows of every tab (without a hover) tells it from the others; a shared start's tail stays inside its pill.
+    const visible = (title, pill) => {
+      const fadeAt = (el) => (el.hasAttribute("data-cut") ? Number.parseFloat(getComputedStyle(el).getPropertyValue("--cl-fade")) || 24 : 0);
+      const parts = title.classList.contains("cl-tab__title--split") ? [...title.children] : [title];
+      let s = "";
+      for (const p of parts) {
+        const box = p.getBoundingClientRect();
+        const limit = Math.min(box.right, pill.right) - fadeAt(p) / 2 + 0.5;
+        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          for (let i = 0; i < n.data.length; i++) {
+            const r = document.createRange();
+            r.setStart(n, i);
+            r.setEnd(n, i + 1);
+            const rr = r.getBoundingClientRect();
+            if (rr.right <= limit && rr.left >= box.left - 0.5) s += n.data[i];
+          }
+        }
+      }
+      return s.trim();
+    };
+    for (const row of story.querySelectorAll(".cl-tabs__scroll, .cl-panel-tabs:not([data-compact])")) {
+      const view = row.getBoundingClientRect();
+      const seen = new Map();
+      for (const pill of row.querySelectorAll(":scope > .cl-tab")) {
+        const p = pill.getBoundingClientRect();
+        if (p.left < view.left - 1 || p.right > view.right + 1) continue; // scrolled out of the row
+        const title = pill.querySelector(".cl-tab__title");
+        if (!title) continue;
+        const tail = title.querySelector(".cl-tab__tail");
+        if (tail) {
+          const t = tail.getBoundingClientRect();
+          if (t.right > p.right + 0.5 || t.left < p.left - 0.5) out.problems.push(`the part that tells "${title.textContent}" apart is outside its pill`);
+        }
+        const v = visible(title, p);
+        if (seen.has(v)) out.problems.push(`two tabs in a row show the same "${v}" ("${seen.get(v)}" and "${title.textContent}")`);
+        seen.set(v, title.textContent);
+      }
+      if (seen.size > 1) out.notes.push(`row shows ${[...seen.keys()].map((k) => JSON.stringify(k)).join(", ")}`);
+    }
+    return out;
+  }, id);
+}
+
+/** The boxes of every tab pill in a story (not a hovered copy), to compare before and after a hover. */
+export const pillBoxes = (page, id) =>
+  page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    return [...(story?.querySelectorAll(".cl-tab:not(.cl-tab-float)") ?? [])].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","); });
+  }, id);
+
+/** The story's `data-act`, if any. */
+export const actOf = (page, id) =>
+  page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const holder = story?.querySelector("[data-act]");
+    return holder ? JSON.parse(holder.getAttribute("data-act")) : null;
+  }, id);
+
+const box = (page, id, target) => page.locator(`[data-story="${id}"] ${target}`).first().boundingBox();
+
+/** Does what the story asks before its picture; returns where the pointer is and a release to call after the shot. */
+export async function perform(page, id, act) {
+  const b = await box(page, id, act.target);
+  if (!b) throw new Error(`${act.target} is not drawn`);
+  if (act.kind === "focus") {
+    await page.keyboard.press("Shift");
+    const held = await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => { e.focus(); return document.activeElement === e && e.matches(":focus-visible"); });
+    return { held, release: async () => {} };
+  }
+  const x = b.x + b.width / 2;
+  const y = b.y + b.height * (act.y ?? 0.5);
+  await page.mouse.move(x, y, { steps: 4 });
+  if (act.kind === "hover") {
+    // Past the copy's and the menu's short delays.
+    await page.waitForTimeout(700);
+    return { x, y, release: async () => { await page.mouse.move(0, 0); } };
+  }
+  await page.mouse.down();
+  const dx = act.dx ?? 0;
+  for (let i = 1; i <= 6; i++) await page.mouse.move(x + (dx * i) / 6, y, { steps: 2 });
+  await page.waitForTimeout(150);
+  return { x: x + dx, y, release: async () => { await page.mouse.up(); await page.mouse.move(0, 0); } };
+}
+
+/** After a divider's hover or drag: the circle at the pointer's height, the line highlighted from the window's top to its bottom. */
+export async function checkHandle(page, id, target, at) {
+  return page.evaluate(([id, target, py]) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const handle = story?.querySelector(target);
+    const win = story?.querySelector(".cl-window");
+    if (!handle || !win) return [`${target} is not drawn`];
+    const out = [];
+    const knob = handle.querySelector(".cl-divider__knob");
+    if (!knob || getComputedStyle(knob).display === "none") out.push("no circle shows");
+    else {
+      const k = knob.getBoundingClientRect();
+      const cy = (k.top + k.bottom) / 2;
+      if (Math.abs(cy - py) > 2) out.push(`the circle's centre (${cy.toFixed(1)}) is ${Math.abs(cy - py).toFixed(1)} px from the pointer's height (${py.toFixed(1)})`);
+      if (knob.querySelectorAll("svg").length !== 2) out.push("the circle does not hold two chevrons");
+    }
+    const h = handle.getBoundingClientRect();
+    const w = win.getBoundingClientRect();
+    if (Math.abs(h.top - w.top) > 1 || Math.abs(h.bottom - w.bottom) > 1) out.push(`the highlight runs ${h.top.toFixed(1)} to ${h.bottom.toFixed(1)}, not the window's ${w.top.toFixed(1)} to ${w.bottom.toFixed(1)}`);
+    const tint = getComputedStyle(handle, "::before").backgroundColor;
+    if (tint === "rgba(0, 0, 0, 0)" || tint === "transparent") out.push("the line is not highlighted");
+    if (knob && getComputedStyle(knob).backgroundColor !== tint) out.push(`the circle (${getComputedStyle(knob).backgroundColor}) is not the highlight's colour (${tint})`);
+    return out;
+  }, [id, target, at.y]);
+}
+
+/** After a tab's hover: its copy is drawn over its neighbours, as wide as its name up to the most (`--cl-tab-hover-max`), faded past that. */
+export async function checkFloat(page, id) {
+  return page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const float = story?.querySelector("[data-pill-float]");
+    if (!float) return ["no widened copy of the hovered tab shows"];
+    const out = [];
+    const max = Number.parseFloat(getComputedStyle(float).maxWidth);
+    const scale = float.getBoundingClientRect().width / float.offsetWidth || 1;
+    const width = float.getBoundingClientRect().width / scale;
+    if (width > max + 0.5) out.push(`the widened tab is ${width.toFixed(1)} px, past the most (${max})`);
+    const title = float.querySelector(".cl-tab__title");
+    const fits = title && title.scrollWidth <= title.clientWidth + 0.5;
+    if (!fits && !title?.hasAttribute("data-cut")) out.push("the widened tab's name does not fit and does not fade");
+    if (fits && width >= max - 0.5) out.push("the widened tab is at the most but its name fits");
+    return out;
+  }, id);
+}
+
+/** The frame series: the pointer down the panel's edge (6 frames), then pressed and dragged 120 px (6 frames), each frame a numbered picture. */
+export async function frames(page, id, frameLocator, out) {
+  const dir = join(out, "frames");
+  mkdirSync(dir, { recursive: true });
+  const b = await box(page, id, ".cl-panel-resizer");
+  if (!b) return [`${id}: no panel edge for the frame series`];
+  const x = b.x + b.width / 2;
+  const name = (n) => join(dir, `frame-${String(n).padStart(2, "0")}.png`);
+  const clip = async () => frameLocator.boundingBox();
+  let y = b.y;
+  for (let i = 0; i < 6; i++) {
+    y = b.y + b.height * (0.15 + 0.12 * i);
+    await page.mouse.move(x, y, { steps: 3 });
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: name(i + 1), clip: await clip(), animations: "disabled", caret: "hide" });
+  }
+  await page.mouse.down();
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.move(x - 20 * (i + 1), y, { steps: 3 });
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: name(i + 7), clip: await clip(), animations: "disabled", caret: "hide" });
+  }
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  return [];
+}
