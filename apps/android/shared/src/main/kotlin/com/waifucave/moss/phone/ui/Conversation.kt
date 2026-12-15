@@ -143,17 +143,34 @@ fun ConversationScreen(
         for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
         lastPlaces = cardPlaces
     }
+    val latest = rememberUpdatedState(rows.size to model.hasEarlier)
+    /** Whether a card with live buttons is on screen: it holds the list still. */
+    fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
+        (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
+            ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
+    }
+    suspend fun scrollToEnd() {
+        val (count, earlier) = latest.value
+        if (count > 0) list.scrollToItem(count - 1 + (if (earlier) 1 else 0))
+    }
     LaunchedEffect(rows.size) {
         if (scrollTo != null) {
             val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
             if (at >= 0) { list.scrollToItem(at + (if (model.hasEarlier) 1 else 0)); return@LaunchedEffect }
         }
         if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
-        val liveCardShown = list.layoutInfo.visibleItemsInfo.any { info ->
-            (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
-                ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
+        if (!liveCardShown()) scrollToEnd()
+    }
+    // Staying at the end: a list that was at its end when the person last let go of it, or that was never touched, goes back
+    // to its end when what is below it grows (a taller composer, larger text, a message that wrapped differently), so the
+    // last answer is never left under the composer. A list the person scrolled up is left alone.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) following = !list.canScrollForward } }
+    LaunchedEffect(list, startsAtTop, scrollTo) {
+        if (startsAtTop || scrollTo != null) return@LaunchedEffect
+        snapshotFlow { list.canScrollForward }.collect { can ->
+            if (can && following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
         }
-        if (!liveCardShown) list.scrollToItem(rows.size - 1 + (if (model.hasEarlier) 1 else 0))
     }
 
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
@@ -174,7 +191,7 @@ fun ConversationScreen(
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize(),
+                    state = list, modifier = Modifier.fillMaxSize().testTag("conversation-list"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = composerH + 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
                 ) {
@@ -219,7 +236,7 @@ fun ConversationScreen(
                 }
             },
             composer = {
-                Column(Modifier.fillMaxWidth().imePadding()) {
+                Column(Modifier.fillMaxWidth().imePadding().testTag("composer-area")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))

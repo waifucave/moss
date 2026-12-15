@@ -23,8 +23,8 @@ object KeepNotification {
             .setContentTitle(KeepCurrent.notificationTitle(sessions))
             .setContentText(TEXT)
             .setOngoing(true)
-            // Neutral grey, never the system's blue accent.
-            .setColor(0xFF595959.toInt())
+            // The app's neutral ink (black in light, light grey in dark), never the system's blue accent.
+            .setColor(if (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) 0xFFC8C8C8.toInt() else 0xFF161616.toInt())
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
             .also { if (open != null) it.setContentIntent(open) }

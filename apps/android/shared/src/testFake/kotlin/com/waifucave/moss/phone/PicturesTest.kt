@@ -120,6 +120,7 @@ val PICTURES = listOf(
     code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
     code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
     code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
+    code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
 )
 
 /**
