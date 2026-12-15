@@ -780,12 +780,6 @@ button.cl-tab--start[data-selected] {
   font-size: var(--moss-font-size-label);
 }
 
-/* A card waiting in the transcript holds the line's place: the card says what waits, and the room the line took goes back to the transcript, so a
-   pinned card that fits a short window still fits (the line is 22px of the transcript's height). */
-.cl-agent-tab[data-place="main"]:has(.cl-conv__unit[data-pending]) .cl-agent-tab__status[data-quiet] {
-  display: none;
-}
-
 /* In main the status is one quiet line over the composer: the dot and the state word. */
 .cl-agent-tab__status[data-quiet] .cl-agent-tab__state {
   color: var(--moss-color-text-secondary);

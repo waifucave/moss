@@ -70,6 +70,51 @@ async function checkCard(page, id) {
   }, id);
 }
 
+/** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
+ *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
+ *  (its colour differs from the card's around it, read off the picture). A frame drawn as a bare page (white boxes the height of three lines) fails both. */
+const LINE = 14 * 1.38;
+async function checkSealed(page, id, theme) {
+  const out = [];
+  const frames = page.locator(`[data-story="${id}"] .cl-window__content .cl-conv__unit[data-pending] iframe[data-moss-sealed]`);
+  const n = await frames.count();
+  if (n === 0) return [`${theme}/${id}: no sealed frame on the waiting card to check`];
+  const seen = { fields: 0, buttons: 0 };
+  for (let i = 0; i < n; i++) {
+    const el = frames.nth(i);
+    await el.scrollIntoViewIfNeeded();
+    const what = (await el.getAttribute("data-moss-sealed")) ?? "";
+    const box = await el.boundingBox();
+    if (!box || box.width < 8 || box.height < 8) continue;
+    if (what.startsWith("field:")) {
+      seen.fields++;
+      const src = decodeURIComponent(((await el.getAttribute("src")) ?? "").replace(/^[^,]*,/, ""));
+      const text = /<p class="text">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
+      const lines = Math.max(1, text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * 7.7) / box.width)), 0));
+      const most = (lines + 1) * LINE + 2;
+      if (box.height > most) out.push(`${theme}/${id}: the sealed field ${what} is ${box.height.toFixed(1)} px tall for about ${lines} line(s) of words (at most ${most.toFixed(1)} px)`);
+    } else if (what.startsWith("button:")) {
+      seen.buttons++;
+      const shot = await page.screenshot({ clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 } });
+      const px = await page.evaluate(async ([b64, w, h]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const k = img.width / (w + 8);
+        const at = (x, y) => [...g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data].slice(0, 3);
+        return { around: at(1, 1), inside: at(4 + 6, 4 + h / 2) };
+      }, [shot.toString("base64"), box.width, box.height]);
+      const differs = Math.abs(px.around[0] - px.inside[0]) + Math.abs(px.around[1] - px.inside[1]) + Math.abs(px.around[2] - px.inside[2]) > 24;
+      if (!differs) out.push(`${theme}/${id}: the sealed button ${what} shows no button shape (its colour ${px.inside} is the card's ${px.around})`);
+    }
+  }
+  if (seen.fields === 0 || seen.buttons === 0) out.push(`${theme}/${id}: the waiting card's sealed frames were not all there to check (${seen.fields} fields, ${seen.buttons} buttons)`);
+  return out;
+}
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
 const problems = [];
@@ -174,6 +219,7 @@ for (const theme of ["light", "dark"]) {
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
         if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: at the transcript's end the card isn't pinned below the bar`);
         console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}`);
+        for (const f of await checkSealed(page, id, theme)) problems.push(f);
         console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", pinned at the end" : ", NOT pinned") : ""}`);
       } else if (PINNED.has(id)) {
         problems.push(`${theme}/${id}: no waiting card to check`);
