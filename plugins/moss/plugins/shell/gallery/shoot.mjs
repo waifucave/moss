@@ -129,11 +129,13 @@ async function checkLayers(page, id) {
       if (body && row) {
         const fits = body.scrollHeight <= body.clientHeight + 1;
         if (fits) {
-          const gap = row.getBoundingClientRect().top - body.getBoundingClientRect().bottom;
-          if (Math.abs(gap - 8) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its words and its buttons (the old spacing is 8)`);
+          // From the last line of its words (their last child that takes room) to the buttons: the old spacing of 12 px (the card's 8 px gap and the button row's 4 px).
+          const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
+          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 12;
+          if (Math.abs(gap - 12) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (the old spacing is 12)`);
           if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
           const bs = getComputedStyle(body);
-          if (bs.borderTopWidth !== "0px" || bs.borderBottomWidth !== "0px") failures.push(`a card whose words fit has a hairline on its words' box (${bs.borderTopWidth}, ${bs.borderBottomWidth})`);
+          if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
         } else if (!body.hasAttribute("data-more")) failures.push("a capped card's words have more behind them but carry no mark (data-more)");
       }
       // The lines of the transcript that the card's bottom edge passes through.

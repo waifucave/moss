@@ -165,10 +165,12 @@ describe("the window's title bar over the view", () => {
     const shadow = decl(".cl-conv__unit[data-pending]", "box-shadow") ?? "";
     expect(shadow).toBe("0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)");
     const body = ".cl-conv__unit[data-pending] .cl-conv-approval__body";
-    // The edge of the words that has more behind it is a hairline on the words' own box, only while the view marks it; nothing lies over the words.
+    // The words' box always has a transparent 1px border (its height never changes); the edge that has more behind it takes the hairline colour, only while the view marks it.
+    expect(decl(body, "border-block")).toBe("1px solid transparent");
+    expect(decl(body, "margin-block")).toBe("-1px");
     for (const rule of parseCss(css).filter((r) => r.prelude.includes(`${body}[data-more=`))) {
-      expect(rule.declarations.map((d) => d.property).sort()).toEqual(rule.prelude.includes("above") ? ["border-top"] : ["border-bottom"]);
-      expect(rule.declarations[0]!.value).toBe("1px solid var(--moss-color-hairline)");
+      expect(rule.declarations.map((d) => d.property)).toEqual([rule.prelude.includes("above") ? "border-top-color" : "border-bottom-color"]);
+      expect(rule.declarations[0]!.value).toBe("var(--moss-color-hairline)");
     }
     expect(parseCss(css).some((r) => r.prelude.includes(`${body}[data-more="both"]`))).toBe(true);
     expect(decl(body, "mask-image")).toBe("");

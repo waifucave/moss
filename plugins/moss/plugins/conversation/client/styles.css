@@ -113,17 +113,23 @@
   overscroll-behavior: contain;
 }
 
-/* While more of the words lie below the box, above it, or both (the view marks it: `data-more`), the edge that has more is a hairline on
-   the words' own box, so a line cut by that edge meets a defined rule, as in any scrolled list. Nothing lies over the words (a mask
-   or an overlay over a card's frames is never used), and a card whose words fit has no mark and no line. */
+/* The words' box always carries a transparent 1px border above and below (its height never changes), and while more of the words lie
+   below the box, above it, or both (the view marks it: `data-more`), the edge that has more takes the hairline colour, so a line cut by
+   that edge meets a defined rule, as in any scrolled list. The margin takes the border's room back, so a card whose words fit
+   keeps its old spacing. Nothing lies over the words (a mask or an overlay over a card's frames is never used). */
+.cl-conv__unit[data-pending] .cl-conv-approval__body {
+  margin-block: -1px;
+  border-block: 1px solid transparent;
+}
+
 .cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="above"],
 .cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top-color: var(--moss-color-hairline);
 }
 
 .cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="below"],
 .cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom-color: var(--moss-color-hairline);
 }
 
 /* With more than one card waiting, only the first pins: the later ones stay in the flow under it (two stuck at the same place would
