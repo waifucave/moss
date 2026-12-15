@@ -2,8 +2,8 @@
 // and the open are reused, the fence (the person's read rules, the level) is asked for every piece as always. The open
 // is kept only while the path still names the file that was opened, for a second after its last use, for at most 64
 // files of one computer, and never past a name changed through the holder, a link down or the fence's change signal.
-// On a throwaway home; every OS (the `tree` jobs run this folder, Windows included: a file the cache holds open never
-// stops another program from deleting or renaming it).
+// On a throwaway home; every OS (the `tree` jobs run this folder). On Windows nothing is kept open: a held handle refuses
+// a rename over it, so there the reads take the plain path and the counts stay 0.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +22,12 @@ afterAll(() => {
 });
 
 const A = "home/Studio/work/a.txt";
+/** On Windows nothing is kept open (a held handle refuses a rename over it), so no read counts as opened or reused. */
+const WIN = hostOs() === "windows";
+const opens = (h: LocalHolder, want: { opened?: number; reused?: number }): void => {
+  if (WIN) expect(h.readOpens).toEqual({ opened: 0, reused: 0 });
+  else expect(h.readOpens).toMatchObject(want);
+};
 const refusal = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as { code?: string; message?: string });
 
 function setup(o: { rules?: () => string[]; keepOpenMs?: number } = {}) {
@@ -57,7 +63,7 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     expect(await text()).toBe("aaaaaaaa");
     expect(await text()).toBe("aaaaaaaa");
     console.log(`read keep-open: 2 reads, opened ${h.readOpens.opened}, reused ${h.readOpens.reused}`);
-    expect(h.readOpens).toEqual({ opened: 1, reused: 1 });
+    opens(h, { opened: 1, reused: 1 });
   });
 
   test("a piece of a read (offset, length) reads through the kept open", async () => {
@@ -65,7 +71,7 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     const a = await h.read(A, { ...read, offset: 0, length: 3 });
     const b = await h.read(A, { ...read, offset: 3, length: 3 });
     expect([a, b]).toEqual([{ encoding: "utf8", text: "aaa" }, { encoding: "utf8", text: "aaa" }]);
-    expect(h.readOpens).toEqual({ opened: 1, reused: 1 });
+    opens(h, { opened: 1, reused: 1 });
   });
 
   test("a file renamed over under the same path, or deleted and made again, is read as the new file", async () => {
@@ -77,7 +83,7 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     unlinkSync(join(home, "work", "a.txt"));
     writeFileSync(join(home, "work", "a.txt"), "cccccccc");
     expect(await text()).toBe("cccccccc");
-    expect(h.readOpens).toEqual({ opened: 3, reused: 0 });
+    opens(h, { opened: 3, reused: 0 });
   });
 
   test("a read after the file was left alone for longer than the keep-open time opens it again", async () => {
@@ -85,7 +91,7 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     await text();
     await new Promise((r) => setTimeout(r, 250));
     await text();
-    expect(h.readOpens).toEqual({ opened: 2, reused: 0 });
+    opens(h, { opened: 2, reused: 0 });
   });
 
   test("a name changed through the holder closes the kept open", async () => {
@@ -93,7 +99,7 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     await text();
     await h.create("home/Studio/work/n.txt", { ...change, exclusive: false }).catch(() => undefined);
     await text();
-    expect(h.readOpens).toEqual({ opened: 2, reused: 0 });
+    opens(h, { opened: 2, reused: 0 });
   });
 
   test("a link down closes that computer's kept opens, and the engine's stop every one", async () => {
@@ -101,31 +107,31 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     await text();
     h.closeKept("dev_b");
     await text();
-    expect(h.readOpens).toEqual({ opened: 1, reused: 1 });
+    opens(h, { opened: 1, reused: 1 });
     h.closeKept("dev_a");
     await text();
     h.closeKept();
     await text();
-    expect(h.readOpens).toEqual({ opened: 3, reused: 1 });
+    opens(h, { opened: 3, reused: 1 });
   });
 
   test("another session of the same computer does not use the open kept for the first", async () => {
     const { h, text } = setup({ keepOpenMs: 60_000 });
     await text();
     await text(A, { as: { kind: "peer", device: "dev_a", sessionId: "s_b" } });
-    expect(h.readOpens).toEqual({ opened: 2, reused: 0 });
+    opens(h, { opened: 2, reused: 0 });
   });
 
   test("at most 64 files are kept open for one computer, the oldest closed first", async () => {
     const { h, home, text } = setup({ keepOpenMs: 60_000 });
     for (let i = 0; i < 65; i++) writeFileSync(join(home, "work", `f${i}.txt`), `f${i}`);
     for (let i = 0; i < 65; i++) await text(`home/Studio/work/f${i}.txt`);
-    expect(h.readOpens).toEqual({ opened: 65, reused: 0 });
+    opens(h, { opened: 65, reused: 0 });
     await text("home/Studio/work/f64.txt");
-    expect(h.readOpens.reused).toBe(1);
+    opens(h, { reused: 1 });
     await text("home/Studio/work/f0.txt");
-    expect(h.readOpens.reused).toBe(1);
-    expect(h.readOpens.opened).toBe(66);
+    opens(h, { reused: 1 });
+    opens(h, { opened: 66 });
   });
 
   test("the person's read rules are asked for every piece: a rule added between two reads refuses the second, and it closes the open", async () => {
@@ -133,30 +139,30 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     const { h, text } = setup({ rules: () => rules, keepOpenMs: 60_000 });
     expect(await text()).toBe("aaaaaaaa");
     expect(await text()).toBe("aaaaaaaa");
-    expect(h.readOpens).toEqual({ opened: 1, reused: 1 });
+    opens(h, { opened: 1, reused: 1 });
     rules = ["Read(~/work/**)"];
     const e = await refusal(text());
     console.log(`read keep-open: after a read rule was added, the next read: ${e?.code}`);
     expect(e?.code).toBe("fenced");
     rules = [];
     expect(await text()).toBe("aaaaaaaa");
-    expect(h.readOpens).toEqual({ opened: 2, reused: 1 });
+    opens(h, { opened: 2, reused: 1 });
   });
 });
 
-describe("a file the read cache holds open never stops another program from deleting or renaming it (Windows included)", () => {
-  test("another program renames and deletes the held file; the next read sees the change", async () => {
+describe("another program can rename and delete a file a peer just read (on Windows nothing is held open; elsewhere the cache holds it)", () => {
+  test("another program renames and deletes the file; the next read sees the change", async () => {
     const { h, home, text } = setup({ keepOpenMs: 60_000 });
     const file = join(home, "work", "a.txt");
     expect(await text()).toBe("aaaaaaaa");
-    expect(h.readOpens.opened).toBe(1);
+    opens(h, { opened: 1 });
     // Held open now; a plain rename and a plain delete from this process (another program) are not refused.
     renameSync(file, join(home, "work", "moved.txt"));
     expect((await refusal(text()))?.code).toBe("not_found");
     renameSync(join(home, "work", "moved.txt"), file);
     expect(await text()).toBe("aaaaaaaa");
     expect(await text()).toBe("aaaaaaaa");
-    expect(h.readOpens.reused).toBeGreaterThanOrEqual(1);
+    if (!WIN) expect(h.readOpens.reused).toBeGreaterThanOrEqual(1);
     unlinkSync(file);
     expect((await refusal(text()))?.code).toBe("not_found");
     writeFileSync(file, "dddddddd");

@@ -401,7 +401,8 @@ export class LocalHolder implements Holder {
    *  a caller whose reads are never kept (anyone but a peer) and for a read that doesn't follow links. */
   #keepKey(path: string, call: HolderCall & { noFollow?: boolean }): string | undefined {
     const as = call.as;
-    if (call.noFollow || as.kind !== "peer" || typeof as.device !== "string" || typeof as.sessionId !== "string") return undefined;
+    // Never on Windows: a held handle refuses a rename over its file (EPERM), which is how an editor saves.
+    if (this.os === "windows" || call.noFollow || as.kind !== "peer" || typeof as.device !== "string" || typeof as.sessionId !== "string") return undefined;
     return JSON.stringify([as.device, as.sessionId, call.grant ?? null, path]);
   }
 
