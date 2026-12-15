@@ -41,32 +41,6 @@
   font-size: 13px;
 }
 
-.mock-sealed-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-width: 96px;
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: var(--moss-card-radius);
-  font-family: var(--moss-card-font-family);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.mock-sealed-button[data-kind="approve"] {
-  background: var(--moss-card-approve-background);
-  color: var(--moss-card-approve-text);
-}
-
-.mock-sealed-button[data-kind="deny"] {
-  border: 1px solid var(--moss-card-rim);
-  background: var(--moss-card-deny-background);
-  color: var(--moss-card-deny-text);
-}
-
 .mock-app {
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
@@ -136,7 +110,3 @@
   font-family: var(--moss-font-mono);
 }
 
-.mock-sealed-button[data-always] {
-  background: var(--moss-card-deny-background);
-  color: var(--moss-card-deny-text);
-}

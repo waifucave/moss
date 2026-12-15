@@ -32,6 +32,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: read
 
   windows:
     name: smoke · windows (both installers, start, socket, uninstall)

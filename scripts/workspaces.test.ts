@@ -3,13 +3,45 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { currentOs, installGaps, main, plan, staleInstalls, workspacePackages, type WorkspacePackage } from "./workspaces";
+import { currentOs, installGaps, jobsFor, main, plan, staleInstalls, workspacePackages, type WorkspacePackage } from "./workspaces";
 
 const pkg = (name: string, extra: Partial<WorkspacePackage> = {}): WorkspacePackage => ({
   name, dir: `packages/${name}`, scripts: { test: "bun test", typecheck: "tsc --noEmit -p ." }, testOs: ["macos", "linux", "windows"], ownJob: false, ...extra,
 });
 
 describe("scripts/workspaces.ts", () => {
+  test("--jobs and WORKSPACES_JOBS set how many packages run at once; tests stay one at a time", () => {
+    expect(jobsFor(["run", "typecheck"], "typecheck", {})).toBe(1);
+    expect(jobsFor(["run", "typecheck", "--jobs", "4"], "typecheck", {})).toBe(4);
+    expect(jobsFor(["run", "typecheck"], "typecheck", { WORKSPACES_JOBS: "3" })).toBe(3);
+    expect(jobsFor(["run", "typecheck", "--jobs", "0"], "typecheck", {})).toBe(1);
+    expect(jobsFor(["run", "test", "--jobs", "4"], "test", { WORKSPACES_JOBS: "4" })).toBe(1);
+  });
+
+  test("a run four at a time runs every package, prints each whole in path order and counts a failure", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ws-jobs-"));
+    try {
+      writeFileSync(join(root, "package.json"), JSON.stringify({ name: "root", workspaces: ["packages/*"] }));
+      for (const [name, cmd] of [["a", "echo out-a"], ["b", "exit 3"], ["c", "echo out-c"], ["d", "echo out-d"], ["e", "echo out-e"]] as const) {
+        mkdirSync(join(root, "packages", name), { recursive: true });
+        writeFileSync(join(root, "packages", name, "package.json"), JSON.stringify({ name: `@w/${name}`, scripts: { check: cmd } }));
+      }
+      const lines: string[] = [];
+      const write = process.stdout.write.bind(process.stdout);
+      const log = console.log;
+      process.stdout.write = ((s: string) => { lines.push(String(s)); return true; }) as typeof process.stdout.write;
+      console.log = (...a: unknown[]) => { lines.push(a.join(" ")); };
+      let status: number;
+      try { status = await main(["run", "check", "--jobs", "4"], root); } finally { process.stdout.write = write; console.log = log; }
+      const text = lines.join("");
+      expect(status).toBe(1);
+      const order = ["@w/a", "@w/b", "@w/c", "@w/d", "@w/e"].map((n) => text.indexOf(`── ${n} `));
+      expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
+      for (const n of ["a", "c", "d", "e"]) expect(text).toContain(`out-${n}`);
+      expect(text).toContain("4 of 5 passed; failed: @w/b (exit 3)");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   test("the OS names", () => {
     expect([currentOs("darwin"), currentOs("linux"), currentOs("win32")]).toEqual(["macos", "linux", "windows"]);
   });

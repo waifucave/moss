@@ -84,6 +84,7 @@ import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } f
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
+import { SessionIcons, sessionIconsPath } from "./session-icons";
 import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./session-titles";
 import { isNotDeliveredOff, wireDeliveryId } from "../links/outbox";
 
@@ -272,6 +273,8 @@ export interface DurableSessionHostOptions {
    *  Left out, a bot whose conversation is held here with no driver counts as let go. */
   botLetGo?: (bot: string) => boolean;
   warn?: (message: string) => void;
+  /** The person's session icons (the daemon makes one store and shares it with the settings sync); a host made without one keeps its own, in `<home>/settings/session-icons.json`. */
+  icons?: SessionIcons;
   /** Titles a code session after a turn of it ends (§9.5 "Titles"): the titler, on a model tag, and the light model of a
    *  session's model's family. Without it no session is titled by the engine. */
   titles?: { titler: Titler; lightModelFor: (model: string | undefined) => string };
@@ -862,6 +865,10 @@ export class DurableSessionHost implements SessionHost {
   readonly #watchers = new Listeners<SessionView>();
   readonly #taps = new Listeners<{ record: SessionRecord; view: SessionView }>();
   readonly #offApprovals: Unsubscribe | undefined;
+  readonly #offIcons: Unsubscribe;
+  /** The icons the person chose (`session.setIcon`): every view carries its session's, whatever the session's own log holds
+   *  (only the computer running a session writes its log; any device may pick an icon, so it lives beside the settings). */
+  readonly icons: SessionIcons;
   /** How the sessions hang together (§9.5): who started each, what each waits on, its agent's subagents, the links. */
   readonly graph: EngineSessionGraph;
   /** How far each session's exchange with other sessions has gone without the person (the loop brake): fed here as each turn of
@@ -891,6 +898,12 @@ export class DurableSessionHost implements SessionHost {
     // A change of a session's graph fields (a child started or ended, a task, a subagent row) is a change of its view.
     this.graph.watch((c) => {
       const s = this.#sessions.get(c.session);
+      if (s !== undefined) this.#emitView(s);
+    });
+    this.icons = opts.icons ?? new SessionIcons(sessionIconsPath(this.#home));
+    // An icon set here or taken from another computer is a change of that session's view, when this host holds it.
+    this.#offIcons = this.icons.watch((id) => {
+      const s = this.#sessions.get(id);
       if (s !== undefined) this.#emitView(s);
     });
     this.titles = opts.titles === undefined ? undefined : new EngineSessionTitles({ ...opts.titles, store: this.#titleStore(), warn: this.#warn });
@@ -1567,6 +1580,7 @@ export class DurableSessionHost implements SessionHost {
   /** Releases every attached session (a daemon shutdown) and stops counting cards. */
   async close(): Promise<void> {
     this.#offApprovals?.();
+    this.#offIcons();
     this.#closed = true;
     for (const s of this.#sessions.values()) this.#stopOwedRetry(s);
     // The record of links waiting for its write is written now: nothing kept is lost across a clean stop.
@@ -2987,7 +3001,10 @@ export class DurableSessionHost implements SessionHost {
 
   #viewOf(s: Hosted): SessionView {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
-    return { ...structuredClone(s.view), needsYou: { cards: s.cards, questions: s.questions.size }, ...graph };
+    // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
+    const { icon: _copied, ...view } = structuredClone(s.view);
+    const icon = this.icons.get(s.meta.id);
+    return { ...view, needsYou: { cards: s.cards, questions: s.questions.size }, ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {

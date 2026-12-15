@@ -6,7 +6,8 @@ name: iOS apps
 # (-retry-tests-on-failure); a test that passed only on its second attempt is named after its step (log, summary, warning).
 on:
   push:
-    branches: ["lane-int/**", "lane/ia-**", "lane/iw-**"]
+    # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
+    branches: ["lane/ia-**", "lane/iw-**"]
     paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   pull_request:
     paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]

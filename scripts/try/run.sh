@@ -32,15 +32,31 @@
 #   --twin-only skips 1 and 2 (no Developer ID release-shaped build, no verify): the twins and their runs only, for an
 #   upgrade pair or a re-run of the acceptance. `--runs 0 --cold-start 0 --upgrade-from <commit> --twin-only` is the
 #   upgrade pair alone.
-#   --keep-twin <dir> copies this commit's test twin pair (MOSS Code.app, MOSS.app) into <dir> before the try's own
-#   copies go: for re-running packaged units against it (scripts/try/watch.sh "<dir>/MOSS Code.app" <checkout> <run
-#   folder> --units <ids> --moss-app "<dir>/MOSS.app") without building again. Whoever keeps it unregisters and
-#   deletes it when done: a test-marked app must not stay on a Mac that gets the real one installed.
+#   The try keeps its test twin pair (MOSS Code.app, MOSS.app) for the next try's upgrade pair, which then needs no
+#   second build of it (about 26 minutes):
+#     where:        <out>/kept-twin (--keep-twin <dir> names another folder), the two apps and a BUILD-COMMIT file whose
+#                   first line is the commit the twin was built from;
+#     unregistered: both kept apps are unregistered from Launch Services when they are copied there, and again at the
+#                   end (a test-marked app must not stay on a Mac that gets the real one installed);
+#     deleted:      by the try that uses it: --kept-twin <the previous try's <out>/kept-twin>, with --upgrade-from, takes
+#                   it in place of building the previous try's twin when its BUILD-COMMIT is the --upgrade-from commit
+#                   and both apps are signed by MOSS's team (scripts/try/kept-twin.ts; otherwise the twin is built as
+#                   before and the reason is printed), and deletes the folder once the upgrade pair is done, whether
+#                   it passed or not. A kept twin nobody uses stays where it is until its folder is deleted by hand.
+#   The kept pair also serves re-running packaged units without building again (scripts/try/watch.sh "<dir>/MOSS
+#   Code.app" <checkout> <run folder> --units <ids> --moss-app "<dir>/MOSS.app").
 #   --build-only is the quick install's build (the owner, 2026-11-22: small look and text changes need no two-hour try):
 #   1 and 2 only (the signed real build and its static checks); no test twin, no packaged run, no upgrade pair. What it
 #   does not prove is said in its summary; GitHub's run of the same commit from source is the tests' judge.
+#   A try is cut only from a commit that has a GREEN FULL RUN on GitHub (the twice-a-day run of lane-int/moss's tip, or one started with
+#   `gh workflow run ci.yml --ref <branch> -f only=all -f scope=all`; a push to an integration branch runs only the tip checks, which are not one).
 #   --plan prints what the try would run (the real build's arguments, its notary profile, its folder, verify's mode, the
 #   twin and the runs) and exits before anything is built, locked or checked.
+#   Exit status: 0 only when every stage passed. A failed stage (the real build, the verify, the twin's build, an
+#   acceptance run, the cold start, the upgrade pair), a keychain prompt, or a copy still registered with Launch
+#   Services makes the exit status 1, and the summary's "result" lines name each such stage. (The previous try's run in
+#   the upgrade pair is the one exception for exit 1: an older build is not expected to pass the newer steps, so its
+#   rows are in the table and only a run that could not run at all counts.)
 #   6. the per-step table (each run's status per step; a step the script can't drive on a packaged app is shown NOT
 #      RUN ON PACKAGED with its reason), the upgrade pair's two tables, and how long each stage took, printed and kept
 #      in <out>/SUMMARY.txt.
@@ -54,9 +70,9 @@
 # carry the time, so a try's minutes can be read off its log. The out folder must be new or empty.
 set -u
 ARGV=("$@")
-usage() { echo "usage: scripts/try/run.sh <commit> <out folder> [--runs N] [--cold-start N] [--upgrade-from <previous try's commit>] [--twin-only] [--build-only] [--notarize] [--keep-twin <dir>] [--renders <dir>] [--work <dir>] [--plan]" >&2; exit 2; }
+usage() { echo "usage: scripts/try/run.sh <commit> <out folder> [--runs N] [--cold-start N] [--upgrade-from <previous try's commit>] [--twin-only] [--build-only] [--notarize] [--keep-twin <dir>] [--kept-twin <dir>] [--renders <dir>] [--work <dir>] [--plan]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-COMMIT="$1"; OUT="$2"; shift 2; RUNS=3; COLD=5; WORK=""; UPFROM=""; TWINONLY=false; BUILDONLY=false; RENDERS=""; KEEPTWIN=""; NOTARIZE=false; PLAN=false
+COMMIT="$1"; OUT="$2"; shift 2; RUNS=3; COLD=5; WORK=""; UPFROM=""; TWINONLY=false; BUILDONLY=false; RENDERS=""; KEEPTWIN=""; KEPTTWIN=""; KEPTDIR=""; NOTARIZE=false; PLAN=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="${2:-}"; shift 2 ;;
@@ -69,14 +85,18 @@ while [ $# -gt 0 ]; do
     --notarize) NOTARIZE=true; shift ;;
     --plan) PLAN=true; shift ;;
     --keep-twin) KEEPTWIN="${2:-}"; [ -n "$KEEPTWIN" ] || usage; shift 2 ;;
+    --kept-twin) KEPTTWIN="${2:-}"; [ -n "$KEPTTWIN" ] || usage; shift 2 ;;
     *) usage ;;
   esac
 done
 [[ "$RUNS" =~ ^[0-9]+$ && "$COLD" =~ ^[0-9]+$ ]] || usage
+# A kept twin is for the upgrade pair alone.
+[ -z "$KEPTTWIN" ] || [ -n "$UPFROM" ] || usage
+if [ -n "$KEPTTWIN" ]; then KEPTTWIN="$(cd "$KEPTTWIN" 2>/dev/null && pwd -P)" || { echo "try: --kept-twin: no such folder" >&2; exit 2; }; fi
 if [ "$BUILDONLY" = true ]; then
   [ "$TWINONLY" = false ] || usage
   # Nothing after the real build and its checks: no twin, no runs, no upgrade pair.
-  RUNS=0; COLD=0; UPFROM=""; KEEPTWIN=""
+  RUNS=0; COLD=0; UPFROM=""; KEEPTWIN=""; KEPTTWIN=""
 fi
 # --notarize is about the real build, which --twin-only skips.
 [ "$NOTARIZE" = false ] || [ "$TWINONLY" = false ] || usage
@@ -151,6 +171,8 @@ build() {
 unregister_under() { while IFS= read -r p; do $LSR -u "$p" 2>/dev/null; done < <($LSR -dump 2>/dev/null | grep -E '^path:' | grep -F "$1/" | sed -E 's/^path: *//; s/ \(0x[0-9a-f]+\)$//'); }
 registered_under() { $LSR -dump 2>/dev/null | grep -E '^path:' | grep -cF "$1/"; }
 UPSTATE=""
+# Whether a folder is a kept twin: it holds the BUILD-COMMIT the keeping try wrote, or one of the two apps.
+looks_kept_twin() { [ -f "$1/BUILD-COMMIT" ] || compgen -G "$1/MOSS*.app" >/dev/null; }
 # Launch Services registers a bundle it comes across in a folder Spotlight indexes by itself (a checkout outside the
 # temp folders), and keeps the entry after the bundle is gone. A build leaves bundles in both apps' out folders (MOSS's
 # own before it is moved beside MOSS Code's, and the host helper's stash): every entry under them goes after each
@@ -158,7 +180,7 @@ UPSTATE=""
 MOSSOUT="$ROOT/apps/moss/out"
 unregister_builds() { unregister_under "$DESKTOP/out"; unregister_under "$MOSSOUT"; }
 cleanup() {
-  unregister_under "$WORK"; unregister_builds
+  unregister_under "$WORK"; unregister_builds; [ -z "$KEPTDIR" ] || unregister_under "$KEPTDIR"
   # The previous try's worktree (under WORK) is let go of, and the upgrade's state dir (temp homes and a throwaway
   # keychain FILE that was never in the search list) goes.
   [ -d "$WORK/old" ] && git worktree remove --force "$WORK/old" 2>/dev/null; git worktree prune 2>/dev/null
@@ -206,9 +228,12 @@ rm -rf "$DESKTOP/out/test-build" "$MOSSOUT/test-build"; unregister_builds
 else
   echo "try: --build-only: the signed build and its checks only (no test twin, no packaged run, no upgrade pair)"
 fi
-if [ -n "$KEEPTWIN" ]; then
-  mkdir -p "$KEEPTWIN" && ditto "$WORK/twin/MOSS Code.app" "$KEEPTWIN/MOSS Code.app" && ditto "$WORK/twin/MOSS.app" "$KEEPTWIN/MOSS.app" || die "the twin pair couldn't be kept in $KEEPTWIN"
-  echo "try: the test twin pair kept in $KEEPTWIN (unregister and delete it when done)"
+if [ "$BUILDONLY" = false ]; then
+  # The twin pair is kept for the next try's upgrade pair: <out>/kept-twin, or --keep-twin's folder; its BUILD-COMMIT's first line is this commit.
+  KEPTDIR="${KEEPTWIN:-$OUT/kept-twin}"
+  mkdir -p "$KEPTDIR" && KEPTDIR="$(cd "$KEPTDIR" && pwd -P)" && ditto "$WORK/twin/MOSS Code.app" "$KEPTDIR/MOSS Code.app" && ditto "$WORK/twin/MOSS.app" "$KEPTDIR/MOSS.app" && printf '%s\n' "$want" > "$KEPTDIR/BUILD-COMMIT" || die "the twin pair couldn't be kept in $KEPTDIR"
+  unregister_under "$KEPTDIR"
+  echo "try: the test twin pair kept in $KEPTDIR, unregistered from Launch Services (the next try's --kept-twin takes it and deletes it; until then it is a test-marked app: never install or open it)"
 fi
 
 # ── 4. the packaged acceptance ───────────────────────────────────────────────────────────────────────────────────
@@ -250,10 +275,20 @@ UPCOLS=()
 upgrade_pair() {
   echo "try: the upgrade pair from $UPFROM ($(git rev-parse --short "$UPWANT")): its test twin, in a temporary worktree"
   git worktree add --detach "$WORK/old" "$UPWANT" >/dev/null 2>&1 || { echo "try: the previous try's worktree couldn't be made"; return 1; }
-  ( cd "$WORK/old" && scripts/pinned-bun install --frozen-lockfile >/dev/null 2>&1 && build "$OUT/build-upgrade-old-twin.log" --test-build ) || { echo "try: the previous try's twin didn't build (build-upgrade-old-twin.log)"; return 1; }
-  # The old twin's bundle by whatever name its tree gave it (a tree from before the rename builds its own app name).
-  local oldapp; oldapp="$(ls -d "$WORK/old/apps/desktop/out/test-build/mac-arm64/"*.app 2>/dev/null | head -1)"
-  [ -n "$oldapp" ] || { echo "try: the previous try's twin built no app (build-upgrade-old-twin.log)"; return 1; }
+  # The previous try's kept test twin, when it is one (kept-twin.ts: built from that commit, signed by MOSS's team), in place of building it again.
+  local oldapp="" why=""
+  if [ -n "$KEPTTWIN" ]; then
+    if [ ! -f "$WORK/old/packages/core/src/moss-dir.ts" ]; then why="refused: the previous try's tree is from before the rename (its own harness needs its own build)"
+    else why="$(scripts/pinned-bun scripts/try/kept-twin.ts "$KEPTTWIN" "$UPWANT" "$TEAM" 2>&1)" && oldapp="$KEPTTWIN/MOSS Code.app"; fi
+    if [ -n "$oldapp" ]; then echo "try: the previous try's kept test twin is used, not built again ($why)"
+    else echo "try: the kept twin in $KEPTTWIN wasn't taken ($why): the previous try's twin is built"; fi
+  fi
+  if [ -z "$oldapp" ]; then
+    ( cd "$WORK/old" && scripts/pinned-bun install --frozen-lockfile >/dev/null 2>&1 && build "$OUT/build-upgrade-old-twin.log" --test-build ) || { echo "try: the previous try's twin didn't build (build-upgrade-old-twin.log)"; return 1; }
+    # The old twin's bundle by whatever name its tree gave it (a tree from before the rename builds its own app name).
+    oldapp="$(ls -d "$WORK/old/apps/desktop/out/test-build/mac-arm64/"*.app 2>/dev/null | head -1)"
+    [ -n "$oldapp" ] || { echo "try: the previous try's twin built no app (build-upgrade-old-twin.log)"; return 1; }
+  fi
   mkdir -p "$WORK/old-twin" && ditto "$oldapp" "$WORK/old-twin/old-twin.app"
   unregister_under "$WORK/old"
   # Short: the daemon's socket goes under it (scripts/acceptance/state.ts).
@@ -279,12 +314,43 @@ upgrade_pair() {
 }
 UPGRADE="not run (no --upgrade-from)"
 if [ -n "$UPFROM" ] && [ "$PROMPT" = false ]; then
-  if timed "upgrade pair (previous twin build + two runs)" upgrade_pair; then UPGRADE="ran"; else UPGRADE="didn't complete (see above)"; fi
+  if timed "upgrade pair (previous twin, kept or built, + two runs)" upgrade_pair; then UPGRADE="ran"; else UPGRADE="didn't complete (see above)"; fi
+fi
+# The kept twin this try was given is deleted once its upgrade pair is done (it passed or not), after being unregistered; a pair that didn't start
+# (a keychain prompt in the runs before it) leaves it for the next try that asks for it.
+if [ -n "$KEPTTWIN" ] && [ -n "$UPFROM" ] && [ "$PROMPT" = false ]; then
+  # Only a folder that is a kept twin (a BUILD-COMMIT or a MOSS*.app in it) is deleted; anything else is left alone.
+  if looks_kept_twin "$KEPTTWIN"; then unregister_under "$KEPTTWIN"; rm -rf "$KEPTTWIN" && echo "try: the kept test twin $KEPTTWIN is deleted"
+  else echo "try: $KEPTTWIN holds no BUILD-COMMIT and no MOSS*.app, so it is not a kept twin: left alone"; fi
 fi
 
 # ── 6. the table, the times ──────────────────────────────────────────────────────────────────────────────────────
 cleanup; trap - EXIT
-LEFT=$(( $(registered_under "$DESKTOP/out") + $(registered_under "$MOSSOUT") + $(registered_under "$WORK") ))
+KEPTLEFT=0; [ -z "$KEPTDIR" ] || KEPTLEFT=$(registered_under "$KEPTDIR")
+LEFT=$(( $(registered_under "$DESKTOP/out") + $(registered_under "$MOSSOUT") + $(registered_under "$WORK") + KEPTLEFT ))
+# Beyond the try's own folders: every registered copy of MOSS Code or MOSS (their bundle ids), anywhere, but the owner's installed apps in /Applications
+# (allowed, never touched). One in the try's folders or the temp folder is unregistered, and counts when it stays; any other was not made by the try: it is
+# printed and left, and does not count (scripts/try/ls-leftovers.ts).
+OTHERLEFT=0
+while IFS= read -r p; do
+  [ -n "$p" ] || continue
+  case "$p" in
+    "not the try's: "*) echo "try: registered with Launch Services, not made by this try (left as it is, not counted): ${p#not the try\'s: }" ;;
+    *) echo "try: still registered with Launch Services: $p"; OTHERLEFT=$((OTHERLEFT + 1)) ;;
+  esac
+done < <(scripts/pinned-bun scripts/try/ls-leftovers.ts --unregister "$DESKTOP/out" "$MOSSOUT" "$WORK" "$OUT" ${KEPTDIR:+"$KEPTDIR"} 2>/dev/null)
+LEFT=$((LEFT + OTHERLEFT))
+# Which stages failed: every timed stage that exited non-zero (the real build, the verify, the twin's build, each acceptance run, the cold start, the
+# upgrade pair), but the previous try's run in the upgrade pair at exit 1 (an older build isn't held to the newer steps; see the header), and any copy still
+# registered with Launch Services. The final exit status is non-zero when there is one.
+FAILED=()
+for t in ${TIMES[@]+"${TIMES[@]}"}; do
+  IFS='|' read -r n s rc <<< "$t"
+  [ "$rc" = 0 ] && continue
+  [ "$n" = "acceptance upgrade-old" ] && [ "$rc" = 1 ] && continue
+  FAILED+=("$n: exit $rc")
+done
+[ "$LEFT" = 0 ] || FAILED+=("Launch Services: $LEFT of the try's copies still registered")
 {
   if [ "$TWINONLY" = false ]; then
     echo "try $COMMIT; BUILD-COMMIT: $(head -1 "$OUT/BUILD-COMMIT-mac.txt") ($(sed -n 2p "$OUT/BUILD-COMMIT-mac.txt" | cut -d: -f1))"
@@ -303,6 +369,8 @@ LEFT=$(( $(registered_under "$DESKTOP/out") + $(registered_under "$MOSSOUT") + $
   for c in ${UPCOLS[@]+"${UPCOLS[@]}"}; do echo; scripts/pinned-bun scripts/try/table.ts "$ACC" "$c"; done
   echo
   echo "a keychain prompt appeared: $PROMPT"
+  if [ ${#FAILED[@]} = 0 ]; then echo "result: every stage passed (exit 0)"
+  else echo "result: FAILED (exit 1); the stage(s) that set it:"; for f in "${FAILED[@]}"; do echo "  $f"; done; fi
   echo "none of the try's copies registered with Launch Services: $([ "$LEFT" = 0 ] && echo true || echo "false ($LEFT)")"
   echo
   echo "how long each stage took:"
@@ -310,4 +378,4 @@ LEFT=$(( $(registered_under "$DESKTOP/out") + $(registered_under "$MOSSOUT") + $
   echo "  (an acceptance run exits 1 when any step is FAIL or BLOCKED, NOT RUN ON PACKAGED included: the table says which)"
   echo "  the build logs carry each line's time: $REAL_LOG, build-test-twin.log"
 } | tee "$OUT/SUMMARY.txt"
-[ "$VERIFY" = 0 ] && [ "$PROMPT" = false ] && [ "$LEFT" = 0 ]
+[ ${#FAILED[@]} = 0 ] && [ "$PROMPT" = false ]

@@ -171,9 +171,12 @@ public struct ConversationScreen: View {
     /// send now, and the press's send.
     private var replyInterface: ReplyInterfaceContext {
         let model = self.model
+        // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
+        var accent: String? = nil
+        if case .bot(let b) = model.source { accent = CardPalette.botAccent(name: b.name, face: b.face) }
         return ReplyInterfaceContext(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id,
                                   running: model.isRunning, canPress: model.canPress,
-                                  send: { await model.sendPress($0) })
+                                  send: { await model.sendPress($0) }, accent: accent)
     }
 
     private var emptyText: String {

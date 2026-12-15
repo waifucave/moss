@@ -13,7 +13,7 @@
 //   (the controller's ruling: a signing key per device per pair, never one key both hold);
 // * the group those devices form (the controller's ruling on item 85: one group record per user's account-less
 //   devices, which H-M2's lease uses);
-// * the guided rotation a revocation starts: the synced keys the revoked device held, to be rotated (§8.1).
+// * what a revocation records: the synced keys the revoked device held, so the person is told which to change (§8.1).
 import { join } from "node:path";
 import type { DeviceKind, DeviceOs, PhoneApp, Program } from "@waifucave/moss-protocol";
 import { AnswerKeyHolder, COMPUTER_NAME_RE, MOSS_PROGRAMS, programAnswerKeyRotateStatement, programAnswerKeyStatement } from "@waifucave/moss-protocol";
@@ -77,7 +77,7 @@ export interface GroupRecord {
  *  (its revoke couldn't reach a quorum, so it started a new group). */
 export type GroupLeaving = "moved" | "removed" | "left";
 
-/** The synced keys a revoked device held, to be rotated by the user (§8.1: revoking starts a guided rotation). */
+/** The synced keys a revoked device held, kept so the person is told which ones to change (§8.1). */
 export interface RotationRecord {
   device: string;
   startedAt: number;

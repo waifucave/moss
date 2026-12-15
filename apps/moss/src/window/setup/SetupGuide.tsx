@@ -109,7 +109,11 @@ export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSign
   );
 }
 
-export function SetupGuide(props: { setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: () => void }) {
+/** How long the provider list waits before it is asked again, after `tries` asks that came back unserved: 1, 2, 4 s, then every
+ *  5 s for as long as the guide is open (an engine on a slow computer can take a minute to serve its plugins). */
+export const reaskDelayMs = (tries: number): number => Math.min(1000 * 2 ** tries, 5000);
+
+export function SetupGuide(props: { setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: () => void; /** A test's own schedule of the provider list's re-asks. */ reaskMs?: (tries: number) => number }) {
   const [step, setStep] = useState<SetupStep>(props.initialStep ?? "providers");
   const [model, setModel] = useState<{ row: ModelRow; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -134,7 +138,7 @@ export function SetupGuide(props: { setup: SetupRow | undefined; botName: string
       <section className="setup__card">
         {step === "relay" ? null : <p className="setup__step muted small">{WORDS.step(n, total)}</p>}
         {step === "relay" ? <Relay onBack={() => setStep("done")} />
-          : step === "providers" ? <Providers setup={props.setup} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
+          : step === "providers" ? <Providers setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
           : step === "model" ? <Model setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort) => { setModel({ row: m, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); setStep(sandboxStep ? "sandbox" : "done"); }} />
           : step === "sandbox" ? <SandboxStep onBack={() => setStep("model")} onSkip={() => void skip()} onNext={() => setStep("done")} />
           : <Done onRelay={() => setStep("relay")} name={model?.row.title ?? props.setup?.default?.model ?? ""} effort={model !== undefined ? model.effort : props.setup?.default?.effort} provider={model?.row.provider ?? providerOf(props.setup?.default?.model)} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
@@ -163,7 +167,7 @@ const added = (p: ProviderRow, setup?: SetupRow) => p.auth.some((a) => a.state =
 const localEmpty = (p: ProviderRow, setup?: SetupRow) => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
 
 /** Step 1: the model providers the installed model plugins offer, each opened to its own way in. */
-function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onSkip: () => void }) {
+function Providers(props: { setup: SetupRow | undefined; reaskMs: (tries: number) => number; onNext: () => void; onSkip: () => void }) {
   const [rows, setRows] = useState<ProviderRow[] | "waiting" | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | undefined>(undefined);
@@ -182,6 +186,15 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
   useEffect(load, []);
   // A key or a sign-in finished elsewhere (the browser, MOSS Code): read the rows again.
   useEffect(load, [props.setup?.providers.join(",")]);
+  // The engine may not serve the plugins yet when the guide opens (its start still going: `waiting`), or lists none for a moment:
+  // ask again, slower each time (`reaskDelayMs`), for as long as the guide is open and until the rows come. A computer with no
+  // model plugin at all is asked about every 5 s.
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!(rows === "waiting" || (Array.isArray(rows) && rows.length === 0))) return;
+    const t = setTimeout(() => { setTries((n) => n + 1); load(); }, props.reaskMs(tries));
+    return () => clearTimeout(t);
+  }, [rows, tries]);
   // The order both apps' guides share (added, sign-ins, the big API-key providers, then by name); search over all.
   const shown = useMemo(() => (rows === undefined || rows === "waiting" ? [] : orderProviders(rows.map((r) => ({ ...r, id: r.pluginId })), query)), [rows, query]);
   const count = rows === undefined || rows === "waiting" ? 0 : rows.filter((r) => added(r, setup)).length;
@@ -191,7 +204,7 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
       <p>{WORDS.intro}</p>
       {props.setup?.signedOut !== undefined ? <SignedOutLine tag={props.setup.signedOut} notRunning={props.setup.signedOutWhy === "not-running"} /> : null}
       <p className="muted small">{WORDS.noClaude}</p>
-      {rows === undefined ? <p className="muted">{WORDS.loading}</p> : rows === "waiting" || rows.length === 0 ? <p className="muted">{WORDS.none}</p> : (
+      {rows === undefined || rows === "waiting" ? <p className="muted">{WORDS.loading}</p> : rows.length === 0 ? <p className="muted">{WORDS.none}</p> : (
         <>
           {rows.length >= SEARCH_FROM ? (
             <label className="search setup__search">
@@ -206,7 +219,7 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
           </ul>
         </>
       )}
-      <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : WORDS.needOne}</p>
+      {rows === undefined || rows === "waiting" ? null : <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : WORDS.needOne}</p>}
       <Actions onSkip={props.onSkip} next={{ label: WORDS.next, disabled: count === 0, run: props.onNext, data: "next" }} />
     </>
   );

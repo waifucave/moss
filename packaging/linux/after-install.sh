@@ -265,6 +265,17 @@ if hash update-mime-database 2>/dev/null; then
     update-mime-database /usr/share/mime || true
 fi
 
+# The screen helper's desktop entry (x64 packages carry the helper; none on arm64): the Wayland desktop portal names the program that asks to
+# share the screen from the entry `<app id>.desktop`, and the helper's app id is com.waifucave.moss.screen (native/screen/linux). Hidden
+# from every menu (NoDisplay=true). One file for the machine, written by a script and not owned by either package: MOSS and MOSS Code each
+# carry the helper, and a file named in both packages would stop dpkg installing the second. Its Exec names the helper of the package that
+# wrote it; after-remove.sh points it at the other app's helper, or removes it with the last one.
+SCREEN_HELPER='/opt/${sanitizedProductName}/resources/daemon/moss-screen'
+SCREEN_ENTRY='/usr/share/applications/com.waifucave.moss.screen.desktop'
+if [ -x "$SCREEN_HELPER" ]; then
+    mkdir -p /usr/share/applications && printf '[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=%s\nNoDisplay=true\n' "$SCREEN_HELPER" > "$SCREEN_ENTRY.tmp" && chmod 644 "$SCREEN_ENTRY.tmp" && mv -f "$SCREEN_ENTRY.tmp" "$SCREEN_ENTRY" || rm -f "$SCREEN_ENTRY.tmp"
+fi
+
 if hash update-desktop-database 2>/dev/null; then
     update-desktop-database /usr/share/applications || true
 fi

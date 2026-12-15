@@ -140,6 +140,8 @@ export interface ReleaseBuildArgs {
   testBuild?: boolean;
   /** `--sign --no-notarize`: Developer ID signed (`sign` is true), never notarized or stapled, no feed. */
   signOnly?: boolean;
+  /** `--allow-ci-artifacts`: a plain (unsigned) build may stage a plugin's CI-artifact declaration. */
+  allowCiArtifacts?: boolean;
   dryRun: boolean;
 }
 
@@ -157,10 +159,12 @@ export function parseReleaseBuildArgs(argv: readonly string[], platform: string,
   let testBuild = false;
   let noNotarize = false;
   let dryRun = false;
+  let allowCiArtifacts = false;
   let os: BuildOs | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--sign") sign = true;
+    else if (a === "--allow-ci-artifacts") allowCiArtifacts = true;
     else if (a === "--test-build") testBuild = true;
     else if (a === "--no-notarize") noNotarize = true;
     else if (a === "--sign-dev") signDev = true;
@@ -172,7 +176,7 @@ export function parseReleaseBuildArgs(argv: readonly string[], platform: string,
       const v = a === "--os" ? argv[++i] : a.slice("--os=".length);
       if (v !== "mac" && v !== "win") throw new Error(`--os takes mac or win (not ${String(v)})`);
       os = v;
-    } else throw new Error(`unknown argument ${a} (usage: release/build [--channel latest|beta] [--sign [--no-notarize] | --sign-dev | --test-build] [--dry-run])`);
+    } else throw new Error(`unknown argument ${a} (usage: release/build [--channel latest|beta] [--sign [--no-notarize] | --sign-dev | --test-build] [--allow-ci-artifacts] [--dry-run])`);
   }
   const host = buildOsFor(platform, arch);
   if (os !== undefined && os !== host && !dryRun) throw new Error(`this machine builds ${host ?? "no release"}: --os ${os} is for a dry run elsewhere`);
@@ -189,15 +193,15 @@ export function parseReleaseBuildArgs(argv: readonly string[], platform: string,
     if (!sign || signDev || testBuild) throw new Error("--no-notarize goes with --sign alone (the Developer ID build, signed but not notarized)");
     if (os !== "mac") throw new Error("--no-notarize is for macOS (notarization is Apple's)");
     // Signed like --sign, never notarized; no feed, so its channel names nothing.
-    return { os, channel: channel ?? "beta", sign: true, signDev: false, signOnly: true, dryRun };
+    return { os, channel: channel ?? "beta", sign: true, signDev: false, signOnly: true, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
   }
   if (testBuild) {
     if (sign || signDev) throw new Error("--test-build signs with the Developer ID itself and is never notarized: not with --sign or --sign-dev");
     if (os !== "mac") throw new Error("--test-build is for macOS (the Developer ID signed app the caller check takes)");
     // Developer ID signed like --sign, never notarized; no feed, so its channel names nothing.
-    return { os, channel: channel ?? "beta", sign: true, signDev: false, testBuild: true, dryRun };
+    return { os, channel: channel ?? "beta", sign: true, signDev: false, testBuild: true, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
   }
-  return { os, channel: channel ?? "latest", sign, signDev, dryRun };
+  return { os, channel: channel ?? "latest", sign, signDev, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
 }
 
 /** The identity --sign-dev signs with, by its SHA-1. */
@@ -292,7 +296,7 @@ export function releaseBuilderArgs(a: ReleaseBuildArgs, env: Record<string, stri
   // electron-builder takes the identity without its "Developer ID Application: " prefix (it refuses one that has it,
   // and picks the certificate type itself); codesign takes the full name.
   // A test build: the Developer ID, never notarized, into its own folder.
-  if (a.os === "mac" && a.testBuild) return [...out, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=false", `-c.directories.output=${TEST_BUILD_OUT}`, ...(app.program === "moss" ? MOSS_TEST_BUILD_ARTIFACT_ARGS : TEST_BUILD_ARTIFACT_ARGS)];
+  if (a.os === "mac" && a.testBuild) return [...out, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=false", "-c.mac.timestamp=none", `-c.directories.output=${TEST_BUILD_OUT}`, ...(app.program === "moss" ? MOSS_TEST_BUILD_ARTIFACT_ARGS : TEST_BUILD_ARTIFACT_ARGS)];
   // A sign-only build: the Developer ID, never notarized, into its own folder.
   if (a.os === "mac" && a.signOnly) return [...out, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=false", `-c.directories.output=${SIGN_ONLY_OUT}`];
   if (a.os === "mac") return [...out, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=true"];
@@ -393,6 +397,17 @@ export function nativeIdentifier(rel: string): string {
   return `com.waifucave.moss.core.plugin.${rel.replace(/[^A-Za-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "")}`;
 }
 
+const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+/** An app unzipped for a check is unregistered from Launch Services before its folder goes (it carries the real bundle ids, and macOS registers a
+ *  bundle it finds in a temp folder and keeps the entry after the folder is gone). Whatever the check found. */
+function unregisterApps(folder: string): void {
+  if (process.platform !== "darwin") return;
+  for (const name of ["MOSS Code.app", "MOSS.app"]) {
+    const app = join(folder, name);
+    if (existsSync(app)) spawnSync(LSREGISTER, ["-u", app]);
+  }
+}
+
 /** `codesign --verify` of a signed app in the engine's folder against the requirement the engine copy asks of it (`engine-copy.ts`'s
  *  `sidecarCopyRequirement`: the screen app's identifier, Apple's chain, MOSS's team, a Developer ID leaf unless `dev`-signed). */
 export function folderEntryVerifyArgs(path: string, dev: boolean): string[] {
@@ -400,13 +415,13 @@ export function folderEntryVerifyArgs(path: string, dev: boolean): string[] {
 }
 
 /** One signed app's checks: its signatures, the resources' entitlements, its seal, Gatekeeper's verdict and its staple. */
-function verifyMacApp(label: string, app: string, teamId: string, root: string, cwd: string, dev = false, notarized = !dev, requirement: string = dev ? MOSS_APP_DEV_SIGNED_REQUIREMENT : MOSS_APP_REQUIREMENT): string[] {
+function verifyMacApp(label: string, app: string, teamId: string, root: string, cwd: string, dev = false, notarized = !dev, requirement: string = dev ? MOSS_APP_DEV_SIGNED_REQUIREMENT : MOSS_APP_REQUIREMENT, testBuild = false): string[] {
   const problems: string[] = [];
   const display = (path: string) => parseCodesignDisplay(run(["codesign", "-dvvv", path], cwd).out);
-  problems.push(...signatureProblems(label, display(app), teamId, undefined, { dev }));
+  problems.push(...signatureProblems(label, display(app), teamId, undefined, { dev, testBuild }));
   for (const b of RESOURCE_BINARIES) {
     const path = join(app, "Contents", "Resources", "daemon", b.file);
-    problems.push(...signatureProblems(`${label}'s ${b.file}`, display(path), teamId, b.identifier, { dev, restrict: b.restrict }));
+    problems.push(...signatureProblems(`${label}'s ${b.file}`, display(path), teamId, b.identifier, { dev, restrict: b.restrict, testBuild }));
     // A dev-signed binary's designated requirement is the team one it was given (lib.ts's codesignDevArgs).
     if (dev) {
       const dr = /^designated => (.+)$/m.exec(run(["codesign", "-d", "-r-", path], cwd).out)?.[1]?.trim();
@@ -428,7 +443,7 @@ function verifyMacApp(label: string, app: string, teamId: string, root: string, 
     // A helper app is checked whole, against its manifest (plugin-staging.ts); a program a build file declares carries
     // the entitlements it declares.
     const helpers = declaredHelpers(plugins);
-    problems.push(...helperAppProblems(label, plugins, teamId, (cmd) => run(cmd, cwd), { dev, helpers }));
+    problems.push(...helperAppProblems(label, plugins, teamId, (cmd) => run(cmd, cwd), { dev, testBuild, helpers }));
     problems.push(...executableEntitlementProblems(label, declaredExecutables(join(root, "plugins"), "darwin-arm64"), (rel) =>
       existsSync(join(plugins, rel)) ? parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", join(plugins, rel)], cwd).out) : undefined));
     // A program that keeps its publisher's signature is held to the publisher's team, not MOSS's.
@@ -436,7 +451,7 @@ function verifyMacApp(label: string, app: string, teamId: string, root: string, 
     problems.push(...publisherSignatureProblems(label, plugins, executables, machOFiles(plugins), (cmd) => run(cmd, cwd)));
     for (const rel of machOFiles(plugins).filter((r) => !insideHelper(r, helpers) && !publisherSigned(r, executables))) {
       const path = join(plugins, rel);
-      problems.push(...signatureProblems(`${label}'s plugins/${rel}`, display(path), teamId, nativeIdentifier(rel), { dev }));
+      problems.push(...signatureProblems(`${label}'s plugins/${rel}`, display(path), teamId, nativeIdentifier(rel), { dev, testBuild }));
       if (dev) {
         const dr = /^designated => (.+)$/m.exec(run(["codesign", "-d", "-r-", path], cwd).out)?.[1]?.trim();
         if (dr !== teamRequirement(nativeIdentifier(rel), teamId)) problems.push(`${label}'s plugins/${rel}'s designated requirement is ${dr ?? "(none)"}, not MOSS's team's`);
@@ -451,7 +466,7 @@ function verifyMacApp(label: string, app: string, teamId: string, root: string, 
   }
   const unpacked = join(resources, "app.asar.unpacked");
   if (existsSync(unpacked)) {
-    for (const rel of machOFiles(unpacked)) problems.push(...signatureProblems(`${label}'s app.asar.unpacked/${rel}`, display(join(unpacked, rel)), teamId, undefined, { dev }));
+    for (const rel of machOFiles(unpacked)) problems.push(...signatureProblems(`${label}'s app.asar.unpacked/${rel}`, display(join(unpacked, rel)), teamId, undefined, { dev, testBuild }));
   }
   const deep = run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", `-R=${requirement}`, app], cwd);
   if (deep.status !== 0) problems.push(`codesign --verify --deep --strict against MOSS's requirement refuses ${label}: ${deep.out.trim().slice(0, 400)}`);
@@ -485,6 +500,7 @@ function verifyMac(outDir: string, version: string, teamId: string, root: string
       if (run(["ditto", "-x", "-k", join(outDir, `${app.artifact}-${version}-mac.zip`), unzipped], outDir).status !== 0) problems.push(`${app.product}'s update zip doesn't unpack`);
       else problems.push(...verifyMacApp(`the update zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, false, true, requirementOf(app, false)));
     } finally {
+      unregisterApps(unzipped);
       rmSync(unzipped, { recursive: true, force: true });
     }
     const dmgSig = parseCodesignDisplay(run(["codesign", "-dvvv", dmg], outDir).out);
@@ -502,13 +518,14 @@ function verifyMac(outDir: string, version: string, teamId: string, root: string
 function verifyMacTest(outDir: string, version: string, teamId: string, root: string, signOnly = false): string[] {
   const problems: string[] = [];
   for (const app of [CODE_APP, MOSS_BOTS_APP]) {
-    problems.push(...verifyMacApp(`${app.product}.app`, join(outDir, "mac-arm64", `${app.product}.app`), teamId, root, outDir, false, false, requirementOf(app, false)));
+    problems.push(...verifyMacApp(`${app.product}.app`, join(outDir, "mac-arm64", `${app.product}.app`), teamId, root, outDir, false, false, requirementOf(app, false), !signOnly));
     const unzipped = mkdtempSync(join(tmpdir(), "moss-release-zip-"));
     try {
       const zip = signOnly ? `${app.artifact}-${version}-mac.zip` : app.program === "moss" ? mossTestBuildArtifacts(version).zip : testBuildArtifacts(version).zip;
       if (run(["ditto", "-x", "-k", join(outDir, zip), unzipped], outDir).status !== 0) problems.push(`${zip} doesn't unpack`);
-      else problems.push(...verifyMacApp(`the zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, false, false, requirementOf(app, false)));
+      else problems.push(...verifyMacApp(`the zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, false, false, requirementOf(app, false), !signOnly));
     } finally {
+      unregisterApps(unzipped);
       rmSync(unzipped, { recursive: true, force: true });
     }
   }
@@ -525,6 +542,7 @@ function verifyMacDev(outDir: string, version: string, teamId: string, root: str
       if (run(["ditto", "-x", "-k", join(outDir, `${app.artifact}-${version}-mac.zip`), unzipped], outDir).status !== 0) problems.push(`${app.product}'s update zip doesn't unpack`);
       else problems.push(...verifyMacApp(`the update zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, true, false, requirementOf(app, true)));
     } finally {
+      unregisterApps(unzipped);
       rmSync(unzipped, { recursive: true, force: true });
     }
   }
@@ -549,6 +567,15 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
     ["moss-mount.exe", join(unpacked, "resources", "daemon", "moss-mount.exe")],
   ] as const;
   return files.flatMap(([name, path]) => authenticodeProblems(name, run(authenticodeCommand(path), outDir).out, publisher));
+}
+
+/** Whether this build may stage a plugin's CI-artifact declaration: never the real release (--sign, notarized, the one
+ *  publish takes), even with --allow-ci-artifacts; a test build, a sign-only build and a dev-signed one may; a plain
+ *  unsigned build only with --allow-ci-artifacts (a dry-run release workflow passes it, a release from main does not). */
+export function allowsCiArtifacts(a: Pick<ReleaseBuildArgs, "sign" | "signDev" | "testBuild" | "signOnly" | "allowCiArtifacts">): boolean {
+  if (a.sign && a.testBuild !== true && a.signOnly !== true) return false;
+  if (a.testBuild === true || a.signOnly === true || a.signDev) return true;
+  return a.allowCiArtifacts === true;
 }
 
 export async function main(argv: readonly string[], root: string): Promise<number> {
@@ -611,8 +638,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     if (a.os === "win") console.log(`release/build: the logon task's window-less launcher: ${WIN_LAUNCH_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the cross-computer mount helper: ${MOUNT_BUILD.join(" ")}; WinFsp's installer, fetched on CI and checked against its pin`);
     if (a.os === "mac") console.log(`release/build: the mount helper: (in ${MOUNT_MAC_DIR}, CGO_ENABLED=1 GOTOOLCHAIN=local) ${MOUNT_MAC_BUILD.join(" ")}`);
-    if (a.sign && a.os === "mac") console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignArgs("out/plugins/<file>", "<MOSS_MAC_IDENTITY>", nativeIdentifier("<file>")).join(" ")}`);
-    if (a.sign && a.os === "mac") for (const b of RESOURCE_BINARIES) console.log(`release/build: sign ${b.file}: ${codesignArgs(`out/daemon/${b.file}`, "<MOSS_MAC_IDENTITY>", b.identifier, b.entitlements, { restrict: b.restrict }).join(" ")}`);
+    if (a.sign && a.os === "mac") console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignArgs("out/plugins/<file>", "<MOSS_MAC_IDENTITY>", nativeIdentifier("<file>"), undefined, { testBuild: a.testBuild === true }).join(" ")}`);
+    if (a.sign && a.os === "mac") for (const b of RESOURCE_BINARIES) console.log(`release/build: sign ${b.file}: ${codesignArgs(`out/daemon/${b.file}`, "<MOSS_MAC_IDENTITY>", b.identifier, b.entitlements, { restrict: b.restrict, testBuild: a.testBuild === true }).join(" ")}`);
     if (a.signDev) console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignDevArgs("out/plugins/<file>", dev!.hash, nativeIdentifier("<file>"), MOSS_TEAM_ID).join(" ").replace(dev!.hash, "<SHA-1>")}`);
     if (a.signDev) for (const b of RESOURCE_BINARIES) console.log(`release/build: sign ${b.file}: ${codesignDevArgs(`out/daemon/${b.file}`, dev!.hash, b.identifier, MOSS_TEAM_ID, b.entitlements, undefined, { restrict: b.restrict }).join(" ").replace(dev!.hash, "<SHA-1>")}`);
     console.log(`release/build: package: (in apps/desktop, MOSS_HOST_HELPER_STASH=apps/desktop/${HOST_HELPER_STASH}) ${shown.join(" ")}`);
@@ -654,7 +681,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     try {
       // Built for this target from the committed files (lane B's buildPluginForShipping), natives included, then
       // measured: the manifest the daemon carries names exactly the built tree.
-      const builtPlugins = await buildBundledPlugins(root, stagedPlugins, target);
+      // A real release (--sign, the notarized build publish takes) refuses a plugin's CI-artifact declaration (it expires); a
+      // test build, a sign-only build and a dev-signed one accept it, and a plain build when it is told to (plugin-staging.ts).
+      const builtPlugins = await buildBundledPlugins(root, stagedPlugins, target, { stage: { allowCiArtifacts: allowsCiArtifacts(a) } });
       // A signed macOS build signs the plugins' native code (their addons) here, before the tree is measured, and
       // electron-builder.yml's signIgnore keeps the app's signing off it: signing changes a file's bytes, so the
       // manifest the core carries must name the signed ones. Notarization needs every Mach-O in the app signed.
@@ -663,7 +692,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       // declares gets its entitlements.
       if (a.sign && a.os === "mac") {
         signPluginTree(stagedPlugins, machOFiles(stagedPlugins), builtPlugins.executables, nativeIdentifier, (path, identifier, entitlements, step) =>
-          must(`sign the plugins' ${step.path}`, codesignArgs(path, process.env.MOSS_MAC_IDENTITY!, identifier, entitlements), root));
+          must(`sign the plugins' ${step.path}`, codesignArgs(path, process.env.MOSS_MAC_IDENTITY!, identifier, entitlements, { testBuild: a.testBuild === true }), root));
       }
       // --sign-dev likewise, in its dev form (lib.ts's codesignDevArgs: the team requirement, no timestamp).
       if (a.signDev) {
@@ -725,7 +754,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (marker.length > 0) throw new Error(marker.join("; "));
       if (a.sign && a.os === "mac") {
         for (const b of RESOURCE_BINARIES) {
-          must(`sign ${b.file}`, codesignArgs(join(staged, b.file), process.env.MOSS_MAC_IDENTITY!, b.identifier, b.entitlements === undefined ? undefined : join(root, b.entitlements), { restrict: b.restrict }), root);
+          must(`sign ${b.file}`, codesignArgs(join(staged, b.file), process.env.MOSS_MAC_IDENTITY!, b.identifier, b.entitlements === undefined ? undefined : join(root, b.entitlements), { restrict: b.restrict, testBuild: a.testBuild === true }), root);
         }
       }
       if (a.signDev) {
@@ -795,8 +824,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       const names = testBuildArtifacts(version);
       const mossNames = mossTestBuildArtifacts(version);
       for (const n of [names.dmg, names.zip, mossNames.dmg, mossNames.zip]) if (!existsSync(join(outDir, n))) throw new Error(`${n} is missing from ${outDir}`);
-      must("sign the dmg", codesignDmgArgs(join(outDir, names.dmg), process.env.MOSS_MAC_IDENTITY!), outDir);
-      must("sign MOSS's dmg", codesignDmgArgs(join(outDir, mossNames.dmg), process.env.MOSS_MAC_IDENTITY!), outDir);
+      must("sign the dmg", codesignDmgArgs(join(outDir, names.dmg), process.env.MOSS_MAC_IDENTITY!, { testBuild: true }), outDir);
+      must("sign MOSS's dmg", codesignDmgArgs(join(outDir, mossNames.dmg), process.env.MOSS_MAC_IDENTITY!, { testBuild: true }), outDir);
       for (const f of readdirSync(outDir).filter((n) => n.endsWith(".yml") || n.endsWith(".blockmap"))) rmSync(join(outDir, f), { force: true });
       const problems = verifyMacTest(outDir, version, identityTeam(process.env.MOSS_MAC_IDENTITY!), root);
       for (const p of problems) console.error(`release/build: ${p}`);

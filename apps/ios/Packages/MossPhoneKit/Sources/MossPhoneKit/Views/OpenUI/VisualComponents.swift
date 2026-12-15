@@ -12,13 +12,22 @@ import SwiftUI
 
 // MARK: Layout and text
 
-/// The box everything sits in: the root of every program.
+/// The catalogue's colour names, in its order.
+enum VAColor: String, OpenUIChoice {
+    case gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris
+}
+
+/// The box everything sits in: the root of every program. color sets the whole card's accent (its first chart series, primary buttons and figures). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Card")
 @OpenUIComponent
 struct VACard: View {
     var children: OpenUIChildren
+    var color: VAColor?
+    @Environment(\.visualAccent) private var inherited
     var body: some View {
+        // A card's own colour (by name) replaces the bot's for everything in it; with none, the bot's stands.
         VStack(alignment: .leading, spacing: 12) { children }
+            .environment(\.visualAccent, color?.rawValue ?? inherited)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(VisualTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -51,14 +60,14 @@ enum VATextSize: String, OpenUIChoice {
     case large
 }
 
-/// A paragraph of plain text (no Markdown).
+/// A paragraph of text; it takes inline Markdown: bold, italic, code, links (no headings, lists or code blocks).
 @OpenUIName("TextContent")
 @OpenUIComponent
 struct VATextContent: View {
     var text: String
     var size: VATextSize?
     var body: some View {
-        Text(verbatim: text)
+        VisualInlineText(text: text)
             .font(size == .small ? .footnote : size == .large ? .title3 : .body)
             .foregroundStyle(Color.primary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,7 +80,7 @@ enum VACalloutVariant: String, OpenUIChoice {
     case info, success, warning, error
 }
 
-/// A short highlighted note.
+/// A short highlighted note; title and description take inline Markdown: bold, italic, code, links. Its variant gives its meaning.
 @OpenUIName("Callout")
 @OpenUIComponent
 struct VACallout: View {
@@ -82,9 +91,9 @@ struct VACallout: View {
         HStack(alignment: .top, spacing: 10) {
             RoundedRectangle(cornerRadius: 1.5).fill(VisualTheme.calloutBar(variant ?? .info)).frame(width: 3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
+                VisualInlineText(text: title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                 if let description, !description.isEmpty {
-                    Text(verbatim: description).font(.subheadline).foregroundStyle(Color.primary)
+                    VisualInlineText(text: description).font(.subheadline).foregroundStyle(Color.primary)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -110,16 +119,20 @@ enum VAScalar {
     }
 }
 
-/// One figure with its label, e.g. a total or a result.
+/// One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Stat")
 @OpenUIComponent
 struct VAStat: View {
     var label: String
     var value: VAScalar
+    var color: VAColor?
+    @Environment(\.visualAccent) private var inherited
     var body: some View {
+        // The figure wears its own colour, else the card's accent, else the text's colour.
+        let figure = (color?.rawValue ?? inherited).map { CardPalette.color($0) } ?? Color.primary
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: label).font(.caption).foregroundStyle(VisualTheme.subtle)
-            Text(verbatim: value.words).font(.title2.weight(.semibold)).foregroundStyle(Color.primary).monospacedDigit()
+            Text(verbatim: value.words).font(.title2.weight(.semibold)).foregroundStyle(figure).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
     }
@@ -175,7 +188,7 @@ struct VAList: View {
     }
 }
 
-/// One row of a List; with an action it is pressable.
+/// One row of a List; title and subtitle take inline Markdown: bold, italic, code, links (links show as plain text in a pressable row); with an action it is pressable.
 @OpenUIName("ListItem")
 @OpenUIComponent
 struct VAListItem: View {
@@ -207,26 +220,27 @@ struct VAListItem: View {
             .buttonStyle(UndimmedButtonStyle())
             .disabled(block.live || title.isEmpty || !allowed)
             .opacity(block.live || title.isEmpty || !allowed ? VisualTheme.waitingOpacity : 1)
-            .accessibilityLabel(to?.host.map { "\(title) (\($0))" } ?? title)
+            .accessibilityLabel(to?.host.map { "\(VisualInline.spoken(title)) (\($0))" } ?? VisualInline.spoken(title))
             .accessibilityHint(to?.url.absoluteString ?? "")
         }
     }
 
+    /// The row's words: inline Markdown, a link in it a link in a plain row and its words (and host) in a pressable one.
     private func words(host: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 0) {
-                Text(verbatim: title).font(.subheadline).foregroundStyle(Color.primary)
+                VisualInlineText(text: title, links: action == nil).font(.subheadline).foregroundStyle(Color.primary)
                 if let host { VisualHost(host: host) }
             }
             if let subtitle, !subtitle.isEmpty {
-                Text(verbatim: subtitle).font(.footnote).foregroundStyle(VisualTheme.subtle)
+                VisualInlineText(text: subtitle, links: action == nil).font(.footnote).foregroundStyle(VisualTheme.subtle)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A table: column headers, then rows of cells in the same order.
+/// A table: column headers, then rows of cells in the same order; text cells take inline Markdown: bold, italic, code, links.
 @OpenUIName("Table")
 @OpenUIComponent
 struct VATable: View {
@@ -251,7 +265,8 @@ struct VATable: View {
                     GridRow {
                         ForEach(0..<columns, id: \.self) { c in
                             let cell = c < cells[r].count ? cells[r][c] : OpenUIValue.null
-                            Text(verbatim: VisualWords.of(cell))
+                            let shown: AnyView = cell.stringValue.map { AnyView(VisualInlineText(text: $0)) } ?? AnyView(Text(verbatim: VisualWords.of(cell)))
+                            shown
                                 .font(.footnote).foregroundStyle(Color.primary)
                                 .monospacedDigit()
                                 .gridColumnAlignment(cell.numberValue != nil ? .trailing : .leading)
@@ -265,12 +280,13 @@ struct VATable: View {
     }
 }
 
-/// One named row of numbers for a chart, one per label.
+/// One named row of numbers for a chart, one per label. color sets this series' colour; without it the first series wears the card's accent and the rest take the next colours in a fixed order. Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Series")
 @OpenUIModel
 struct VASeries {
     var name: String
     var values: [Double]
+    var color: VAColor?
 }
 
 /// Bars per label; several series sit side by side.
@@ -300,13 +316,15 @@ enum VAButtonVariant: String, OpenUIChoice {
     case primary, secondary
 }
 
-/// A button. Pressing it sends its label as the person's message unless its action says otherwise.
+/// A button. Pressing it sends its label as the person's message unless its action says otherwise. color fills a primary button and outlines a secondary one (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Button")
 @OpenUIComponent
 struct VAButton: View {
     var label: String
     var action: OpenUIActionPlan?
     var variant: VAButtonVariant?
+    var color: VAColor?
+    @Environment(\.visualAccent) private var inherited
     @Environment(\.visualBlock) private var block
     @Environment(\.visualForm) private var form
     @Environment(\.openUITrigger) private var trigger
@@ -315,19 +333,25 @@ struct VAButton: View {
         let to = VisualLinks.destination(action, shown: label)
         let allowed = VisualLinks.sends(action) ? block.canSend : VisualLinks.opens(action) ? (block.canOpen && to != nil) : true
         let primary = (variant ?? (form != nil ? .primary : .secondary)) == .primary
+        // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
+        // outlined in its own colour only. The words on a coloured fill are black (the palette's ink).
+        let fill = (color?.rawValue ?? inherited).map { CardPalette.color($0) }
+        let outline = primary ? nil : color.map { CardPalette.color($0.rawValue) }
+        let words: Color = primary ? (fill != nil ? CardPalette.ink : VisualTheme.onInverse) : Color.primary
         let off = block.live || label.isEmpty || !allowed
         SwiftUI.Button {
             block.press(visualMessage(label: label, form: form)) { trigger(label, action, validateForm: false) }
         } label: {
             HStack(spacing: 0) {
                 Text(verbatim: label)
-                if let host = to?.host { VisualHost(host: host, onInverse: primary) }
+                if let host = to?.host { VisualHost(host: host, onInverse: primary, ink: fill != nil ? words : nil) }
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(primary ? VisualTheme.onInverse : Color.primary)
+            .foregroundStyle(words)
             .padding(.vertical, 8).padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(primary ? VisualTheme.inverse : VisualTheme.controlFill, in: Capsule())
+            .background(primary ? (fill ?? VisualTheme.inverse) : VisualTheme.controlFill, in: Capsule())
+            .overlay { if let outline, !off { Capsule().stroke(outline, lineWidth: 1) } }
             .contentShape(Capsule())
         }
         .buttonStyle(UndimmedButtonStyle())
@@ -669,9 +693,11 @@ struct VASlider: View {
 struct VisualHost: View {
     let host: String
     var onInverse = false
+    /// The words' colour on a coloured fill (the palette's ink), when the fill is a named colour.
+    var ink: Color? = nil
     var body: some View {
         Text(verbatim: " (\u{2066}\(host)\u{2069})")
-            .foregroundStyle(onInverse ? VisualTheme.onInverse.opacity(0.75) : VisualTheme.subtle)
+            .foregroundStyle(ink.map { $0.opacity(0.75) } ?? (onInverse ? VisualTheme.onInverse.opacity(0.75) : VisualTheme.subtle))
             .environment(\.layoutDirection, .leftToRight)
     }
 }

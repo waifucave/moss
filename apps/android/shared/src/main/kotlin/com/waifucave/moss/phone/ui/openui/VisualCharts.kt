@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.openui.annotations.OpenUIComponent
 import com.openui.annotations.OpenUIModel
 import com.openui.annotations.OpenUIName
+import com.waifucave.moss.phone.ui.CardPalette
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.MossType
 import kotlin.math.abs
@@ -45,15 +47,17 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-// Bar and line charts drawn on a Canvas (no chart library): a port of the desktop's charts.tsx. Every colour is a theme token:
-// neutral shades told apart by shade and, for lines, by dash. The chart is one element for a screen reader, whose words are
-// the desktop's spoken summary.
+// Bar and line charts drawn on a Canvas (no chart library): a port of the desktop's charts.tsx. A series is a neutral shade of
+// the theme, told apart by shade and, for lines, by dash, or, when it has a colour (the bot's for the first, the next palette
+// names for the rest, or the agent's own pick: CardPalette.seriesColours), that colour. Colour is never the only difference: a
+// line keeps its dash, a bar its own shade step. The chart is one element for a screen reader, whose words are the desktop's
+// spoken summary.
 
 // A null value in a series is a gap.
-/** One named row of numbers for a chart, one per label. */
+/** One named row of numbers for a chart, one per label. color sets this series' colour; without it the first series wears the card's accent and the rest take the next colours in a fixed order. Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands. */
 @OpenUIName("Series")
 @OpenUIModel
-data class VaSeries(val name: String, val values: List<Double?>)
+data class VaSeries(val name: String, val values: List<Double?>, val color: VaColor? = null)
 
 /** Bars per label; several series sit side by side. */
 @OpenUIName("BarChart")
@@ -125,6 +129,10 @@ object ChartMath {
 
 private val DASHES = listOf(null, floatArrayOf(6f, 3f), floatArrayOf(2f, 3f), floatArrayOf(8f, 3f, 2f, 3f))
 
+/** How many shade steps a coloured bar series cycles through, and how much of the colour each step keeps (the rest is the text's colour). */
+private const val SHADE_STEPS = 3
+private val STEP_KEEPS = floatArrayOf(1f, 0.76f, 0.54f)
+
 @Composable
 private fun seriesColors(): List<Color> {
     val c = MossTheme.colors
@@ -135,6 +143,13 @@ private fun seriesColors(): List<Color> {
 private fun VisualChart(kind: VisualStrings.ChartKind, labels: List<String>, series: List<VaSeries>, title: String?) {
     val c = MossTheme.colors
     val colors = seriesColors()
+    // Each series' colour name: its own pick, else (with a bot's accent) the accent and the next names in the fixed order.
+    val hues = CardPalette.seriesColours(LocalCardAccent.current, series.map { it.color?.name })
+    val dark = c.dark
+    /** A series' line and legend colour: its name's value, else its neutral shade. */
+    fun line(si: Int): Color = hues[si]?.let { CardPalette.colour(it, dark) } ?: colors[si % colors.size]
+    /** A series' bar and swatch colour: the same, a coloured one stepped toward the text colour so bars stay apart without their hue. */
+    fun bar(si: Int): Color = hues[si]?.let { lerp(c.text, CardPalette.colour(it, dark), STEP_KEEPS[si % SHADE_STEPS]) } ?: colors[si % colors.size]
     val count = max(labels.size, series.maxOfOrNull { it.values.size } ?: 0)
     val names = if (labels.isNotEmpty()) labels else List(count) { (it + 1).toString() }
     val summary = VisualStrings.chart(kind, title, series.map { it.name }, names)
@@ -167,7 +182,7 @@ private fun VisualChart(kind: VisualStrings.ChartKind, labels: List<String>, ser
                         if (v != null && v.isFinite()) {
                             val x0 = left + band * i + (band - group) / 2 + w * si
                             drawRoundRect(
-                                colors[si % colors.size], Offset(x0.toFloat(), min(y(v), y(0.0))),
+                                bar(si), Offset(x0.toFloat(), min(y(v), y(0.0))),
                                 Size(max(1.0, w - 2.dp.toPx()).toFloat(), abs(y(v) - y(0.0))), CornerRadius(2.dp.toPx()),
                             )
                         }
@@ -175,7 +190,7 @@ private fun VisualChart(kind: VisualStrings.ChartKind, labels: List<String>, ser
                 }
             } else {
                 series.forEachIndexed { si, s ->
-                    val color = colors[si % colors.size]
+                    val color = line(si)
                     val points = s.values.take(count).mapIndexedNotNull { i, v -> if (v != null && v.isFinite()) Offset(x(i), y(v)) else null }
                     if (points.size > 1) {
                         val path = Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) } }
@@ -190,7 +205,7 @@ private fun VisualChart(kind: VisualStrings.ChartKind, labels: List<String>, ser
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 series.forEachIndexed { si, s ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(10.dp).background(colors[si % colors.size], RoundedCornerShape(2.dp)))
+                        Box(Modifier.size(10.dp).background(if (kind == VisualStrings.ChartKind.bar) bar(si) else line(si), RoundedCornerShape(2.dp)))
                         Text(s.name, style = MossType.caption, color = c.text)
                     }
                 }

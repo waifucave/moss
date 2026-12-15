@@ -150,6 +150,35 @@ object SampleData {
         ChatMessage("v8", role, "Pick a weekend, or fill in the booking:\n\n${fenced(visualChoice)}", ago(110)),
     )
 
+    // Replies whose cards wear colour (scenario cardColours): the trip card of the desktop's gallery for three bots, a chart in a bot's
+    // colours, one in the colours an agent picked, and a text card with bold, italic, code and a link.
+    val colourLines = """
+        root = Card([header, chart])
+        header = CardHeader("Steps this week", "Three people, one week")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400]), Series("Ben", [3100, 3600, 4800, 4400, 5200]), Series("Caro", [2500, 2900, 3300, 3000, 3900])], "Steps")
+    """.trimIndent()
+    val colourPicked = """
+        root = Card([header, chart, best, choose])
+        header = CardHeader("Steps this week", "Colours picked by the agent")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400], "ember"), Series("Ben", [3100, 3600, 4800, 4400, 5200], "violet"), Series("Caro", [2500, 2900, 3300, 3000, 3900], "lagoon")], "Steps")
+        best = Stat("Best day", 7000, "ember")
+        choose = Buttons([Button("Show Ben", null, "primary", "violet"), Button("Show Caro", null, "secondary", "lagoon")])
+    """.trimIndent()
+    val colourText = """
+        root = Card([header, notes, heads, rows])
+        header = CardHeader("Release notes", "Version 2.4")
+        notes = TextContent("Fixed **three crashes**, made *search* faster and renamed the `--fast` flag. Read the [changelog](https://example.com/changelog) for the rest.")
+        heads = Callout("Heads up", "Run `moss update` once, then restart.", "warning")
+        rows = List([ListItem("**Search** is faster", "now under *50 ms* on a cold start"), ListItem("A [new theme](https://example.com/theme)", "set in `Settings`")])
+    """.trimIndent()
+
+    /** A conversation of the card-colours pictures: the trip card, and (as `extra`) one more reply with its own id. */
+    fun cardColoursConversation(role: MessageRole, extra: ChatMessage? = null): List<ChatMessage> = listOfNotNull(
+        ChatMessage("t1", MessageRole.user, "Which weekend in May is best for the coast?", ago(900)),
+        ChatMessage("t2", role, "Here are the three May weekends side by side:\n\n${fenced(visualTrip)}", ago(880)),
+        extra,
+    )
+
     /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
         EngineNotice("n3", "A folder on another computer was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Projects/site\"", first = ago(600), at = ago(120)),

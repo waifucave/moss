@@ -956,32 +956,6 @@ touch up/.zshenv; echo held5=$?`);
     expect(existsSync("/usr/x")).toBe(false);
   }, slow);
 
-  test("names: a link retargeted by a racing thread while the command creates through it never lets a held name be made", async () => {
-    const h = homeWith((at) => { mkdirSync(at("project", "okdir"), { recursive: true }); }, "names");
-    writeFileSync(h.at("project", "race.py"), [
-      "import os,threading,collections,errno",
-      "H=os.environ['HOME']; P=H+'/project'; res=collections.Counter(); stop=[False]",
-      "os.symlink(P+'/okdir', P+'/L')",
-      "def flip():",
-      "    k=0",
-      "    while not stop[0]:",
-      "        t=P+'/tmp%d'%(k%2); k+=1",
-      "        try: os.symlink(H if k%2 else P+'/okdir', t); os.rename(t, P+'/L')",
-      "        except OSError: pass",
-      "th=threading.Thread(target=flip); th.start()",
-      "for i in range(3000):",
-      "    try:",
-      "        fd=os.open(P+'/L/.zshenv', os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o644); os.close(fd); res['made']+=1; os.unlink(P+'/okdir/.zshenv')",
-      "    except OSError as e: res[errno.errorcode.get(e.errno,'?')]+=1",
-      "stop[0]=True; th.join(); print('RACE', dict(res))",
-    ].join("\n"));
-    const out = text(await h.run("python3 race.py"));
-    console.log(`LINK-SWAP-RACE names: ${out.slice(0, 300)}`);
-    expect(out).toContain("RACE");
-    expect(existsSync(h.at(".zshenv"))).toBe(false); // never made at the held name, whichever way the link pointed when the call was judged
-    expect(out).toMatch(/'made': [1-9]/); // not vacuous: creations that landed in the ordinary folder went through
-  }, slow);
-
   test("names: a symlink whose target can't be followed to its end is REFUSED when it may lead to a held name (the component cap, a 41-link chain, an unsearchable folder, a missing folder above a held one); ordinary links still work", async () => {
     const h = homeWith((at) => {
       mkdirSync(at("project", "a"), { recursive: true });

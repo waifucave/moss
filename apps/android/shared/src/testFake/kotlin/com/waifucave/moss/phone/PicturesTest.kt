@@ -82,6 +82,12 @@ val PICTURES = listOf(
     moss("34-visual-trip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2")),
     moss("35-visual-tip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v4")),
     moss("36-visual-fallback", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v6")),
+    // Cards in colour: the trip card for three bots (coral, sky, violet), a chart in a bot's colours, a text card with formatted words.
+    moss("44-colours-trip-coral", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "t2")),
+    moss("45-colours-trip-sky", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, openID = "wren", scrollTo = "t2")),
+    moss("46-colours-trip-violet", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, openID = "ember", scrollTo = "t2")),
+    moss("47-colours-lines", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, openID = "wren", scrollTo = "l2")),
+    moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
     moss("42-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
@@ -112,6 +118,7 @@ val PICTURES = listOf(
     // A plugin's OK card is the computer's, no bot's: MOSS Code shows it (the fake's rule for cards of no bot).
     code("20-visual-reply", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2")),
     code("21-visual-trip", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v2")),
+    code("25-colours-lines-picked", FakeLaunch.of(Screen.session, scenario = Scenario.cardColours, openID = "c2", scrollTo = "l2")),
     code("22-delivery", FakeLaunch.of(Screen.session, scenario = Scenario.delivery, openID = "c2")),
     code("23-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
     code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),

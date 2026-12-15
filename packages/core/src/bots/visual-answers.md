@@ -35,24 +35,24 @@ Props typed `ActionExpression` accept one @step, or Action([@steps...]) for seve
 Props marked `$binding<type>` accept a `$variable` reference for two-way binding.
 
 ### Layout and text
-Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack)[]) — The box everything sits in: the root of every program.
+Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack)[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — The box everything sits in: the root of every program. color sets the whole card's accent (its first chart series, primary buttons and figures). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 CardHeader(title: string, subtitle?: string) — A card's title, with an optional line under it.
-TextContent(text: string, size?: "small" | "default" | "large") — A paragraph of plain text (no Markdown).
-Callout(title: string, description?: string, variant?: "info" | "success" | "warning" | "error") — A short highlighted note.
-Stat(label: string, value: string | number) — One figure with its label, e.g. a total or a result.
+TextContent(text: string, size?: "small" | "default" | "large") — A paragraph of text; it takes inline Markdown: bold, italic, code, links (no headings, lists or code blocks).
+Callout(title: string, description?: string, variant?: "info" | "success" | "warning" | "error") — A short highlighted note; title and description take inline Markdown: bold, italic, code, links. Its variant gives its meaning.
+Stat(label: string, value: string | number, color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 Separator() — A thin line between sections.
 Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider)[], direction?: "row" | "column") — Lays its children out in a row or a column.
 
 ### Lists, tables and charts
 List(items: ListItem[], ordered?: boolean) — A list of rows.
-ListItem(title: string, subtitle?: string, action?: ActionExpression) — One row of a List; with an action it is pressable.
-Table(headers: string[], rows: (string | number | boolean | any)[][]) — A table: column headers, then rows of cells in the same order.
+ListItem(title: string, subtitle?: string, action?: ActionExpression) — One row of a List; title and subtitle take inline Markdown: bold, italic, code, links (links show as plain text in a pressable row); with an action it is pressable.
+Table(headers: string[], rows: (string | number | boolean | any)[][]) — A table: column headers, then rows of cells in the same order; text cells take inline Markdown: bold, italic, code, links.
 BarChart(labels: string[], series: Series[], title?: string) — Bars per label; several series sit side by side.
 LineChart(labels: string[], series: Series[], title?: string) — Lines across the labels, one per series.
-Series(name: string, values: number[]) — One named row of numbers for a chart, one per label.
+Series(name: string, values: number[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — One named row of numbers for a chart, one per label. color sets this series' colour; without it the first series wears the card's accent and the rest take the next colours in a fixed order. Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 
 ### Buttons and forms
-Button(label: string, action?: ActionExpression, variant?: "primary" | "secondary") — A button. Pressing it sends its label as the person's message unless its action says otherwise.
+Button(label: string, action?: ActionExpression, variant?: "primary" | "secondary", color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — A button. Pressing it sends its label as the person's message unless its action says otherwise. color fills a primary button and outlines a secondary one (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 Buttons(buttons: Button[]) — A row of buttons.
 Form(name: string, fields: FormControl[], buttons: Buttons) — Fields and the buttons that send them: a press sends each field as a 'Label: value' line.
 FormControl(label: string, input: Input | TextArea | Select | RadioGroup | CheckBoxGroup | Slider, hint?: string) — A labelled field of a Form.

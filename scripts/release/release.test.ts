@@ -858,14 +858,24 @@ describe("the release workflow (.github/workflows/release.yml)", () => {
   // biome-ignore lint: a parsed workflow
   const wf = Bun.YAML.parse(text) as Record<string, any>;
 
-  test("runs by hand (or called by the installer smoke), reads the repo and nothing else", () => {
+  test("runs by hand (or called by the installer smoke), reads the repo, and a run's artifacts only for a build off main", () => {
     expect(Object.keys(wf.on).sort()).toEqual(["workflow_call", "workflow_dispatch"]);
     // The two inputs that lift the main-only guard and narrow the build exist only for a caller: a release dispatched by hand cannot set them.
     expect(Object.keys(wf.on.workflow_dispatch.inputs)).toEqual(["channel"]);
     expect(Object.keys(wf.on.workflow_call.inputs).sort()).toEqual(["channel", "off_main", "scope"]);
     expect(wf.on.workflow_call.inputs.off_main.default).toBe(false);
-    expect(wf.permissions).toEqual({ contents: "read", packages: "read" });
+    // `actions: read`: a plugin's build file may stage a CI run's artifact (plugin-staging.ts, source ci-artifact), read with this token.
+    // Only a build off main may take one: the two build steps pass --allow-ci-artifacts on OFF_MAIN alone, so a release from main refuses it.
+    expect(wf.permissions).toEqual({ contents: "read", packages: "read", actions: "read" });
     for (const job of Object.values(wf.jobs) as Array<{ permissions?: unknown }>) expect(job.permissions).toBeUndefined();
+    const builds = (Object.values(wf.jobs) as Array<{ steps?: Array<{ run?: string; env?: Record<string, string> }> }>)
+      .flatMap((j) => j.steps ?? []).filter((s) => /scripts\/(release\/build|build-packages)\.ts/.test(s.run ?? ""));
+    expect(builds.length).toBe(2);
+    for (const s of builds) {
+      expect(s.env?.OFF_MAIN).toBe("${{ inputs.off_main && 'true' || 'false' }}");
+      expect(s.run).toContain('if [ "$OFF_MAIN" = "true" ]; then allow="--allow-ci-artifacts"; fi');
+      expect(s.run).not.toMatch(/--allow-ci-artifacts(?!")/);
+    }
   });
 
   test("holds no secret but the workflow's own token, and never signs or publishes", () => {
@@ -983,7 +993,8 @@ describe("the name scan (scripts/release/name-scan.ts)", () => {
     expect(more.map(openerFor)).toEqual(["gz", "bz2", "bz2", "lz4", "lzma", "cab", "msi", "zip", "crx", "squashfs", "rar", "lzip", "ar"]);
     expect(TOOLS.dmg).toBe("hdiutil");
     expect(TOOLS.appimage).toBe("unsquashfs");
-    expect(read("scripts/release/name-scan.ts")).toContain('"hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint"');
+    expect(read("scripts/release/name-scan.ts")).toContain("attachDmg(file, into, shWhy)");
+    expect(read("scripts/release/disk-image.ts")).toContain('"hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint"');
   });
 
   test("knows a file by its bytes, whatever it is called", async () => {

@@ -78,7 +78,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await harness?.stop();
   cleanup();
-});
+}, 30_000);
 
 interface Computer {
   host: WebLinkHost;

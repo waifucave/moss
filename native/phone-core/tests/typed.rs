@@ -280,3 +280,24 @@ fn the_kind_of_computer_in_a_display_list_is_one_of_three_or_nothing() {
     assert_eq!(engine::screen_os(&json!({ "os": "beos" })), None);
     assert_eq!(engine::screen_os(&json!({ "os": 7 })), None);
 }
+
+#[test]
+fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit() {
+    let base = fixture("session_changed")["session"].clone();
+    // No icon on the wire: none on the row.
+    assert_eq!(engine::session_row(&base).expect("the session").icon, None);
+    // A chosen icon is read as it is (the app draws the names it has and its default for any other).
+    let with = |icon: Value| {
+        let mut v = base.clone();
+        v["icon"] = icon;
+        engine::session_row(&v).expect("the session").icon
+    };
+    assert_eq!(with(json!("rocket")).as_deref(), Some("rocket"));
+    assert_eq!(with(json!("star-2")).as_deref(), Some("star-2"));
+    assert_eq!(with(json!("a".repeat(32))).as_deref(), Some("a".repeat(32).as_str()));
+    // What isn't a `SessionIcon` is no icon: never a row dropped for it.
+    for bad in [json!(""), json!("Rocket"), json!("1x"), json!("-x"), json!("has space"), json!("a".repeat(33)), json!("\u{202E}rocket"), json!(5), json!(null), json!(["rocket"])] {
+        assert_eq!(with(bad.clone()), None, "{bad}");
+    }
+    assert!(engine::is_session_icon("rocket") && !engine::is_session_icon("Rocket") && !engine::is_session_icon(""));
+}

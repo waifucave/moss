@@ -87,8 +87,8 @@ describe("the tests the scan leaves out", () => {
   test("the always-on tests are what ci.yml's `names` job runs", () => {
     const ci = readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
     expect(ci).toContain("bun test test/rename/");
-    expect(ci).toContain("bun test scripts/rename/ scripts/layout.test.ts scripts/workspaces.test.ts scripts/ci-changes.test.ts");
-    expect(ALWAYS_ON.map((r) => r.source)).toEqual([String.raw`^packages\/core\/test\/rename\/`, String.raw`^scripts\/rename\/`, String.raw`^scripts\/layout\.test\.ts$`, String.raw`^scripts\/workspaces\.test\.ts$`, String.raw`^scripts\/ci-changes\.test\.ts$`]);
+    expect(ci).toContain("bun test scripts/rename/ scripts/layout.test.ts scripts/workspaces.test.ts scripts/hook-timeouts.test.ts scripts/ci-changes.test.ts");
+    expect(ALWAYS_ON.map((r) => r.source)).toEqual([String.raw`^packages\/core\/test\/rename\/`, String.raw`^scripts\/rename\/`, String.raw`^scripts\/layout\.test\.ts$`, String.raw`^scripts\/workspaces\.test\.ts$`, String.raw`^scripts\/hook-timeouts\.test\.ts$`, String.raw`^scripts\/ci-changes\.test\.ts$`]);
   });
 
   test("a test file has an owner, or is one no job runs (the spikes', the Swift packages')", () => {

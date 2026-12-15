@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { declaredFor } from "./plugin-staging";
 import { declaredExecutables } from "./plugin-signing";
 import { BUNDLED_SOURCES, releaseNotes, sourceOfBundledPrograms } from "./publish";
-import { composeTree, denoProblems, fetchModeRefusal, folderBytes, fakeArgs, fakeRow, median, packagedDeno, parseFakeLine, pinnedVersions, serveFake, sha256File, stagedYtDlpProblems, startCost, startedProblems, versionProblems, ytDlpPins, type Run } from "./helper-programs-check";
+import { composeTree, denoProblems, fetchModeRefusal, folderBytes, fakeArgs, fakeRow, median, packagedDeno, packagedYtDlp, parseFakeLine, pinnedVersions, serveFake, sha256File, stagedYtDlpProblems, startCost, startedProblems, versionProblems, ytDlpPins, type Run } from "./helper-programs-check";
 import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
 
 // MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
@@ -306,5 +306,34 @@ describe("the release page's Source of bundled programs", () => {
     expect(releaseNotes("1.2.3", "beta").startsWith("MOSS 1.2.3 (beta).\n")).toBe(true);
     expect(releaseNotes("1.2.3", "latest").startsWith("MOSS 1.2.3.\n")).toBe(true);
     for (const c of ["beta", "latest"]) expect(releaseNotes("1.2.3", c)).toContain("## Source of bundled programs");
+  });
+});
+
+describe("the packaged yt-dlp (scripts/release/helper-programs-check.ts --packaged-yt-dlp)", () => {
+  const app = () => {
+    const root = mkdtempSync(join(tmpdir(), "moss-packaged-ytdlp-"));
+    const dir = join(root, "MOSS.app", "Contents", "Resources", "plugins", "moss", "bin", "yt-dlp");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "yt-dlp_macos"), "x");
+    return { root, path: join(root, "MOSS.app") };
+  };
+  const fake = (team: string, runtime = true, strict = 0): Run => (cmd) =>
+    cmd[1] === "-dvvv" ? { status: 0, out: `Identifier=yt-dlp\nCodeDirectory v=20500 size=1 flags=${runtime ? "0x10000(runtime)" : "0x0(none)"} hashes=1\nTimestamp=1 Dec 2026\nTeamIdentifier=${team}\n` } : { status: strict, out: "" };
+
+  test("MOSS's team, the hardened runtime and a passing --verify --strict are one line and no problem", () => {
+    const a = app();
+    try {
+      expect(packagedYtDlp(a.path, fake("MOSSTEAM12"), "MOSSTEAM12")).toEqual({ line: "packaged MOSS: yt-dlp team=MOSSTEAM12 hardened=true verify-strict=true", problems: [] });
+    } finally { rmSync(a.root, { recursive: true, force: true }); }
+  });
+
+  test("another team, no hardened runtime, a refused seal and no yt-dlp are each a problem", () => {
+    const a = app();
+    try {
+      expect(packagedYtDlp(a.path, fake("OTHER12345"), "MOSSTEAM12").problems).toEqual(["MOSS.app's bin/yt-dlp is signed by team OTHER12345, not MOSS's MOSSTEAM12"]);
+      expect(packagedYtDlp(a.path, fake("MOSSTEAM12", false), "MOSSTEAM12").problems).toEqual(["MOSS.app's bin/yt-dlp has no hardened runtime"]);
+      expect(packagedYtDlp(a.path, fake("MOSSTEAM12", true, 1), "MOSSTEAM12").problems).toEqual(["codesign --verify --strict refuses MOSS.app's bin/yt-dlp"]);
+      expect(packagedYtDlp(join(a.root, "Other.app"), fake("MOSSTEAM12"), "MOSSTEAM12").problems).toEqual(["Other.app carries no bin/yt-dlp"]);
+    } finally { rmSync(a.root, { recursive: true, force: true }); }
   });
 });

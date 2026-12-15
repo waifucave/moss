@@ -92,7 +92,7 @@ import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
-import { describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts } from "./exit-line";
+import { RUN_ROOT_FILE, ROWS_JOURNAL, describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts, watchLoop, writeSyncAll } from "./exit-line";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
@@ -120,6 +120,7 @@ import { TOOL_SETTING_STEP, toolSettingStep } from "./tool-setting-step";
 import { CODE_TOOLS_STEP, codeToolsStep } from "./code-tools-step";
 import { FAILED_TURN_STEP, failedTurnStep } from "./failed-turn-step";
 import { CARDS_STEP, cardsStep } from "./cards-step";
+import { seedNotice } from "./notices-seed";
 import { ROUTER_STEP, routerStep } from "./router-step";
 import { ARRIVALS_STEP, arrivalsStep } from "./arrivals-step";
 import { ADDONS_STEP, addonsStep } from "./addons-step";
@@ -379,7 +380,10 @@ const record = (n: number, status: Status, detailIn: string): void => {
   const now = Date.now();
   // A step that fails right after the one before it failed says so: its failure is read as a consequence (the unit's app or card was left as that step left it), not a second fault.
   const detail = status === "FAIL" && rows.at(-1)?.n === n - 1 && rows.at(-1)?.status === "FAIL" ? `(follows step ${n - 1}'s failure, so likely only a consequence of it) ${detailIn}` : detailIn;
-  rows.push({ n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 });
+  const row: TimedRow = { n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 };
+  rows.push(row);
+  // The row also goes to the journal in the kept logs (exit-line.ts ROWS_JOURNAL), one JSON line, written before the next step starts: a run ended from outside leaves its rows there.
+  if (keepLogs !== undefined) { try { appendFileSync(join(keepLogs, ROWS_JOURNAL), `${JSON.stringify(row)}\n`); } catch { /* best effort */ } }
   lastRecordAt = now;
   stepDone(n, STEPS[n - 1]!);
   say(`step ${n}: ${status}: ${detail}`);
@@ -407,6 +411,8 @@ function whereOf(err: RpcError): string {
 const root = mkdtempSync(join((process.platform === "linux" || process.platform === "win32") && process.env.RUNNER_TEMP !== undefined && process.env.RUNNER_TEMP !== "" ? process.env.RUNNER_TEMP : tmpdir(), "clv-acc-"));
 // A --keep-state or --upgrade-from run keeps the home, the user home and the keychain file in its state dir; the rest
 // (logs, TMPDIR, the stub, a packaged core's copy) stays in the temp folder and goes.
+// Where the run's temp folder is goes into the kept logs at once (exit-line.ts RUN_ROOT_FILE): a run ended from outside never reaches the copy of its logs, and its owner reads them from there.
+if (keepLogs !== undefined) { try { mkdirSync(keepLogs, { recursive: true }); writeFileSync(join(keepLogs, RUN_ROOT_FILE), `${root}\n`); } catch { /* best effort */ } }
 const kept_ = stateDir === undefined ? undefined : statePaths(stateDir);
 // The MOSS home is `.moss` in the user home, as on the owner's Mac (the product's own default): a sibling folder hid
 // what the folder rules do with a home inside the user's (lane G's Browser screenshot into the bot's scratch).
@@ -491,12 +497,14 @@ watchTimeouts((what) => {
   const n = stateLooks;
   for (const e of engines) {
     const pid = e.proc.pid!;
-    const pids = supervisedPids.has(pid) ? [pid, ...processTable().filter((x) => x.ppid === pid).map((x) => x.pid).slice(0, 2)] : [pid];
-    for (const p of pids) {
-      void procState(p).then((line) => {
-        if (line !== undefined) say(`${what}: the engine ${e.name}${p === pid ? "" : `'s child`} (pid ${p}) over the next second: ${line} (look ${n} of at most 6)`);
-      });
-    }
+    void (async () => {
+      const pids = supervisedPids.has(pid) ? [pid, ...(await processTable()).filter((x) => x.ppid === pid).map((x) => x.pid).slice(0, 2)] : [pid];
+      for (const p of pids) {
+        void procState(p).then((line) => {
+          if (line !== undefined) say(`${what}: the engine ${e.name}${p === pid ? "" : `'s child`} (pid ${p}) over the next second: ${line} (look ${n} of at most 6)`);
+        });
+      }
+    })();
   }
 });
 // A daemon that ended (the run ended it, or it ended itself), on a CI runner where the engine says when its loop ran late
@@ -602,6 +610,20 @@ function alive(proc: ChildProcess): boolean {
   return proc.exitCode === null && proc.signalCode === null;
 }
 
+/** A command's standard output, read without holding this run's loop (a synchronous wait here kept the run from answering the engine's app.ping while a slow Windows process list ran); "" when it cannot start or is not done in `timeoutMs`. */
+function capture(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((done) => {
+    let out = "";
+    let child: ChildProcess;
+    try { child = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true }); } catch { done(""); return; }
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } done(out); }, timeoutMs);
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (t: string) => { out += t; });
+    child.on("error", () => { clearTimeout(timer); done(out); });
+    child.on("close", () => { clearTimeout(timer); done(out); });
+  });
+}
+
 /** One process of the system's table; `started` (ms since the epoch) on Windows only. */
 interface TableProcess { pid: number; ppid: number; name: string; started?: number }
 
@@ -609,19 +631,17 @@ interface TableProcess { pid: number; ppid: number; name: string; started?: numb
  *  is matched here: the callers walk it from a pid this run started). On Windows each comes with its start: the parent pid
  *  Windows records is never updated when that parent ends, and pids are given out again, so a process older than the one
  *  its parent pid names now isn't that one's child. */
-function processTable(): TableProcess[] {
+async function processTable(): Promise<TableProcess[]> {
   const out: TableProcess[] = [];
   if (process.platform === "win32") {
     const ps = "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; \"$($_.ProcessId) $($_.ParentProcessId) $t $($_.Name)\" }";
-    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8", timeout: 60_000, windowsHide: true });
-    for (const l of (r.stdout ?? "").split(/\r?\n/)) {
+    for (const l of (await capture("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], 60_000)).split(/\r?\n/)) {
       const m = /^(\d+) (\d+) (\d+) (.+)$/.exec(l.trim());
       if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[4]!, ...(Number(m[3]) > 0 ? { started: Number(m[3]) } : {}) });
     }
     return out;
   }
-  const r = spawnSync("ps", ["-A", "-o", "pid=,ppid=,comm="], { encoding: "utf8", timeout: 30_000 });
-  for (const l of (r.stdout ?? "").split("\n")) { const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: basename(m[3]!.trim()) }); }
+  for (const l of (await capture("ps", ["-A", "-o", "pid=,ppid=,comm="], 30_000)).split("\n")) { const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: basename(m[3]!.trim()) }); }
   return out;
 }
 
@@ -629,8 +649,8 @@ function processTable(): TableProcess[] {
  *  account of every such process on the machine (each one's start and its parent's) for a row that finds other than one.
  *  A process that started before the one its recorded parent pid names now is not walked through (that pid was given out
  *  again after its own parent ended); such a link process is printed, not counted. */
-function linkSidecarsUnder(root: number, binary: string): { pids: number[]; account: string } {
-  const table = processTable();
+async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string }> {
+  const table = await processTable();
   const byPid = new Map(table.map((p) => [p.pid, p]));
   const childOf = (p: TableProcess): boolean => {
     const parent = byPid.get(p.ppid);
@@ -964,12 +984,14 @@ function leftoverProblem(r: ReapResult | undefined): string | undefined {
   if (r === undefined || r.leftovers.length === 0) return undefined;
   return `${r.leftovers.length} process(es) the run started outlived it (ended now): ${nameLeftovers(r.leftovers)}${r.survivors.length > 0 ? `; still alive after SIGKILL: ${nameLeftovers(r.survivors)}` : ""}`;
 }
-const onSignal = (sig: string) => { noteWritten(); console.error(`acceptance: ${sig}: cleaning up`); void cleanup().then((r) => { const p = leftoverProblem(r); if (p !== undefined) console.error(`acceptance: FAIL: ${p}`); process.exit(130); }); };
+const onSignal = (sig: string) => { noteWritten(); writeSyncAll(2, `acceptance: ${sig}: cleaning up\n`); void cleanup().then((r) => { const p = leftoverProblem(r); if (p !== undefined) console.error(`acceptance: FAIL: ${p}`); process.exit(130); }); };
 process.on("SIGINT", () => onSignal("SIGINT"));
 process.on("SIGTERM", () => onSignal("SIGTERM"));
 process.on("SIGHUP", () => onSignal("SIGHUP"));
 // An unhandled rejection, an uncaught exception or an exit that wrote nothing says what it was and in which step (exit-line.ts).
 installExitLine({ cleanup: () => cleanup() });
+// The run's own loop watched from inside: a tick more than 5 s late writes one line, with the step and the seconds held (exit-line.ts).
+watchLoop();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined> | T | undefined, everyMs = 300, why?: () => string): Promise<T> {
@@ -1812,18 +1834,78 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
   const placedAt = placedNow();
   const inWindow = placedAt === "strip" || placedAt === "conversation";
   let reviewed = (card.children ?? []).length === 0 || inWindow;
+  // The island's "Review in MOSS" for a card with boxes. The island folds a card nobody touched into its strip after a while (12 s for a plugin's OK
+  // card, still pending; a hovered card never folds), so the run does what a person does: the pointer goes over the card's page as soon as it is drawn
+  // (it holds the card), and a card that folded anyway is raised by pressing the island's strip, then looked for again. All inside the press's deadline.
+  const findReview = async (): Promise<{ session: string; url: string }> => {
+    const began = Date.now();
+    const budgetEnd = Math.min(deadline - 5_000, began + scaled(20_000));
+    const t = (at: number | undefined): string => (at === undefined ? "never" : `+${((at - cardSeenAt) / 1000).toFixed(1)} s`);
+    let drawnAt: number | undefined;
+    let lastDrawnAt: number | undefined;
+    let heldAt = 0;
+    let raisedAt: number | undefined;
+    let raised = 0;
+    let withoutReview = false;
+    const cardPages = async () => (await cdp.documents()).filter((d) => decodeURIComponent(d.url).startsWith(`${cardUrl}button:`));
+    const foldLine = (): string => {
+      const lines = readLog(appLog).slice(from).split("\n").filter((l) => /surface: a request regions/.test(l));
+      return lines.length > 0 ? lines.at(-1)!.slice(0, 120) : "no 'surface: a request regions' line in the app's log since the card";
+    };
+    console.error(`acceptance: the ${card.kind} card's Review in MOSS search began ${((began - cardSeenAt) / 1000).toFixed(1)} s after the card was first looked for (placed ${placedAt ?? "nowhere yet"}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")})`);
+    for (;;) {
+      if (moved?.() === true) throw new CardMoved();
+      const pages = await cardPages();
+      if (pages.length > 0) {
+        drawnAt ??= Date.now();
+        lastDrawnAt = Date.now();
+        for (const d of pages) {
+          // The pointer over the card's page, as the Approve press does: the island holds a card the pointer is on.
+          if (Date.now() - heldAt > 1_000) {
+            heldAt = Date.now();
+            const c = await cdp.centerOf(d.session, ".seal-button").catch(() => undefined);
+            if (c !== undefined) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y, button: "none", buttons: 0 }, d.session).catch(() => undefined);
+          }
+          if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve][data-review]')").catch(() => false)) === true) {
+            console.error(`acceptance: the ${card.kind} card's Review in MOSS found ${t(Date.now())} after the card was first looked for (card page first drawn ${t(drawnAt)}${raised > 0 ? `; the island's strip pressed ${raised} time(s) to raise it` : "; not folded"})`);
+            return d;
+          }
+        }
+        withoutReview = true;
+      } else if (drawnAt !== undefined || Date.now() - began > 6_000) {
+        // Folded into the strip (its card pages gone from the island) or never drawn for six seconds: raised as a person does, a press on the island's strip;
+        // again after eight seconds if it still shows nothing (twice at most).
+        if (raised < 2 && (raisedAt === undefined || Date.now() - raisedAt > 8_000)) {
+          // The strip is drawn in the island plugin's own frame (a moss-plugin:// document inside the island surface), so every attached document is asked.
+          let at: { session: string; url: string; x: number; y: number } | undefined;
+          for (const d of await cdp.documents()) {
+            const c = await cdp.centerOf(d.session, ".clv-strip").catch(() => undefined);
+            if (c !== undefined) { at = { session: d.session, url: d.url, x: c.x, y: c.y }; break; }
+          }
+          if (at !== undefined) {
+            raisedAt = Date.now();
+            raised++;
+            console.error(`acceptance: the ${card.kind} card's island strip found in ${at.url.slice(0, 70)} at ${Math.round(at.x)},${Math.round(at.y)} and pressed ${t(raisedAt)} after the card was first looked for (press ${raised})`);
+            await cdp.click(at.session, at.x, at.y).catch(() => undefined);
+            tried.push(`island strip pressed at ${t(raisedAt)} to raise the card`);
+          }
+        }
+      }
+      if (Date.now() > budgetEnd) break;
+      await sleep(300);
+    }
+    const words = drawnAt === undefined
+      ? `never drawn: the island showed no page of the card in ${((Date.now() - began) / 1000).toFixed(0)} s${raised > 0 ? `, and ${raised} press(es) on its strip raised none` : ""}`
+      : lastDrawnAt !== undefined && Date.now() - lastDrawnAt > 1_500
+        ? `drawn ${t(drawnAt)}, then folded (last seen ${t(lastDrawnAt)}; ${foldLine()}); the island's strip was pressed ${raised} time(s) and still no Review in MOSS`
+        : `drawn ${t(drawnAt)} ${withoutReview ? "with Approve but no Review in MOSS button" : "but never read"}${raised > 0 ? `; the strip was pressed ${raised} time(s)` : ""}`;
+    return fail(`the ${card.kind} card has ${(card.children ?? []).length} boxes but the island drew no "Review in MOSS" button for it (${words}; the search began ${((began - cardSeenAt) / 1000).toFixed(1)} s after the card was first looked for) (a part's approve on a card with boxes must say Review in MOSS: apps/desktop/src/main/ui/runtime.ts buttonPage, sealed-pages.ts)`);
+  };
   while (Date.now() < deadline) {
     if (moved?.() === true) throw new CardMoved();
     if (!reviewed) {
       reviewed = true;
-      const review = await until(`the ${card.kind} card's "Review in MOSS" on the island`, scaled(8_000), async () => {
-        for (const d of await cdp.documents()) {
-          if (!decodeURIComponent(d.url).startsWith(`${cardUrl}button:`)) continue;
-          if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve][data-review]')").catch(() => false)) === true) return d;
-        }
-        return undefined;
-      }, 300).catch(() => undefined);
-      if (review === undefined) return fail(`the ${card.kind} card has ${(card.children ?? []).length} boxes but the island drew no "Review in MOSS" button for it in 8 s (a part's approve on a card with boxes must say Review in MOSS: apps/desktop/src/main/ui/runtime.ts buttonPage, sealed-pages.ts)`);
+      const review = await findReview();
       {
         const rb = await until("the island's Review button's place", 10_000, () => cdp.centerOf(review.session, ".seal-button[data-review]"), 300).catch(() => undefined);
         if (rb !== undefined) {
@@ -2573,6 +2655,8 @@ async function main(): Promise<void> {
     // The previous app's session in the home's store before the daemon first opens it (the archive row; not on an
     // upgrade's home, which an earlier run made).
     if (runs("archive") && stateDir === undefined) seedArchive(home);
+    // One notice in the home's list for the Notices pill row (the cards row): the engine loads it at its start.
+    if (runs("cards") && stateDir === undefined) seedNotice(home);
     // What an earlier MOSS kept of the person's own figure, before the home's first daemon moves it (the figure pack row,
     // when this run's window steps include it: the chain's home is the one that row's migration must find).
     if (stateDir === undefined && (windowStepsHere()?.has(UI_STEPS.indexOf(FIGURE_PACK_STEP)) ?? true)) seedOldFigure(home);
@@ -5117,7 +5201,7 @@ async function computersRun(): Promise<void> {
           if (m === null) continue;
           for (const [, name, v] of m[1]!.matchAll(/(\w+) ([\d.]+)/g)) at.set(name!, [...(at.get(name!) ?? []), Number(v)]);
         }
-        const kept = [...at].map(([k, xs]) => [k, mean(xs)] as const).filter(([k, v]) => v >= 0.1 && k !== "beside" && k !== "kept" && !k.startsWith("miss")).sort((p, q) => q[1] - p[1]).slice(0, 10);
+        const kept = [...at].map(([k, xs]) => [k, mean(xs)] as const).filter(([k, v]) => v >= 0.1 && k !== "beside" && k !== "kept" && k !== "reused" && !k.startsWith("miss")).sort((p, q) => q[1] - p[1]).slice(0, 10);
         return kept.length === 0 ? "none" : kept.map(([k, v]) => `${k} ${f1(v)}`).join(", ");
       };
       /** Alpha's engine's live-folder requests (`engine #id <method> answered after N ms`) as intervals, by method. */
@@ -5226,7 +5310,8 @@ async function computersRun(): Promise<void> {
           const stats = holderIvs(bl).filter((h) => h.method === "tree.stat" && h.iv[0] >= a && h.iv[1] <= b);
           // How many of the reads asked a stat (the engine's `kept` field: 1 when kept attributes answered), N of M.
           const askedBy = (x: number, y: number): string => { const ks = al.flatMap((l) => { const m = /^split engineReadCalls: .*\bkept (\d)/.exec(l.text); return m === null || l.t < x || l.t > y ? [] : [Number(m[1])]; }); return ks.length === 0 ? "not traced" : `${ks.filter((k) => k === 0).length} of ${ks.length}`; };
-          return [line1, `1 MiB read by hop (mean ms over ${e.n} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)}, the two holder calls side by side ${f1(g(c, "both"))} (tree.read alone ${f1(g(c, "read"))}, tree.stat alone ${f1(g(c, "stat"))}), the answer's data ${f1(g(c, "data"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(c, "both"), g(c, "data")))} | tree.read on the link: Alpha's call ${f1(g(o, "request"))} = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} + Beta's serve ${f1(g(i, "serve"))} + Beta's answer made and sent ${f1(g(i, "reply"))}; its decode here ${f1(g(d, "decode"))} (inside the to-and-back) | Beta's tree.read: ${f1(svc)} (its slot ${f1(slot)}), phases ${phaseMeans(bl, "read", a, b)} | stats asked by reads ${askedBy(a, b)} | tree.stat beside it (${stats.length}): Alpha's call ${f1(g(os, "request"))} = to Beta and back ${f1(minusOf(g(os, "request"), g(is, "serve"), g(is, "reply")))} + Beta's serve ${f1(g(is, "serve"))} + answer ${f1(g(is, "reply"))}; Beta's phases ${phaseMeans(bl, "stat", a, b)}`];
+          const reusedBy = (x: number, y: number): string => { const ks = bl.flatMap((l) => { const m = /^split holderReadOpens: reused (\d)/.exec(l.text); return m === null || l.t < x || l.t > y ? [] : [Number(m[1])]; }); return ks.length === 0 ? "not traced" : `${ks.filter((k) => k === 1).length} of ${ks.length}`; };
+          return [line1, `1 MiB read by hop (mean ms over ${e.n} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)}, the two holder calls side by side ${f1(g(c, "both"))} (tree.read alone ${f1(g(c, "read"))}, tree.stat alone ${f1(g(c, "stat"))}), the answer's data ${f1(g(c, "data"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(c, "both"), g(c, "data")))} | tree.read on the link: Alpha's call ${f1(g(o, "request"))} = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} + Beta's serve ${f1(g(i, "serve"))} + Beta's answer made and sent ${f1(g(i, "reply"))}; its decode here ${f1(g(d, "decode"))} (inside the to-and-back) | Beta's tree.read: ${f1(svc)} (its slot ${f1(slot)}), phases ${phaseMeans(bl, "read", a, b)} | stats asked by reads ${askedBy(a, b)} | opens reused ${reusedBy(a, b)} | tree.stat beside it (${stats.length}): Alpha's call ${f1(g(os, "request"))} = to Beta and back ${f1(minusOf(g(os, "request"), g(is, "serve"), g(is, "reply")))} + Beta's serve ${f1(g(is, "serve"))} + answer ${f1(g(is, "reply"))}; Beta's phases ${phaseMeans(bl, "stat", a, b)}`];
         }
         const e = sp("engineWrite"), o = sp("linkOut"), i = sp("linkIn");
         const lineIn = sum(g(e, "assemble"), g(e, "push"), g(e, "parse"), g(e, "schema"));
@@ -5968,16 +6053,16 @@ async function computersRun(): Promise<void> {
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta before the drop (${r0?.text.slice(0, 300) ?? "no result"})`);
       const from = readLog(alpha.log).length;
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
-      const sidecar = (who: string, root: number | undefined): number => {
+      const sidecar = async (who: string, root: number | undefined): Promise<number> => {
         if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
-        const seen = root === undefined ? { pids: [], account: "no engine pid" } : linkSidecarsUnder(root, bin!);
+        const seen = root === undefined ? { pids: [], account: "no engine pid" } : await linkSidecarsUnder(root, bin!);
         const found = seen.pids;
         if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one (${seen.account})`);
         return found[0]!;
       };
       // Beta's link process first; when Alpha's own engine never sees the link end (it takes the new connection of the same peer
       // for the old one's successor), Alpha's own is ended too. The row says which ended it.
-      const betaPid = sidecar("Beta", betaProc.pid);
+      const betaPid = await sidecar("Beta", betaProc.pid);
       process.kill(betaPid, "SIGKILL");
       console.error(`acceptance: the link-drop row: ended Beta's link process (pid ${betaPid}) at ${new Date().toISOString()}; waiting up to ${scaled(40_000) / 1000} s for Alpha's engine to end Beta's live folder`);
       let by = `Beta's link process (pid ${betaPid})`;
@@ -5987,7 +6072,7 @@ async function computersRun(): Promise<void> {
         console.error(`acceptance: the link-drop row: the first wait ended at ${new Date().toISOString()}: ${seen ? "seen" : "not seen"}; Alpha's last links lines: ${last === "" ? "none" : last}`);
       }
       if (!seen) {
-        const alphaPid = sidecar("Alpha", alpha.proc.pid);
+        const alphaPid = await sidecar("Alpha", alpha.proc.pid);
         process.kill(alphaPid, "SIGKILL");
         by = `Beta's link process (pid ${betaPid}), then Alpha's (pid ${alphaPid})`;
         seen = await until("Alpha's engine to end Beta's live folder", 60_000, () => (ended() ? true : undefined), 250).then(() => true, () => false);
@@ -6376,6 +6461,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   try {
     // The previous app's session in the home's store before the daemon first opens it (the archive row).
     if (ids.includes("archive")) seedArchive(home);
+    if (ids.includes("cards")) seedNotice(home);
     // What an earlier MOSS kept of the person's own figure, before the home's first daemon moves it (the figure pack row).
     if (windowIds.some((id) => windowIndexes(id)!.includes(UI_STEPS.indexOf(FIGURE_PACK_STEP)))) seedOldFigure(home);
     await startDaemonProc();

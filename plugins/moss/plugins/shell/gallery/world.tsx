@@ -164,14 +164,14 @@ export const SESSIONS: SessionView[] = [
   session("s_luna", { kind: "bot", bot: "luna", needsYou: { cards: 1, questions: 1 } }),
   session("s_juniper", { kind: "bot", bot: "juniper" }),
   session("s_mira", { kind: "bot", bot: "mira" }),
-  session("agent-export", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "Fix the CSV export's dates", status: "prompting", model: "openai/gpt-6", effort: "medium", root: "home/Studio/projects/garden-planner" }),
-  session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly notes digest" }),
-  session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Fix the lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  session("session-panels", { kind: "coding", backend: "Codex", title: "The panels as plugins", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
-  session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations on staging", root: ROOT, needsYou: { cards: 1, questions: 0 } }),
-  session("session-docs", { kind: "coding", backend: "Claude Code", title: "README for the plugin index", root: ROOT }),
-  session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread layout", root: "home/Laptop/code/tarot-panel" }),
-  session("session-icons", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Card icons at every size", root: "home/Laptop/code/tarot-panel", status: "failed" }),
+  session("agent-export", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "CSV export dates", status: "prompting", model: "openai/gpt-6", effort: "medium", root: "home/Studio/projects/garden-planner" }),
+  session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly digest" }),
+  session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
+  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
+  session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations", root: ROOT, needsYou: { cards: 1, questions: 0 }, model: "openai/gpt-6", effort: "high" }),
+  session("session-docs", { kind: "coding", backend: "Claude Code", title: "Plugin index README", root: ROOT, model: "openai/gpt-6", effort: "high" }),
+  session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread", root: "home/Laptop/code/tarot-panel", model: "openai/gpt-6", effort: "high" }),
+  session("session-icons", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Card icon sizes", root: "home/Laptop/code/tarot-panel", status: "failed", model: "openai/gpt-6", effort: "high" }),
 ];
 
 const COMPUTERS: ComputerView[] = [
@@ -356,7 +356,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
     cards = [...cards, card(id, { issuedAt: NOW })];
     for (const l of listeners) l();
   };
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s));
+  // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
+  const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
 
   const core: CoreClient = {
     call(method, params) {
