@@ -1452,9 +1452,11 @@ export class BotSessionDriver implements SessionDriver {
         if (name === "Bash") {
           this.#router?.settled(route, r.cwd);
           const after = this.#router?.treeCwd;
-          if (after !== before) text = `${after !== undefined ? `now on ${r.computer}: ${after} (the commands after this run there; file tools need the full path: ${after}/…)` : `back on ${ctx.computer}: the commands after this run here`}\n${text}`;
+          const head: string[] = [];
+          if (after !== before) head.push(after !== undefined ? `now on ${r.computer}: ${after} (the commands after this run there; file tools need the full path: ${after}/…)` : `back on ${ctx.computer}: the commands after this run here`);
           // Only the folder the command started in is kept: a `cd` of its own inside it moved the shell, which is not tracked.
-          if (r.movedInside === true && r.cwd !== undefined) text = `the command changed folder inside it: only the folder it started in, ${r.cwd}, is kept; the next command starts there\n${text}`;
+          if (r.movedInside === true && r.cwd !== undefined) head.push(`the command changed folder inside it: only the folder it started in, ${r.cwd}, is kept; the next command starts there`);
+          if (head.length > 0) text = `${head.join("\n")}\n${text}`;
           // It failed and names another computer's path: where that path is, and how to use it.
           const hint = r.isError || treeBashFailed(r.output) ? this.#elsewhereHint(input.tool_input, r.computer) : undefined;
           if (hint !== undefined) text = `${text}\n${hint}`;

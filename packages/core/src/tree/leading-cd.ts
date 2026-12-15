@@ -37,9 +37,9 @@ export function incompleteCdMessage(command: string): string {
   return `${command.trim()}: nothing follows the "&&"; write the command after it, or leave the "&&" out. Nothing was run.`;
 }
 
-/** Words that, standing where a command starts, may move the shell's folder (or run text that does): `cd`, `pushd`,
- *  `popd`, and `eval`, `source` and `.`, which run other text in the shell itself. */
-const MOVERS = new Set(["cd", "pushd", "popd", "eval", "source", "."]);
+/** Words that, standing where a command starts, may move the shell's folder: `cd`, `pushd`, `popd`, and `eval`, which
+ *  runs its words as shell text (an `eval "cd x"` moves it). */
+const MOVERS = new Set(["cd", "pushd", "popd", "eval"]);
 /** Words after which another command starts. */
 const THEN_COMMAND = new Set(["then", "do", "else", "elif", "if", "while", "until", "!", "time", "command", "builtin", "{"]);
 

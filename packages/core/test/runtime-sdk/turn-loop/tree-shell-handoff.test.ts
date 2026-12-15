@@ -245,30 +245,32 @@ describeWithEmbeddedRuntime("a Bash call's leading cd picks the computer, and on
     }
   }, 90_000);
 
-  test("what stays the session's own shell's (no computer picked by a line that doesn't start with a plain cd): nothing runs on Beta or Gamma", async () => {
+  test("what stays the session's own shell's (a line that doesn't start with a plain cd picks no computer): each, in a fresh session, runs nothing on Beta or Gamma", async () => {
     if (process.platform === "win32") return;
     const { alpha, ran } = await threeComputers();
-    const driver = driverOn(alpha);
-    const s = session(driver);
-    try {
-      for (const command of [
-        "cd -- home/Beta/proj && pwd",
-        "pushd home/Beta/proj && pwd",
-        "cd ./home/Beta/proj && pwd",
-        "(cd home/Beta/proj && pwd)",
-        "cd home/Beta/proj || echo fallback",
-        "cd home/Beta/proj | cat",
-        "git -C home/Beta/proj status",
-        "python home/Beta/job.py",
-        "cd home/Beta/my\\ folder && pwd",
-        "cp home/Beta/proj/who home/Gamma/b && echo ok",
-        "cp home/Beta/proj/who home/Gamma/b 2>log",
-        "/bin/cp home/Beta/proj/who home/Gamma/b",
-      ]) expect([command, (await s.bash(command)).kind]).toEqual([command, "local"]);
-      expect(ran.Beta).toEqual([]);
-      expect(ran.Gamma).toEqual([]);
-    } finally {
-      await driver.stop();
+    for (const command of [
+      "cd -- home/Beta/proj && pwd",
+      "pushd home/Beta/proj && pwd",
+      "cd ./home/Beta/proj && pwd",
+      "(cd home/Beta/proj && pwd)",
+      "cd home/Beta/proj || echo fallback",
+      "cd home/Beta/proj | cat",
+      "git -C home/Beta/proj status",
+      "python home/Beta/job.py",
+      "cd home/Beta/my\\ folder && pwd",
+      "cp home/Beta/proj/who home/Gamma/b && echo ok",
+      "cp home/Beta/proj/who home/Gamma/b 2>log",
+      "/bin/cp home/Beta/proj/who home/Gamma/b",
+    ]) {
+      // A fresh session each (an earlier `cd` or `pushd` would mark the shell as moved, and every later row local).
+      const driver = driverOn(alpha);
+      try {
+        expect([command, (await session(driver).bash(command)).kind]).toEqual([command, "local"]);
+      } finally {
+        await driver.stop();
+      }
     }
+    expect(ran.Beta).toEqual([]);
+    expect(ran.Gamma).toEqual([]);
   }, 90_000);
 });

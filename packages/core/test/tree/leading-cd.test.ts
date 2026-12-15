@@ -45,14 +45,14 @@ describe("movesFolder", () => {
   test("a word that can move the shell, where a command starts", () => {
     for (const command of [
       "cd /tmp", "ls && cd x", "FOO=1 cd x", "if true; then cd x; fi", "pushd x", "popd", "echo hi\ncd x", "(cd x; ls)", "ls | cd x",
-      'eval "cd x"', "source env.sh", ". ./env.sh", "cd home/Beta/x && cd sub",
+      'eval "cd x"', "cd home/Beta/x && cd sub",
     ]) expect([command, movesFolder(command)]).toEqual([command, true]);
   });
 
   test("the same word as data, in a quote, in a comment, or as another command's argument, moves nothing", () => {
     for (const command of [
       "", "cat who", "git status", "printf '%s' cd", "echo cd", "echo 'cd x'", 'echo "a; cd b"', "ls # cd x", "bash -c 'cd x'", "grep -r cd .",
-      "cp home/Beta/a home/Gamma/b", "for d in cd pushd; do echo $d; done",
+      "cp home/Beta/a home/Gamma/b", "for d in cd pushd; do echo $d; done", "source venv/bin/activate && pytest", ". ./env.sh",
     ]) expect([command, movesFolder(command)]).toEqual([command, false]);
   });
 });

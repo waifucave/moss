@@ -12,7 +12,7 @@
 //   takes the tree's direct path instead (the owner's item 89): the files go holder to holder.
 // * A computer that is off answers `computer_offline` at once.
 import { fenceParam, type ActFence } from "./fencing";
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
@@ -479,7 +479,7 @@ export class TreeTools {
     // A `cd <folder> && cp|mv …` takes the direct path with no shell to fail the `cd`: the folder is checked first, so a
     // folder that isn't there ends the call before a file moves, and it never becomes the session's folder (the refusal
     // of a transfer below carries `cwd` too: a folder the `cd` reached).
-    if (direct !== null && target.leadingCd) await this.#o.tree.list(cwd, { as, ...(ctx.level === undefined ? {} : { level: ctx.level }) });
+    if (direct !== null && target.leadingCd) await this.#folderIsThere(cwd, ctx, as);
     if (direct !== null && "refused" in direct) return { output: direct.refused, isError: true, computer: loc.computer, cwd };
     if (direct !== null) {
       const ends = [...direct.sources.map((x) => x.path), direct.to].map((p) => this.#o.tree.computersFor([p])[0]!);
@@ -523,6 +523,23 @@ export class TreeTools {
       this.#outputs.delete(key);
     }
   }
+  /** Throws `not_found` unless `cwd` is a folder that is there: on another computer by a listing there, on this one by
+   *  looking at the folder's real path (no judgement: only whether it is a folder, before a transfer from it starts). */
+  async #folderIsThere(cwd: string, ctx: TreeToolContext, as: Caller): Promise<void> {
+    const local = this.#o.local;
+    if (this.#o.tree.computersFor([cwd])[0] === this.#o.directory.self() && local !== undefined) {
+      let folder = false;
+      try { folder = statSync(local.holder.realPathOf(cwd, as)).isDirectory(); } catch { /* not there */ }
+      if (!folder) throw new ContractError("not_found", `${cwd} isn't a folder`);
+      return;
+    }
+    await this.#o.tree.list(cwd, {
+      as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
+      ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.here === undefined ? {} : { here: ctx.here }),
+    });
+  }
+
   /** `mv` or `cp` between computers by the direct path, answering the way the shell would: a pattern expanded on the
    *  computer that holds it, several sources into a folder, an existing file kept unless `-f` (skipped with `-n`). */
   async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string): Promise<TreeToolResult> {
