@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
-import { clockFunction, inFlight, syncClockLine, syncClockState } from "../src/sync-clock";
+import { callerFrames, clockFunction, frameFile, inFlight, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -17,7 +17,7 @@ function watched(ms: number) {
   const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
   w.syncClockOn(true);
   const owner: Record<string, unknown> = { readFileSync: (_p: unknown) => { k.c.t += ms; return "x"; } };
-  clockFunction(owner, "readFileSync", "readFileSync", { sink: (t, n, a, d) => w.syncCall(t, n, a, d), now: k.now });
+  clockFunction(owner, "readFileSync", "readFileSync", { sink: (t, n, a, d, where) => w.syncCall(t, n, a, d, where), now: k.now });
   return { k, said, w, read: owner.readFileSync as (p: unknown) => string };
 }
 
@@ -33,8 +33,13 @@ describe("the sync-call clock", () => {
     k.c.t += 250;
     w.tick();
     const block = said.find((l) => l.includes("the event loop was blocked"))!;
-    expect(block).toContain("no named step ran in it; a sync call was under way in it: readFileSync live folder 3.0 s");
+    expect(block).toContain("no named step ran in it; a sync call was under way in it: readFileSync live folder 3.0 s at ");
+    // Where it was called from: this file, by its path from the checkout's packages/ and its line (no folder above it).
+    expect(block).toMatch(/ at packages\/core\/test\/sync-clock\.test\.ts:\d+( < [^ ;]+:\d+)?$/);
     expect(block).not.toContain("Studio");
+    // The run's records name it the same way.
+    w.sayRecords();
+    expect(said.at(-1)).toMatch(/no named step; a sync call was under way in it: readFileSync live folder 3\.0 s at packages\/core\/test\/sync-clock\.test\.ts:\d+/);
     w.stopSummary();
     expect(said.find((l) => l.includes("named step totals"))).toContain("sync readFileSync ×1 (3.00 s");
   });
@@ -89,6 +94,36 @@ describe("the sync-call clock", () => {
     clockFunction(owner, "f", "f", { sink: (t) => got.push(t) });
     f(1);
     expect(got.length).toBe(4);
+  });
+});
+
+describe("where a slow sync call came from", () => {
+  test("the first two frames outside the clock, file and line, from the checkout's packages/ or the binary's embedded root", () => {
+    const posix = [
+      "Error",
+      "    at timed (/Users/someone/src/moss/packages/core/src/sync-clock.ts:81:40)",
+      "    at execFileSync (node:child_process:900:10)",
+      "    at gitCommonRoot (/Users/someone/src/moss/node_modules/agent-sdk/src/paths/keys.ts:61:10)",
+      "    at compatibilityKeys (/Users/someone/src/moss/node_modules/agent-sdk/src/paths/keys.ts:104:22)",
+      "    at codeSessionProjectKeys (/Users/someone/src/moss/packages/core/src/runtime-sdk/mode-options.ts:1186:17)",
+    ].join("\n");
+    expect(callerFrames(posix)).toBe("node_modules/agent-sdk/src/paths/keys.ts:61 < node_modules/agent-sdk/src/paths/keys.ts:104");
+    const compiled = ["Error", "    at timed (/$bunfs/root/sync-clock-preload.js:40:12)", "    at <anonymous> (/$bunfs/root/main.js:51234:9)", "    at x (/$bunfs/root/main.js:900:1)"].join("\n");
+    expect(callerFrames(compiled)).toBe("$bunfs/root/main.js:51234 < $bunfs/root/main.js:900");
+    const windows = ["Error", "    at timed (B:/~BUN/root/sync-clock-preload.js:40:12)", "    at y (B:/~BUN/root/main.js:7:3)"].join("\n");
+    expect(callerFrames(windows)).toBe("~BUN/root/main.js:7");
+    expect(callerFrames("Error\n    at native code\n    at processTicksAndRejections (native:7:39)")).toBeUndefined();
+    expect(callerFrames(undefined)).toBeUndefined();
+    expect(frameFile("/home/runner/work/moss/moss/scripts/acceptance/daemon.ts")).toBe("scripts/acceptance/daemon.ts");
+    expect(frameFile("/tmp/elsewhere/x.ts")).toBe("x.ts");
+  });
+
+  test("a quick call keeps no frames", () => {
+    const got: (string | undefined)[] = [];
+    const owner: Record<string, unknown> = { f: () => 1 };
+    clockFunction(owner, "f", "f", { sink: (_t, _n, _a, _ms, where) => got.push(where), now: () => 0 });
+    (owner.f as () => number)();
+    expect(got).toEqual([undefined]);
   });
 });
 

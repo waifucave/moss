@@ -82,7 +82,7 @@ export interface LoopWatch {
   sayRecords(): void;
   /** One synchronous call the sync-call clock timed (sync-clock.ts), just returned after `ms`: tallied as `tallyName`, and
    *  kept for the block line when it took 200 ms or more (stamped on this watch's own clock, ending now). */
-  syncCall(tallyName: string, name: string, arg: unknown, ms: number): void;
+  syncCall(tallyName: string, name: string, arg: unknown, ms: number, where?: string): void;
   /** The sync-call clock is installed: a block line names the sync call under way in it. `complete` when it was installed
    *  before the program's modules loaded (every call is timed), so a block with none in it says "no sync call"; a clock
    *  installed later misses calls of functions imported by name, and says nothing when it saw none. */
@@ -247,7 +247,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const st = syncClockState();
     return !st.installed ? "off" : st.complete ? "all" : "some";
   };
-  const syncCalls: { name: string; arg: unknown; from: number; to: number }[] = [];
+  const syncCalls: { name: string; arg: unknown; from: number; to: number; where?: string }[] = [];
   /** The longest slow sync call that overlaps `from`..`to`, as the block line says it; undefined with the clock off. */
   const syncIn = (from: number, to: number): string | undefined => {
     const mode = syncMode();
@@ -255,7 +255,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const inIt = syncCalls.filter((c) => c.to > from && c.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
     if (inIt.length === 0) return mode === "all" ? "no sync call" : undefined;
     const c = inIt[0]!;
-    return `a sync call was under way in it: ${c.name} ${pathKind(c.arg)} ${seconds(c.to - c.from)}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
+    return `a sync call was under way in it: ${c.name} ${pathKind(c.arg)} ${seconds(c.to - c.from)}${c.where === undefined ? "" : ` at ${c.where}`}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
   };
   let summarised = false;
   let lastAt = now();
@@ -314,11 +314,11 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     stopSummary,
     startSummary,
     sayRecords,
-    syncCall(tallyName: string, name: string, arg: unknown, ms: number): void {
+    syncCall(tallyName: string, name: string, arg: unknown, ms: number, where?: string): void {
       tally(tallyName, ms, 0);
       if (ms >= NOTE_MS) {
         const to = now();
-        syncCalls.push({ name, arg, from: to - ms, to });
+        syncCalls.push({ name, arg, from: to - ms, to, ...(where === undefined ? {} : { where }) });
         if (syncCalls.length > KEEP) syncCalls.shift();
       }
     },
@@ -414,7 +414,7 @@ const shared = createLoopWatch({
 // The sync-call clock's calls go to this watch (one engine's watch per thread; the first copy of this file loaded keeps it).
 {
   const g = globalThis as unknown as Record<symbol, unknown>;
-  if (g[SYNC_SINK] === undefined) g[SYNC_SINK] = ((t, n, a, ms) => shared.syncCall(t, n, a, ms)) satisfies SyncSink;
+  if (g[SYNC_SINK] === undefined) g[SYNC_SINK] = ((t, n, a, ms, where) => shared.syncCall(t, n, a, ms, where)) satisfies SyncSink;
 }
 
 /** Test only: calls `listener` with the name of every step the engine's own watch sees start; returns the stop. */

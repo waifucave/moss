@@ -22,7 +22,39 @@ const CLOCKED = Symbol.for("moss.syncClock");
 export const SYNC_SINK = Symbol.for("moss.syncClock.sink");
 const STATE = Symbol.for("moss.syncClock.state");
 
-export type SyncSink = (tallyName: string, name: string, arg: unknown, ms: number) => void;
+/** A timed call: its tally name, its name, its first argument (the watch keeps only its path's kind), how long it took,
+ *  and for a slow one (200 ms or more) where it was called from (`callerFrames`). */
+export type SyncSink = (tallyName: string, name: string, arg: unknown, ms: number, where?: string) => void;
+
+/** A call this long or longer is kept with where it came from (the loop watch's NOTE_MS). */
+export const SLOW_SYNC_MS = 200;
+/** This file's own frames (and the compiled preload's bundle, which holds it). */
+const OWN_FRAME = /[\\/]sync-clock(?:-preload)?\.[cm]?[jt]s$/;
+
+/** A frame's file as a line says it: from the binary's embedded root (`$bunfs/root/main.js`, `~BUN/root/main.js`), or
+ *  from the checkout's `packages/`, `scripts/` or a package's folder, never the folders above it (a person's home). */
+export function frameFile(file: string): string {
+  const f = file.replace(/\\/g, "/").replace(/^file:\/\//, "");
+  for (const root of ["$bunfs/", "~BUN/"]) { const i = f.indexOf(root); if (i >= 0) return f.slice(i); }
+  const at = Math.max(f.lastIndexOf("/packages/"), f.lastIndexOf("/scripts/"), f.lastIndexOf("/node_modules/"));
+  return at >= 0 ? f.slice(at + 1) : f.slice(f.lastIndexOf("/") + 1);
+}
+
+/** The first two frames of `stack` outside this file, as `file:line < file:line`; undefined when none can be read.
+ *  File and line only: no function's arguments or values. */
+export function callerFrames(stack: string | undefined): string | undefined {
+  if (stack === undefined) return undefined;
+  const out: string[] = [];
+  for (const raw of stack.split("\n").slice(1)) {
+    const m = /\(?((?:[A-Za-z]:)?[^\s()]+?):(\d+)(?::\d+)?\)?\s*$/.exec(raw.trim());
+    if (m === null) continue;
+    const file = m[1]!;
+    if (OWN_FRAME.test(file) || file.startsWith("node:") || !/[\\/]/.test(file)) continue;
+    out.push(`${frameFile(file)}:${m[2]}`);
+    if (out.length === 2) break;
+  }
+  return out.length === 0 ? undefined : out.join(" < ");
+}
 export interface SyncClockState {
   installed: boolean;
   /** Installed before the program's modules loaded: every call is timed. */
@@ -52,9 +84,9 @@ export interface ClockOptions {
   now?: () => number;
 }
 
-const toWatch: SyncSink = (tallyName, name, arg, ms) => {
+const toWatch: SyncSink = (tallyName, name, arg, ms, where) => {
   const sink = g[SYNC_SINK] as SyncSink | undefined;
-  if (sink !== undefined) sink(tallyName, name, arg, ms);
+  if (sink !== undefined) sink(tallyName, name, arg, ms, where);
 };
 
 /** `owner[key]` timed as `label`, its own properties (`realpathSync.native`) carried over and timed too. */
@@ -75,8 +107,10 @@ export function clockFunction(owner: Record<string, unknown>, key: string, label
     } finally {
       const ms = now() - t0;
       flight.name = undefined;
+      // Where a slow call came from: read only for one of 200 ms or more, so a quick call pays nothing for it.
+      const where = ms >= SLOW_SYNC_MS ? callerFrames(new Error().stack) : undefined;
       // eslint-disable-next-line prefer-rest-params
-      sink(tallyName, label, arguments[0], ms);
+      sink(tallyName, label, arguments[0], ms, where);
     }
   };
   for (const k of Object.keys(orig)) (timed as unknown as Record<string, unknown>)[k] = (orig as unknown as Record<string, unknown>)[k];
@@ -98,9 +132,9 @@ export function installSyncClock(o: { beforeTheProgram?: boolean } = {}): boolea
   for (const k of Object.keys(fs)) if (k.endsWith("Sync") && typeof fs[k] === "function") clockFunction(fs, k, k);
   const cp = req("node:child_process") as Record<string, unknown>;
   for (const k of ["execSync", "execFileSync", "spawnSync"]) clockFunction(cp, k, k);
-  const bun = Bun as unknown as Record<string, unknown>;
-  clockFunction(bun, "spawnSync", "Bun.spawnSync");
-  clockFunction(bun, "sleepSync", "Bun.sleepSync");
+  // Bun's own object, passed as it is (never bound to another name: the macros pin, registry/tests/build-macros.test.ts).
+  clockFunction(Bun as unknown as Record<string, unknown>, "spawnSync", "Bun.spawnSync");
+  clockFunction(Bun as unknown as Record<string, unknown>, "sleepSync", "Bun.sleepSync");
   return true;
 }
 
