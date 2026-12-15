@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { closeOwnPanel, fail, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (no download of the plugin's, its server a file MOSS ships), the workbench is drawn (cold, then warm: the open times are printed), a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
@@ -104,6 +104,26 @@ async function openTimed(ctx: ExampleCtx): Promise<{ session: string; ms: number
       seen.push(`${f.type} ${f.url.replace(/[?#].*$/, "")}: ${String(v).slice(0, 400)}`);
     }
     const errs = ctx.cdp.console.filter((c) => c.level === "error" || c.level === "exception" || c.level === "log.error").slice(-6).map((c) => `${c.level} ${c.text.slice(0, 160)}`);
+    for (const f of loop.slice(0, 1)) {
+      const h = await ctx.cdp.evaluate(f.session, "fetch(location.pathname + '?tkn=' + new URLSearchParams(location.search).get('tkn')).then((r) => r.status + ' ' + r.headers.get('content-type') + ' ' + [...r.headers].filter((x) => /security|frame|opener|embedder|resource/i.test(x[0])).map((x) => x[0] + '=' + x[1].slice(0, 120)).join('; ')).catch((e) => 'fetch failed: ' + e.message)").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
+      seen.push(`its own page again: ${String(h).slice(0, 500)}`);
+    }
+    // What the server answers to the page's own address, asked from the run (not through the app): status, headers, the start of the body.
+    const src = await (async () => {
+      for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+        const v = await ctx.cdp.evaluate(d.session, "(document.querySelector('iframe[data-vscode=frame]') || {}).src || ''").catch(() => "");
+        if (typeof v === "string" && v !== "") return v;
+      }
+      return "";
+    })();
+    if (src !== "") {
+      const r = await fetch(src, { redirect: "manual" }).catch((e: Error) => e);
+      if (r instanceof Error) seen.push(`asked from the run: ${r.message.slice(0, 120)}`);
+      else {
+        const body = await r.text().catch(() => "");
+        seen.push(`asked from the run: ${r.status} ${r.headers.get("content-type")} ${body.length} bytes ${[...r.headers].filter(([k]) => /^(cross-origin|content-security|x-frame|set-cookie|location)/i.test(k)).map(([k, v]) => `${k}=${v.slice(0, 80)}`).join("; ")} body: ${body.replace(/\s+/g, " ").slice(0, 240)}`);
+      }
+    }
     for (const f of loop.slice(0, 1)) {
       const h = await ctx.cdp.evaluate(f.session, "fetch(location.pathname + '?tkn=' + new URLSearchParams(location.search).get('tkn')).then((r) => r.status + ' ' + r.headers.get('content-type') + ' ' + [...r.headers].filter((x) => /security|frame|opener|embedder|resource/i.test(x[0])).map((x) => x[0] + '=' + x[1].slice(0, 120)).join('; ')).catch((e) => 'fetch failed: ' + e.message)").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
       seen.push(`its own page again: ${String(h).slice(0, 500)}`);
