@@ -80,7 +80,7 @@ import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { noNetworkHint } from "./network-hint";
 import { TreeRouter, bashFailed, elsewhereHint, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
-import { AttachmentBook, computerTools } from "../../tree/computer-tools";
+import { AttachmentBook, computerTools, runtimeComputerHints, type RuntimeComputerHintsSink } from "../../tree/computer-tools";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
@@ -395,6 +395,9 @@ export interface BotDriverDeps {
      *  and a takeover under any name. Without them the session starts on its own computer and `computerFor` answers names. */
     deviceOf?(computer: string): string | undefined;
     nameOfDevice?(device: string): string | undefined;
+    /** THE SEAM to the runtime's script tool lock: told the session's computer names (lowercased) when its runtime opens and
+     *  before an attach answers (`tree/computer-tools.ts` `RuntimeComputerHintsSink`). Not connected until the runtime takes them. */
+    runtimeHints?: RuntimeComputerHintsSink;
     /** The node's tree tools (`ComputerNode.tools`): a call on another computer's path runs there, fenced and judged
      *  by that computer. Without them such a call is refused with the reason. */
     tools?: TreeHandOffTools;
@@ -1589,13 +1592,22 @@ export class BotSessionDriver implements SessionDriver {
     return computerTools({
       router, directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()],
       transfer: (input, signal) => this.#transferFiles(input, signal),
-      attached: (computer) => {
+      attached: async (computer) => {
         tree.attachments?.set(this.#ctx.sessionId, computer);
         const device = tree.deviceOf?.(computer);
         if (device !== undefined) this.#ctx.attachedChanged?.(device);
+        await this.#applyRuntimeHints();
       },
       checkFolder: (folder) => this.#checkAttachFolder(folder),
     });
+  }
+
+  /** Gives the runtime the session's computer names for its lock key (`BotDriverDeps.tree.runtimeHints`), when the seam is
+   *  connected. In memory; never throws. */
+  async #applyRuntimeHints(): Promise<void> {
+    const sink = this.#d.tree?.runtimeHints;
+    if (sink === undefined || this.#router === undefined || this.#router.shell !== "attached") return;
+    try { await sink.apply(this.#ctx.sessionId, runtimeComputerHints(this.#ctx.computer, this.#router.attachedTo)); } catch (e) { this.#log(`bot driver ${this.#ctx.sessionId}: the runtime's computer hints weren't applied: ${e instanceof Error ? e.message : String(e)}`); }
   }
 
   /** The prompt's one line when the recorded attached computer is no longer paired. */
@@ -2284,6 +2296,8 @@ export class BotSessionDriver implements SessionDriver {
     // `stop()` may have run during the wait above (it finds no runtime yet): no runtime starts after it. The namespace is still held (it is let
     // go only after this open has settled), and nothing was started on it.
     if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
+    // The runtime's lock key follows the session's computers from its first call (and again for a runtime opened anew).
+    await this.#applyRuntimeHints();
     const q = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options }));
     this.#generation += 1;
     let claimed = 0;

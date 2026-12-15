@@ -35,7 +35,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
 import { MEMORY_FOLDER } from "./holder";
-import { incompleteCdMessage, movesFolder, parseLeadingCd } from "./leading-cd";
+import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { transferParse, treePathFor, type Transfer } from "./tools";
 import type { TreeDirectory } from "./tree";
 
@@ -178,7 +178,8 @@ export class TreeRouter {
     }
     const r = this.#clone().route(tool, input, o);
     if (tool === "Bash" && this.#shell === "by-folder" && input !== null && typeof input === "object") {
-      const command = (input as { command?: unknown }).command;
+      const written = (input as { command?: unknown }).command;
+      const command = typeof written === "string" ? withWorkdir(written, (input as { workdir?: unknown }).workdir) : written;
       if (typeof command === "string") {
         const cd = parseLeadingCd(command);
         const rest = cd === null ? command : (cd.rest ?? "");
@@ -250,15 +251,32 @@ export class TreeRouter {
   }
 
   /** The attached computer's route: this computer's own shell and tools (local), or the other computer's, in its home. */
-  #onAttached(at: string): TreeRoute {
+  #onAttached(at: string, workdir?: unknown): TreeRoute {
     if (at === this.#d.directory.self()) return LOCAL;
-    return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd: at === this.#attached ? (this.#folder ?? `home/${at}`) : `home/${at}` };
+    const base = at === this.#attached ? (this.#folder ?? `home/${at}`) : `home/${at}`;
+    let cwd = base;
+    // A Bash call's `workdir` is a folder on THE CALL'S computer and never picks one: a tree path names that computer's
+    // folder (another computer's is refused), a relative one is the starting folder's.
+    if (typeof workdir === "string" && workdir !== "") {
+      if (splitTreePath(workdir) !== null) {
+        const p = this.#place(workdir);
+        if (p === null || "refused" in p) return { kind: "refused", reason: p === null ? `${workdir} isn't in the folder tree` : p.refused };
+        const on = "other" in p ? p.other : this.#d.directory.self();
+        if (on !== at) return { kind: "refused", reason: `workdir ${workdir} is on ${on}, and this call runs on ${at}: a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call).` };
+        cwd = workdir.replace(/\/+$/, "");
+      } else if (workdir.startsWith("/") || workdir.startsWith("~") || workdir.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(workdir)) {
+        return { kind: "refused", reason: `workdir ${workdir}: on ${at} name the folder as home/${at}/… or relative to ${base}.` };
+      } else {
+        try { cwd = treePathFor(workdir, base); } catch (e) { return { kind: "refused", reason: `workdir ${workdir}: ${e instanceof Error ? e.message : String(e)}` }; }
+      }
+    }
+    return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd };
   }
 
   /** Attached mode: a tree path in a file tool's path names its computer as always; any other relative path, and a search
    *  with no path, is the attached computer's; Bash is the attached computer's whatever its text starts with. */
   #attachedRoute(tool: string, i: Record<string, unknown>, at: string): TreeRoute {
-    if (tool === "Bash") return typeof i.command === "string" ? this.#onAttached(at) : LOCAL;
+    if (tool === "Bash") return typeof i.command === "string" ? this.#onAttached(at, i.workdir) : LOCAL;
     const field = PATH_FIELD[tool];
     if (field === undefined) return LOCAL;
     const path = i[field];
@@ -325,9 +343,12 @@ export class TreeRouter {
     return this.#shellAt === "start" || (leadingCd && this.#shellAt === "tree") ? this.#place(path) : null;
   }
 
-  #bash(i: Record<string, unknown>): TreeRoute {
-    const command = i.command;
-    if (typeof command !== "string") return LOCAL;
+  #bash(input: Record<string, unknown>): TreeRoute {
+    if (typeof input.command !== "string") return LOCAL;
+    // A `workdir` that is a tree path routes exactly like a leading `cd` (`withWorkdir`); the input the runtime's own shell
+    // gets then has no `workdir`.
+    const command = withWorkdir(input.command, input.workdir);
+    const i: Record<string, unknown> = command === input.command ? input : (({ workdir: _w, ...rest }) => rest)(input);
     const m = parseLeadingCd(command);
     if (m) {
       const folder = m.folder;

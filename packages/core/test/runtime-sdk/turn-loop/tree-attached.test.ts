@@ -51,7 +51,7 @@ async function threeComputers() {
 const sig = new AbortController().signal;
 let calls = 0;
 
-function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: AttachmentBook; parentSession?: string; sessionId?: string; hooks?: TurnHooks; attachedComputer?: string; recorded?: string[] }) {
+function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: AttachmentBook; parentSession?: string; sessionId?: string; hooks?: TurnHooks; attachedComputer?: string; recorded?: string[]; hints?: { session: string; localName: string; attachedComputer: string; at: number }[] }) {
   const sessionId = o.sessionId ?? "b_luna";
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
@@ -74,6 +74,7 @@ function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: Attachme
       directory: n.peers.directory(), resolve: (p, as) => n.tree.resolve(p, as), names: () => n.registry.list().map((x) => x.name),
       tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc), checkFolder: (f, rc) => n.tools.checkFolder(f, rc) },
       deviceOf: (name) => n.registry.get(name)?.device, nameOfDevice: (device) => n.registry.byDevice(device)?.name,
+      ...(o.hints === undefined ? {} : { runtimeHints: { apply: async (session: string, h: { localName: string; attachedComputer: string }) => { await Bun.sleep(30); o.hints!.push({ session, ...h, at: Date.now() }); } } }),
       judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
     },
   });
@@ -525,5 +526,78 @@ test("no call to one computer waits behind a call to another: two slow calls, on
     await other.stop();
   } finally {
     await driver.stop();
+  }
+}, 60_000);
+
+test("the runtime's lock key gets the computers' names, lowercased, and an attach answers only after the runtime has the new one", async () => {
+  if (process.platform === "win32") return;
+  const { alpha } = await threeComputers();
+  const hints: { session: string; localName: string; attachedComputer: string; at: number }[] = [];
+  const driver = driverOn(alpha, { shell: "attached", hints });
+  const s = session(driver);
+  try {
+    await s.tool("attach_computer", { computer: "Beta" });
+    const answered = Date.now();
+    expect(hints.map((h) => [h.session, h.localName, h.attachedComputer])).toEqual([["b_luna", "alpha", "beta"]]);
+    expect(hints[0]!.at).toBeLessThanOrEqual(answered);
+    await s.tool("attach_computer", { computer: "Gamma", folder: "proj" });
+    expect(hints.at(-1)).toMatchObject({ localName: "alpha", attachedComputer: "gamma" });
+    // A refused attach tells the runtime nothing.
+    await s.tool("attach_computer", { computer: "Nowhere" });
+    expect(hints).toHaveLength(2);
+  } finally {
+    await driver.stop();
+  }
+}, 60_000);
+
+test("workdir: by-folder, a tree path routes exactly like a leading cd; attached, it is a folder on the call's computer and never picks one; computerFor reads it too", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, gamma, ran } = await threeComputers();
+  const dev = (n: string) => deviceOf(alpha, n);
+  // By-folder.
+  const byFolder = driverOn(alpha, { shell: "by-folder" });
+  const f = session(byFolder);
+  try {
+    const viaWorkdir = await f.call("Bash", { command: "cat who", workdir: "home/Gamma/proj" });
+    expect(textOf(viaWorkdir)).toContain("Gamma");
+    expect(ran.Gamma.map((x) => [x.command, x.cwd])).toEqual([["cat who", join(gamma.home, "proj")]]);
+    expect(byFolder.computerFor({ name: "Bash", input: { command: "cat who", workdir: "home/Beta/proj" } })).toBe(dev("Beta"));
+    expect(byFolder.computerFor({ name: "Bash", input: { command: "cp who home/Gamma/c", workdir: "home/Beta/proj" } })).toBe(dev("Gamma"));
+    // (The session's folder is on Gamma now, as after a cd: a fresh session for the rows that start on this computer.)
+    const fresh = driverOn(alpha, { shell: "by-folder", sessionId: "b_luna_wf" });
+    // A workdir that isn't a tree path is the shell's own: this computer's, the command untouched.
+    expect(fresh.computerFor({ name: "Bash", input: { command: "ls", workdir: "/tmp" } })).toBe(dev("Alpha"));
+    expect((await session(fresh).call("Bash", { command: "ls", workdir: "/tmp" })).kind).toBe("local");
+    // One for this computer's own tree: the real folder, no workdir left for the runtime's shell.
+    const here = await fresh.dispatchRoutedCall({ name: "Bash", input: { command: "ls", workdir: "home/Alpha/proj" }, callId: `wd-${++calls}` }, sig);
+    expect(here).toEqual({ kind: "local", input: { command: `cd '${join(alpha.home, "proj")}' && ls` } });
+    expect(ran.Beta).toEqual([]);
+    await fresh.stop();
+  } finally {
+    await byFolder.stop();
+  }
+  // Attached.
+  const attached = driverOn(alpha, { shell: "attached", sessionId: "b_luna_w" });
+  const a = session(attached);
+  try {
+    await a.tool("attach_computer", { computer: "Beta" });
+    expect(textOf(await a.call("Bash", { command: "cat who", workdir: "proj/sub" }))).toContain("Beta/sub");
+    expect(ran.Beta.at(-1)!.cwd).toBe(join(beta.home, "proj", "sub"));
+    expect(textOf(await a.call("Bash", { command: "cat who", workdir: "home/Beta/proj" }))).toBe("Beta");
+    // It never picks a computer: another computer's folder is refused, and nothing ran there.
+    const other = await a.call("Bash", { command: "cat who", workdir: "home/Gamma/proj" });
+    expect(other.kind).toBe("refused");
+    expect((other as { reason: string }).reason).toContain("never moves it");
+    expect(ran.Gamma.map((x) => x.cwd)).toEqual([join(gamma.home, "proj")]); // the by-folder call above, nothing since
+    expect((await a.call("Bash", { command: "ls", workdir: "/etc" })).kind).toBe("refused");
+    // The call's own computer takes the workdir: a folder on THAT computer.
+    const onGamma = await attached.dispatchRoutedCall({ name: "Bash", input: { command: "cat who", workdir: "proj" }, callId: `wd-${++calls}`, computer: "Gamma" }, sig);
+    expect((onGamma as { text: string }).text).toContain("Gamma");
+    expect(ran.Gamma.at(-1)!.cwd).toBe(join(gamma.home, "proj"));
+    // computerFor: the call's computer, else the attached one; the workdir changes neither.
+    expect(attached.computerFor({ name: "Bash", input: { command: "ls", workdir: "home/Gamma/proj" } })).toBe(dev("Beta"));
+    expect(attached.computerFor({ name: "Bash", input: { command: "ls", workdir: "proj" }, computer: "Gamma" })).toBe(dev("Gamma"));
+  } finally {
+    await attached.stop();
   }
 }, 60_000);

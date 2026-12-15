@@ -24,7 +24,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
 import { notText, strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
-import { incompleteCdMessage, movesFolder, parseLeadingCd } from "./leading-cd";
+import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
@@ -477,7 +477,7 @@ export class TreeTools {
   async #bash(i: Record<string, unknown>, ctx: TreeToolContext, as: Caller): Promise<TreeToolResult> {
     const target = ctx.attached === true
       ? attachedPlan(str(i.command, "command"), ctx.cwd)
-      : bashPlan(str(i.command, "command"), ctx.cwd);
+      : bashPlan(withWorkdir(str(i.command, "command"), i.workdir), ctx.cwd);
     const { cwd, command } = target;
     const loc = { computer: this.#o.tree.computersFor([cwd])[0]! };
     const c = this.#o.directory.get(loc.computer);

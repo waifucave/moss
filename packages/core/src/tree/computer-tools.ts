@@ -28,6 +28,26 @@ export class AttachmentBook {
   }
 }
 
+/** What the runtime's script tool needs of the session's computers to key its lock (one per computer): the NAMES, lowercased.
+ *  `localName` is the computer the session runs on, `attachedComputer` the one it acts on now (the same name when it is not
+ *  attached elsewhere). The runtime computes its key as `lower(call.computer ?? attachedComputer ?? localName)`; routing uses
+ *  device ids (`BotSessionDriver.computerFor`), never these. */
+export interface RuntimeComputerHints {
+  localName: string;
+  attachedComputer: string;
+}
+
+/** Where the host gives the runtime those hints. THE SEAM: the runtime's side takes them in two ways, which the daemon
+ *  connects when the runtime has them: in-process, as a session option the query is opened with (read at each (re)open of its
+ *  runtime); for an embedded Worker, as a host-to-runtime message (the Worker's control channel of
+ *  `@waifucave/clover-agent-runtime/embedded-host`, which `runtime-sdk/embedded.ts` `spawn` starts), so a later attach
+ *  reaches a runtime already running. `apply` settles once the runtime has the new value: an attach answers after it. */
+export interface RuntimeComputerHintsSink {
+  apply(session: string, hints: RuntimeComputerHints): void | Promise<void>;
+}
+
+export const runtimeComputerHints = (localName: string, attachedComputer: string): RuntimeComputerHints => ({ localName: localName.toLowerCase(), attachedComputer: attachedComputer.toLowerCase() });
+
 /** The input-schema fragment of the optional per-call `computer` field a MOSS tool that acts on a computer carries, and
  *  only when the person has two or more computers (with one there is nothing to choose). `{}` otherwise. The value is a
  *  computer's name; the door (`BotSessionDriver.dispatchRoutedCall`) resolves it to that computer before anything runs. */
@@ -48,7 +68,7 @@ export interface ComputerToolsDeps {
    *  that names a folder; never blocks the engine (the check is the tree's own asynchronous one). */
   checkFolder?(folder: string): Promise<string | undefined>;
   /** Told once a session attached (the driver keeps the book for the sessions it starts, and records the device). */
-  attached?(computer: string, folder?: string): void;
+  attached?(computer: string, folder?: string): void | Promise<void>;
 }
 
 const text = (t: string, isError = false) => ({ text: t, isError });
@@ -104,7 +124,8 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           folder = path;
         }
         d.router.attach(c.name, folder);
-        d.attached?.(c.name, folder);
+        // The runtime's lock key follows BEFORE this answers, so the calls after it get the new computer's key.
+        await d.attached?.(c.name, folder);
         return text(c.name === self()
           ? `Attached to ${c.name} (this computer). Your shell and file tools act here again.`
           : `Attached to ${c.name}. Your shell commands run there, starting in ${folder ?? `home/${c.name}`}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there; a relative path is that folder's. Use transfer_files to move files between computers.`);
