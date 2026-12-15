@@ -30,7 +30,6 @@ struct BotTopBar: View {
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .frame(maxWidth: 200)
                     .padding(.horizontal, 16).padding(.vertical, 6)
                     .glassEffect(.regular, in: .capsule)
             }
@@ -42,6 +41,16 @@ struct BotTopBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 4).padding(.bottom, 6)
+        // What passes under the top is blurred and faded behind the face and the name (the system's soft edge covers only
+        // the status bar's zone above a bar of our own), reaching a little past the bar's lower edge.
+        .background(alignment: .top) {
+            Rectangle().fill(.regularMaterial)
+                .overlay(Color(uiColor: .systemBackground).opacity(0.35))
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7), .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .padding(.bottom, -24)
+                .ignoresSafeArea(edges: .top)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")
     }
