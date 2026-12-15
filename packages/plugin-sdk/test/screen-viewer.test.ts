@@ -4,7 +4,7 @@ import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
 import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, modifierLabels, ScreenViewer, wheelPixels,
+  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type ViewerOptions, type ViewerState,
 } from "../src/screen-viewer";
 
@@ -391,13 +391,6 @@ describe("input", () => {
       { kind: "keyUp", code: 9, flags: ["command"] },
       { kind: "keyUp", code: 55 },
     ]);
-  });
-
-  test("the modifier keys are named for the computer watched: Ctrl, Alt, Win or Super, Shift; a Mac, or one that doesn't say, gets the symbols", () => {
-    expect(modifierLabels("windows")).toEqual({ shift: "Shift", control: "Ctrl", option: "Alt", command: "Win" });
-    expect(modifierLabels("linux")).toEqual({ shift: "Shift", control: "Ctrl", option: "Alt", command: "Super" });
-    expect(modifierLabels("macos")).toEqual({ shift: "⇧", control: "⌃", option: "⌥", command: "⌘" });
-    expect(modifierLabels(undefined)).toEqual(modifierLabels("macos"));
   });
 
   test("for a Windows or Linux computer a held ⌘ goes as Control and the ⌘ key as the Control key, so ⌘C copies there; a Mac gets what it always did", async () => {

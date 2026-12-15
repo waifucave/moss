@@ -445,12 +445,6 @@ object ScreenKeys {
         return when (code) { 55 -> 59; 54 -> 62; else -> code }
     }
 
-    /** The names of the modifier keys on a computer of kind [os]: Ctrl, Alt, Win or Super, Shift; the Mac's symbols on a Mac or one that doesn't say. */
-    fun label(m: ScreenModifier, os: String?): String = when (os) {
-        "windows", "linux" -> when (m) { ScreenModifier.shift -> "Shift"; ScreenModifier.control -> "Ctrl"; ScreenModifier.option -> "Alt"; ScreenModifier.command -> if (os == "windows") "Win" else "Super" }
-        else -> when (m) { ScreenModifier.shift -> "⇧"; ScreenModifier.control -> "⌃"; ScreenModifier.option -> "⌥"; ScreenModifier.command -> "⌘" }
-    }
-
     /** As [flags], for a computer of kind [os]: on a Windows or Linux one a held meta (⌘) is sent as control, once. */
     fun flags(metaState: Int, os: String?): List<ScreenModifier> {
         if (os != "windows" && os != "linux") return flags(metaState)

@@ -472,14 +472,6 @@ class ScreenWatchTest {
         assertEquals(listOf(53, 48, 123, 126, 125, 124), ScreenKeys.Soft.entries.map { it.code })
     }
 
-    @Test fun modifierKeysAreNamedForTheComputerWatched() {
-        val all = listOf(ScreenModifier.shift, ScreenModifier.control, ScreenModifier.option, ScreenModifier.command)
-        assertEquals(listOf("Shift", "Ctrl", "Alt", "Win"), all.map { ScreenKeys.label(it, "windows") })
-        assertEquals(listOf("Shift", "Ctrl", "Alt", "Super"), all.map { ScreenKeys.label(it, "linux") })
-        assertEquals(listOf("⇧", "⌃", "⌥", "⌘"), all.map { ScreenKeys.label(it, "macos") })
-        assertEquals(listOf("⇧", "⌃", "⌥", "⌘"), all.map { ScreenKeys.label(it, null) })
-    }
-
     @Test fun commandIsSentAsControlToAWindowsOrLinuxComputerAndAMacKeepsItsOwn() = runTest {
         assertEquals(listOf(ScreenModifier.control), ScreenKeys.flags(KeyEvent.META_META_ON, "windows"))
         assertEquals(listOf(ScreenModifier.shift, ScreenModifier.control), ScreenKeys.flags(KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, "linux"))

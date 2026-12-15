@@ -28,6 +28,7 @@ import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
+import { validRestoreToken } from "./restore-token";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
 
 export type ScreenErrorCode = "unavailable" | "no_display" | "busy" | "offline" | "failed" | "not_found" | "closed";
@@ -216,6 +217,10 @@ interface Capture {
   kbps: number;
   keyAskedAt?: number;
   frames: Map<number, FrameRec>;
+  /** The helper's `waiting` line while its start waits on someone at the computer (a Wayland desktop's own dialog); cleared once it starts. */
+  waiting?: string;
+  /** Resolves when the helper says it is waiting (a watch is then answered, and its viewers wait for the picture). */
+  waitingSeen?: Promise<void>;
 }
 
 /** What `screen.watch` answers: the session, the display, the window, `relayed: true` on a relayed link, and `mode: "stills"` when
@@ -352,6 +357,7 @@ export class ScreenHost {
       if (session === undefined) return { available: false, reason: NO_DESKTOP_SESSION, ...off };
       seen.type = session.type;
       if (session.type === "x11") return { available: true, screenRecording: true, accessibility: true };
+      return this.waylandGrants(ask);
     }
     this.busy++;
     this.clearIdle();
@@ -370,6 +376,55 @@ export class ScreenHost {
       this.busy--;
       this.touch();
     }
+  }
+
+  /** The restore token the engine keeps for a Wayland desktop, as the field beside a helper op (none: no field). */
+  private tokenField(): { restoreToken?: string } {
+    const t = (this.opts.helper as ScreenHelperStart).restoreToken?.read();
+    return t !== undefined ? { restoreToken: t } : {};
+  }
+
+  /** A Wayland desktop's grants: watching is allowed once the desktop kept the person's choice (the engine holds a restore token), control
+   *  when its RemoteDesktop portal is there too; the helper reads which portals there are. `ask` raises the desktop's own dialog (only
+   *  ever for a person's press of Allow…): it is answered at once with what holds now, the helper stays up while the dialog is (up to
+   *  `portalMs`), and the token it sends after the person allowed is kept, so the Settings card's next read says Allowed. These grants
+   *  never gate a watch: the first watch raises the dialog itself. */
+  private async waylandGrants(ask: boolean): Promise<ScreenPermissionsAnswer> {
+    const off = { screenRecording: false, accessibility: false };
+    this.busy++;
+    this.clearIdle();
+    try {
+      const helper = await this.ensureHelper();
+      if (ask) {
+        this.holdForDialog();
+        const quick = await helper.ask(this.tokenField()).catch(() => undefined);
+        if (quick !== undefined) return { available: true, ...quick };
+      }
+      return { available: true, ...(await helper.permissions(this.tokenField())) };
+    } catch (e) {
+      return { available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", ...off };
+    } finally {
+      this.busy--;
+      this.touch();
+    }
+  }
+
+  /** The helper stays up while a Wayland desktop's dialog an `ask` raised may be up: until the token comes, or `portalMs`. */
+  private dialogHold: (() => void) | undefined;
+  private holdForDialog(): void {
+    this.dialogHold?.();
+    this.busy++;
+    this.clearIdle();
+    const timer = setTimeout(() => release(), this.timeouts.portalMs ?? 180_000);
+    (timer as { unref?: () => void }).unref?.();
+    const release = (): void => {
+      if (this.dialogHold !== release) return;
+      this.dialogHold = undefined;
+      clearTimeout(timer);
+      this.busy--;
+      this.touch();
+    };
+    this.dialogHold = release;
   }
 
   /** The grants as `helper` says them now (kept for the control stream's Accessibility line); `undefined` for a helper that doesn't report them or doesn't answer. */
@@ -428,6 +483,8 @@ export class ScreenHost {
     for (const line of this.shapes.values()) this.writeLine(control, line);
     const cap = this.capture;
     if (cap !== undefined && this.lastCursor !== undefined) this.sendCursor(control, cap.display, this.lastCursor);
+    // A start still waiting on someone at the computer says so on a control stream that opens meanwhile.
+    if (cap !== undefined && cap.waiting !== undefined && v.done === false) this.noticeTo(control, cap.waiting);
     // The helper's own line about its video (stills for want of an encoder, and what to install), once on each control stream.
     const raw = this.helper?.videoNote;
     if (raw !== undefined) {
@@ -548,6 +605,15 @@ export class ScreenHost {
       this.askKey(cap, true);
       this.syncKbps(cap);
     }
+    // A start that waits on someone at the computer (a Wayland desktop's own dialog) is answered now: the viewer's control stream then
+    // shows the waiting line, and the session ends in words if the person declines.
+    const first = await Promise.race([cap.started, (cap.waitingSeen ?? new Promise<void>(() => {})).then(() => "waiting" as const)]);
+    if (first === "waiting" && cap.waiting !== undefined && !viewer.done) {
+      const waited = cap;
+      void waited.started.then((ok) => { if (!ok && this.capture === waited) this.failCapture(waited, waited.startError ?? "the screen helper couldn't start the capture", "failed"); });
+      viewer.live = true;
+      return answerOf(viewer);
+    }
     if (!(await cap.started)) {
       const message = cap.startError ?? "the screen helper couldn't start the capture";
       if (this.capture === cap) {
@@ -583,11 +649,25 @@ export class ScreenHost {
   /** The helper's `start` for `cap`, in its mode: H.264 at `maxKbps`, or JPEG stills at the relay's scale, rate and quality. Resolves (never rejects) with whether it started. */
   private startCapture(helper: HelperClient, cap: Capture, maxKbps: number): Promise<boolean> {
     const t = this.tuning;
-    const args = cap.mode === "stills"
+    const base = cap.mode === "stills"
       ? { display: cap.display.id, maxKbps: t.relayKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.relayScale, quality: t.stillsQuality }
       : { display: cap.display.id, maxKbps, fps: t.fps, window: t.helperWindow };
-    return helper.start(args).then(
-      () => true,
+    const args = { ...base, ...this.tokenField() };
+    let seen: () => void = () => {};
+    cap.waitingSeen = new Promise<void>((r) => { seen = r; });
+    const onWaiting = (text: unknown): void => {
+      const line = helperNotice(text);
+      if (line === undefined) { this.noticeDropped(); return; }
+      cap.waiting = line;
+      this.opts.log?.("the screen helper is waiting for someone at the computer to allow the watch");
+      for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, line);
+      seen();
+    };
+    return helper.start(args, onWaiting).then(
+      () => {
+        cap.waiting = undefined;
+        return true;
+      },
       (e: unknown) => {
         cap.startError = e instanceof Error ? e.message : "the screen helper couldn't start the capture";
         return false;
@@ -683,8 +763,10 @@ export class ScreenHost {
           if (gone !== undefined) this.failCapture(gone, PERMISSION_STOPPED, "failed");
           return;
         }
-        // One we asked for has no capture any more; one with a capture is the helper's own.
+        // One we asked for has no capture any more; one with a capture is the helper's own. A start still waiting on someone at the computer
+        // ends through its start's own error (its words: declined at the computer), not here.
         const cap = this.capture;
+        if (cap !== undefined && cap.waiting !== undefined) return;
         if (cap !== undefined) this.failCapture(cap, `the screen capture stopped${typeof ev.reason === "string" ? ` (${ev.reason})` : ""}`, ev.reason === "failed" ? "failed" : "stopped");
         return;
       }
@@ -703,6 +785,19 @@ export class ScreenHost {
         const cap = this.capture;
         if (cap === undefined) return;
         for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text);
+        return;
+      }
+      case "restoreToken": {
+        // A Wayland desktop kept the person's choice: the token is kept for the next start (never logged, never sent to a viewer).
+        const store = (this.opts.helper as ScreenHelperStart).restoreToken;
+        if (store === undefined || !validRestoreToken(ev.token)) return;
+        this.dialogHold?.();
+        try {
+          store.write(ev.token);
+          this.opts.log?.("the desktop's restore token was kept");
+        } catch {
+          this.opts.log?.("the desktop's restore token couldn't be kept");
+        }
         return;
       }
       case "error":

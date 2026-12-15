@@ -10,3 +10,4 @@ export { ScreenRemote, ScreenRemoteError, FrameSplitter, encodeJsonFrame, type S
 export { screenRemoteHandlers } from "./remote-methods";
 export { RemoteHubPorts, screenStreamOffer } from "./hub-port";
 export { readDesktopSession, desktopSessionFrom, parseShowEnvironment, NO_DESKTOP_SESSION, DESKTOP_SESSION_VARS, type DesktopSession } from "./desktop-session";
+export { fileRestoreTokenStore, memoryRestoreTokenStore, restoreTokenPath, validRestoreToken, RESTORE_TOKEN_MAX, type RestoreTokenStore } from "./restore-token";

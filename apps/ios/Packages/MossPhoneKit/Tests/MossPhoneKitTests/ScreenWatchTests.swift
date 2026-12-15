@@ -296,13 +296,6 @@ final class ScreenWatchTests: XCTestCase {
 
     // MARK: Keys
 
-    func testModifierKeysAreNamedForTheComputerWatched() {
-        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: .windows) }, ["Shift", "Ctrl", "Alt", "Win"])
-        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: .linux) }, ["Shift", "Ctrl", "Alt", "Super"])
-        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: .macos) }, ["⇧", "⌃", "⌥", "⌘"])
-        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: nil) }, ["⇧", "⌃", "⌥", "⌘"])
-    }
-
     func testCommandIsSentAsControlToAWindowsOrLinuxComputerAndAMacKeepsItsOwn() async {
         XCTAssertEqual(ScreenKeys.flags([.command], os: .windows), [.control])
         XCTAssertEqual(ScreenKeys.flags([.shift, .control, .command], os: .linux), [.shift, .control])

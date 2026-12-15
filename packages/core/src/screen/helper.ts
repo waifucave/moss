@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ScreenDisplay, type ScreenOs } from "@waifucave/moss-protocol";
 import type { DesktopSession } from "./desktop-session";
 import { PERMISSION_STOPPED, type ScreenGrants } from "./permissions";
+import type { RestoreTokenStore } from "./restore-token";
 import { encodeControl, WIRE_CONTROL, WIRE_VIDEO, WireBroken, WireReader } from "./wire";
 
 export interface HelperExit {
@@ -36,6 +37,8 @@ export interface ScreenHelperStart {
   os?: ScreenOs;
   /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */
   desktop?: () => Promise<DesktopSession | undefined>;
+  /** Linux: where the Wayland portal's restore token is kept (the engine's home), sent back to the helper on `start`, `ask` and `permissions`. */
+  restoreToken?: RestoreTokenStore;
 }
 
 export interface HelperHandlers {
@@ -71,16 +74,20 @@ export interface HelperTimeouts {
   stopMs: number;
   /** How long `permissions` and `ask` wait for the helper's answer (5 s when left out). */
   permissionsMs?: number;
+  /** How long a `start` (or `ask`) that waits on someone at the computer (a Wayland desktop's own dialog) may take (3 minutes when left out). */
+  portalMs?: number;
 }
 
-export const DEFAULT_HELPER_TIMEOUTS: HelperTimeouts = { readyMs: 10_000, displaysMs: 5_000, startMs: 20_000, stopMs: 3_000, permissionsMs: 5_000 };
+export const DEFAULT_HELPER_TIMEOUTS: HelperTimeouts = { readyMs: 10_000, displaysMs: 5_000, startMs: 20_000, stopMs: 3_000, permissionsMs: 5_000, portalMs: 180_000 };
 
 interface Waiter {
-  /** undefined: not an answer to this wait; `{ value }`: it is; a throw: the wait fails. */
-  match(ev: Record<string, unknown> & { ev: string }): { value: unknown } | undefined;
+  /** undefined: not an answer to this wait; `{ value }`: it is; `{ extend }`: not yet, and the wait now ends that many ms from now; a throw: the wait fails. */
+  match(ev: Record<string, unknown> & { ev: string }): { value: unknown } | { extend: number } | undefined;
   resolve(value: unknown): void;
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
+  /** Sets a new timeout (the old one is cleared by the caller). */
+  arm(ms: number): ReturnType<typeof setTimeout>;
 }
 
 export class HelperClient {
@@ -153,26 +160,34 @@ export class HelperClient {
     });
   }
 
-  /** The grants as the helper sees them. Reads only: it never raises a macOS prompt. */
-  permissions(): Promise<ScreenGrants> {
-    return this.grants({ op: "permissions" }, "the screen helper didn't say what is allowed");
+  /** The grants as the helper sees them. Reads only: it never raises a macOS prompt. `extra` rides beside the op (a Wayland restore token). */
+  permissions(extra: Record<string, unknown> = {}): Promise<ScreenGrants> {
+    return this.grants({ ...extra, op: "permissions" }, "the screen helper didn't say what is allowed");
   }
 
-  /** Asks macOS for the grants (its own prompts), then reads them. Only ever for a person's own press. */
-  ask(): Promise<ScreenGrants> {
-    return this.grants({ op: "ask" }, "the screen helper didn't answer the request");
+  /** Asks the system for the grants (macOS's prompts, a Wayland desktop's dialog), then reads them. Only ever for a person's own press. */
+  ask(extra: Record<string, unknown> = {}, ms?: number): Promise<ScreenGrants> {
+    return this.grants({ ...extra, op: "ask" }, "the screen helper didn't answer the request", ms);
   }
 
-  private async grants(op: Record<string, unknown>, onTimeout: string): Promise<ScreenGrants> {
-    const pending = this.wait((ev) => (ev.ev === "permissions" ? { value: ev } : undefined), this.timeouts.permissionsMs ?? 5_000, onTimeout);
+  private async grants(op: Record<string, unknown>, onTimeout: string, ms?: number): Promise<ScreenGrants> {
+    const pending = this.wait((ev) => (ev.ev === "permissions" ? { value: ev } : undefined), ms ?? this.timeouts.permissionsMs ?? 5_000, onTimeout);
     this.send(op);
     const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown };
     return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true };
   }
 
-  /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight. */
-  async start(args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; quality?: number }): Promise<StartedInfo> {
+  /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight.
+   *  A helper that says it is `waiting` (a Wayland desktop's dialog) gets `portalMs` from then, and `onWaiting` hears its line. */
+  async start(
+    args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; quality?: number; restoreToken?: string },
+    onWaiting?: (text: unknown) => void,
+  ): Promise<StartedInfo> {
     const pending = this.wait((ev) => {
+      if (ev.ev === "waiting") {
+        onWaiting?.(ev.text);
+        return { extend: this.timeouts.portalMs ?? 180_000 };
+      }
       if (ev.ev === "started") {
         const w = typeof ev.width === "number" ? ev.width : 0;
         const h = typeof ev.height === "number" ? ev.height : 0;
@@ -187,6 +202,7 @@ export class HelperClient {
     this.send({
       op: "start", display: args.display, maxKbps: args.maxKbps, fps: args.fps, window: args.window,
       ...(args.codec !== undefined ? { codec: args.codec } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(args.quality !== undefined ? { quality: args.quality } : {}),
+      ...(args.restoreToken !== undefined ? { restoreToken: args.restoreToken } : {}),
     });
     return (await pending) as StartedInfo;
   }
@@ -210,12 +226,16 @@ export class HelperClient {
 
   private wait(match: Waiter["match"], ms: number, onTimeout: string): Promise<unknown> {
     return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiters.delete(w);
-        reject(new HelperError(onTimeout));
-      }, ms);
-      (timer as { unref?: () => void }).unref?.();
-      const w: Waiter = { match, resolve, reject, timer };
+      const arm = (after: number): ReturnType<typeof setTimeout> => {
+        const t = setTimeout(() => {
+          this.waiters.delete(w);
+          reject(new HelperError(onTimeout));
+        }, after);
+        (t as { unref?: () => void }).unref?.();
+        return t;
+      };
+      const timer = arm(ms);
+      const w: Waiter = { match, resolve, reject, timer, arm };
       if (this.dead) {
         clearTimeout(timer);
         reject(new HelperError("the screen helper isn't running"));
@@ -265,13 +285,18 @@ export class HelperClient {
 
   private onEvent(ev: Record<string, unknown> & { ev: string }): void {
     for (const w of [...this.waiters]) {
-      let hit: { value: unknown } | undefined;
+      let hit: { value: unknown } | { extend: number } | undefined;
       try {
         hit = w.match(ev);
       } catch (e) {
         this.waiters.delete(w);
         clearTimeout(w.timer);
         w.reject(e instanceof Error ? e : new HelperError(String(e)));
+        continue;
+      }
+      if (hit !== undefined && "extend" in hit) {
+        clearTimeout(w.timer);
+        w.timer = w.arm(hit.extend);
         continue;
       }
       if (hit !== undefined) {

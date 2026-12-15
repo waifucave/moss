@@ -31,14 +31,6 @@ export function isPcOs(os: ScreenOs | undefined): boolean {
   return os === "windows" || os === "linux";
 }
 
-/** The names of the four modifier keys on the watched computer: Ctrl, Alt, Win (Windows) or Super (Linux) and Shift there, ⌃ ⌥ ⌘ ⇧ on a Mac
- *  (and on a computer that doesn't say). */
-export function modifierLabels(os?: ScreenOs): Readonly<Record<Modifier, string>> {
-  if (os === "windows") return { shift: "Shift", control: "Ctrl", option: "Alt", command: "Win" };
-  if (os === "linux") return { shift: "Shift", control: "Ctrl", option: "Alt", command: "Super" };
-  return { shift: "⇧", control: "⌃", option: "⌥", command: "⌘" };
-}
-
 const KV_COMMAND_LEFT = 55;
 const KV_COMMAND_RIGHT = 54;
 const KV_CONTROL_LEFT = 59;

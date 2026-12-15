@@ -1,4 +1,5 @@
-//! The control side: reads the engine's ops from stdin, answers on stdout, and runs at most one watch at a time. Everything
+//! The control side: reads the engine's ops from stdin, answers on stdout, and runs at most one watch at a time (X11, or Wayland
+//! through `wayland`). Everything
 //! the helper reads or sends is for a watch the engine asked for; with none running it takes no input.
 
 use crate::encoder;
@@ -6,8 +7,9 @@ use crate::input::SharedInput;
 use crate::out;
 use crate::session::Session;
 use crate::stream::{self, StreamHandle};
+use crate::wayland::Wayland;
 use crate::x11;
-use moss_screen_core::control::{parse_op, Op};
+use moss_screen_core::control::{parse_op, restore_token, Op};
 use moss_screen_core::events::{DisplayList, ErrorMessage, Event, EncoderList, Permissions, Ready, StopReason};
 use moss_screen_core::input::Injector;
 use moss_screen_core::wire::{WireReader, TYPE_CONTROL};
@@ -23,6 +25,8 @@ struct Helper {
     session: Session,
     injector: Option<Injector<SharedInput>>,
     stream: Option<StreamHandle>,
+    /// The Wayland path (a portal session and PipeWire), used when the session is Wayland.
+    wayland: Wayland,
 }
 
 /// Runs until the engine closes stdin, sends `shutdown`, or the process is told to end. Never returns.
@@ -36,7 +40,7 @@ pub fn run(session: Session) -> ! {
     }
     // No `responsible`: that field is macOS's, and the engine takes a `ready` without it as a helper that has no grants to report.
     out::event(&Ready::event_video(std::process::id(), encoder::ready_video()));
-    let mut h = Helper { session, injector: None, stream: None };
+    let mut h = Helper { session, injector: None, stream: None, wayland: Wayland::new() };
     let mut reader = WireReader::new();
     let mut buf = vec![0u8; 65536];
     loop {
@@ -86,6 +90,10 @@ impl Helper {
                 return;
             }
         };
+        if self.session == Session::Wayland {
+            self.handle_wayland(op, restore_token(payload));
+            return;
+        }
         match op {
             Op::Displays => self.displays(),
             Op::Encoders => out::event(&Event::Encoders(EncoderList::new(encoder::list()))),
@@ -154,6 +162,25 @@ impl Helper {
         }
     }
 
+    /// A Wayland desktop: the portal and PipeWire. The engine's restore token comes beside `start`, `ask` and `permissions`.
+    fn handle_wayland(&mut self, op: Op, token: Option<String>) {
+        let w = &mut self.wayland;
+        match op {
+            Op::Displays => w.displays(),
+            Op::Encoders => out::event(&Event::Encoders(EncoderList::new(encoder::list()))),
+            Op::Permissions => w.permissions(token.as_deref()),
+            Op::Ask => w.ask(token),
+            Op::Start(sop) => w.start(&sop, token),
+            Op::Stop => w.stop(),
+            Op::Keyframe => w.keyframe(),
+            Op::Bitrate { kbps } => w.bitrate(kbps),
+            Op::Ack { timestamp_us, need_keyframe } => w.ack(timestamp_us, need_keyframe),
+            Op::Stats => w.stats(),
+            Op::Input(input) => w.input(&input),
+            Op::Shutdown => self.shutdown(),
+        }
+    }
+
     fn displays(&self) {
         if let Some(line) = self.session.refusal() {
             out::event(&ErrorMessage::event(line));
@@ -193,6 +220,7 @@ impl Helper {
         });
         self.release_input();
         self.end_stream(StopReason::Shutdown);
+        self.wayland.shutdown();
         std::process::exit(0);
     }
 }

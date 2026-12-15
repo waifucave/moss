@@ -1,4 +1,4 @@
-//! `moss-screen` for Linux on X11: the helper the engine starts for screen viewing. The wire, the pacer, the stills planner
+//! `moss-screen` for Linux on X11 and Wayland: the helper the engine starts for screen viewing. The wire, the pacer, the stills planner
 //! and the key maps come from `moss-screen-core`; this crate holds what touches the system (the X server, libopenh264, libva).
 
 pub mod convert;
@@ -8,6 +8,7 @@ pub mod input;
 pub mod out;
 pub mod session;
 pub mod stream;
+pub mod wayland;
 pub mod x11;
 
 use std::sync::OnceLock;

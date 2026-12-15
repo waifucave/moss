@@ -9,7 +9,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
-const { ScreenCard, screenStateLine } = await import("../src/window/settings/ScreenCard");
+const { ScreenCard, screenStateLine, SCREEN_LINE_WAYLAND_ASK, SCREEN_LINE_WAYLAND_ALLOWED, SCREEN_LINE_WAYLAND_WATCH_ONLY } = await import("../src/window/settings/ScreenCard");
 
 const settle = async (ms = 20): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
@@ -55,11 +55,13 @@ describe("MOSS's Screen card", () => {
     none.r.unmount();
   });
 
-  test("Windows, Linux X11 and Linux Wayland: the title stays, one plain line each, no macOS words, no button", async () => {
+  test("Windows, Linux X11, and Linux Wayland once allowed: the title stays, one plain line each, no macOS words, no button", async () => {
     const cases: [ScreenGrantsRow, string][] = [
       [{ available: true, screenRecording: true, accessibility: true, os: "windows" }, "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled."],
       [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
-      [{ available: false, reason: "this screen helper can't say what is allowed", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Watching a Wayland desktop isn't in this version yet."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "wayland" }, "Allowed: this desktop kept your choice."],
+      [{ available: true, screenRecording: true, accessibility: false, os: "linux", session: "wayland" }, "Watching is allowed. Control isn't offered on this desktop."],
+      [{ available: false, reason: "no one is signed in to a desktop on this computer", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Not available on this computer yet: no one is signed in to a desktop on this computer"],
     ];
     for (const [row, line] of cases) {
       const c = await card(row);
@@ -71,9 +73,27 @@ describe("MOSS's Screen card", () => {
     }
   });
 
+  test("Linux Wayland before the desktop kept a choice: a plain line and Allow…, which asks the engine only on the press", async () => {
+    const c = await card({ available: true, screenRecording: false, accessibility: false, os: "linux", session: "wayland" });
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this computer before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
+    expect(c.r.container.textContent).not.toContain("macOS");
+    expect(c.r.container.querySelector("[data-screen-button]")).not.toBeNull();
+    expect(c.calls).toEqual(["read"]);
+    c.r.unmount();
+  });
+
   test("an engine without the call shows nothing", async () => {
     const waiting = await card({ waiting: true });
     expect(waiting.r.container.querySelector("[data-settings=screen]")).toBeNull();
     waiting.r.unmount();
+  });
+});
+
+describe("the Wayland lines", () => {
+  test("each is at most 200 UTF-16 units (a phone drops a longer one)", () => {
+    for (const line of [SCREEN_LINE_WAYLAND_ASK, SCREEN_LINE_WAYLAND_ALLOWED, SCREEN_LINE_WAYLAND_WATCH_ONLY]) {
+      expect(line.length).toBeGreaterThan(0);
+      expect(line.length).toBeLessThanOrEqual(200);
+    }
   });
 });

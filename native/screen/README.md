@@ -51,9 +51,11 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `ack` | `timestamp`, `needKeyframe` | the viewer decoded, or dropped, the frame with this timestamp |
 | `input` | see below | inject input |
 | `stats` | | send a `stats` event now |
-| `permissions` | | answer with a `permissions` event; reads only, never raises a macOS prompt |
+| `permissions` | | answer with a `permissions` event; reads only, never raises a macOS prompt or a desktop's dialog |
 | `ask` | | ask macOS for Screen Recording and Accessibility (its prompts), then answer with a `permissions` event. The engine sends it only for a person's own press |
 | `shutdown` | | stop and exit (closing stdin does the same) |
+
+On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `restoreToken` (printable ASCII, at most 4096 bytes), the token the engine kept from an earlier `restoreToken` event; another helper ignores the field.
 
 `input` kinds:
 
@@ -73,6 +75,8 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
 | `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |
 | `stopped` | `reason`: `requested`, `restarted`, `shutdown`, `failed`, `permission` |
+| `waiting` | `text`: the Linux helper on Wayland, while a `start` waits on the desktop's own dialog (someone at that computer has to allow it); a fixed sentence of at most 200 UTF-16 units. `started`, or `error` and `stopped`, follow |
+| `restoreToken` | `token`: the Linux helper on Wayland, after the desktop's portal started a session and kept the person's choice. The engine keeps it in its home (one per computer, mode 0600) and sends it back; never logged, never sent to a viewer |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
 | `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
 | `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |

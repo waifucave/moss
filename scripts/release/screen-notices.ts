@@ -35,6 +35,11 @@ export function licenceFilesIn(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && LICENCE_FILE.test(e.name) && !SOURCE_FILE.test(e.name)).map((e) => e.name).sort(cmp);
 }
 
+/** The crate's AUTHORS file at its top (`AUTHORS`, `AUTHORS.txt` or `AUTHORS.md`, any case), if it has one. */
+export function authorsFileIn(dir: string): string | undefined {
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && /^authors(\.txt|\.md)?$/i.test(e.name)).map((e) => e.name).sort(cmp)[0];
+}
+
 const textOf = (file: string): string => readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim();
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -65,13 +70,34 @@ export function authorsField(manifest: string): string[] {
   return [...m[1]!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]!.replace(/\\(.)/g, "$1"));
 }
 
-/** The standard text for a crate with no licence file, with the crate's authors as the copyright line. Every licence id of the expression
- *  must have a text here (a missing one is `undefined`, a problem the maker reports and fails on, never a placeholder). Where the crate
- *  offers a choice (`OR`) the first licence named is used; where it asks for all of them (`AND`) every text is printed. */
+/** The ids of a licence expression made only of ids and OR (parentheses allowed), in order; `undefined` for any other expression. */
+export function pureOrIds(expression: string): string[] | undefined {
+  const tokens = expression.replace(/[()]/g, " ").split(/\s+/).filter((t) => t !== "");
+  if (tokens.length === 0 || tokens.some((t) => t === "AND" || t === "WITH")) return undefined;
+  const ids = tokens.filter((t) => t !== "OR");
+  return ids.length > 0 && tokens.length === ids.length * 2 - 1 ? ids : undefined;
+}
+
+/** For a pure OR expression of more than one licence, the first one the maker has a text for (the one the notices use); else `undefined`. */
+export function chosenLicence(expression: string | undefined): string | undefined {
+  const ids = expression === undefined ? undefined : pureOrIds(expression);
+  if (ids === undefined || ids.length < 2) return undefined;
+  return ids.find((id) => STANDARD_IDS.includes(id));
+}
+
+const STANDARD_IDS = ["MIT", "ISC", "0BSD", "Apache-2.0"];
+
+/** The standard text for a crate with no licence file, with the crate's authors as the copyright line. A pure OR expression is a choice:
+ *  the first licence with a text here is used (none: `undefined`). Any other expression needs a text for every licence id (a missing one is
+ *  `undefined`, a problem the maker reports and fails on, never a placeholder); where it asks for all of them (`AND`) every text is printed. */
 export function spdxText(expression: string | undefined, authors: string[]): string | undefined {
   const holder = authors.length > 0 ? authors.join(", ") : undefined;
   if (holder === undefined || expression === undefined) return undefined;
-  const ids = expression.replace(/[()]/g, " ").split(/\s+/).filter((t) => t !== "" && t !== "OR" && t !== "AND" && t !== "WITH");
+  // A pure OR is a choice: the first licence with a text is taken (and the notices say which). Anything else needs every text.
+  const pure = pureOrIds(expression);
+  const chosen = pure === undefined ? undefined : pure.find((id) => STANDARD_IDS.includes(id));
+  if (pure !== undefined && chosen === undefined) return undefined;
+  const ids = chosen !== undefined ? [chosen] : expression.replace(/[()]/g, " ").split(/\s+/).filter((t) => t !== "" && t !== "OR" && t !== "AND" && t !== "WITH");
   if (ids.length === 0) return undefined;
   const texts: Record<string, string | undefined> = {
     "MIT": `MIT License\n\nCopyright (c) ${holder}\n\n${MIT_BODY}`,
@@ -107,10 +133,19 @@ export function buildNotices(i: { lock: string; registry: string }): { text: str
     const manifest = existsSync(join(dir, "Cargo.toml")) ? readFileSync(join(dir, "Cargo.toml"), "utf8") : "";
     const field = licenceField(manifest);
     const authors = authorsField(manifest);
+    const chosen = chosenLicence(field);
+    const licenceName = chosen !== undefined ? `${chosen} (chosen from ${field})` : (field ?? "");
+    // No licence file, but the crate's own AUTHORS file at its top (r-efi keeps its licence and holders there): that text, as it is.
+    const authorsFile = authorsFileIn(dir);
+    if (authorsFile !== undefined) {
+      texts.add(id, textOf(join(dir, authorsFile)));
+      bare.push(`${id}: ${licenceName}; its licence and authors: the crate's ${authorsFile} file, below`);
+      continue;
+    }
     const standard = spdxText(field, authors);
     if (standard === undefined) { problems.push(`${id} ships no licence file, and its licence (${field ?? "none named"}) has an id without a standard text in screen-notices-spdx.ts, or it names no authors`); continue; }
     texts.add(id, standard);
-    bare.push(`${id}: ${field ?? ""}; authors: ${authors.join(", ")}`);
+    bare.push(`${id}: ${licenceName}; authors: ${authors.join(", ")}`);
   }
   if (noSource.length > 0) problems.push(`${noSource.length} crate(s) of the lock were not unpacked in the registry: ${noSource.slice(0, 10).join(", ")}`);
 

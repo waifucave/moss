@@ -179,12 +179,12 @@ describe("the helper's note about its video", () => {
 });
 
 describe("a notice the helper sends while the watch goes on", () => {
-  async function rig(viewers: number) {
+  async function rig(viewers: number, logged: string[] = []) {
     const f = new FakeHelper();
     const transport = new FakeTransport();
     let t = 1000;
     let n = 0;
-    const h = new ScreenHost({ helper: { spawn: f.spawn }, transport, now: () => t, newId: () => `sc_${++n}`, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+    const h = new ScreenHost({ helper: { spawn: f.spawn }, transport, now: () => t, newId: () => `sc_${++n}`, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 }, log: (l) => logged.push(l) });
     closers.push(() => h.close());
     transport.onStream("screen.control", (s, meta, from) => h.attachControl(s, meta, from));
     const devices = ["a", "b"].map((c) => c.repeat(32)).slice(0, viewers);
@@ -220,18 +220,21 @@ describe("a notice the helper sends while the watch goes on", () => {
     expect(r.notices()[0]).toEqual(["locked", "an administrator window can't be controlled", "locked", "a b"]);
   });
 
-  test("with no viewer nothing is written, and an empty or non-text notice is ignored", async () => {
+  test("with no viewer nothing is written, and an empty, non-text or too long notice is dropped with one log line", async () => {
     const f = new FakeHelper();
     const h = new ScreenHost({ helper: { spawn: f.spawn }, transport: new FakeTransport(), helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
     closers.push(() => h.close());
     await h.displays();
     f.event({ ev: "notice", text: "locked" });
-    const r = await rig(1);
+    const logged: string[] = [];
+    const r = await rig(1, logged);
     r.say("");
     r.say(7);
     r.say("y".repeat(201));
     await new Promise((res) => setTimeout(res, 20));
     expect(r.notices()).toEqual([[]]);
+    // Three dropped notices, one log line: "helper notice dropped" is said once.
+    expect(logged.filter((l) => l.includes("helper notice dropped"))).toHaveLength(1);
   });
 });
 

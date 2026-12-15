@@ -48,9 +48,9 @@ The computer can also be a Windows or a Linux one. What it needs:
 
 - **Windows:** nothing. There is nothing to allow, and the row **Screen viewing** in Settings says so. Windows' own protected windows can't be controlled: the windows of programs run as administrator, the prompt that asks to allow a program, and the lock and sign-in screens.
 - **Linux on X11:** nothing; the row says there is nothing to allow.
-- **Linux on Wayland:** the desktop's own dialog, which asks someone at that computer to allow it. Watching a Wayland desktop isn't in this version yet. A desktop built on wlroots, such as Sway or Hyprland, can be watched but not controlled.
+- **Linux on Wayland:** the desktop's own dialog, which asks someone at that computer to allow it. **Allow…** in Settings asks ahead of time; where the desktop keeps the choice, a later watch from your phone needs no one there. Until then the phone says it is waiting for someone at the computer. A desktop built on wlroots, such as Sway or Hyprland, can be watched but not controlled.
 
-On a Windows or Linux computer the phone's keyboard keys are named for that computer (Ctrl, Alt, Win or Super), and holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, a computer with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows computer's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
+On a Windows or Linux computer, holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, a computer with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows computer's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
 
 ## Notifications
 

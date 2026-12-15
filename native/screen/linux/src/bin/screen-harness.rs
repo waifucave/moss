@@ -2,7 +2,7 @@
 //! and prints `[screen] <runner> <row>=<value>` rows. Modes:
 //!   screen-harness <moss-screen> h264     the helper's wire, capture, damage, keyframes, bitrate, input and stop (libopenh264 present)
 //!   screen-harness <moss-screen> stills   the same start with no H.264 encoder on the system: stills at half size, with the line
-//!   screen-harness <moss-screen> session  the Wayland and no-desktop refusals (no X display needed)
+//!   screen-harness <moss-screen> session  the no-desktop refusal (no X display needed; Wayland has its own harness)
 
 #![allow(unused_must_use)]
 
@@ -284,17 +284,15 @@ fn main() {
     }
 }
 
-const WAYLAND_LINE: &str = "watching a Wayland desktop isn't in this version yet";
 const NO_DESKTOP_LINE: &str = "no one is signed in to a desktop on this computer";
 
 fn first_error(h: &Helper) -> String {
     h.events.iter().find(|e| e["ev"] == "error").and_then(|e| e["message"].as_str()).unwrap_or("").to_string()
 }
 
+#[allow(clippy::single_element_loop)]
 fn session(rows: &mut Rows, bin: &str) {
     for (name, env, want) in [
-        ("wayland_refusal", vec![("XDG_SESSION_TYPE", "wayland")], WAYLAND_LINE),
-        ("wayland_display_refusal", vec![("WAYLAND_DISPLAY", "wayland-0")], WAYLAND_LINE),
         ("no_desktop_refusal", vec![], NO_DESKTOP_LINE),
     ] {
         let mut h = Helper::spawn(bin, &env);

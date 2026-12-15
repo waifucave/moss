@@ -20,6 +20,7 @@ import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./d
 import type { ScreenHelperStart } from "./helper";
 import { HELPER_RUNTIME_MISSING } from "./permissions";
 import { spawnHelperDirect, spawnHelperProcess, windowsHelperEnv, type HelperLaunch } from "./process";
+import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
 
 const NOT_INSTALLED = "the screen helper isn't installed with this program";
 const NO_HELPER_HERE = "screen control isn't on this kind of computer";
@@ -59,6 +60,8 @@ export interface ScreenHelperOptions {
   desktop?: () => Promise<DesktopSession | undefined>;
   /** Windows: the engine's environment SystemRoot is taken from. */
   env?: Readonly<Record<string, string | undefined>>;
+  /** Linux: where a Wayland desktop's restore token is kept (a file in the MOSS home by default, made only when a token comes). */
+  restoreToken?: RestoreTokenStore;
 }
 
 /** The plugin Bun and the trampoline, as `ensurePluginRunFiles` lays them out in the run folder. Throws (with the plain reason) when either is missing. */
@@ -93,8 +96,10 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
     // The session is read when the helper is about to start (`desktop`, awaited by the host), and the helper gets its seven variables.
     let session: DesktopSession | undefined;
     const read = o.desktop ?? (() => readDesktopSession());
+    const restoreToken = o.restoreToken ?? fileRestoreTokenStore(() => restoreTokenPath(o.mossHome ?? resolveMossHome()));
     return {
       os: "linux",
+      restoreToken,
       desktop: async () => (session = await read()),
       spawn: (io) => {
         if (session === undefined) throw new Error(NO_DESKTOP_SESSION);
