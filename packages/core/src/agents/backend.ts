@@ -13,6 +13,7 @@
 //   admitted for this OS and version, and `start` then writes the fenced set in the backend's own format into the
 //   session's setup folder. Every other agent, and one outside its tested versions, starts only after the user's OK
 //   (sandbox/oks.ts, asked by the manager).
+import { codexGroupConfig, mergeCodexConfig } from "./bridge/attached";
 import { spawn } from "node:child_process";
 import { noteSpawned } from "../auth/moss-caller";
 import { realpathSync } from "node:fs";
@@ -117,6 +118,9 @@ export interface AcpStartSpec extends AgentStartSpec {
   detected?: AgentDetection;
   /** The start's step timer: each step of `start` that ends is named here (the manager logs the line). */
   mark?: (step: string) => void;
+  /** The instruction for an attached session (`bridge/attached.ts`), for a harness whose door is its own session config (Codex's
+   *  `developer_instructions`): set by the manager only for such a harness, and only when the group has tools to name. */
+  attachedInstruction?: string;
   /** How the session picks its computer, as recorded for it (its meta's `shellMode` and `attachedComputer`), and where an
    *  attach is recorded: for a backend that serves the door to its session (MOSS's coding agent). */
   sessionRouting?: { computer: string; kind: "coding" | "agent"; shellMode?: string; attachedComputer?: string; attachedChanged?(device: string): void };
@@ -462,7 +466,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       command,
       args: [...prefix, ...cmd.acpArgs, ...(setup.args ?? [])],
       cwd: spec.root,
-      env: { ...this.#env(), ...usesEnv, ...(setup.env ?? {}) },
+      env: { ...this.#env(), ...usesEnv, ...harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) }) },
       ...(wire.stderr ? { onStderr: wire.stderr } : {}),
     }, { ...(this.#opts.table ? { table: this.#opts.table } : {}), ...(job ? { job } : {}) });
     if (!proc.contained) throw new ContractError("refused", `${this.id} wasn't started: it couldn't be put in its job object`);
@@ -491,6 +495,15 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       ...(this.#opts.startTimeoutMs === undefined ? {} : { startTimeoutMs: this.#opts.startTimeoutMs }),
     });
   }
+}
+
+/** The environment a harness's session adds for our group, over what the sandbox writer already set (`setup`). Session settings
+ *  only, handed in the process's own environment: nothing is written to the person's files. Codex: its `CODEX_CONFIG` carries our
+ *  server's preload and approval settings and the instruction (`bridge/attached.ts`), merged with the writer's profile. Any
+ *  other harness: what the writer set. */
+export function harnessSessionEnv(backend: string, setup: Record<string, string>, base: Record<string, string>, group: { server: string; instruction?: string }): Record<string, string> {
+  if (backend !== "codex") return setup;
+  return { ...setup, CODEX_CONFIG: mergeCodexConfig(setup["CODEX_CONFIG"] ?? base["CODEX_CONFIG"], codexGroupConfig(group)) };
 }
 
 function mergeObjects(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {

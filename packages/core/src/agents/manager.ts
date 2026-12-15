@@ -32,6 +32,7 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInstructionInDescriptions } from "./bridge/attached";
 import { MOSS_CODE_ID } from "./moss-code/backend";
 import { DEFAULT_SHELL_MODE, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -130,6 +131,9 @@ export interface AgentManagerOptions {
   watchTools?: (fn: () => void) => () => void;
   /** A computer's level (§9.1), for an agent that acts without asking; read-only when it isn't known. */
   levelOf?: (computer: string) => Level | undefined;
+  /** The computer a harness session is attached to when that is not this one (its name), or undefined: the guard shows its own tools'
+   *  calls as `ran on this computer` only while this answers. */
+  attachedElsewhere?: (session: string) => string | undefined;
   /** The person's stored `computers.mode`, live: a MOSS coding session made now records the mode it names (an unknown or
    *  missing value: the product's default). A session already made keeps its own. */
   shellMode?: () => string | undefined;
@@ -176,6 +180,11 @@ export interface AgentPauseGate {
   mayAct(): boolean;
   watch?(fn: () => void): () => void;
 }
+
+/** The ACP call kinds a harness's own tools make that act on a computer. */
+const OWN_TOOL_KINDS: ReadonlySet<string> = new Set(["execute", "edit", "delete", "move"]);
+/** The guard's word (`AgentDriverOptions.ownCallNote`), verbatim. */
+export const OWN_CALL_NOTE = "ran on this computer";
 
 /** A bridge token this close to its expiry is renewed at the next turn. */
 const TOKEN_RENEW_MARGIN_MS = 60 * 60_000;
@@ -1060,6 +1069,7 @@ export class AgentManager {
         this.#o.turnStarted?.(id, input, origin);
       },
       toolShows: entry.shows,
+      ownCallNote: (call) => this.#ownCallNote(entry, call),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
       promptOf: async (input) => peerPromptOf(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path)),
@@ -1483,6 +1493,8 @@ export class AgentManager {
     e.toolNames = e.bridgeTools;
     e.toolsRestart = false;
     e.toolsUntold = undefined;
+    const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
+    const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const spec: AcpStartSpec = {
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
@@ -1491,7 +1503,10 @@ export class AgentManager {
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in MOSS's window the visual answers section after them: the
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
-      instructions: withVisualAnswers(bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true),
+      // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
+      // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
+      ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
         command: this.#o.bridge.command,
@@ -2007,7 +2022,33 @@ export class AgentManager {
     e?.shows.listed(plugin);
     const own = await source.instructions?.(id, facts).catch(() => "");
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX });
-    return { tools: [...BRIDGE_OWN_TOOLS, ...plugin], instructions: own ? `${essentials}\n\n${own}` : essentials };
+    let tools = [...BRIDGE_OWN_TOOLS, ...plugin];
+    let instructions = own ? `${essentials}\n\n${own}` : essentials;
+    // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
+    // tools' descriptions and the server's instructions (`bridge/attached.ts`).
+    const attached = e === undefined ? undefined : this.#attachedInstructionOf(e, tools.map((t) => t.name));
+    if (e !== undefined && attached !== undefined && needsGroupDescription(e.backend.id, e.backend.quirks)) {
+      tools = withInstructionInDescriptions(tools, attached);
+      instructions = `${instructions}\n\n${attached}`;
+    }
+    return { tools, instructions };
+  }
+
+  /** THE ONE HONEST GUARD: a call the harness made with its own tool (an ACP call of kind execute, edit, delete or move that is not
+   *  one of our group's: `mcp__<our server>__…`) while its session is attached to another computer is shown as
+   *  `ran on this computer`. Display only. MOSS's own coding agent routes its own tools, so it needs none. */
+  #ownCallNote(e: Entry, call: { kind: string; title: string }): string | undefined {
+    if (e.backend.id === MOSS_CODE_ID || this.#o.attachedElsewhere?.(e.id) === undefined) return undefined;
+    if (!OWN_TOOL_KINDS.has(call.kind)) return undefined;
+    if (call.title.includes(`mcp__${e.serverName}__`) || /mcp__moss_[0-9a-f]{16}__/.test(call.title)) return undefined;
+    return OWN_CALL_NOTE;
+  }
+
+  /** What a harness is told about an attached session, with the names the group really exposes (`bridge/attached.ts`): none for MOSS's
+   *  own coding agent (it serves the door itself) and none when the group has no shell or edit tool to name. */
+  #attachedInstructionOf(e: Entry, tools: readonly string[]): string | undefined {
+    if (e.backend.id === MOSS_CODE_ID) return undefined;
+    return attachedInstruction({ server: e.serverName, tools });
   }
 
   /** How a running session takes a changed tool list (`listChangeModeOf`). */
