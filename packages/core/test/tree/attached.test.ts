@@ -74,6 +74,9 @@ describe("attached: where each call goes", () => {
     // A search outside the home folder searches Beta's disk there.
     expect(r.route("Glob", { pattern: "/etc/*.conf" })).toEqual(betaIn({ pattern: "*.conf", path: "disk/Beta/etc" }));
     expect(r.route("Grep", { pattern: "x", path: "/var/log" })).toEqual(betaIn({ pattern: "x", path: "disk/Beta/var/log" }));
+    // A search pattern or glob written as a disk path names Beta's disk (not home): its fixed folder is the tree path.
+    expect(r.route("Glob", { pattern: "disk/Beta/etc/*.conf" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(router("by-folder").route("Glob", { pattern: "disk/Beta/etc/*.conf" })).toEqual({ kind: "local" });
     // A `disk/…` path the model wrote itself is the same thing (and only in an attached session).
     expect(r.route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "other", computer: "Beta", online: true });
     expect(router("by-folder").route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "local" });

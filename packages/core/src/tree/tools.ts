@@ -95,6 +95,10 @@ export interface TreeToolsOptions {
 /** What a caller says when the other computer's MOSS is too old to open a path outside its home (`disk/<Computer>/…`). */
 export const OLDER_HOLDER_DISK = (computer: string): string => `${computer} needs a newer MOSS to open files outside its home: update MOSS on ${computer}, or read it with a command in your shell, which runs on ${computer}.`;
 
+/** What an older holder's link service says when the path's shape isn't one it knows: its parameter check naming the call and the old
+ *  pattern (`home` and `bots` only). Nothing a current holder or this computer's own checks say matches it. */
+const OLD_HOLDER_PATH_REFUSAL = /^tree\.\w+: .*\(home\|bots\)/;
+
 const READ_LIMIT = 2000;
 const LINE_MAX = 2000;
 /** The most characters one Read shows, under the 100,000 a tool's answer carries (driver.ts `TREE_ANSWER_MAX`), so the
@@ -422,9 +426,12 @@ export class TreeTools {
     } catch (e) {
       if (isContractError(e)) {
         const computer = safeWhere(where, i, ctx, tool);
-        // An older holder doesn't know `disk/…` paths: its link service refuses the path's shape as `invalid` (the code every bad
-        // parameter has, so the path being a disk one is what tells). Said in plain words, with both ways out.
-        if (e.code === "invalid" && computer !== this.#o.directory.self() && [i.file_path, i.path, i.pattern, i.glob].some((p) => typeof p === "string" && p.startsWith("disk/"))) {
+        // An older holder doesn't know `disk/…` paths: its link service's parameter check refuses the path's shape, in its own words
+        // (`tree.<call>: …must match pattern /^(home|bots)…/`, no detail). Only that refusal, from the other computer, for a call that
+        // named a disk path, says "update"; every other `invalid` (an Edit that found no old_string, a folder read as a file, a write
+        // over the cap…) keeps its own message and detail.
+        if (e.code === "invalid" && e.detail === undefined && OLD_HOLDER_PATH_REFUSAL.test(e.message) && computer !== this.#o.directory.self()
+          && [i.file_path, i.path, i.pattern, i.glob].some((p) => typeof p === "string" && p.startsWith("disk/"))) {
           return { output: { error: e.code, message: OLDER_HOLDER_DISK(computer), detail: { computer, reason: "older_holder" } }, isError: true, computer };
         }
         return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer };

@@ -567,9 +567,9 @@ export class TreeRouter {
 }
 
 /** A search pattern's leading literal folders, when they name the tree: `home/memory/**\/*.md` is `home/memory` and
- *  `**\/*.md`. Undefined when the pattern doesn't begin with `home/` or `bots/`, or has no literal folder part. */
+ *  `**\/*.md`. Undefined when the pattern doesn't begin with `home/`, `bots/` or `disk/`, or has no literal folder part. */
 function splitPattern(pattern: string): { root: string; rest: string } | undefined {
-  if (!/^(home|bots)\//.test(pattern)) return undefined;
+  if (!/^(home|bots|disk)\//.test(pattern)) return undefined;
   const parts = pattern.split("/");
   let n = 0;
   while (n < parts.length - 1 && !GLOB_CHARS.test(parts[n]!)) n++;

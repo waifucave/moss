@@ -3,9 +3,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
+import { personReadRules } from "../../src/fence/person-reads";
 import { splitTreePath } from "../../src/contracts/tree";
 import { diskReal, toDiskTreePath } from "../../src/tree/tree";
 import { LocalHolder } from "../../src/tree/holder";
@@ -29,6 +30,9 @@ describe("the disk path forms", () => {
     expect(diskReal("windows", "c")).toBe("C:\\");
     expect(diskReal("windows", "Users/x")).toBeUndefined();
     expect(toDiskTreePath("Beta", "windows", "\\\\host\\share\\a")).toBeNull();
+    // A drive-relative path (`C:foo`, `C:`) is relative to a folder, not a place on the disk: refused, never turned into `C:\foo`.
+    expect(toDiskTreePath("Beta", "windows", "C:foo")).toBeNull();
+    expect(toDiskTreePath("Beta", "windows", "C:")).toBeNull();
   });
 
   test("the tree knows `disk` as an area", () => {
@@ -41,7 +45,7 @@ const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const refusal = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as { code?: string; message?: string });
 
-function setup() {
+function setup(o: { rules?: string[] } = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-disk-area-")));
   temps.push(base);
   const home = join(base, "u");
@@ -52,7 +56,14 @@ function setup() {
   writeFileSync(join(base, "outside", "a.txt"), "outside the home");
   writeFileSync(join(home, ".ssh", "id"), "secret");
   writeFileSync(join(home, "own.txt"), "in the home");
-  const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, fence: new MossFence({ home, mossHome }), level: () => "automatic", fileIdKey: new Uint8Array(32).fill(7) });
+  mkdirSync(join(home, "proj", ".git", "hooks"), { recursive: true });
+  mkdirSync(join(home, "work"), { recursive: true });
+  writeFileSync(join(home, "work", "a.txt"), "ruled out");
+  writeFileSync(join(mossHome, "settings.json"), "{}");
+  const h = new LocalHolder({
+    clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, fence: new MossFence({ home, mossHome }), level: () => "automatic", fileIdKey: new Uint8Array(32).fill(7),
+    ...(o.rules === undefined ? {} : { personReads: () => personReadRules({ user: o.rules!, userHome: home, sdkHome: join(mossHome, "sdk") }) }),
+  });
   const disk = (real: string) => toDiskTreePath("Studio", hostOs(), real)!;
   const peer: Caller = { kind: "peer", device: "dev_a", sessionId: "s_a" };
   return { h, base, home, disk, peer };
@@ -96,13 +107,37 @@ describe("the holder serves a disk path to another computer's call, as it judges
     expect((await refusal(h.read("disk/Studio/a/../b", { as: peer, encoding: "utf8" })))?.code).toBe("invalid");
   });
 
-  test("a write to a place outside the home is judged by the holder's own rules: it works or is refused with a reason, never with the old 'outside the home' line", async () => {
+  test("a write outside the home at fully automatic goes through where the fence allows it, as a write inside the home does", async () => {
+    // The level is fully automatic here and in the call, and the test holder has no `peerEditRoots`: the judge passes the write, so the
+    // bytes land. (At accept edits a write outside the shell's roots always asks; the fence's own refusals below stay at every level.)
     const { h, base, disk, peer } = setup();
     const file = join(base, "outside", "b.txt");
-    const e = await refusal(h.write(disk(file), { encoding: "utf8", text: "x" }, { as: peer, level: "automatic" }));
-    if (e === undefined) expect(readFileSync(file, "utf8")).toBe("x");
-    else expect((e.message ?? "").length).toBeGreaterThan(0);
-    expect(e?.message ?? "").not.toMatch(/outside .* home/);
+    await h.write(disk(file), { encoding: "utf8", text: "x" }, { as: peer, level: "automatic" });
+    expect(readFileSync(file, "utf8")).toBe("x");
+  });
+
+  test("a write to a run-later place is refused with the fence's reason, by the disk path as by the home one", async () => {
+    const { h, home, disk, peer } = setup();
+    const viaDisk = await refusal(h.write(disk(join(home, "proj", ".git", "hooks", "pre-commit")), { encoding: "utf8", text: "#!/bin/sh\n" }, { as: peer, level: "automatic" }));
+    const viaHome = await refusal(h.write("home/Studio/proj/.git/hooks/pre-commit", { encoding: "utf8", text: "#!/bin/sh\n" }, { as: peer, level: "automatic" }));
+    expect(viaDisk?.code).toBe("fenced");
+    expect(viaDisk?.code).toBe(viaHome?.code);
+    expect(viaDisk?.message ?? "").not.toMatch(/outside .* home/);
+  });
+
+  test("a read of MOSS's own home is refused", async () => {
+    const { h, home, disk, peer } = setup();
+    const e = await refusal(h.read(disk(join(home, ".moss", "settings.json")), { as: peer, encoding: "utf8" }));
+    const viaHome = await refusal(h.read("home/Studio/.moss/settings.json", { as: peer, encoding: "utf8" }));
+    expect(e?.code).toBe("fenced");
+    expect(e?.code).toBe(viaHome?.code);
+  });
+
+  test("a read the person's read-deny rule forbids is refused with the rule's reason, by the disk path too", async () => {
+    const { h, home, disk, peer } = setup({ rules: ["Read(~/work/**)"] });
+    const e = await refusal(h.read(disk(join(home, "work", "a.txt")), { as: peer, encoding: "utf8" }));
+    expect(e?.code).toBe("fenced");
+    expect(e?.message ?? "").toMatch(/read rule|rule/i);
   });
 });
 
@@ -142,6 +177,35 @@ import { ContractError } from "../../src/contracts/common";
 import { OLDER_HOLDER_DISK } from "../../src/tree/tools";
 import { Cluster } from "./cluster-support";
 
+describe("a current holder's own refusals for a disk path pass through unchanged", () => {
+  test("an Edit that finds no old_string and a Read of a folder keep their own messages, never 'needs a newer MOSS'", async () => {
+    const cluster = new Cluster();
+    try {
+      const studio = await cluster.add("Studio");
+      const laptop = await cluster.add("Laptop1");
+      for (const n of ["Studio", "Laptop1"]) await cluster.get(n).node.registry.setLevel(n, "automatic", { via: "terminal" });
+      await cluster.join();
+      const dir = join(dirname(laptop.home), "disk-pass");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "f.txt"), "abc");
+      const disk = (real: string) => toDiskTreePath("Laptop1", hostOs(), real)!;
+      const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio" };
+      const edit = await studio.node.tools.run("Edit", { file_path: disk(join(dir, "f.txt")), old_string: "zzz", new_string: "y" }, ctx);
+      expect(edit.isError).toBe(true);
+      const editMessage = (edit.output as { message?: string }).message ?? String(edit.output);
+      expect(editMessage).not.toContain("needs a newer MOSS");
+      expect(editMessage.length).toBeGreaterThan(0);
+      const folder = await studio.node.tools.run("Read", { file_path: disk(dir) }, { ...ctx, callId: "c2" });
+      expect(folder.isError).toBe(true);
+      const folderMessage = (folder.output as { message?: string }).message ?? String(folder.output);
+      expect(folderMessage).toContain("is a folder");
+      expect(folderMessage).not.toContain("needs a newer MOSS");
+    } finally {
+      cluster.close();
+    }
+  });
+});
+
 describe("a holder too old for disk paths", () => {
   test("it answers `invalid` as its link service did for a path shape it doesn't know: the caller names the computer and both ways out", async () => {
     const cluster = new Cluster();
@@ -152,7 +216,7 @@ describe("a holder too old for disk paths", () => {
       await cluster.join();
       // The older holder's own answer: its parameter check refused the path (code `invalid`, whatever the other words).
       for (const method of ["tree.read", "tree.stat", "tree.glob", "tree.grep", "tree.list"]) {
-        cluster.net.endpoint(laptop.device).handle(method, () => { throw new ContractError("invalid", `${method}: Invalid`); });
+        cluster.net.endpoint(laptop.device).handle(method, () => { throw new ContractError("invalid", `${method}: Invalid string: must match pattern /^(home|bots)(\\/|$)/`); });
       }
       const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio" };
       const r = await studio.node.tools.run("Read", { file_path: "disk/Laptop1/etc/hosts" }, ctx);

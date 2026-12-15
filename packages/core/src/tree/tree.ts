@@ -83,7 +83,7 @@ export function diskReal(os: Os | undefined, rest: string): string | undefined {
 export function toDiskTreePath(name: string, os: Os | undefined, realPath: string): string | null {
   let parts: string[];
   if (os === "windows") {
-    const m = /^([A-Za-z]):[\\/]?(.*)$/.exec(realPath);
+    const m = /^([A-Za-z]):[\\/](.*)$/.exec(realPath);
     if (m === null) return null;
     parts = [m[1]!.toUpperCase(), ...(m[2] === "" ? [] : m[2]!.replace(/[\\/]+$/, "").split(/[\\/]/))];
   } else {
