@@ -104,11 +104,11 @@ async function checkLayers(page, id) {
       await settle();
       const box0 = unit.getBoundingClientRect();
       const view = viewport.getBoundingClientRect();
-      const buttons = [...unit.querySelectorAll("[data-sealed-button]")];
+      const buttons = [...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')];
       if (buttons.length === 0) failures.push("a waiting card has no sealed button to check");
       for (const b of buttons) {
         const r = b.getBoundingClientRect();
-        const name = b.getAttribute("data-sealed-button");
+        const name = b.getAttribute("data-moss-sealed");
         if (r.top < box0.top - 1 || r.bottom > box0.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside its card's box (${box0.top.toFixed(1)}-${box0.bottom.toFixed(1)})`);
         if (r.top < view.top - 1 || r.bottom > view.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)})`);
       }
