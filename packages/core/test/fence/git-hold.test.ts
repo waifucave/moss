@@ -31,7 +31,7 @@ const isGitGlob = (d: string): boolean => d.endsWith("*.git") || d.endsWith("*.[
 
 /** A write root with a repository that was there (`proj`, a working tree whose config names a hooks folder), a bare one by content, a
  *  folder with nothing in it, and a repository nine folders down (past what the look walks). */
-function world() {
+function world(o: { deep?: boolean } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "x-git-hold-")));
   temps.push(home);
   const root = join(home, "work");
@@ -52,7 +52,7 @@ function world() {
   repo(join(root, "mirror"), "[core]\n\tbare = true\n");
   mkdirSync(join(root, "empty"), { recursive: true });
   const deep = join(root, "a", "b", "c", "d", "e", "f", "g", "h");
-  repo(join(deep, ".git"), "[core]\n\trepositoryformatversion = 0\n");
+  if (o.deep === true) repo(join(deep, ".git"), "[core]\n\trepositoryformatversion = 0\n");
   return { home, moss: join(home, ".moss"), root, deep };
 }
 
@@ -110,7 +110,7 @@ describe("below fully automatic ordinary git works and only hooks and config of 
   }
 
   posixTest("a repository the look could not reach (nine folders down) puts every `.git` whole again, as before", () => {
-    const w = world();
+    const w = world({ deep: true });
     const d = draw(w, "ask-risky");
     const os = hostOs();
     expect(d.some(isGitGlob)).toBe(true);
@@ -122,7 +122,8 @@ describe("below fully automatic ordinary git works and only hooks and config of 
     // Without the deep repository, so the look completes and the names glob is the only thing a level takes away.
     rmSync(join(w.root, "a"), { recursive: true, force: true });
     const base = draw(w, undefined);
-    const rest = base.filter((x) => !isGitGlob(x));
+    // What a level takes away is the git directories held whole (the names glob, and a bare repository found by its content).
+    const rest = base.filter((x) => !isGitGlob(x) && x !== join(w.root, "mirror"));
     expect(rest.length).toBeGreaterThan(10);
     for (const level of ["automatic", "ask-risky", "accept-edits"] as const) {
       const d = draw(w, level);

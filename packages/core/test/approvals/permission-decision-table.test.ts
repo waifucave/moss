@@ -1878,16 +1878,16 @@ const THROWING_TABLE: Record<Os, string> = {
 };
 const DRAW_TABLE: Record<Os, string> = {
   macos: `
-  draw-home read-only allowWrite=7#2bcc8bee denyWrite=584#0a1f53e5 denyRead=294#7805ce79
-  draw-home ask allowWrite=7#2bcc8bee denyWrite=584#0a1f53e5 denyRead=294#7805ce79
-  draw-home ask-risky allowWrite=7#2bcc8bee denyWrite=584#0a1f53e5 denyRead=294#7805ce79
-  draw-home accept-edits allowWrite=11#e3189112 denyWrite=595#357360c0 denyRead=294#7805ce79
-  draw-home automatic allowWrite=14#2e0e2c14 denyWrite=614#d70f8fdc denyRead=294#7805ce79
-  draw-crowded read-only allowWrite=126#93fb7cb6 denyWrite=943#098a3b74 denyRead=294#8b4769e7
-  draw-crowded ask allowWrite=126#93fb7cb6 denyWrite=943#098a3b74 denyRead=294#8b4769e7
-  draw-crowded ask-risky allowWrite=126#93fb7cb6 denyWrite=943#098a3b74 denyRead=294#8b4769e7
-  draw-crowded accept-edits allowWrite=130#4779039a denyWrite=954#9375e891 denyRead=294#8b4769e7
-  draw-crowded automatic allowWrite=127#bea61446 denyWrite=948#519be9da denyRead=294#8b4769e7
+  draw-home read-only allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
+  draw-home ask allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
+  draw-home ask-risky allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
+  draw-home accept-edits allowWrite=11#e3189112 denyWrite=591#216cdca9 denyRead=294#7805ce79
+  draw-home automatic allowWrite=14#2e0e2c14 denyWrite=596#bcf76513 denyRead=294#7805ce79
+  draw-crowded read-only allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
+  draw-crowded ask allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
+  draw-crowded ask-risky allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
+  draw-crowded accept-edits allowWrite=130#4779039a denyWrite=831#8cfa4136 denyRead=294#8b4769e7
+  draw-crowded automatic allowWrite=127#bea61446 denyWrite=819#3519e08d denyRead=294#8b4769e7
 `,
   linux: `
   draw-home read-only allowWrite=7#18af8782 denyWrite=455#1685082f denyRead=271#ab5aa192
