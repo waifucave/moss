@@ -61,7 +61,7 @@ describe("loop watch", () => {
     expect(said).toEqual(["[loop] step a held this engine's event loop for 6.0 s"]);
     k.c.t += 250;
     w.tick();
-    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU)");
+    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s from 1970-01-01T00:16:40.500Z; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU)");
   });
 
   test("a gap with no named step says so, and a short gap says nothing", () => {
@@ -74,7 +74,7 @@ describe("loop watch", () => {
     k.c.t += 3_250;
     w.tick();
     expect(said).toEqual([
-      "[loop] the event loop was blocked 3.0 s; this process used 0.0 s of CPU in the time; no named step ran in it",
+      "[loop] the event loop was blocked 3.0 s from 1970-01-01T00:16:40.950Z; this process used 0.0 s of CPU in the time; no named step ran in it",
       "[loop] the longest block so far: 3.0 s, no named step, no point passed before it; the most a block had with no named step: 3.0 s; the longest named step: none",
     ]);
   });
@@ -93,7 +93,7 @@ describe("loop watch", () => {
     k.c.t += 400;
     w.tick();
     expect(said).toEqual([
-      "[loop] the event loop was blocked 40.3 s; this process used 0.0 s of CPU in the time; no named step ran in it",
+      "[loop] the event loop was blocked 40.3 s from 1970-01-01T00:16:40.500Z; this process used 0.0 s of CPU in the time; no named step ran in it",
       "[loop] points passed in it: b +0.1 s, c +40.1 s; the longest stretch 40.0 s, from b to c; the last point before it: a before (0.3 s before it)",
       "[loop] the longest block so far: 40.3 s, no named step; points passed in it: b, c; the most a block had with no named step: 40.3 s; the longest named step: none",
     ]);
@@ -189,7 +189,7 @@ describe("loop watch", () => {
     expect(said).toEqual(["[loop] slow read was under way 3.0 s (1.2 s of CPU)"]);
     k.c.t += 250;
     w.tick();
-    expect(said[1]).toBe("[loop] the event loop was blocked 3.1 s; this process used 1.3 s of CPU in the time; no named step ran in it; under way in it: slow read 3.0 s (1.2 s CPU)");
+    expect(said[1]).toBe("[loop] the event loop was blocked 3.1 s from 1970-01-01T00:16:40.250Z; this process used 1.3 s of CPU in the time; no named step ran in it; under way in it: slow read 3.0 s (1.2 s CPU)");
   });
 
   test("a span still open when the tick comes is listed with what it has used so far; one outside the gap is not", async () => {
@@ -204,7 +204,7 @@ describe("loop watch", () => {
     k.c.t += 2_000;
     k.c.cpu += 700;
     w.tick();
-    expect(said[0]).toBe("[loop] the event loop was blocked 1.8 s; this process used 0.7 s of CPU in the time; no named step ran in it; under way in it: long 2.0 s (0.7 s CPU)");
+    expect(said[0]).toBe("[loop] the event loop was blocked 1.8 s from 1970-01-01T00:16:40.650Z; this process used 0.7 s of CPU in the time; no named step ran in it; under way in it: long 2.0 s (0.7 s CPU)");
     expect(said.slice(1).filter((l) => !l.startsWith("[loop] the longest block so far: "))).toEqual([]);
     release();
     await open;

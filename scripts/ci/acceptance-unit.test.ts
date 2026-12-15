@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
+import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, parseHarnessLate, parseRows, pressTimings, renderHarnessLate, runnerStalls, startHarnessTicker } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
 const TABLE = `
@@ -207,5 +207,33 @@ describe("the acceptance unit's verdict", () => {
     const v = judge({ exit: 1, table: TABLE, progress: `${OK_PROGRESS}acceptance: step 3: FAIL: session.send (no answer within 15000 ms)\n`, logs });
     expect(v.blocks?.some((l) => l.startsWith("daemon-beta.log") && l.includes(UNDER_WAY_AT_END))).toBe(true);
     expect(v.problems.some((p) => p.includes(UNDER_WAY_AT_END))).toBe(false);
+  });
+
+  test("a block the harness was also late in says the runner stalled too, beside it; a print only, never a pass", () => {
+    const at = Date.parse("2026-12-15T12:00:10.000Z");
+    const block = (s: number, from: string) => `[loop] the event loop was blocked ${s.toFixed(1)} s from ${from}; this process used 0.0 s of CPU in the time; no named step ran in it; no sync call`;
+    const rec = "[loop] the longest block in this run: 8.3 s, no named step, no point passed before it; the most a block had with no named step: 8.3 s; the longest named step: none";
+    const logs = [
+      { file: "daemon-alpha.log", text: [block(8.3, "2026-12-15T12:00:08.000Z"), block(1.6, "2026-12-15T12:01:00.000Z"), rec].join("\n") },
+      { file: "app.log", text: block(9, "2026-12-15T12:00:08.000Z") },
+    ];
+    // The harness was 2.5 s late from 12:00:10, inside the first block's window; a 0.9 s late tick is not counted.
+    const lates = parseHarnessLate(renderHarnessLate([{ at, ms: 2_500 }, { at: Date.parse("2026-12-15T12:01:00.500Z"), ms: 900 }]));
+    expect(lates).toEqual([{ at, ms: 2_500 }, { at: Date.parse("2026-12-15T12:01:00.500Z"), ms: 900 }]);
+    expect(runnerStalls(logs, lates)).toEqual(["daemon-alpha.log: a block of 8.3 s from 2026-12-15T12:00:08.000Z: the runner stalled too (the harness was late 2.5 s)"]);
+    expect(runnerStalls(logs, [{ at: Date.parse("2026-12-15T12:00:30.000Z"), ms: 5_000 }])).toEqual([]);
+    const v = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs, harnessLate: lates });
+    expect(v.blocks).toContain("daemon-alpha.log: a block of 8.3 s from 2026-12-15T12:00:08.000Z: the runner stalled too (the harness was late 2.5 s)");
+    // The 8.3 s unnamed block still fails the unit: a runner stall explains a red, it never turns one green.
+    expect(v.ok).toBe(false);
+    expect(v.problems.some((p) => p.includes("8.3 s with no named step"))).toBe(true);
+  });
+
+  test("the harness ticker keeps a tick more than a second late, with its wall start", () => {
+    let t = 1_000_000;
+    let tick = () => {};
+    const ticker = startHarnessTicker(() => t, (fn) => { tick = fn; return () => {}; });
+    for (const step of [100, 1_100, 100, 2_600, 100]) { t += step; tick(); }
+    expect(ticker.stop()).toEqual([{ at: 1_001_400, ms: 2_500 }]);
   });
 });

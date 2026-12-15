@@ -77,6 +77,11 @@ export interface LoopWatch {
   startSummary(): void;
   /** Says the run's records in one line: the longest block, the most a block had with no named step, the longest named step (the watch's stop). */
   sayRecords(): void;
+  /** One synchronous call the sync-call clock timed (sync-clock.ts): tallied as `tallyName`, and kept for the block line when it
+   *  took 200 ms or more. `from` is on this watch's clock. */
+  syncCall(tallyName: string, name: string, arg: unknown, from: number, ms: number): void;
+  /** The sync-call clock is installed: a block line says the sync call under way in it, or "no sync call". */
+  syncClockOn(): void;
   /** One tick: says a line when this call came more than a second after it was due. */
   tick(): void;
   /** Starts the clock again from now (the first tick of a timer started late); a new start's summary is armed again. */
@@ -84,6 +89,48 @@ export interface LoopWatch {
 }
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+/** A time on the watch's clock (wall milliseconds) as the block line says it, so a harness can set it beside its own. */
+const wall = (ms: number): string => { try { return new Date(ms).toISOString(); } catch { return "an unknown time"; } };
+
+/** The places a sync call's path is named by on a block line: never the path itself, only its kind. */
+export interface SyncPathKinds { mossHome?: string; home?: string; temp?: string; program?: string; os?: NodeJS.Platform }
+let pathKinds: SyncPathKinds = {};
+const foldPath = (p: string, os: NodeJS.Platform | undefined): string => {
+  const slashed = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  return os === "linux" ? slashed : slashed.toLowerCase();
+};
+/** Tells the block line where MOSS's home, the person's home, the temp folder and the program are (the engine at its start). */
+export function setSyncPathKinds(k: SyncPathKinds): void {
+  const os = k.os ?? process.platform;
+  const f = (p: string | undefined) => (p === undefined || p === "" ? undefined : foldPath(p, os));
+  pathKinds = { os, ...(f(k.mossHome) ? { mossHome: f(k.mossHome) } : {}), ...(f(k.home) ? { home: f(k.home) } : {}), ...(f(k.temp) ? { temp: f(k.temp) } : {}), ...(f(k.program) ? { program: f(k.program) } : {}) };
+}
+/** The kind of the path a sync call was given: live folder, home, MOSS home, temp, program or other (a handle, a buffer of
+ *  bytes, a place none of these). A command's program (spawnSync's first argument, or its argv's) by its own path; a bare
+ *  name is a program. */
+export function pathKind(arg: unknown): "live folder" | "home" | "MOSS home" | "temp" | "program" | "other" {
+  // Bun.spawnSync({ cmd: [...] }) names its program in `cmd`.
+  const cmd = arg !== null && typeof arg === "object" && !Array.isArray(arg) && !(arg instanceof URL) && !(arg instanceof Uint8Array) ? (arg as { cmd?: unknown }).cmd : undefined;
+  let raw: unknown = Array.isArray(arg) ? arg[0] : Array.isArray(cmd) ? cmd[0] : arg;
+  if (raw instanceof URL) raw = raw.protocol === "file:" ? decodeURIComponent(raw.pathname) : undefined;
+  else if (raw instanceof Uint8Array) raw = Buffer.from(raw).toString("utf8");
+  if (typeof raw !== "string" || raw === "") return "other";
+  if (!/[\\/]/.test(raw)) return "program";
+  const p = foldPath(raw, pathKinds.os);
+  const under = (root: string | undefined): boolean => root !== undefined && (p === root || p.startsWith(`${root}/`));
+  const m = pathKinds.mossHome;
+  if (m !== undefined && p.startsWith(`${m}/scratch/`)) {
+    // <MOSS home>/scratch/<bot>/home/<Computer>/… (or scratch/_/<id>/home/…): another computer's live folder, not the bot's memory.
+    const rest = p.slice(m.length + "/scratch/".length).split("/");
+    const at = rest[0] === "_" ? 2 : 1;
+    if (rest[at] === "home" && rest.length > at + 1 && rest[at + 1] !== "memory") return "live folder";
+  }
+  if (under(m)) return "MOSS home";
+  if (under(pathKinds.temp)) return "temp";
+  if (under(pathKinds.program)) return "program";
+  if (under(pathKinds.home)) return "home";
+  return "other";
+}
 
 export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const now = o.now ?? (() => Date.now());
@@ -173,6 +220,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const whatWasIn = (from: number, to: number): string => {
     const sync = spans.filter((s) => !s.async && s.to > from && s.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
     if (sync.length > 0) return `its longest named step ${sync[0]!.name} ${seconds(sync[0]!.to - sync[0]!.from)}`;
+    const call = syncIn(from, to);
+    if (call !== undefined && call !== "no sync call") return `no named step; ${call}`;
     const inIt = points.filter((p) => p.at > from && p.at <= to);
     const before = [...points].reverse().find((p) => p.at <= from);
     if (inIt.length > 0) return `no named step; points passed in it: ${inIt.slice(-3).map((p) => p.name).join(", ")}`;
@@ -184,6 +233,17 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const sayRecords = (): void => {
     recordsChanged = false;
     say(recordsLine("in this run"));
+  };
+  // The sync-call clock's slow calls (200 ms or more), newest last, and whether the clock is installed.
+  let syncOn = false;
+  const syncCalls: { name: string; arg: unknown; from: number; to: number }[] = [];
+  /** The longest slow sync call that overlaps `from`..`to`, as the block line says it; undefined with the clock off. */
+  const syncIn = (from: number, to: number): string | undefined => {
+    if (!syncOn) return undefined;
+    const inIt = syncCalls.filter((c) => c.to > from && c.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
+    if (inIt.length === 0) return "no sync call";
+    const c = inIt[0]!;
+    return `a sync call was under way in it: ${c.name} ${pathKind(c.arg)} ${seconds(c.to - c.from)}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
   };
   let summarised = false;
   let lastAt = now();
@@ -242,6 +302,16 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     stopSummary,
     startSummary,
     sayRecords,
+    syncCall(tallyName: string, name: string, arg: unknown, from: number, ms: number): void {
+      tally(tallyName, ms, 0);
+      if (ms >= NOTE_MS) {
+        syncCalls.push({ name, arg, from, to: from + ms });
+        if (syncCalls.length > KEEP) syncCalls.shift();
+      }
+    },
+    syncClockOn(): void {
+      syncOn = true;
+    },
     tick() {
       const at = now();
       const late = at - lastAt - TICK_MS;
@@ -278,7 +348,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
           sync.length === 0 ? "no named step ran in it" : `steps that ran in it: ${sync.join(", ")}`,
           ...(under.length === 0 ? [] : [`under way in it: ${under.join(", ")}`]),
         ].join("; ");
-        say(`[loop] the event loop was blocked ${seconds(late)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}`);
+        const call = syncIn(lastAt, at);
+        say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + TICK_MS)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
         if (late - namedMs >= SAY_MS) {
           const line = pointsLine(lastAt, at);
@@ -312,6 +383,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       longestStep = { ms: 0, name: "" };
       recordsChanged = false;
       stepGrew = false;
+      syncCalls.length = 0;
     },
   };
 }
@@ -365,6 +437,11 @@ export const blocking = <T>(name: string, fn: () => T): T => shared.blocking(nam
 
 /** `fn`, a step with an `await` in it, noted by name (wall time and CPU) when it takes 200 ms or more. */
 export const during = <T>(name: string, fn: () => Promise<T>): Promise<T> => shared.during(name, fn);
+
+/** The engine's own watch, for the sync-call clock (sync-clock.ts): one timed call. */
+export const syncCallTimed = (tallyName: string, name: string, arg: unknown, from: number, ms: number): void => shared.syncCall(tallyName, name, arg, from, ms);
+/** The sync-call clock is installed on the engine's own watch. */
+export const syncClockInstalled = (): void => shared.syncClockOn();
 
 /** Says the start's named steps once (the model plugins' catalog is up); the watch says it itself 60 s after it started if this is not called. */
 export const sayStartSummary = (): void => shared.startSummary();

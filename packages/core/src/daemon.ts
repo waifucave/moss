@@ -39,7 +39,7 @@ import { coworkNativeProductionEnvironment } from "./cowork/native-activation";
 import { createCoworkNativeWiring, type CoworkNativeWiring, type CoworkNativeWiringOptions } from "./cowork/native-wiring";
 import { CoworkRepository } from "./cowork/repository";
 import { CoworkWorkspaceService, type CoworkHostPorts } from "./cowork/service";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
@@ -213,7 +213,7 @@ import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
@@ -390,7 +390,8 @@ import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStam
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 import { installUnhandledRejectionGuard } from "./unhandled-rejections";
-import { blocking, during, startLoopWatch } from "./loop-watch";
+import { blocking, during, setSyncPathKinds, startLoopWatch } from "./loop-watch";
+import { installSyncClock } from "./sync-clock";
 
 export { CORE_VERSION } from "./version";
 
@@ -1180,6 +1181,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let sessionMessaging: SessionMessaging | undefined;
 
   const mossHome = dirs.home;
+  setSyncPathKinds({ mossHome, home: homedir(), temp: tmpdir(), program: dirname(process.execPath) });
   // A bot's own private disk for its socket files on a Mac (fence/socket-disk): ON by default on a Mac, so a bot's own Unix sockets work with no card. `MOSS_SOCKET_DISK=0` turns it off (`=1` keeps meaning on).
   // A unit-test process never has it (nothing attaches a disk from a test on a developer's Mac; the rows that attach one run only on a GitHub-hosted runner). It never costs function: a bot with no disk (it cannot be made
   // or attached in time) runs its commands as they run with the feature off (fence/socket-disk/hook.ts).
@@ -6538,6 +6540,10 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   guardBunSecrets();
   // The watch ends with the daemon that started it (below: a failed start, and the end of its stop).
   const stopWatch = startLoopWatch();
+  // The sync-call clock (sync-clock.ts): a block's line names the sync call under way in it, by the kind of its path. In
+  // the product and the acceptance engines; a unit-test process, which shares its fs with the tests, only when asked
+  // (MOSS_SYNC_CLOCK=1). Installed here it covers what loads after it; an entry that installs it first covers it all.
+  if (process.env.MOSS_SYNC_CLOCK !== "0" && (!isUnitTestProcess() || process.env.MOSS_SYNC_CLOCK === "1")) installSyncClock();
   // C-M1 (review B1): before anything is spawned, so every child stays the daemon's: Linux's subreaper, the
   // daemon's own job on Windows.
   const claimed = claimDaemonChildren();

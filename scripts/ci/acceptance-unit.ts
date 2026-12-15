@@ -110,6 +110,53 @@ const MISSED_ANSWER = /\(no answer within \d+ ms\)|: no answer within \d+ ms|not
  *  run"); one ended in the middle of a block says none. A Windows engine is always ended hard, so there the line is a hint. */
 export const UNDER_WAY_AT_END = "a block was under way at the end, unnamed";
 
+/** A stretch the harness's own 100 ms ticker ran late by more than a second: its wall start (ms) and how late it was. */
+export interface HarnessLate { at: number; ms: number }
+export const HARNESS_TICK_MS = 100;
+export const HARNESS_LATE_FILE = "harness-late.txt";
+/** The harness's own ticker: every 100 ms, a tick more than a second late is kept with its wall time. It says whether the
+ *  runner itself stalled while an engine was blocked (a print beside the block, never a gate). */
+export function startHarnessTicker(
+  now: () => number = Date.now,
+  every: (tick: () => void) => () => void = (tick) => { const t = setInterval(tick, HARNESS_TICK_MS); (t as { unref?: () => void }).unref?.(); return () => clearInterval(t); },
+): { stop(): HarnessLate[] } {
+  let last = now();
+  const lates: HarnessLate[] = [];
+  const end = every(() => {
+    const at = now();
+    const late = at - last - HARNESS_TICK_MS;
+    if (late > 1000 && lates.length < 10_000) lates.push({ at: last + HARNESS_TICK_MS, ms: late });
+    last = at;
+  });
+  return { stop: () => { end(); return lates; } };
+}
+export const renderHarnessLate = (lates: readonly HarnessLate[]): string => lates.map((l) => `${new Date(l.at).toISOString()} ${Math.round(l.ms)}`).join("\n") + (lates.length > 0 ? "\n" : "");
+export function parseHarnessLate(text: string): HarnessLate[] {
+  const out: HarnessLate[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(\S+Z) (\d+)$/.exec(line.trim());
+    if (m !== null && Number.isFinite(Date.parse(m[1]!))) out.push({ at: Date.parse(m[1]!), ms: Number(m[2]) });
+  }
+  return out;
+}
+/** An engine's block line (loop-watch.ts): its length and its wall start. */
+const BLOCK_LINE = /\[loop\] the event loop was blocked ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g;
+/** The engine blocks the runner was also late in: "the runner stalled too (the harness was late N s)", at most 20. */
+export function runnerStalls(logs: readonly { file: string; text: string }[], lates: readonly HarnessLate[]): string[] {
+  const out: string[] = [];
+  if (lates.length === 0) return out;
+  for (const f of logs) {
+    if (!ENGINE_LOG.test(f.file)) continue;
+    for (const m of f.text.matchAll(BLOCK_LINE)) {
+      const from = Date.parse(m[2]!);
+      const to = from + Number(m[1]) * 1000;
+      const late = Math.max(0, ...lates.filter((l) => l.at < to && l.at + l.ms > from).map((l) => l.ms));
+      if (late > 1000 && out.length < 20) out.push(`${f.file}: a block of ${m[1]} s from ${m[2]}: the runner stalled too (the harness was late ${(late / 1000).toFixed(1)} s)`);
+    }
+  }
+  return out;
+}
+
 export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false): { lines: string[]; problems: string[] } {
   const lines: string[] = [];
   const problems: string[] = [];
@@ -141,7 +188,7 @@ export function engineBlocks(logs: readonly { file: string; text: string }[], mi
 }
 
 /** The verdict over a finished run: its exit code, its table (stdout), its progress (stderr) and the kept logs' text. */
-export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[]; end?: RunEnd; journal?: string; relayed?: string }): Verdict {
+export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[]; end?: RunEnd; journal?: string; relayed?: string; harnessLate?: readonly HarnessLate[] }): Verdict {
   const problems: string[] = [];
   const rows = parseRows(input.table);
   // A row the unit owns (shards.ts) and the table lacks was dropped, not passed.
@@ -196,6 +243,8 @@ export function judge(input: { exit: number; table: string; progress: string; lo
   }
   const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table));
   problems.push(...blocks.problems);
+  // A runner stall explains a block; it never turns a red green (a print only).
+  blocks.lines.push(...runnerStalls(input.logs, input.harnessLate ?? []));
   // run.ts exits 1 for a row it could not pass: with every such row listed as not on Windows, that exit is already said.
   const exitProblem = `run.ts exited ${input.exit}`;
   const unexplainedRows = problems.filter((p) => p !== exitProblem).length > 0 || failed.length > 0;
@@ -312,7 +361,8 @@ function judgeAttempt(unit: string, out: string, exit: number, expected: readonl
   }
   const logs = keptLogs(join(out, "logs"));
   const journal = existsSync(join(out, "logs", ROWS_JOURNAL)) ? readFileSync(join(out, "logs", ROWS_JOURNAL), "utf8") : "";
-  const v = judge({ exit, table, progress, logs, ...(expected !== undefined ? { expected } : {}), ...(end !== undefined ? { end, journal, ...(relayedSignal !== undefined ? { relayed: relayedSignal } : {}) } : {}) });
+  const harnessLate = existsSync(join(out, HARNESS_LATE_FILE)) ? parseHarnessLate(readFileSync(join(out, HARNESS_LATE_FILE), "utf8")) : [];
+  const v = judge({ exit, table, progress, logs, harnessLate, ...(expected !== undefined ? { expected } : {}), ...(end !== undefined ? { end, journal, ...(relayedSignal !== undefined ? { relayed: relayedSignal } : {}) } : {}) });
   if (unit !== "(judged)") console.log(`acceptance-unit: ${unit}${label}: ${pressTimings(logs, progress)}`);
   const text = report(unit, v, table, label);
   writeFileSync(join(out, "verdict.md"), text);
@@ -375,7 +425,9 @@ if (import.meta.main) {
   const out = resolve(outArg);
   mkdirSync(out, { recursive: true });
   installExitLine({ prefix: "acceptance-unit", fatalCode: 1 });
+  const ticker = startHarnessTicker();
   const end = await runUnit(unit, out);
+  writeFileSync(join(out, HARNESS_LATE_FILE), renderHarnessLate(ticker.stop()));
   const { v, text } = judgeAttempt(unit, out, exitOf(end), expected, packaged !== undefined ? " (packaged)" : "", end);
   finish(text, v.ok, out);
 }
