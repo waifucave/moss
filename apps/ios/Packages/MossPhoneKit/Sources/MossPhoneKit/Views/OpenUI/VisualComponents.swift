@@ -265,7 +265,8 @@ struct VATable: View {
                     GridRow {
                         ForEach(0..<columns, id: \.self) { c in
                             let cell = c < cells[r].count ? cells[r][c] : OpenUIValue.null
-                            (cell.stringValue.map { AnyView(VisualInlineText(text: $0)) } ?? AnyView(Text(verbatim: VisualWords.of(cell))))
+                            let shown: AnyView = cell.stringValue.map { AnyView(VisualInlineText(text: $0)) } ?? AnyView(Text(verbatim: VisualWords.of(cell)))
+                            shown
                                 .font(.footnote).foregroundStyle(Color.primary)
                                 .monospacedDigit()
                                 .gridColumnAlignment(cell.numberValue != nil ? .trailing : .leading)
