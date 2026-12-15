@@ -20,7 +20,7 @@ import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
@@ -29,6 +29,7 @@ import { belongsIn, PanelToggles, offeredShortcuts, VIEWS_BY_KIND, VIEW_ICONS } 
 import type { PanelViewId } from "./panel-types";
 import type { OwnPanel, PanelView } from "./panel-types";
 import { S } from "./strings";
+import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
@@ -136,6 +137,22 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
   const [tabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
+
+  // The side panel's width: ONE for the whole app, the plugin's own device setting, so it outlives a restart (`useKept` is only the window's
+  // own session storage). Read at the start and followed; written once when a drag or key press ends.
+  const [panelWidth, setPanelWidth] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    const read = () => void Promise.resolve().then(() => api.settings.get<number>(PANEL_WIDTH_KEY)).then((v) => live && setPanelWidth(keptWidthOf(v)), () => undefined);
+    let stop: (() => void) | undefined;
+    try { stop = api.settings.watch(PANEL_WIDTH_KEY, read); } catch { /* no watch: the start's read is enough */ }
+    read();
+    return () => { live = false; stop?.(); };
+  }, [api]);
+  const keepPanelWidth = useCallback((px: number | undefined) => {
+    setPanelWidth(px);
+    void Promise.resolve().then(() => api.settings.set(PANEL_WIDTH_KEY, px ?? null)).catch(() => undefined);
+  }, [api]);
 
   // The code sessions, read once and followed through `sessions.watch` (`sessions.read`): one started outside the window
   // (the CLI, another window, a bot's coding task) is known at once.
@@ -616,6 +633,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <>
     <Window
       translucent={props.translucent}
+      panelWidth={panelWidth}
+      onPanelWidth={keepPanelWidth}
       shape={shape}
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}

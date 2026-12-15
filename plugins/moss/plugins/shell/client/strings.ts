@@ -9,6 +9,7 @@ export const S = {
   tabNeedsYou: "Needs you",
   sessionMenu: (title: string) => `${title}: options`,
   panelToggles: "Panels",
+  resizePanel: "Resize the panel",
   showSidebar: "Show the sidebar",
   hideSidebar: "Hide the sidebar",
   statusBar: "Status",

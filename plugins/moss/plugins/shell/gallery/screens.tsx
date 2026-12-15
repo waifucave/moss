@@ -150,6 +150,9 @@ interface ScreenConfig {
   pressChoice?: string;
   /** After the screen has drawn, the tab strip is scrolled to its middle (the picture-taker can't scroll it itself). */
   scrollTabs?: "middle";
+  /** The panel's edge (its drag handle) has the keyboard focus when the picture is taken (shoot.mjs focuses it just before the shot; one focus at a
+   *  time on a page). Named on the holder as `data-focus-edge`. */
+  focusEdge?: boolean;
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -187,7 +190,7 @@ function Screen({ config }: { config: ScreenConfig }) {
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
   }, [config.pressSend]);
   return (
-    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})}>
+    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})}>
       <TestLayer runtime={runtime}>
         <Spot name="app.root" props={{ translucent: true, start: config.start }} />
       </TestLayer>
@@ -376,8 +379,29 @@ const TAB_SIZES = [
   { tag: "1440", width: 1440, height: 900 },
   { tag: "900", width: 900, height: 700 },
 ] as const;
+// The side panel's edge (its drag handle): at rest (no line), with the keyboard focus (a 2 px line), and with a width the person kept (here 560 px;
+// the default is the 3/5 column). The files panel is open beside a coding session.
+const panelEdge = (focusEdge: boolean, kept?: number): ScreenConfig => ({ ...code(["files"]), ...(kept !== undefined ? { world: { ...code(["files"]).world, settings: { panelWidth: kept } } } : {}), ...(focusEdge ? { focusEdge } : {}) });
+const PANEL_EDGE: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "panel-edge-rest", title: "The panel's edge at rest", notes: "The files panel beside the conversation: the 3/5 column as it always was, and nothing drawn on the edge (the handle is a 6 px area inside the panel's left edge).", config: panelEdge(false) },
+  { id: "panel-edge-focused", title: "The panel's edge with the keyboard focus", notes: "The same window with the edge focused (Tab, or an arrow key): a 2 px line in the focus colour along the panel's edge.", config: panelEdge(true) },
+  { id: "panel-edge-kept", title: "The panel at a width the person kept", notes: "The panel at the 560 px kept in the shell's panelWidth setting, the conversation taking the rest (never under 360 px). At 1024 wide the room allows 417 px, so the kept 560 is held to it (it returns at 1440).", config: panelEdge(false, 560) },
+];
 
 export const screenStories: Story[] = [
+  // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
+  { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, render: () => <Screen config={panelEdge(true)} /> },
+  ...PANEL_EDGE.flatMap((s) =>
+    SIZES.map((size) => ({
+      id: `screen/${s.id}-${size.tag}`,
+      title: `${s.title} (${size.width} × ${size.height})`,
+      notes: s.notes,
+      width: size.width,
+      height: size.height,
+      desktop: true,
+      render: () => <Screen config={s.config} />,
+    })),
+  ),
   ...SCREENS.flatMap((s) =>
     SIZES.map((size) => ({
       id: `screen/${s.id}-${size.tag}`,
