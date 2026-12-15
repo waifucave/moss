@@ -23,6 +23,8 @@ const POSITIONED: string[] = [
   ".cl-panel-toggles__menu",
   // A session tab's top corner (the `session.corner` spot, spec revision 20): small controls over the tab's own top right, inside the tab.
   ".cl-agent-tab__corner",
+  // The panel's inner edge (the drag handle): a strip inside the panel's own left edge.
+  ".cl-panel-resizer",
 ];
 // (`.cl-skin-paint` and its layers are empty paint under the bar, which holds no card: the bot's shell skin.)
 
