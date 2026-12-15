@@ -13,9 +13,20 @@ import { workspacePackages } from "./workspaces";
 
 export const ROOT = join(import.meta.dir, "..");
 
-/** What a hook's body calls that starts or waits on a process or a build. */
-export const SLOW_CALL =
-  /(?:\.shutdown\s*\(|\bBun\.spawn(?:Sync)?\s*\(|(?<![\w.])spawn(?:Sync)?\s*\(|\bexecFile(?:Sync)?\s*\(|\bexecSync\s*\(|(?<![\w.])exec\s*\(|\bexecAsync\s*\(|\bBun\.build\s*\(|\bBun\.\$\s*`|(?<![\w.])\$\s*`|\.exited\b|\bbuild[A-Z]\w*\s*\(|\bcompile[A-Z]?\w*\s*\(|\b(?:startWorker|startTestDaemon|startDaemons|bundleWorker)\s*\()/;
+/** The repo's own helpers that start, build with, or stop another process, by exact name (never a prefix: an in-process
+ *  `buildFixture()` is no process): the shell gallery's build, the test harness's workerd and daemons, the headless browser's stop. */
+export const PROCESS_HELPERS: readonly string[] = ["buildGallery", "startWorker", "startTestDaemon", "startDaemons"];
+
+/** What a hook's body calls that starts or waits on another process: a spawn or exec, a Bun build or shell, a process's exit, the
+ *  headless browser's shutdown, or one of PROCESS_HELPERS. */
+export const SLOW_CALL = new RegExp(
+  [
+    String.raw`\bBun\.spawn(?:Sync)?\s*\(`, String.raw`(?<![\w.])spawn(?:Sync)?\s*\(`, String.raw`\bexecFile(?:Sync)?\s*\(`, String.raw`\bexecSync\s*\(`,
+    String.raw`(?<![\w.])exec\s*\(`, String.raw`\bexecAsync\s*\(`, String.raw`\bBun\.build\s*\(`, String.raw`\bBun\.\$\s*\``, String.raw`(?<![\w.])\$\s*\``,
+    String.raw`\.exited\b`, String.raw`\bbrowser\??\.shutdown\s*\(`,
+    ...PROCESS_HELPERS.map((name) => String.raw`\b${name}\s*\(`),
+  ].join("|"),
+);
 
 export type HookCall = { hook: string; line: number; body: string; hasTimeout: boolean };
 

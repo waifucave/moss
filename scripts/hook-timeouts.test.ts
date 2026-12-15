@@ -51,6 +51,14 @@ describe("which hooks need a timeout", () => {
     expect(untimedSlowHooks("beforeAll(() => { h = fake(); });\nafterAll(async () => { await h.close(); });")).toHaveLength(0);
   });
 
+  test("a hook that spawns a process with no timeout is flagged", () => {
+    expect(untimedSlowHooks("beforeAll(() => { child = Bun.spawn(['moss-core']); });")).toHaveLength(1);
+  });
+
+  test("an in-process build helper in a hook is not flagged", () => {
+    for (const body of ["buildFixture()", "compileSchema(x)", "await buildHarness()", "server.shutdown()"]) expect(untimedSlowHooks(`beforeAll(async () => { ${body}; });`)).toHaveLength(0);
+  });
+
   test("an in-process fake's start or a plain call is not a process", () => {
     expect(untimedSlowHooks("beforeEach(async () => { hub = startHost(); await controller.start(); });")).toHaveLength(0);
   });
