@@ -1,0 +1,115 @@
+import { describe, expect, test } from "bun:test";
+import { deflateSync } from "node:zlib";
+import { blankPicture, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, nextWindowWidth, parseEditors, pictureName, pngSize, selectorsOf, versionOf, widthReached } from "./craft-pictures-lib";
+
+const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+
+/** An 8-bit RGBA PNG of `w` x `h` whose pixel at (x, y) is `px(x, y)`. */
+function png(w: number, h: number, px: (x: number, y: number) => [number, number, number]): Uint8Array {
+  const raw = Buffer.alloc((1 + w * 4) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b] = px(x, y); raw.set([r, g, b, 255], y * (1 + w * 4) + 1 + x * 4); }
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, "latin1");
+    out.set(data, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array())]);
+}
+
+describe("the picture names", () => {
+  test("<panel>-<width>-<scheme>.png", () => {
+    expect(pictureName("documents", "drawer", "light")).toBe("documents-460-light.png");
+    expect(pictureName("sheets", "column", "dark")).toBe("sheets-column-dark.png");
+    expect(pictureName("files", "column", "light")).toBe("files-column-light.png");
+  });
+  test("a full run makes 36 editor pictures and 2 of the Files panel, every name once", () => {
+    const names = expectedPictures(EDITORS);
+    expect(names.length).toBe(38);
+    expect(new Set(names).size).toBe(38);
+    expect(expectedPictures(EDITORS, false).length).toBe(36);
+    expect(expectedPictures(parseEditors("sheets"), false)).toEqual(["sheets-460-light.png", "sheets-460-dark.png", "sheets-column-light.png", "sheets-column-dark.png"]);
+  });
+});
+
+describe("the editors", () => {
+  test("nine, each key and each plugin panel once, three plugins", () => {
+    expect(EDITORS.length).toBe(9);
+    expect(new Set(EDITORS.map((e) => e.key)).size).toBe(9);
+    expect(new Set(EDITORS.map((e) => `${e.plugin}#${e.panelKey}`)).size).toBe(9);
+    expect(EDITORS.filter((e) => e.plugin === "office").map((e) => e.key)).toEqual(["documents", "sheets", "slides"]);
+    expect(EDITORS.filter((e) => e.plugin === "creative").map((e) => e.key)).toEqual(["vector", "pdf", "design", "photos"]);
+    expect(EDITORS.filter((e) => e.plugin === "media").map((e) => e.key)).toEqual(["video", "motion"]);
+  });
+  test("the editors input: empty or all is every editor; a list keeps the order of the table; a wrong word throws", () => {
+    expect(parseEditors("").length).toBe(9);
+    expect(parseEditors(undefined).length).toBe(9);
+    expect(parseEditors("all").length).toBe(9);
+    expect(parseEditors("motion, Sheets").map((e) => e.key)).toEqual(["sheets", "motion"]);
+    expect(() => parseEditors("sheets,excel")).toThrow(/excel/);
+  });
+  test("the selectors follow each plugin's own attributes", () => {
+    expect(selectorsOf(EDITORS[1]!)).toEqual({ view: '[data-view="office#sheets"]', root: "[data-office-panel=gridcraft]", stateAttr: "data-office-state", primary: "button.office__primary", name: ".office__name", progress: "[data-office-progress]", dirty: "[data-office-dirty]" });
+    expect(selectorsOf(EDITORS[6]!).root).toBe("[data-creative-panel=lightcraft]");
+    expect(selectorsOf(EDITORS[8]!).stateAttr).toBe("data-media-state");
+  });
+});
+
+describe("the panel's width", () => {
+  test("the window moves by what the panel is off by, never under the minimum", () => {
+    expect(nextWindowWidth(1440, 700, DRAWER_WIDTH)).toBe(1200);
+    expect(nextWindowWidth(1200, 480, DRAWER_WIDTH)).toBe(1180);
+    expect(nextWindowWidth(800, 700, DRAWER_WIDTH)).toBe(700);
+  });
+  test("near enough is a few pixels", () => {
+    expect(widthReached(461, DRAWER_WIDTH)).toBe(true);
+    expect(widthReached(457, DRAWER_WIDTH)).toBe(true);
+    expect(widthReached(470, DRAWER_WIDTH)).toBe(false);
+  });
+  test("the correction converges in the column layout (the panel is three fifths of the room past the sidebar, the main column holds at 360)", () => {
+    const sidebar = 260;
+    const panelAt = (w: number) => Math.max(w - sidebar - 360, Math.round(((w - sidebar) * 3) / 5));
+    let w = 1440;
+    for (let i = 0; i < 6 && !widthReached(panelAt(w), DRAWER_WIDTH); i++) w = nextWindowWidth(w, panelAt(w), DRAWER_WIDTH);
+    expect(widthReached(panelAt(w), DRAWER_WIDTH)).toBe(true);
+  });
+});
+
+describe("a blank picture", () => {
+  test("one colour is blank; a window of regions is not", () => {
+    expect(blankPicture(png(200, 120, () => [250, 250, 250])).blank).toBe(true);
+    const drawn = png(200, 120, (x, y) => (x < 60 ? [30, 30, 40] : y < 20 ? [200, 60, 60] : y < 60 ? [240, 240, 240] : x < 140 ? [60, 120, 200] : [250, 250, 250]));
+    expect(blankPicture(drawn).blank).toBe(false);
+  });
+  test("a near-uniform picture with a speck is still blank", () => {
+    expect(blankPicture(png(200, 120, (x, y) => (x === 3 && y === 3 ? [0, 0, 0] : [250, 250, 250]))).blank).toBe(true);
+  });
+  test("the size comes from the header", () => {
+    expect(pngSize(png(31, 17, () => [1, 2, 3]))).toEqual({ width: 31, height: 17 });
+    expect(pngSize(new Uint8Array([1, 2, 3]))).toBeUndefined();
+  });
+});
+
+describe("the version and the index", () => {
+  test("the version in a download's title", () => {
+    expect(versionOf("WordCraft 0.21.0 (word processor)")).toBe("0.21.0");
+    expect(versionOf("no number")).toBe("no number");
+  });
+  test("the index lists each picture with its editor's version and the problems", () => {
+    const md = indexMarkdown({
+      when: "2026-12-15T20:00:00Z", ref: "lane/x", windowSize: "1440x900",
+      lines: [{ file: "sheets-460-light.png", panel: "sheets", width: "460", scheme: "light", version: "0.20.0", panelWidth: 460, window: "1180x900", size: "1180x900" }],
+      editors: [{ key: "sheets", title: "Sheets", version: "0.20.0", source: "pinned upstream (Get the editor)", note: "ready in 12 s" }],
+      problems: [],
+    });
+    expect(md).toContain("| sheets-460-light.png | sheets | 460 | light | 0.20.0 | 460 | 1180x900 | 1180x900 |");
+    expect(md).toContain("| sheets | Sheets | 0.20.0 | pinned upstream (Get the editor) | ready in 12 s |");
+    expect(md.trimEnd().endsWith("none")).toBe(true);
+    expect(indexMarkdown({ when: "t", ref: "r", windowSize: "w", lines: [], editors: [], problems: ["x missing"] })).toContain("- x missing");
+  });
+});
