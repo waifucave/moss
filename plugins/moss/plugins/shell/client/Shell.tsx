@@ -11,6 +11,13 @@
 // session has its column, the terminal, the changes, the files and the browser.
 import { fieldText } from "./local";
 import { panelIconUrl } from "./own-bar";
+import { OwnGlyph } from "./OwnPanelToggles";
+import { PanelOptions, type PanelOption } from "./PanelOptions";
+import { PanelTabRow } from "./PanelTabRow";
+import { IconGlobe } from "./icons";
+import * as T from "./panel-tabs";
+import { isMulti, type PanelTabs } from "./panel-tabs";
+import { usePageHost } from "./page-host";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -18,7 +25,7 @@ import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
 import { PanelEmpty, PanelHost } from "./PanelHost";
-import { belongsIn, PanelToggles, toggleView, VIEWS_BY_KIND } from "./PanelToggles";
+import { belongsIn, PanelToggles, offeredShortcuts, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
 import type { PanelViewId } from "./panel-types";
 import type { OwnPanel, PanelView } from "./panel-types";
 import { S } from "./strings";
@@ -46,6 +53,8 @@ export interface ShellStart {
   under?: ShellRoute;
   /** The panels open on the tab shown; `session` is the column beside the conversation. */
   panels?: string[];
+  /** The panel shows its options page (no tab yet). */
+  options?: boolean;
   /** A coding agent open in the panel. */
   agent?: string;
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
@@ -117,11 +126,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [keptUnder, setUnder] = useKept<ShellRoute | null>("shell.under", () => props.start?.under ?? null);
   const under = keptRouteOf(keptUnder);
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
-  const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels ? { [tabKey(startTab)]: props.start.panels } : {}));
-  // The plugins whose added panels the person used, most recent first: the window's own memory of which plugins the bar keeps (it outlives
-  // a reload with the rest of where the user is, and is the window's, not a tab's).
-  const [ownRecent, setOwnRecent] = useKept<string[]>("shell.ownRecent", () => []);
-  const ownUsed = (pluginId: string) => setOwnRecent((r) => (r[0] === pluginId ? r : [pluginId, ...r.filter((id) => id !== pluginId)]));
+  // Each session tab's side column (beside the conversation; `session` in its list) and its panel's tabs (`panel-tabs.ts`).
+  const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : {}));
+  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.fromKinds(props.start.panels) } : {}));
   // The open session tabs in the top bar's strip, in the order they were opened: a session the window shows has one (added below), and closing
   // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
   const [tabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
@@ -172,7 +179,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Before the sessions list has loaded the route's id stands for the tab's session (a panel opened that early gets it at once); once it has, only a session the list holds does.
   const tabSession = sessions === undefined ? (shown?.route === "agent" ? shown.params.session : undefined) : session?.id;
   const key = tabKey(shown);
-  const open = panels[key] ?? [];
+  const column = (panels[key] ?? []).includes("session");
+  const model = useMemo(() => T.sanitize(tabStates[key]), [tabStates[key]]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The panels open, as a plugin reads them (`shell.state`): the column and the kind of every tab, while the panel shows.
+  const open = [...(column ? ["session"] : []), ...(model.shown ? T.kindsOpen(model) : [])];
   // Opening a session opens its tab (or selects the one it has): every way in (the sidebar, a canvas block, New session, a card's open, a plugin's go) is a route change.
   const shownId = shown?.route === "agent" ? shown.params.session : undefined;
   const tabIds = shownId !== undefined && !tabs.includes(shownId) ? [...tabs, shownId] : tabs;
@@ -222,7 +232,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return false;
   };
   const closeDialog = () => setRoute(under ?? null);
-  const setOpen = (next: string[]) => setPanels((p) => ({ ...p, [key]: next }));
+  const setColumn = (on: boolean) => setPanels((p) => ({ ...p, [key]: on ? ["session"] : [] }));
+  const setModel = (f: (m: PanelTabs) => PanelTabs) => setTabStates((p) => ({ ...p, [key]: f(T.sanitize(p[key])) }));
   // A panel whose frame (or one under it) holds unsaved work isn't closed without asking: closing by its toggle, by a
   // third view pushing it out, or by a plugin's request goes through here (the panel's own close button asks in the host).
   const guard = useCloseGuard();
@@ -347,17 +358,23 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
   // Nor before every spot has answered once: a window document that loads again (a plugin's layer first served) starts with empty
   // lists, and an open panel is not one whose filler went away.
-  const closing = kind && settled && answers.every(Boolean) ? open.filter((id) => !filled.has(id)) : [];
+  // A panel that no longer fits goes with its tabs: its filler went away, or this kind of session has no place for it.
+  const fits = (id: string) => (id === "session" ? filled.has(id) : filled.has(id) && (kind === undefined || belongsIn({ id }, kind)));
+  const closing = kind && settled && answers.every(Boolean) ? [...(column ? ["session"] : []), ...T.kindsOpen(model)].filter((id) => !fits(id)) : [];
   useEffect(() => {
     if (closing.length > 0) {
       setNote((p) => ({ n: p.n + 1, why: "filler" }));
-      setOpen(open.filter((id) => filled.has(id)));
+      if (closing.includes("session")) setColumn(false);
+      setModel((m) => T.keepKinds(m, fits));
     }
   }, [closing.join("|"), key]);
+  // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
+  const pages = usePageHost({ model, setModel, kind });
+  const viewOf = (t: { id: string; kind: string }) => (isMulti(t.kind) ? t.kind : t.id);
   const views: PanelView[] = kind
-    ? open
-        .filter((id) => id !== "session")
+    ? [...new Set(model.tabs.map(viewOf))]
         .map((id) => {
+          const mine = model.tabs.filter((t) => viewOf(t) === id);
           const added = ownById.get(id);
           if (added !== undefined) {
             const title = fieldText(added.fields?.title)!;
@@ -371,38 +388,79 @@ export function Shell({ props }: EntryProps<ShellProps>) {
           }
           const base = id === "agent" ? (agentSession?.title?.trim() ? agentSession.title : S.untitled) : (S.views[id] ?? id);
           const empty = <PanelEmpty id={id} title={S.views[id] ?? id} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} />;
+          const browser = id === "browser";
           return {
             id,
             title: base,
+            ...(browser ? { covers: mine.map((t) => t.id) } : {}),
             content: (header: HTMLElement | null, usedLast: boolean) => (
-              <Spot name="panel" spotKey={id} props={{ ...panelProps(id), header, usedLast }} fallback={empty} />
+              <Spot name="panel" spotKey={id} props={{ ...panelProps(id), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : {}) }} fallback={empty} />
             ),
           };
         })
         .filter((v) => belongsIn(v, kind))
     : [];
 
-  /** Sets the open views; one that goes and holds unsaved work is asked about first (the first such, when two go). */
-  const setOpenAsking = (next: string[]) => {
-    const lost = open.find((id) => !next.includes(id) && guard.holds(elOfView(id)));
-    if (lost === undefined) setOpen(next);
-    else guard.request(titleOfView(lost), elOfView(lost), () => setOpen(next));
+  /** Closes one tab. A tab whose frame (or one under it) holds unsaved work asks first. A browser page's tab closes its page. */
+  const closeTabAsking = (id: string) => {
+    const tab = model.tabs.find((t) => t.id === id);
+    if (tab === undefined) return;
+    const vid = viewOf(tab);
+    const done = () => {
+      if (tab.kind === "browser" && tab.page !== undefined) pages.closePage(tab.page);
+      setNote((p) => ({ n: p.n + 1, why: "press" }));
+      setModel((m) => T.closeTab(m, id));
+    };
+    const el = isMulti(tab.kind) ? null : elOfView(vid);
+    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, done);
+    else done();
+  };
+  /** Opens or fronts a panel's tab. */
+  const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
+  const hidePanel = () => {
+    const heldTab = model.tabs.find((t) => !isMulti(t.kind) && guard.holds(elOfView(viewOf(t))));
+    if (heldTab === undefined) setModel((m) => T.setShown(m, false));
+    else guard.request(titleOfView(viewOf(heldTab)), elOfView(viewOf(heldTab)), () => setModel((m) => T.setShown(m, false)));
+  };
+  /** Sets the session column (it is not a tab). */
+  const setColumnAsking = (on: boolean) => {
+    if (!on && column && guard.holds(elOfView("session"))) guard.request(titleOfView("session"), elOfView("session"), () => setColumn(false));
+    else setColumn(on);
   };
 
-  const side: ReactNode = kind && open.includes("session")
+  const side: ReactNode = kind && column
     ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate }} /></div>
     : undefined;
 
+  // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.
+  const stockOptions: PanelOption[] = kind ? VIEWS_BY_KIND[kind].filter((id) => id !== "session" && filled.has(id)).map((id) => { const Icon = VIEW_ICONS[id]; return { id, title: S.views[id] ?? id, icon: <Icon /> }; }) : [];
+  const options: PanelOption[] = [...stockOptions, ...own.map((o) => ({ id: o.id, title: o.title, icon: <OwnGlyph icon={o.icon} /> }))];
+  const lookOf = (tab: T.PanelTab) => {
+    const o = options.find((x) => x.id === tab.kind) ?? (tab.kind === "agent" ? { title: S.views.agent!, icon: null } : undefined);
+    const info = tab.page !== undefined ? pages.info[tab.page] : undefined;
+    return { title: info?.title ?? o?.title ?? tab.kind, icon: o?.icon ?? <IconGlobe />, ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}) };
+  };
+  const frontKind = T.frontTab(model) !== undefined ? viewOf(T.frontTab(model)!) : undefined;
+  const rowShortcuts = kind ? offeredShortcuts(kind, [...filled] as PanelViewId[]).map((id) => { const Icon = VIEW_ICONS[id]; return { id, label: S.views[id] ?? id, pressed: frontKind === id, icon: <Icon /> }; }) : [];
+  const pressShortcut = (id: PanelViewId) => {
+    setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } }));
+    openPanelTab(id);
+  };
+  const row = <PanelTabRow shortcuts={rowShortcuts} onShortcut={(id) => pressShortcut(id as PanelViewId)} model={model} look={lookOf} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))} />;
+  const optionsPage = <PanelOptions options={options} onOpen={(id) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true }); }} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
+
   const toggles = kind ? (
-    <>
-      <PanelToggles kind={kind} open={open} onToggle={(id) => {
-        const next = toggleView(open, id);
-        const to = next.includes(id) ? "open" as const : "closed" as const;
-        const pushed = open.some((v) => v !== id && !next.includes(v));
-        setNote((p) => ({ n: p.n + 1, press: { id, to }, why: to === "closed" ? "press" : pushed ? "pushed" : undefined }));
-        setOpenAsking(next);
-      }} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} ownRecent={ownRecent} onOwnUsed={ownUsed} />
-    </>
+    <PanelToggles
+      kind={kind}
+      shortcuts={[...filled] as PanelViewId[]}
+      shown={model.shown}
+      onShortcut={pressShortcut}
+      onPanel={() => {
+        setNote((p) => ({ n: p.n + 1, press: { id: "panel", to: model.shown ? "closed" : "open" }, ...(model.shown ? { why: "press" as const } : {}) }));
+        if (model.shown) hidePanel();
+        else setModel((m) => T.setShown(m, true));
+      }}
+    />
   ) : undefined;
 
   const statusEntries = useSpotEntries("status").entries;
@@ -477,8 +535,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // An act a plugin asked for: once per request. Main checked it (the capability, the user's press); this only does it.
   // A target that names a bot, or the bots' side, has no place in this window and is ignored.
   const handled = useRef(props.act?.n ?? 0);
-  const latest = useRef({ navigate, open, setOpen: setOpenAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) });
-  latest.current = { navigate, open, setOpen: setOpenAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) };
+  const latest = useRef({ navigate, model, column, setColumn: setColumnAsking, setModel, closeTab: closeTabAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) });
+  latest.current = { navigate, model, column, setColumn: setColumnAsking, setModel, closeTab: closeTabAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) };
   const act = props.act;
   useEffect(() => {
     if (act === undefined || act.n === handled.current) return;
@@ -488,9 +546,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (a.kind === "sidebar") l.setCollapsed(a.collapsed ?? !l.sidebarCollapsed);
     else if (a.kind === "panel") {
       if (!l.kind || !(VIEWS_BY_KIND[l.kind].includes(a.view as PanelViewId) || l.ownIds.includes(a.view))) return;
-      const has = l.open.includes(a.view);
+      // `openPanel` opens or fronts the matching tab; `closePanel` closes the front tab of that kind; `togglePanel` does the one or the other.
+      const column = a.view === "session";
+      const has = column ? l.column : T.tabsOfKind(l.model, a.view).length > 0;
+      const change = a.to === "open" ? !has || (!column && !T.kindInFront(l.model, a.view)) : a.to === "closed" ? has : true;
       if (a.to === "open" ? !has : a.to === "closed" ? has : true) setNote((p) => ({ n: p.n + 1, why: "plugin" }));
-      if (a.to === "open" ? !has : a.to === "closed" ? has : true) l.setOpen(toggleView(l.open, a.view as PanelViewId));
+      if (!change) return;
+      if (column) l.setColumn(a.to === "open" ? true : a.to === "closed" ? false : !l.column);
+      else if (a.to === "closed" || (a.to !== "open" && has)) {
+        const tab = T.tabToClose(l.model, a.view);
+        if (tab !== undefined) l.closeTab(tab.id);
+      } else l.setModel((m) => T.openTab(m, a.view));
     } else if (a.kind === "settings") l.navigate({ route: "settings", params: a.section !== undefined ? { section: a.section } : {} });
     else if (a.kind === "go") {
       const t = a.target;
@@ -519,7 +585,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onBarHeight={setBarMeasured}
       toggles={toggles}
       side={side}
-      panel={views.length > 0 && kind ? <PanelHost kind={kind} views={views} onClose={(id) => setOpen(open.filter((v) => v !== id))} onExpand={() => undefined} /> : undefined}
+      panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
       dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
       cardPending={cardPending}
       onCloseDialog={closeDialog}
