@@ -6354,6 +6354,20 @@ async function computersRun(day = false): Promise<void> {
         await presenceAgain();
         return at;
       };
+      /** Alpha made the main computer from its terminal, as a person does after a restart with no handshake service (the reinstall row's way); the engine's change card is answered as MOSS's window answers it (the card is drawn there while MOSS is in front). */
+      const makeMain = async (): Promise<string> => {
+        const chosen = await until("Alpha's terminal choosing Alpha as the main", 60_000, async () =>
+          ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice }).catch((e: unknown) => (String(e).includes("refused") ? undefined : Promise.reject(e))));
+        if (chosen.applied !== true) {
+          const card = await until("Alpha's card making it the main", 30_000, async () => (await cards(c)).find((k) => k.id === chosen.card));
+          await pressAsMoss(card, "approve").catch(() => approve(c, card));
+        }
+        await until("Alpha holding the bots' lease", 120_000, async () => {
+          const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
+          return got?.lease.holder === alphaDevice ? true : undefined;
+        });
+        return "Alpha made the main again from its terminal (main.set), its card answered, and it holds the lease";
+      };
       const events: DayDeps["event"] = async (name) => {
         if (name === DAY_RESTART_BETA_STEP) {
           await stopBeta();
@@ -6437,10 +6451,8 @@ async function computersRun(day = false): Promise<void> {
         event: events,
         rescue: async (name) => {
           if (name !== DAY_RESTART_ALPHA_STEP) return undefined;
-          // The person's way for an Alpha that did not take its bots back (the reinstall row's own): Alpha made the main from its terminal, the card answered.
-          const chosen = await ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice });
-          if (chosen.applied !== true && chosen.card !== undefined) await approve(c, await until("Alpha's card making it the main", 30_000, async () => (await cards(c)).find((k) => k.id === chosen.card)));
-          return "Alpha made the main again from its terminal (main.set)";
+          // The person's way for an Alpha that did not take its bots back (the reinstall row's own).
+          return makeMain();
         },
         restore: async () => {
           if (suspended !== undefined) { if (suspended.windows) winSuspend(suspended.pid, "NtResumeProcess"); else process.kill(suspended.pid, "SIGCONT"); suspended = undefined; }
@@ -6448,6 +6460,7 @@ async function computersRun(day = false): Promise<void> {
           await restartAlphaEngine();
           await startBetaAgain();
           await waitOffline(false);
+          await makeMain();
           await bothAt(DEFAULT_LEVEL);
           await presenceAgain();
           return "both engines stopped and started again on their homes, as the setup starts them, and the pair online";

@@ -339,14 +339,14 @@ export interface DayCtx extends DayDeps {
 }
 
 /** A command with its timing and any wait over WAIT_MS noted with the lines (of either engine's log) that came during it. */
-export async function timed(ctx: DayCtx, step: string, what: string, f: () => Promise<Called>): Promise<Called> {
+export async function timed(ctx: DayCtx, step: string, what: string, f: () => Promise<Called>, because?: (ms: number) => string): Promise<Called> {
   const logs = ctx.logs();
   const a = markOf(logs.alpha);
   const b = markOf(logs.beta);
   const got = await f();
   if (got.ms > WAIT_MS) {
     const now = ctx.logs();
-    ctx.book.recordWait({ step, round: ctx.round, what, ms: got.ms, why: [...whyLines(textSince(a, now.alpha)), ...whyLines(textSince(b, now.beta))].slice(0, 3) });
+    ctx.book.recordWait({ step, round: ctx.round, what, ms: got.ms, why: [...whyLines(textSince(a, now.alpha)), ...whyLines(textSince(b, now.beta)), ...(because !== undefined ? [because(got.ms)] : [])].slice(0, 3) });
   }
   return got;
 }
@@ -355,14 +355,14 @@ class StepFailed extends Error {}
 const fail = (text: string): never => { throw new StepFailed(text); };
 
 /** The bot's command output, cut for a failure line. */
-const said = (c: Called): string => c.text.replace(/\s+/g, " ").trim().slice(-300);
+const said = (c: Called): string => { const t = c.text.replace(/\s+/g, " ").trim(); return t.length <= 500 ? t : `${t.slice(0, 200)} … ${t.slice(-300)}`; };
 
 /** The command through the shell the router leaves alone: a leading `true &&` keeps a plain `cp` or `mv` from being taken as a folder-tree move (the live-folder rows' own way). */
 const sh = (cmd: string): string => `true && ${cmd}`;
 
 /** The bot's command, timed and noted; a refused or failed command ends the step with what it said. */
-async function run(ctx: DayCtx, step: string, what: string, command: string, timeoutMs = 180_000): Promise<Called> {
-  const got = await timed(ctx, step, what, () => ctx.bash(command, what, timeoutMs));
+async function run(ctx: DayCtx, step: string, what: string, command: string, timeoutMs = 180_000, because?: (ms: number) => string): Promise<Called> {
+  const got = await timed(ctx, step, what, () => ctx.bash(command, what, timeoutMs), because);
   if (!got.ok) fail(got.killed === true ? `${what} was ended by the Bash tool's time limit (${KILLED.exec(got.text)?.[1] ?? "?"} ms) after ${(got.ms / 1000).toFixed(1)} s: nothing is judged lost` : `${what} failed: ${said(got)}`);
   return got;
 }
@@ -473,7 +473,7 @@ export function stepsOf(ctx: DayCtx): { name: string; heavy?: boolean; run: () =
         const dst = toBeta ? B("big-dst.bin") : A("big-dst.bin");
         const w = writeRandomFile(src, mib * 1024 * 1024);
         const cmd = toBeta ? `cp ${rel("big-src.bin")} ${live("big-dst.bin")}` : `cp ${live("big-src.bin")} ${rel("big-dst.bin")}`;
-        const out = await run(ctx, DAY_BIG_STEP, `${mib} MiB ${toBeta ? "Alpha to Beta" : "Beta to Alpha"}`, sh(`${cmd} && echo big-done`), 600_000);
+        const out = await run(ctx, DAY_BIG_STEP, `${mib} MiB ${toBeta ? "Alpha to Beta" : "Beta to Alpha"}`, sh(`${cmd} && echo big-done`), 600_000, (ms) => `the copy itself: ${mib} MiB in ${(ms / 1000).toFixed(1)} s, ${(mib / (ms / 1000)).toFixed(0)} MiB a second`);
         same(toBeta ? "Beta" : "Alpha", dst, w, `the ${mib} MiB file`);
         // Judged where it landed; taken off the disk so a job's runner keeps its room.
         for (const p of [src, dst]) { try { rmSync(p, { force: true }); } catch { /* best effort */ } }
