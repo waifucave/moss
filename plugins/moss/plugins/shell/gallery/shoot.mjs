@@ -131,8 +131,10 @@ async function checkLayers(page, id) {
         if (fits) {
           const gap = row.getBoundingClientRect().top - body.getBoundingClientRect().bottom;
           if (Math.abs(gap - 8) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its words and its buttons (the old spacing is 8)`);
-          if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a fade mark (data-more)");
-        } else if (!body.hasAttribute("data-more")) failures.push("a capped card's words have more behind them but carry no fade mark (data-more)");
+          if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
+          const bs = getComputedStyle(body);
+          if (bs.borderTopWidth !== "0px" || bs.borderBottomWidth !== "0px") failures.push(`a card whose words fit has a hairline on its words' box (${bs.borderTopWidth}, ${bs.borderBottomWidth})`);
+        } else if (!body.hasAttribute("data-more")) failures.push("a capped card's words have more behind them but carry no mark (data-more)");
       }
       // The lines of the transcript that the card's bottom edge passes through.
       const box = unit.getBoundingClientRect();
@@ -175,14 +177,23 @@ async function checkEdgePixels(page, id) {
       if (r.top > b.bottom && r.top - b.bottom < 24) bands.push({ what: "the gap between the bar and the pinned card", x: r.left, y: b.bottom + 1, w: r.width, h: Math.max(1, Math.min(6, r.top - b.bottom - 2)), hide: ".cl-conv__unit:not([data-pending])" });
       // The 4 px just under the card's border: no part of a line touches it.
       if (r.bottom + 6 < v.bottom && r.bottom > b.bottom) bands.push({ what: "the 4 px under a card's border", x: r.left, y: r.bottom + 1, w: r.width, h: 4, hide: ".cl-conv__unit:not([data-pending])" });
-      // The edges of a capped card's words that have more behind them fade to the card's face: the 4 px there show no word (the words hidden are the ground).
+      // The edges of a capped card's words that have more behind them show a hairline (the border colour is in the picture there); the words' box has none otherwise.
       const body = u.querySelector(".cl-conv-approval__body");
       if (body && body.scrollHeight > body.clientHeight + 1) {
         const br = body.getBoundingClientRect();
+        const bs = getComputedStyle(body);
         const more = body.getAttribute("data-more") ?? "";
-        const scope = `.cl-conv-approval__card .cl-conv-approval__body > *`;
-        if ((more === "below" || more === "both") && br.bottom < v.bottom) bands.push({ what: "the last 4 px of a capped card's words", x: br.left, y: br.bottom - 4, w: br.width, h: 4, hide: scope, limit: 24 });
-        if ((more === "above" || more === "both") && br.top > b.bottom) bands.push({ what: "the first 4 px of a capped card's words", x: br.left, y: br.top, w: br.width, h: 4, hide: scope, limit: 24 });
+        const rgb = (c) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined; };
+        if ((more === "above" || more === "both") && br.top > b.bottom) {
+          const c = rgb(bs.borderTopColor);
+          if (c && bs.borderTopWidth === "1px") bands.push({ what: "the hairline at the top of a capped card's words", x: br.left + 4, y: br.top, w: Math.max(8, br.width - 8), h: 2, border: c, noRadius: true });
+          else bands.push({ what: `a capped card's words have more above but no 1px top border (${bs.borderTopWidth} ${bs.borderTopColor})`, x: br.left, y: br.top, w: 4, h: 1, fail: true });
+        }
+        if ((more === "below" || more === "both") && br.bottom < v.bottom) {
+          const c = rgb(bs.borderBottomColor);
+          if (c && bs.borderBottomWidth === "1px") bands.push({ what: "the hairline at the foot of a capped card's words", x: br.left + 4, y: br.bottom - 2, w: Math.max(8, br.width - 8), h: 2, border: c, noRadius: true });
+          else bands.push({ what: `a capped card's words have more below but no 1px bottom border (${bs.borderBottomWidth} ${bs.borderBottomColor})`, x: br.left, y: br.bottom - 1, w: 4, h: 1, fail: true });
+        }
       }
       // The card's foot is whole: its bottom border is drawn (its colour is in the picture there) and its corners are rounded.
       const m = /rgba?\((\d+), (\d+), (\d+)/.exec(cs.borderBottomColor);
@@ -196,6 +207,7 @@ async function checkEdgePixels(page, id) {
   for (const band of geo) {
     const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
     const normal = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    if (band.fail) { failures.push(band.what); continue; }
     if (band.border) {
       // The nearest pixel to the border's colour in the three rows at the card's foot (of 255, per channel).
       const near = await page.evaluate(async ([a, rgb]) => {
@@ -212,7 +224,7 @@ async function checkEdgePixels(page, id) {
       }, [normal.toString("base64"), band.border]);
       worst.push(`${band.what}: ${near} from the border colour, radius ${band.radius}`);
       if (near > 12) failures.push(`${band.what} is not drawn: its nearest pixel is ${near} of 255 from the border colour`);
-      if (!(band.radius > 0)) failures.push(`${band.what}: the card's corners are not rounded`);
+      if (!band.noRadius && !(band.radius > 0)) failures.push(`${band.what}: the card's corners are not rounded`);
       continue;
     }
     const normalShot = normal;

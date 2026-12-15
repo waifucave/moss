@@ -12,9 +12,6 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 const LEAVES = [
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__glyph", ".cl-conv-thinking__label", ".cl-conv-working__glyph",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
-  // A waiting card's words (its fields, which take no press) fade at an edge that has more behind it (a mask, only under `[data-more]`);
-  // its title row and its buttons, the only frames a press goes to, are never inside this box.
-  ".cl-conv-approval__body",
 ];
 
 /** The only out-of-flow elements, each a leaf inside its own box: a copy button's label over its button,
@@ -164,14 +161,16 @@ describe("the window's title bar over the view", () => {
     expect(decl(card, "overflow-y")).toBe("");
     expect(decl(".cl-conv__unit[data-pending]", "overflow-y")).toBe("");
   });
-  test("a pinned card's edge below it is a shadow in the surface token (a band under the box, from solid to nothing), and an edge of its scrolling words that has more behind it fades out (a mask, only while marked)", () => {
+  test("a pinned card's edge below it is a shadow in the surface token (a band under the box, from solid to nothing), and an edge of its scrolling words that has more behind it is a hairline (only while marked)", () => {
     const shadow = decl(".cl-conv__unit[data-pending]", "box-shadow") ?? "";
     expect(shadow).toBe("0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)");
     const body = ".cl-conv__unit[data-pending] .cl-conv-approval__body";
-    // The fade at an edge that has more words behind it is a mask on the words' own box, only while the view marks it; it adds no height.
-    expect(decl(`${body}[data-more="below"]`, "mask-image")).toBe("linear-gradient(to bottom, CanvasText calc(100% - var(--moss-space-xl)), transparent)");
-    expect(decl(`${body}[data-more="above"]`, "mask-image")).toBe("linear-gradient(to bottom, transparent, CanvasText var(--moss-space-xl))");
-    expect(decl(`${body}[data-more="both"]`, "mask-image")).toContain("transparent, CanvasText var(--moss-space-xl), CanvasText calc(100% - var(--moss-space-xl)), transparent");
+    // The edge of the words that has more behind it is a hairline on the words' own box, only while the view marks it; nothing lies over the words.
+    for (const rule of parseCss(css).filter((r) => r.prelude.includes(`${body}[data-more=`))) {
+      expect(rule.declarations.map((d) => d.property).sort()).toEqual(rule.prelude.includes("above") ? ["border-top"] : ["border-bottom"]);
+      expect(rule.declarations[0]!.value).toBe("1px solid var(--moss-color-hairline)");
+    }
+    expect(parseCss(css).some((r) => r.prelude.includes(`${body}[data-more="both"]`))).toBe(true);
     expect(decl(body, "mask-image")).toBe("");
     expect(decl(`${body}::after`, "content")).toBe("");
   });

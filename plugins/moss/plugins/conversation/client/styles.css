@@ -113,19 +113,17 @@
   overscroll-behavior: contain;
 }
 
-/* While more of the words lie below the box, above it, or both (the view marks it: `data-more`), the edge that has more fades out over
-   24px, so no line is sliced flat by the box. It adds no height: a mask on the words' own box, never on the title row or the buttons
-   (the only frames a press goes to), and a card whose words fit has no mark and no mask. */
-.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="below"] {
-  mask-image: linear-gradient(to bottom, CanvasText calc(100% - var(--moss-space-xl)), transparent);
-}
-
-.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="above"] {
-  mask-image: linear-gradient(to bottom, transparent, CanvasText var(--moss-space-xl));
-}
-
+/* While more of the words lie below the box, above it, or both (the view marks it: `data-more`), the edge that has more is a hairline on
+   the words' own box, so a line cut by that edge meets a defined rule, as in any scrolled list. Nothing lies over the words (a mask
+   or an overlay over a card's frames is never used), and a card whose words fit has no mark and no line. */
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="above"],
 .cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
-  mask-image: linear-gradient(to bottom, transparent, CanvasText var(--moss-space-xl), CanvasText calc(100% - var(--moss-space-xl)), transparent);
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="below"],
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
+  border-bottom: 1px solid var(--moss-color-hairline);
 }
 
 /* With more than one card waiting, only the first pins: the later ones stay in the flow under it (two stuck at the same place would
