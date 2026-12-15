@@ -39,7 +39,7 @@ on:
         options: [all, scoped, own]
         default: all
       areas:
-        description: "with scope=own: these areas run too (a comma list of ci-changes.ts area names, or parity), e.g. packages,installers"
+        description: "with scope=own: these areas run too (a comma list of ci-changes.ts area names, or parity), e.g. packages,installers. On a lane branch, naming areas also counts as the reason for a scoped or full run"
         type: string
         default: ""
       base:
@@ -52,6 +52,12 @@ on:
         description: "true: also run the parked areas (swift, cowork), whatever changed"
         type: boolean
         default: false
+      # A `scoped` or `all` run started by hand on a lane's branch (`lane/**`) is an OWN run unless the starter says why: this input (free text) or
+      # `areas`. Never on main, an integration branch, a queue group or a push (scripts/ci-changes.ts effectiveScope).
+      why:
+        description: "a reason for a scoped or full run on a lane's branch (it runs as an OWN run without one): what the extra checks are for"
+        type: string
+        default: ""
 
 # A manual run says what it is in its title (`CI · all · all` is a full run), so the twice-a-day workflow and the lane gate can tell a
 # full run from a scoped or single-area one; every other event keeps GitHub's own title.
@@ -114,6 +120,12 @@ jobs:
     name: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # `actions: write` for this job alone: the steps below that cancel the lane's queued runs on older heads and dispatch the workflow its own
+    # run covers (scripts/ci/lane-runs.ts); every other job keeps the workflow's read-only token.
+    permissions:
+      contents: read
+      packages: read
+      actions: write
     outputs:
       workspaces: ${{ steps.areas.outputs.workspaces }}
       daemon: ${{ steps.areas.outputs.daemon }}
@@ -176,7 +188,17 @@ jobs:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           ACCEPT_UNITS: ${{ github.event.inputs.units }}
           AREAS: ${{ github.event.inputs.areas }}
+          WHY_IN: ${{ github.event.inputs.why }}
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
         run: |
+          # A scoped or full run by hand on a lane's branch is an OWN run unless it says why (scripts/ci-changes.ts effectiveScope, the one place
+          # that decides); the scope line then says which scope really ran.
+          lowered=""
+          if [ "$EVENT" = workflow_dispatch ]; then
+            eff="$(bun scripts/ci-changes.ts --effective-scope "$SCOPE" --ref "$REF_NAME" --event "$EVENT" ${BASE:+--has-base} --why-input "$WHY_IN" --areas-input "$AREAS")"
+            SCOPE="$(printf '%s\n' "$eff" | sed -n 's/^scope=//p')"
+            lowered="$(printf '%s\n' "$eff" | sed -n 's/^lowered=//p')"
+          fi
           # The parked areas take only their own sources from the diff (the lane's base, or the pull request's or group's); `parked: true` runs them.
           parked=""; [ "$PARKED_IN" = true ] && parked="--parked"
           case "$EVENT" in
@@ -196,13 +218,13 @@ jobs:
                elif [ "$SCOPE" = own ] && [ -n "$BASE" ]; then
                  # The lane's own checks for its changes since its merge-base (ci-changes.ts ownAreasFor); a base this runner cannot fetch runs everything.
                  git fetch --no-tags --depth=1 origin "$BASE" || true
-                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" $parked --why "a lane's own run"
+                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" --lowered "$lowered" $parked --why "a lane's own run${WHY_IN:+: $WHY_IN}"
                elif [ "$SCOPE" = own ]; then
                  bun scripts/ci-changes.ts --all --parked --why "an own run with no base commit: fail closed"
                elif [ "$SCOPE" = scoped ] && [ -n "$BASE" ]; then
                  # The lane's own changes since its merge-base with the integration branch; a base this runner cannot fetch runs everything.
                  git fetch --no-tags --depth=1 origin "$BASE" || true
-                 bun scripts/ci-changes.ts --refuse-empty --base "$BASE" $parked --why "a manual scoped run"
+                 bun scripts/ci-changes.ts --refuse-empty --base "$BASE" $parked --why "a manual scoped run${WHY_IN:+: $WHY_IN}"
                elif [ "$SCOPE" = scoped ]; then
                  bun scripts/ci-changes.ts --all --parked --why "a scoped run with no base commit: fail closed"
                elif [ -n "$BASE" ]; then
@@ -212,6 +234,28 @@ jobs:
                  bun scripts/ci-changes.ts --all $parked --why "a manual run of everything"
                fi ;;
           esac
+
+      # A newer head cancels the lane's QUEUED runs on older heads (every workflow, every kind; never a started run, main, an integration branch,
+      # the merge queue or a schedule), and the workflow this run covers in place of its own push trigger is dispatched when the diff touches
+      # its paths. A failure of either is a warning: it never fails the run.
+      - name: Older heads' queued runs, and the workflows this run covers
+        if: ${{ startsWith(github.head_ref || github.ref_name, 'lane/') && github.event_name != 'merge_group' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.inputs.base }}
+          ONLY: ${{ github.event.inputs.only }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          created="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at 2>/dev/null || true)"
+          bun scripts/ci/lane-runs.ts cancel-older --ref "$REF_NAME" --sha "$SHA" --created-at "$created" --event "$EVENT" --repo "$REPO" || true
+          if [ "$EVENT" = workflow_dispatch ] && [ "$ONLY" = all ] && [ -n "$BASE" ]; then
+            bun scripts/ci/lane-runs.ts dispatch-covered --ref "$REF_NAME" --sha "$SHA" --base "$BASE" --repo "$REPO" || true
+          fi
 
   # Always, whatever changed: the rename's residue and the live install's names over every tracked file, the rename's
   # rules, the layout's conventions and the CI areas. On Linux, in a minute or two, so a docs-only or report-only change

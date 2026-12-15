@@ -661,6 +661,18 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   return { areas, outputs, units: list, mode, ...(macBy !== undefined ? { macBy } : {}), ...(windowsBy !== undefined ? { windowsBy } : {}) };
 }
 
+/** Which scope a manual run really gets. A `scoped` or `all` run started by hand on a lane's own branch (`lane/**`) is an OWN run unless the
+ *  starter says why (the `why` input, or `areas`): two dozen lanes each starting ~100 jobs by hand is what fills the macOS runners. Never on
+ *  main, an integration branch (`lane-int/**`, which the twice-a-day dispatch runs), a merge-queue group or a push; and a run with no base
+ *  commit already runs everything (fail closed), so there is nothing to lower. */
+export function effectiveScope(i: { asked: string; ref: string; event: string; why?: string; areas?: string; hasBase: boolean }): { scope: string; lowered?: string } {
+  const ref = i.ref.replace(/^refs\/heads\//, "");
+  const lane = ref.startsWith("lane/");
+  const given = (i.why ?? "").trim() !== "" || (i.areas ?? "").trim() !== "";
+  if (i.event !== "workflow_dispatch" || !lane || !i.hasBase || given || (i.asked !== "scoped" && i.asked !== "all")) return { scope: i.asked };
+  return { scope: "own", lowered: `asked ${i.asked}, ran own: no reason given (why=)` };
+}
+
 /** An own run's scope line: what ran, which systems' legs and why, what was left to the merge queue's full run. Never read as a full run. */
 export function ownScopeOf(input: { changed: readonly string[] | undefined; own: OwnScope; why: string; base?: string }): { scope: string; ran: string[]; skipped: string[] } {
   const { own } = input;
@@ -684,6 +696,14 @@ export function ownScopeOf(input: { changed: readonly string[] | undefined; own:
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (name: string): string | undefined => { const at = argv.indexOf(name); return at === -1 ? undefined : (argv[at + 1] ?? ""); };
+  // `--effective-scope <asked> --ref <ref> --event <event> [--has-base] [--why-input <text>] [--areas-input <list>]`: the scope a manual run really gets
+  // (effectiveScope), printed as `scope=` and, when it was lowered, `lowered=`. ci.yml's `changes` job reads it before choosing the run.
+  if (argv.includes("--effective-scope")) {
+    const r = effectiveScope({ asked: flag("--effective-scope") ?? "", ref: flag("--ref") ?? "", event: flag("--event") ?? "", why: flag("--why-input"), areas: flag("--areas-input"), hasBase: argv.includes("--has-base") });
+    console.log(`scope=${r.scope}`);
+    console.log(`lowered=${r.lowered ?? ""}`);
+    process.exit(0);
+  }
   const onlyAcceptance = argv.includes("--only-acceptance");
   const tip = argv.includes("--tip");
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
@@ -734,7 +754,10 @@ if (import.meta.main) {
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
   const also = alsoDispatchFor(changed ?? parkedDiff);
-  const scope = also.length === 0 ? scoped.scope : `${scoped.scope}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
+  // (a scope the run lowered to own says so first: which scope really ran)
+  const lowered = flag("--lowered") ?? "";
+  const named = lowered === "" ? scoped.scope : `${lowered}; ${scoped.scope}`;
+  const scope = also.length === 0 ? named : `${named}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
     // (an own run's outputs: no other run prints them, so every job reads exactly what it read before)
