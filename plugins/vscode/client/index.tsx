@@ -1,6 +1,6 @@
 // The MOSS Editor panel: the editor's own page, served by the editor's server on this computer, in a frame beside a code
 // session, on the session's folder. `EditorPanel` fills the `panel` spot keyed `vscode`, in coding sessions
-// (`when.session`). The host half starts the server (the first time it fetches the editor), shares it between panels and
+// (`when.session`). The host half starts the server , shares it between panels and
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
@@ -12,7 +12,7 @@ export interface EditorPanelProps { session?: string }
 /** What the panel shows: waiting for the server, or an answer of the host half. */
 type View = { kind: "loading" } | OpenAnswer;
 
-/** The first start fetches the editor (about 90 MB) and unpacks it: a generous wait. */
+/** The server starts on the first open; a computer under load may take a while: a generous wait. */
 const OPEN_TIMEOUT_MS = 10 * 60_000;
 
 const newLease = (): string => `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
@@ -103,7 +103,7 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div role="status" data-vscode={view.kind} style={centered}>
-        {view.kind === "loading" && "Opening MOSS Editor… the first time it fetches the editor (about 90 MB)."}
+        {view.kind === "loading" && "Opening MOSS Editor…"}
         {view.kind === "elsewhere" && elsewhereLine(view.computer)}
         {view.kind === "unsupported" && `MOSS Editor has no build for this computer's system (${view.system}).`}
         {view.kind === "failed" && (

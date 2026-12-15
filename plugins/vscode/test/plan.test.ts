@@ -5,10 +5,10 @@ import { nativeFolder, panelUrl, SERVE_ENV, serveArgs, SERVER_ENTRIES, serverEnt
 
 describe("the server entry for this computer's system", () => {
   test("each system the editor is built for picks its own entry; Windows is windows-x64 in MOSS's names and win32 in Node's", () => {
-    expect(serverEntryFor("darwin", "arm64")).toEqual({ platform: "darwin-arm64", name: "editor-darwin-arm64", program: "download:editor-darwin-arm64/node", node: "node" });
-    expect(serverEntryFor("linux", "x64")?.program).toBe("download:editor-linux-x64/node");
-    expect(serverEntryFor("linux", "arm64")?.program).toBe("download:editor-linux-arm64/node");
-    expect(serverEntryFor("win32", "x64")).toEqual({ platform: "windows-x64", name: "editor-windows-x64", program: "download:editor-windows-x64/node.exe", node: "node.exe" });
+    expect(serverEntryFor("darwin", "arm64")).toEqual({ platform: "darwin-arm64", name: "editor", program: "staged:server/node", node: "node" });
+    expect(serverEntryFor("linux", "x64")?.program).toBe("staged:server/node");
+    expect(serverEntryFor("linux", "arm64")?.program).toBe("staged:server/node");
+    expect(serverEntryFor("win32", "x64")).toEqual({ platform: "windows-x64", name: "editor-windows", program: "staged:server/node.exe", node: "node.exe" });
   });
 
   test("macOS on Intel and a system with no build have no entry", () => {
@@ -23,9 +23,9 @@ describe("the server entry for this computer's system", () => {
 });
 
 describe("the server's arguments and environment", () => {
-  test("it runs the archive's server-main on the host, port and token file the engine fills in, with no telemetry and its data in the plugin's folder", () => {
+  test("it runs the staged server's server-main, named from its folder (the engine's working directory), on the host, port and token file the engine fills in, with no telemetry and its data in the plugin's folder", () => {
     expect(serveArgs("/Users/me/.moss/plugin-data/vscode")).toEqual([
-      "${downloadDir}/out/server-main.js",
+      "out/server-main.js",
       "--host", "${host}",
       "--port", "${port}",
       "--connection-token-file", "${tokenFile}",

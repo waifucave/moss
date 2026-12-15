@@ -21,8 +21,6 @@ export interface EditorHostApi {
     stop(name: string): Promise<void>;
   };
   readonly storage: { readonly dataFolder?: string };
-  /** The plugin's own downloads (its manifest's `downloads`): the server's archive, fetched and checked before it runs. */
-  readonly downloads: { fetch(name: string): Promise<unknown> };
 }
 
 /** What this half takes from the computer: its system, the user's home and a clock. Tests give their own. */
@@ -44,8 +42,6 @@ export class EditorHost {
   readonly #world: EditorWorld;
   readonly #entry: ServerEntry | undefined;
   readonly #idle: IdleStop;
-  /** The archive was fetched (and found placed) by this host half: a later open doesn't ask for it again. */
-  #fetched = false;
 
   constructor(api: EditorHostApi, world: EditorWorld = realEditorWorld()) {
     this.#api = api;
@@ -81,11 +77,6 @@ export class EditorHost {
     if (data === undefined) return { kind: "failed", message: "MOSS gave this plugin no folder of its own to keep the editor's state in" };
     this.#idle.touch(lease);
     try {
-      // The archive is fetched the first time (checked against its pin before anything is unpacked); a later call finds it placed.
-      if (!this.#fetched) {
-        await this.#api.downloads.fetch(this.#entry.name);
-        this.#fetched = true;
-      }
       const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, this.#world.platform === "win32" ? win32.join : posix.join), { env: SERVE_ENV, name: this.#entry.name });
       const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
       return { kind: "ready", src: panelUrl(url, token, folder), server: url };
