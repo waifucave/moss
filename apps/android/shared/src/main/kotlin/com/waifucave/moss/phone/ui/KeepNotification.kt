@@ -23,6 +23,8 @@ object KeepNotification {
             .setContentTitle(KeepCurrent.notificationTitle(sessions))
             .setContentText(TEXT)
             .setOngoing(true)
+            // Neutral grey, never the system's blue accent.
+            .setColor(0xFF595959.toInt())
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
             .also { if (open != null) it.setContentIntent(open) }
