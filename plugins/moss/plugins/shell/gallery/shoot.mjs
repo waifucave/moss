@@ -285,13 +285,16 @@ for (const theme of ["light", "dark"]) {
         // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
         const edge = page.locator(`[data-story="${id}"] [role="separator"]`).first();
         let held = false;
+        let who = "";
         for (let i = 0; i < 10 && !held; i++) {
-          await edge.focus({ timeout: 10_000 });
           await page.keyboard.press("Shift");
-          await page.waitForTimeout(150);
-          held = await edge.evaluate((e) => document.activeElement === e && e.matches(":focus-visible"));
+          // Focused and checked in one step, with no wait after: the shot follows at once.
+          const r = await edge.evaluate((e) => { e.focus(); const a = document.activeElement; return { held: a === e && e.matches(":focus-visible"), active: a ? `${a.tagName.toLowerCase()}.${String(a.className).slice(0, 40)}[${a.getAttribute("role") ?? ""}]` : "none", inert: !!e.closest("[inert]"), hidden: !!e.closest("[aria-hidden=true]") }; });
+          held = r.held;
+          who = JSON.stringify(r);
         }
-        if (!held) problems.push(`${theme}/${id}: the panel edge would not keep the keyboard focus`);
+        console.log(`  ${theme}/${id}: edge focus ${who}`);
+        if (!held) problems.push(`${theme}/${id}: the panel edge would not take the keyboard focus (${who})`);
       } catch (e) {
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
