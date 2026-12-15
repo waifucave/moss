@@ -269,6 +269,12 @@ button.cl-tab--start[data-selected] {
 
 .cl-tab__title {
   min-width: 0;
+  /* The text's box is trimmed to its capital letters (cap height to baseline), so it is the letters that sit in the middle of the tab's shape,
+     not a line box with room for descenders below; the padding and the equal negative margin give the descenders (g, p, y) back inside the
+     clip without changing the box the tab centres. */
+  padding-block: 0.3em;
+  margin-block: -0.3em;
+  text-box: trim-both cap alphabetic;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

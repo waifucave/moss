@@ -145,6 +145,10 @@ describe("the session tabs in the title bar keep their place", () => {
   test("a tab's title is cut with an ellipsis, and its status mark and close mark keep their size", () => {
     expect(decl(".cl-tab__title", "text-overflow")).toBe("ellipsis");
     expect(decl(".cl-tab__title", "white-space")).toBe("nowrap");
+    // Centred by its capital letters; the descenders stay inside the clip (padding given back by an equal negative margin).
+    expect(decl(".cl-tab__title", "text-box")).toBe("trim-both cap alphabetic");
+    expect(decl(".cl-tab__title", "padding-block")).toBe("0.3em");
+    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.3em");
     expect(decl(".cl-tab__dot", "flex")).toBe("none");
     expect(decl(".cl-tab__close", "flex")).toBe("none");
     // The close mark keeps its room when it is not shown, so the title does not move on hover.
