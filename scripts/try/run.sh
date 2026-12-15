@@ -329,11 +329,15 @@ cleanup; trap - EXIT
 KEPTLEFT=0; [ -z "$KEPTDIR" ] || KEPTLEFT=$(registered_under "$KEPTDIR")
 LEFT=$(( $(registered_under "$DESKTOP/out") + $(registered_under "$MOSSOUT") + $(registered_under "$WORK") + KEPTLEFT ))
 # Beyond the try's own folders: every registered copy of MOSS Code or MOSS (their bundle ids), anywhere, but the owner's installed apps in /Applications
-# (allowed, never touched). One in the try's folders or the temp folder is unregistered; any other is printed and left (scripts/try/ls-leftovers.ts).
+# (allowed, never touched). One in the try's folders or the temp folder is unregistered, and counts when it stays; any other was not made by the try: it is
+# printed and left, and does not count (scripts/try/ls-leftovers.ts).
 OTHERLEFT=0
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  echo "try: still registered with Launch Services: $p"; OTHERLEFT=$((OTHERLEFT + 1))
+  case "$p" in
+    "not the try's: "*) echo "try: registered with Launch Services, not made by this try (left as it is, not counted): ${p#not the try\'s: }" ;;
+    *) echo "try: still registered with Launch Services: $p"; OTHERLEFT=$((OTHERLEFT + 1)) ;;
+  esac
 done < <(scripts/pinned-bun scripts/try/ls-leftovers.ts --unregister "$DESKTOP/out" "$MOSSOUT" "$WORK" "$OUT" ${KEPTDIR:+"$KEPTDIR"} 2>/dev/null)
 LEFT=$((LEFT + OTHERLEFT))
 # Which stages failed: every timed stage that exited non-zero (the real build, the verify, the twin's build, each acceptance run, the cold start, the

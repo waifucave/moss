@@ -3,7 +3,9 @@
 // printed and left as it is.
 //
 //   bun scripts/try/ls-leftovers.ts [--unregister <own folder>...]
-// Prints one line per path still registered afterwards (none when there is none); exit 0.
+// Prints one line per path still registered afterwards (none when there is none); exit 0. A copy in the try's folders or the temp folder is the try's
+// leftover: its line is the bare path, and the caller counts it. A copy anywhere else was not made by the try (a copy the person keeps elsewhere, a
+// mounted disk image): its line starts with `not the try's: `, and the caller prints it without counting it.
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { sep } from "node:path";
@@ -31,6 +33,14 @@ export function mayUnregister(path: string, roots: readonly string[]): boolean {
   return roots.some((r) => r !== "" && r !== sep && (path === r || path.startsWith(r.endsWith(sep) ? r : r + sep)));
 }
 
+/** The prefix of a line naming a registered copy the try did not make (outside its folders and the temp folder): printed, not counted. */
+export const NOT_THE_TRYS = "not the try's: ";
+
+/** One output line per registered path: the bare path for a copy in `roots` (the try's leftover), `NOT_THE_TRYS` + path for any other. */
+export function reportLines(paths: readonly string[], roots: readonly string[]): string[] {
+  return paths.map((p) => (mayUnregister(p, roots) ? p : NOT_THE_TRYS + p));
+}
+
 const dumpNow = (): string => spawnSync(LSREGISTER, ["-dump"], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).stdout ?? "";
 
 if (import.meta.main) {
@@ -39,5 +49,5 @@ if (import.meta.main) {
   const temp = [process.env.TMPDIR ?? "", tmpdir(), "/private/var/folders", "/var/folders", "/private/tmp", "/tmp"].filter((x) => x !== "").map((x) => x.replace(/\/+$/, ""));
   const roots = [...own.map((r) => r.replace(/\/+$/, "")), ...temp];
   for (const p of leftovers(dumpNow())) if (own.length > 0 && mayUnregister(p, roots)) spawnSync(LSREGISTER, ["-u", p]);
-  for (const p of leftovers(dumpNow())) console.log(p);
+  for (const line of reportLines(leftovers(dumpNow()), roots)) console.log(line);
 }
