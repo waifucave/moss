@@ -14,7 +14,7 @@ import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang"
 import { Component, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { safeLink } from "../links";
 import type { FenceBlock } from "../Markdown";
-import { BlockContext, type BlockApi } from "./block-context";
+import { AccentContext, BlockContext, type BlockApi } from "./block-context";
 import { FENCE_TAG } from "./catalog";
 import { library } from "./library";
 import { TurnLiveContext } from "./press";
@@ -79,11 +79,15 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   latest.current = { onAction, onOpenLink };
   const canSend = onAction !== undefined;
   const canOpen = onOpenLink !== undefined;
+  const accent = useContext(AccentContext);
+  // A link in a card's text opens through the host, by the link rule (`Link`); it is the host's own `onOpenLink`.
+  const open = useCallback((url: string) => latest.current.onOpenLink?.(url), []);
   const api = useMemo<BlockApi>(
     () => ({
       live,
       canSend,
       canOpen,
+      open,
       press(event, text, run) {
         if (event.nativeEvent.isTrusted !== true) return;
         if (sentRef.current) return;
@@ -96,7 +100,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
         }
       },
     }),
-    [live, canSend, canOpen],
+    [live, canSend, canOpen, open],
   );
   const handle = useCallback((event: ActionEvent) => {
     const press = pending.current;
@@ -132,7 +136,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   if (!ok) return <>{fallback}</>;
   return (
     <Boundary code={code} fallback={fallback}>
-      <section className="cl-conv-ui" aria-label={UI.region} data-live={streaming || undefined}>
+      <section className="cl-conv-ui" aria-label={UI.region} data-live={streaming || undefined} data-accent={accent}>
         <BlockContext.Provider value={api}>
           <Renderer.Root response={code} library={library} isStreaming={streaming} onAction={handle} onError={quiet} publishObservability={false}>
             <Renderer.Content className="cl-conv-ui__content" />

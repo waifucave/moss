@@ -11,6 +11,8 @@ import { ConversationEntry } from "../client/entry";
 import { MarkdownText, StreamingMarkdown } from "../client/Markdown";
 import { MAX_BLOCK, openUIFence } from "../client/openui/Block";
 import { TurnLiveContext } from "../client/openui/press";
+import { AccentContext } from "../client/openui/block-context";
+import { COLOUR_NAMES, colourName, seriesColours, type ColourName } from "../client/openui/palette";
 import { catalog, COMPONENTS, FENCE_TAG, visualAnswersPrompt } from "../client/openui/catalog";
 import { library } from "../client/openui/library";
 import { DEVTOOLS_OFF } from "../client/openui/no-devtools";
@@ -282,7 +284,7 @@ describe("what the bot writes is only ever text", () => {
     expect(screen.getByRole("button", { name: "<i>x</i>" })).toBeTruthy();
   });
 
-  test("nothing in client/openui sets HTML or inline colour", () => {
+  test("nothing in client/openui sets HTML, an inline style or a colour literal (a colour is a name on an element; styles.css answers it)", () => {
     const dir = join(import.meta.dir, "../client/openui");
     for (const file of readdirSync(dir)) {
       const source = readFileSync(join(dir, file), "utf8");
@@ -620,7 +622,7 @@ describe("the library and its catalogue", () => {
   // The app's window has no `process` (no Node integration): a bare read of it while the module loads would stop the
   // conversation loading. The registry builds a client with `process.env.NODE_ENV` defined and nothing else (production;
   // the shell's gallery test builds development). So the interface's code, built that way with everything it imports, is
-  // run where there is no `process`, `window` or `document`: it must load, and keep OpenUI's inspector off.
+  // run where there is no `process` or `window` (and a `document` that is only the one element the Markdown decoder makes while loading): it must load, and keep OpenUI's inspector off.
   for (const mode of ["production", "development"]) {
     test(`built for the window (${mode}), it loads where there is no \`process\`; a production build holds nothing from the web`, async () => {
       const built = await Bun.build({
@@ -633,7 +635,10 @@ describe("the library and its catalogue", () => {
       });
       expect(built.success).toBe(true);
       const source = await built.outputs.find((o) => o.kind === "entry-point")!.text();
-      const context = createContext({ console: { log() {}, info() {}, warn() {}, error() {}, debug() {} }, crypto: globalThis.crypto, TextEncoder, TextDecoder, URL, setTimeout, clearTimeout, queueMicrotask });
+      // The window has a `document`, and the Markdown the card's texts use (react-markdown's character-reference decoder) makes
+      // one element with it as it loads; this stand-in gives it that and nothing else. There is still no `process` and no `window`.
+      const document = { createElement: () => ({ innerHTML: "", textContent: "" }) };
+      const context = createContext({ document, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} }, crypto: globalThis.crypto, TextEncoder, TextDecoder, URL, setTimeout, clearTimeout, queueMicrotask });
       expect(() => runInContext(source, context)).not.toThrow();
       expect(runInContext(`typeof process === "undefined" && globalThis[Symbol.for("openui.devtools.autoMount")] === true`, context)).toBe(true);
       if (mode === "production") expect(source).not.toContain("cdn.jsdelivr");
@@ -677,20 +682,28 @@ describe("light and dark", () => {
   test("every colour the interface wears is a theme token (so light, dark and a theme's own all apply)", () => {
     expect(rules.length).toBeGreaterThan(20);
     const colourProps = /^(color|background|background-color|border|border-color|border-left|border-left-color|border-top|border-bottom|fill|stroke|accent-color|outline)$/;
+    // A colour is a theme token, the card's own variable, `color-mix` of those with the text's colour, or none/0/inherit/currentColor.
+    const allowed = /^(?:var\(--(?:moss|cl-conv-ui)-[a-z0-9-]+\)|none|0|inherit|currentColor|color-mix\(in srgb, (?:currentColor|var\(--cl-conv-ui-accent\)) \d+%, var\(--moss-color-text\)\))$/;
+    // A shorthand border passes when its colour part is one of those: `1px solid <colour>`.
+    const ok = (property: string, value: string) => allowed.test(value) || (/^border(-left|-top|-bottom)?$/.test(property) && allowed.test(value.replace(/^\d+px solid /, "")));
     const offenders = rules.flatMap((r) =>
       r.declarations
         .filter((d) => colourProps.test(d.property))
-        .filter((d) => !/var\(--moss-[a-z0-9-]+\)|^(none|0|inherit|currentColor)$/.test(d.value.trim()))
+        .filter((d) => !ok(d.property, d.value.trim()))
         .map((d) => `${r.prelude} { ${d.property}: ${d.value} }`),
     );
     expect(offenders).toEqual([]);
   });
 
-  test("the primary action is the text's colour on the surface's: black on light, near-white on dark", () => {
+  test("the primary action wears the card's accent, which is by default the text's colour on the surface's: black on light, near-white on dark", () => {
     const primary = rules.find((r) => r.prelude.trim() === `.cl-conv-ui__button[data-variant="primary"]`)!;
     const decl = Object.fromEntries(primary.declarations.map((d) => [d.property, d.value]));
-    expect(decl.background).toBe("var(--moss-color-text)");
-    expect(decl.color).toBe("var(--moss-color-surface)");
+    expect(decl.background).toBe("var(--cl-conv-ui-accent)");
+    expect(decl.color).toBe("var(--cl-conv-ui-ink)");
+    const base = rules.find((r) => r.prelude.trim() === ".cl-conv-ui" && r.declarations.some((d) => d.property === "--cl-conv-ui-accent"))!;
+    const def = Object.fromEntries(base.declarations.map((d) => [d.property, d.value]));
+    expect(def["--cl-conv-ui-accent"]).toBe("var(--moss-color-text)");
+    expect(def["--cl-conv-ui-ink"]).toBe("var(--moss-color-surface)");
   });
 
   test("the drawn block carries no colour of its own in either theme", () => {
@@ -736,5 +749,237 @@ describe("the card's width", () => {
     expect(th("Wind (km/h)").hasAttribute("data-number")).toBe(true);
     expect(th("Weekend").hasAttribute("data-number")).toBe(false);
     expect(th("Rain").hasAttribute("data-number")).toBe(false);
+  });
+});
+
+// ─── Colours inside cards ───────────────────────────────────────────────────
+
+/** The relative luminance and contrast ratio of two #rrggbb colours (WCAG). */
+function rgbOf(hex: string): [number, number, number] {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+}
+function luminance([r, g, b]: [number, number, number]): number {
+  const f = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(rgbOf(a)), luminance(rgbOf(b))].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+function hueOf(hex: string): number {
+  const [r, g, b] = rgbOf(hex).map((v) => v / 255) as [number, number, number];
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  if (d === 0) return 0;
+  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return h * 60;
+}
+/** The two surfaces a card sits on per theme: the base theme's `color.raised` and `color.surface`, and MOSS's window, where the
+ *  card is the field's translucent tint over the bot's bubble (light: rgba(0,0,0,.055) over #F0F0F0; dark: rgba(255,255,255,.08)
+ *  over #262626, both worked out here: #E3E3E3 and #373737). */
+const theme = JSON.parse(readFileSync(join(import.meta.dir, "../../base-theme/theme.json"), "utf8")) as { tokens: Record<string, string>; dark: { tokens: Record<string, string> } };
+const SURFACES = {
+  light: [theme.tokens["color.raised"]!, theme.tokens["color.surface"]!, "#E3E3E3"],
+  dark: [theme.dark.tokens["color.raised"]!, theme.dark.tokens["color.surface"]!, "#373737"],
+};
+
+/** The bots' ten face colours as the faces kit has them (packages/plugin-sdk/src/ui/faces/living-bots.js, PALETTE, line 29), pinned
+ *  here because a bundled plugin's tests may import only public packages. The kit's own test holds its list; this one holds the card's. */
+const PALETTE: readonly (readonly [string, string])[] = [
+  ["gold", "#E5A72E"], ["coral", "#F0694C"], ["sky", "#4A9CEC"], ["mint", "#3DBE8B"], ["violet", "#9A7BF0"],
+  ["lagoon", "#1FB2BE"], ["lime", "#A2C73B"], ["orchid", "#C86FD6"], ["ember", "#F4893A"], ["iris", "#5F70E2"],
+];
+
+const palette = (() => {
+  const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+  const out = new Map<string, { light: string; dark: string; inkLight: string; inkDark: string }>();
+  for (const r of parseCss(css)) {
+    const m = /^\.cl-conv-ui\[data-accent="([a-z]+)"\]/.exec(r.prelude.trim());
+    if (m === null) continue;
+    const pair = (prop: string) => /^light-dark\((#[0-9A-Fa-f]{6}), (#[0-9A-Fa-f]{6})\)$/.exec(r.declarations.find((d) => d.property === prop)!.value)!;
+    const accent = pair("--cl-conv-ui-accent"), ink = pair("--cl-conv-ui-ink");
+    out.set(m[1]!, { light: accent[1]!.toUpperCase(), dark: accent[2]!.toUpperCase(), inkLight: ink[1]!.toUpperCase(), inkDark: ink[2]!.toUpperCase() });
+  }
+  return out;
+})();
+
+describe("the card palette", () => {
+  test("its ten names are the bots' face colours, in the faces kit's order", () => {
+    expect<string[]>([...COLOUR_NAMES]).toEqual(PALETTE.map(([name]) => name));
+    expect([...palette.keys()]).toEqual([...COLOUR_NAMES]);
+  });
+
+  test("each name holds 3:1 on the card in both themes (and on the window's own surface in MOSS), keeps its hue, and its ink is the better of black and white", () => {
+    const rows: string[] = ["name     light    ratio(raised/surface/MOSS)   dark     ratio(raised/surface/MOSS)   ink(light/dark)"];
+    for (const [name, base] of PALETTE) {
+      const t = palette.get(name)!;
+      const lightRatios = SURFACES.light.map((s) => contrast(t.light, s));
+      const darkRatios = SURFACES.dark.map((s) => contrast(t.dark, s));
+      for (const r of [...lightRatios, ...darkRatios]) expect(r).toBeGreaterThanOrEqual(3);
+      for (const hex of [t.light, t.dark]) {
+        const gap = Math.abs(hueOf(hex) - hueOf(base));
+        expect(Math.min(gap, 360 - gap)).toBeLessThanOrEqual(6);
+      }
+      for (const [fill, ink] of [[t.light, t.inkLight], [t.dark, t.inkDark]] as const) {
+        const better = contrast(fill, "#000000") >= contrast(fill, "#FFFFFF") ? "#000000" : "#FFFFFF";
+        expect(ink).toBe(better);
+        expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5);
+      }
+      rows.push(`${name.padEnd(8)} ${t.light}  ${lightRatios.map((r) => r.toFixed(2)).join("/")}  ${t.dark}  ${darkRatios.map((r) => r.toFixed(2)).join("/")}  ${t.inkLight}/${t.inkDark}`);
+    }
+    console.log(`card palette (surfaces light ${SURFACES.light.join(" ")}, dark ${SURFACES.dark.join(" ")}):\n${rows.join("\n")}`);
+  });
+
+  test("a colour name is only one of the ten; anything else is none", () => {
+    expect(colourName("Coral")).toBe("coral");
+    expect(colourName(" mint ")).toBe("mint");
+    for (const bad of ["teal", "#ff0000", "", "custom", 3, null, undefined]) expect(colourName(bad)).toBeUndefined();
+  });
+
+  test("further series take the next names in the fixed order, skipping the accent and any name picked", () => {
+    expect(seriesColours("coral", [undefined, undefined, undefined])).toEqual(["coral", "gold", "sky"]);
+    expect(seriesColours("gold", [undefined, undefined, undefined])).toEqual(["gold", "coral", "sky"]);
+    expect(seriesColours("coral", [undefined, "gold", undefined])).toEqual(["coral", "gold", "sky"]);
+    expect(seriesColours("coral", ["mint", undefined, undefined])).toEqual(["mint", "gold", "sky"]);
+    expect(seriesColours(undefined, [undefined, "mint", undefined])).toEqual([undefined, "mint", undefined]);
+    const eleven = seriesColours("iris", Array.from({ length: 11 }, () => undefined));
+    expect(eleven[0]).toBe("iris");
+    expect(eleven.slice(1).includes("iris")).toBe(false);
+  });
+});
+
+function drawIn(accent: ColourName | undefined, program: string, o: Opts = {}) {
+  return render(
+    <AccentContext.Provider value={accent}>
+      <div className="cl-conv-md">
+        <MarkdownText text={openuiBlock(program)} renderFence={openUIFence} {...o} />
+      </div>
+    </AccentContext.Provider>,
+  );
+}
+
+const THREE = `root = Card([LineChart(["a", "b"], [Series("One", [1, 2]), Series("Two", [2, 3]), Series("Three", [3, 1])]), BarChart(["a", "b"], [Series("One", [1, 2]), Series("Two", [2, 3]), Series("Three", [3, 1])])])`;
+
+describe("a card's colours", () => {
+  test("with no accent nothing is coloured: no name anywhere, series neutral, the primary button the text's own colour", () => {
+    drawIn(undefined, `root = Card([Stat("Total", 4), Buttons([Button("Go", null, "primary")]), ${THREE.slice(THREE.indexOf("LineChart"), -2)}])`, { onAction: () => undefined });
+    expect(document.querySelector("[data-accent]")).toBeNull();
+  });
+
+  test("a bot's accent is the card variable's name on the section; the first series wears it and the rest take the next names", () => {
+    drawIn("coral", THREE, { onAction: () => undefined });
+    expect(ui()!.getAttribute("data-accent")).toBe("coral");
+    const lines = [...document.querySelectorAll('[data-kind="line"] .cl-conv-ui__chart-svg > g[data-accent]')].map((g) => g.getAttribute("data-accent"));
+    expect(lines).toEqual(["coral", "gold", "sky"]);
+    const bars = [...document.querySelectorAll('[data-kind="bar"] .cl-conv-ui__chart-svg > g[data-accent]')].map((g) => g.getAttribute("data-accent"));
+    expect(bars).toEqual(["coral", "gold", "sky"]);
+    expect([...document.querySelectorAll('[data-kind="bar"] .cl-conv-ui__chart-svg > g[data-accent]')].map((g) => g.getAttribute("data-step"))).toEqual(["0", "1", "2"]);
+  });
+
+  test("a series keeps a non-hue difference: its own dash class, its own marker shape, its own shade step", () => {
+    drawIn("coral", THREE, { onAction: () => undefined });
+    const line = document.querySelector('[data-kind="line"]')!;
+    const groups = [...line.querySelectorAll('.cl-conv-ui__chart-svg > g[class^="cl-conv-ui__s"]')];
+    expect(groups.map((g) => g.getAttribute("class"))).toEqual(["cl-conv-ui__s0", "cl-conv-ui__s1", "cl-conv-ui__s2"]);
+    const markers = groups.map((g) => g.querySelector(".cl-conv-ui__dot")!.tagName.toLowerCase());
+    expect(markers).toEqual(["circle", "rect", "polygon"]);
+    // The legend repeats the line's dash and marker.
+    expect(line.querySelectorAll(".cl-conv-ui__legend svg .cl-conv-ui__dot").length).toBe(3);
+  });
+
+  test("the agent may pick: color on Card, Stat, Button and Series (by name), Callout keeps its variant", () => {
+    drawIn("mint", `root = Card([Stat("Total", 4, "ember"), Buttons([Button("Go", null, "primary", "violet"), Button("Stop", null, "secondary", "lagoon")]), LineChart(["a", "b"], [Series("One", [1, 2], "gold"), Series("Two", [2, 3])]), Callout("Care", "x", "warning")], "iris")`, { onAction: () => undefined });
+    expect(document.querySelector(".cl-conv-ui__card")!.getAttribute("data-accent")).toBe("iris");
+    expect(document.querySelector(".cl-conv-ui__stat")!.getAttribute("data-accent")).toBe("ember");
+    expect(screen.getByRole("button", { name: "Go" }).getAttribute("data-accent")).toBe("violet");
+    expect(screen.getByRole("button", { name: "Stop" }).getAttribute("data-accent")).toBe("lagoon");
+    // Series one picked gold; series two is not the card's first, so it takes the next free name after the accent (iris) and the pick (gold).
+    expect([...document.querySelectorAll(".cl-conv-ui__chart-svg > g[data-accent]")].map((g) => g.getAttribute("data-accent"))).toEqual(["gold", "coral"]);
+    expect(screen.getByRole("note").getAttribute("data-variant")).toBe("warning");
+    expect(screen.getByRole("note").hasAttribute("data-accent")).toBe(false);
+  });
+
+  test("a pick works with no bot accent (an agent's reply); a series without one stays neutral", () => {
+    drawIn(undefined, `root = Card([LineChart(["a", "b"], [Series("One", [1, 2], "gold"), Series("Two", [2, 3])])])`, { onAction: () => undefined });
+    expect([...document.querySelectorAll('.cl-conv-ui__chart-svg > g[class^="cl-conv-ui__s"]')].map((g) => g.getAttribute("data-accent"))).toEqual(["gold", null]);
+  });
+
+  test("an unknown name falls back to the default: the card still draws, with nothing said in the console", () => {
+    const errors = errorsDuring(() => void drawIn("coral", `root = Card([Buttons([Button("x", null, "primary", "teal")]), Stat("S", 1, "#ff0000")], "chartreuse")`, { onAction: () => undefined }));
+    expect(codeBlocks().length).toBe(0);
+    expect(screen.getByRole("button", { name: "x" }).hasAttribute("data-accent")).toBe(false);
+    expect(document.querySelector(".cl-conv-ui__card")!.hasAttribute("data-accent")).toBe(false);
+    expect(ui()!.getAttribute("data-accent")).toBe("coral");
+    expect(errors).toEqual([]);
+  });
+
+  test("the view draws a bot's accent from its prop, and none for an agent's reply", () => {
+    for (const accent of ["mint", undefined] as const) {
+      render(
+        <TestLayer runtime={mockRuntime()}>
+          <ConversationView bot={BOT} now={NOW} device={DEVICE} format={FORMAT} items={[bot(NOW - 60_000, openuiBlock(`root = Card([Stat("S", 1)])`))]} {...(accent !== undefined ? { accent } : {})} />
+        </TestLayer>,
+      );
+      expect(ui()?.getAttribute("data-accent") ?? undefined).toBe(accent);
+      cleanup();
+    }
+  });
+});
+
+describe("formatted text inside a card", () => {
+  const first = `root = Card([TextContent("Fixed **three** crashes, *two* more, \`code\` and [a link](https://example.com/x).")])`;
+
+  test("TextContent draws bold, italic, code and a link", () => {
+    draw(first, { onAction: () => undefined });
+    const p = document.querySelector(".cl-conv-ui__text")!;
+    expect(p.querySelector("strong")?.textContent).toBe("three");
+    expect(p.querySelector("em")?.textContent).toBe("two");
+    expect(p.querySelector("code")?.textContent).toBe("code");
+    expect(p.querySelector("a")?.textContent).toBe("a link");
+    expect(p.textContent).toBe("Fixed three crashes, two more, code and a link (example.com).");
+  });
+
+  test("a link goes through the reply's link rule: http, https and mailto open through onOpenLink, anything else is plain text", () => {
+    const onOpenLink = mock((_: string) => undefined);
+    draw(`root = Card([TextContent("[ok](https://example.com/x) [mail](mailto:a@b.co) [bad](javascript:alert(1)) [file](file:///etc/hosts) [rel](/x)")])`, { onOpenLink });
+    const links = [...document.querySelectorAll(".cl-conv-ui__text a")];
+    expect(links.map((a) => a.textContent)).toEqual(["ok", "mail"]);
+    fireEvent.click(links[0]!);
+    expect(onOpenLink.mock.calls).toEqual([["https://example.com/x"]]);
+    expect(document.querySelector(".cl-conv-ui__text [data-blocked]")).toBeTruthy();
+  });
+
+  test("Callout (title and description), List rows and Table text cells take it too; a header and a number stay as they are", () => {
+    draw(`root = Card([Callout("A **note**", "with *care*", "info"), List([ListItem("**One**", "the \`first\`")]), Table(["**H**", "N"], [["**cell**", 3]])])`, { onAction: () => undefined });
+    expect(document.querySelector(".cl-conv-ui__callout-title strong")?.textContent).toBe("note");
+    expect(document.querySelector(".cl-conv-ui__callout-text em")?.textContent).toBe("care");
+    expect(document.querySelector(".cl-conv-ui__row-title strong")?.textContent).toBe("One");
+    expect(document.querySelector(".cl-conv-ui__row-subtitle code")?.textContent).toBe("first");
+    expect(document.querySelector("td strong")?.textContent).toBe("cell");
+    expect(document.querySelector("th strong")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "**H**" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "3" }).getAttribute("data-number")).toBe("true");
+  });
+
+  test("block Markdown is shown as its text, not drawn: headings, lists, quotes, rules, fences, images", () => {
+    const text = "# Title\\n- a\\n- b\\n> quoted\\n---\\n![pic](https://example.com/p.png)";
+    draw(`root = Card([TextContent("${text}")])`, { onAction: () => undefined });
+    const p = document.querySelector(".cl-conv-ui__text")!;
+    expect(p.querySelector("h1, ul, ol, li, blockquote, hr, pre, img, table")).toBeNull();
+    expect(p.textContent).toContain("# Title");
+    expect(p.textContent).toContain("- a");
+    expect(p.textContent).toContain("> quoted");
+  });
+
+  test("a row that is itself a button draws a link as its words and where it goes, never as a link inside the button", () => {
+    draw(`root = Card([List([ListItem("See [the docs](https://example.com/d)", "now", @ToAssistant("see"))])])`, { onAction: () => undefined });
+    const row = document.querySelector(".cl-conv-ui__row-button")!;
+    expect(row.querySelector("a")).toBeNull();
+    expect(row.textContent).toContain("the docs");
+    expect(row.textContent).toContain("(example.com)");
+  });
+
+  test("plain text, and text with no Markdown in it, draws as it did", () => {
+    draw(`root = Card([TextContent("Plain words, 3 < 4 & done")])`, { onAction: () => undefined });
+    expect(screen.getByText("Plain words, 3 < 4 & done").tagName).toBe("P");
   });
 });

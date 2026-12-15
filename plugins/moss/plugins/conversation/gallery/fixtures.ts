@@ -567,6 +567,46 @@ header = CardHeader("Coast weekends, spring and early summer", "Sun, rain, wind,
 table = Table(["Weekend", "Sun (h)", "Rain", "Wind (km/h)", "Sea (C)", "Hotel", "Train", "Total"], [["May 3", 6, "10%", 14, 13, 280, 140, 420], ["May 10", 4, "35%", 22, 13, 250, 130, 380], ["May 17", 7, "5%", 11, 14, 310, 145, 455], ["May 24", 5, "20%", 18, 15, 300, 140, 440], ["May 31", 8, "0%", 9, 16, 340, 150, 490], ["Jun 7", 7, "10%", 12, 17, 360, 150, 510]])
 chart = LineChart(["May 3", "May 10", "May 17", "May 24", "May 31", "Jun 7"], [Series("Sun (h)", [6, 4, 7, 5, 8, 7]), Series("Wind (km/h)", [14, 22, 11, 18, 9, 12])], "Sun and wind by weekend")`;
 
+/** The trip card alone, as one reply (the colours story draws it for three bots). */
+export const VISUAL_TRIP_ONLY: ConversationItem[] = [
+  user(at(0, 10, 2), "Which weekend in May is best for the coast?"),
+  bot(at(0, 10, 3), ["Here are the three May weekends side by side:", "", openuiBlock(VISUAL_PROGRAM_TRIP)].join("\n")),
+];
+
+/** A line chart of three series, left to the bot's own colours (the first is the bot's, the rest follow in a fixed order). */
+export const VISUAL_PROGRAM_LINES = `root = Card([header, chart])
+header = CardHeader("Steps this week", "Three people, one week")
+chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400]), Series("Ben", [3100, 3600, 4800, 4400, 5200]), Series("Caro", [2500, 2900, 3300, 3000, 3900])], "Steps")`;
+
+/** The same chart where the agent picked each series' colour (its names carry meaning here: who is who). */
+export const VISUAL_PROGRAM_LINES_PICKED = `root = Card([header, chart, total, pick])
+header = CardHeader("Steps this week", "Colours picked by the agent")
+chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400], "ember"), Series("Ben", [3100, 3600, 4800, 4400, 5200], "violet"), Series("Caro", [2500, 2900, 3300, 3000, 3900], "lagoon")], "Steps")
+total = Stat("Best day", 7000, "ember")
+pick = Buttons([Button("Show Ben", null, "primary", "violet"), Button("Show Caro", null, "secondary", "lagoon")])`;
+
+export const VISUAL_LINES_PICKED: ConversationItem[] = [
+  user(at(0, 10, 8), "How did the three of us walk this week? Give each of us a colour."),
+  bot(at(0, 10, 9), ["Ana is orange, Ben violet and Caro teal:", "", openuiBlock(VISUAL_PROGRAM_LINES_PICKED)].join("\n")),
+];
+
+export const VISUAL_LINES: ConversationItem[] = [
+  user(at(0, 10, 8), "How did the three of us walk this week?"),
+  bot(at(0, 10, 9), ["Ana walked the most, Caro the least:", "", openuiBlock(VISUAL_PROGRAM_LINES)].join("\n")),
+];
+
+/** A card with inline Markdown in its texts: bold, italic, code and a link. */
+export const VISUAL_PROGRAM_TEXT = `root = Card([header, text, note, rows])
+header = CardHeader("Release notes", "Version 2.4")
+text = TextContent("Fixed **three crashes**, made *search* faster and renamed the \`--fast\` flag. Read the [changelog](https://example.com/changelog) for the rest.")
+note = Callout("**Heads up**", "Run \`moss update\` once, then restart.", "warning")
+rows = List([ListItem("**Search** is faster", "now under *50 ms* on a cold start"), ListItem("A [new theme](https://example.com/themes)", "set in \`Settings\`")])`;
+
+export const VISUAL_TEXT: ConversationItem[] = [
+  user(at(0, 10, 11), "What changed in 2.4?"),
+  bot(at(0, 10, 12), ["Here is what changed:", "", openuiBlock(VISUAL_PROGRAM_TEXT)].join("\n")),
+];
+
 export const VISUAL: ConversationItem[] = [
   user(at(0, 10, 2), "Which weekend in May is best for the coast? Then help me book it."),
   bot(at(0, 10, 3), ["Here are the three May weekends side by side:", "", openuiBlock(VISUAL_PROGRAM_TRIP), "", "May 17 has the most sun and the least rain. When you've picked, fill this in:", "", openuiBlock(VISUAL_PROGRAM_FORM)].join("\n")),
