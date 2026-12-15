@@ -11,10 +11,12 @@ import { join } from "node:path";
 import { appRequirement } from "../../src/bundled-identities";
 import { appPeerRequirement, withTestTwinIdentifier } from "../../src/platform/peer-signature";
 import { appBundleRequirement } from "../../src/update/engine-copy";
+import { HOST_OUTPUT_APP_IDENTIFIERS, hostOutputAppIdentifiers } from "../../src/runtime-sdk/host-output-loader";
 import { TEST_TWIN_IDENTIFIERS } from "../../../../scripts/test-build";
 
 const PEER = join(import.meta.dir, "../../src/platform/peer-signature.ts");
 const COPY = join(import.meta.dir, "../../src/update/engine-copy.ts");
+const HOST_OUTPUT = join(import.meta.dir, "../../src/runtime-sdk/host-output-loader.ts");
 const DEFINE = `__MOSS_TEST_BUILD__="MOSS-TEST-BUILD"`;
 
 describe("a real build (this process: no test define)", () => {
@@ -24,6 +26,9 @@ describe("a real build (this process: no test define)", () => {
       expect(appPeerRequirement("dist", () => false, p)).toBe(appRequirement("dist", undefined, false, p));
       expect(appPeerRequirement("dev", () => true, p)).toBe(appRequirement("dev", undefined, false, p));
     }
+    // The host-output loader's seal check: the four real ids, the same list object, nothing added.
+    expect(hostOutputAppIdentifiers()).toBe(HOST_OUTPUT_APP_IDENTIFIERS);
+    expect([...hostOutputAppIdentifiers()]).toEqual(["com.waifucave.moss.code", "com.waifucave.moss.code.dev", "com.waifucave.moss", "com.waifucave.moss.dev"]);
     for (const id of Object.values(TEST_TWIN_IDENTIFIERS)) {
       expect(appBundleRequirement("dist", true)).not.toContain(id);
       expect(appBundleRequirement("dev", false)).not.toContain(id);
@@ -41,7 +46,7 @@ describe("a real build (this process: no test define)", () => {
     const out = mkdtempSync(join(tmpdir(), "moss-twin-ids-"));
     try {
       const entry = join(out, "entry.ts");
-      writeFileSync(entry, `import { appPeerRequirement } from ${JSON.stringify(PEER)};\nimport { appBundleRequirement } from ${JSON.stringify(COPY)};\nconsole.log(appPeerRequirement("dist", () => true, "code"), appBundleRequirement("dist", true));\n`);
+      writeFileSync(entry, `import { appPeerRequirement } from ${JSON.stringify(PEER)};\nimport { appBundleRequirement } from ${JSON.stringify(COPY)};\nimport { hostOutputAppIdentifiers } from ${JSON.stringify(HOST_OUTPUT)};\nconsole.log(appPeerRequirement("dist", () => true, "code"), appBundleRequirement("dist", true), hostOutputAppIdentifiers());\n`);
       const bundle = (define: string) => {
         const dir = join(out, define === "false" ? "real" : "test");
         const r = spawnSync(process.execPath, ["build", entry, "--outdir", dir, "--target", "bun", "--format", "esm", "--define", `__MOSS_TEST_BUILD__=${define}`], { encoding: "utf8", timeout: 120_000 });
@@ -68,6 +73,8 @@ const CHILD = `
     moss: appPeerRequirement("dist", () => true, "moss"), mossReal: appRequirement("dist", undefined, true, "moss"),
     host: appPeerRequirement("dist", () => true, "host"), hostReal: appRequirement("dist", undefined, true, "host"),
     bundle: appBundleRequirement("dist", true),
+    hostOutput: (await import(${JSON.stringify(HOST_OUTPUT)})).hostOutputAppIdentifiers(),
+    hostOutputReal: (await import(${JSON.stringify(HOST_OUTPUT)})).HOST_OUTPUT_APP_IDENTIFIERS,
   }));
 `;
 
@@ -76,6 +83,7 @@ describe("a test-marked build (a child under the test build's define)", () => {
     const r = spawnSync(process.execPath, ["--define", DEFINE, "-e", CHILD], { encoding: "utf8", timeout: 60_000 });
     expect(r.status).toBe(0);
     const o = JSON.parse(r.stdout) as Record<string, string>;
+    const h = JSON.parse(r.stdout) as { hostOutput: string[]; hostOutputReal: string[] };
     for (const [p, twin] of [["code", TEST_TWIN_IDENTIFIERS.code], ["moss", TEST_TWIN_IDENTIFIERS.moss]] as const) {
       const real = o[`${p}Real`]!;
       const m = /^identifier "([^"]+)" and (.*)$/.exec(real)!;
@@ -85,5 +93,7 @@ describe("a test-marked build (a child under the test build's define)", () => {
     expect(o.bundle).toContain(`identifier "${TEST_TWIN_IDENTIFIERS.code}"`);
     expect(o.bundle).toContain(`identifier "${TEST_TWIN_IDENTIFIERS.moss}"`);
     expect(o.bundle).toContain('identifier "com.waifucave.moss.code"');
+    // The host-output loader's seal check: the real four, then both twins.
+    expect(h.hostOutput).toEqual([...h.hostOutputReal, TEST_TWIN_IDENTIFIERS.code, TEST_TWIN_IDENTIFIERS.moss]);
   });
 });
