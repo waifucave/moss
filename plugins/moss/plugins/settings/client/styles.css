@@ -215,6 +215,28 @@
   border-bottom: 1px solid var(--moss-color-hairline);
 }
 
+.cl-settings__row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--moss-space-s);
+}
+
+.cl-settings__row--stacked .cl-settings__text {
+  min-width: 0;
+}
+
+.cl-settings__row--stacked > .cl-settings__control {
+  flex: none;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.cl-settings__row--stacked .cl-settings__segmented {
+  max-width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+
 /* The row a place opened Settings at (lane E's useOpen; the island's Devices tab opens it at a device): tinted with
    the accent while it stays the item, with a ring that fades as it comes into view. */
 .cl-settings__row[data-marked] {

@@ -39,10 +39,11 @@ export function sectionsMatching(query: string): SettingsSection[] {
 const marks = (item: string | undefined, id: string) =>
   ({ "data-item": id, ...(item === id ? { "data-marked": true, "aria-current": true } : {}) }) as const;
 
-function Row({ label, detail, mark, children }: { label: string; detail?: string; mark?: ReturnType<typeof marks>; children: ReactNode }) {
+/** `stacked`: the control goes on its own line under the label and detail, the row's full width (a list of options too long to sit beside them). */
+function Row({ label, detail, mark, stacked, children }: { label: string; detail?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; children: ReactNode }) {
   const id = useId();
   return (
-    <div className="cl-settings__row" role="group" aria-labelledby={id} {...mark}>
+    <div className={stacked ? "cl-settings__row cl-settings__row--stacked" : "cl-settings__row"} role="group" aria-labelledby={id} {...mark}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>
           {label}
@@ -484,7 +485,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           <Row label={S.theme} detail={S.themeDetail}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
-          <Row label={S.themePlugin} detail={S.themePluginDetail}>
+          <Row stacked label={S.themePlugin} detail={S.themePluginDetail}>
             <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
           </Row>
           <Row label={S.textSize}>
@@ -568,9 +569,9 @@ function Page({ props }: { props: SettingsModalProps }) {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
             return (
-              <Row key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+              <Row stacked key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
                 {/* A pick only asks: the level that holds stays marked until the card is answered. */}
-                <Choice label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} disabled={!props.onRequestLevel} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
+                <Choice wrap label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} disabled={!props.onRequestLevel} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
               </Row>
             );
           })}
