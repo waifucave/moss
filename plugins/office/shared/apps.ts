@@ -1,13 +1,13 @@
 // The three editors the Office panels run, one per panel: Documents (WordCraft), Sheets (GridCraft), Slides (DeckCraft),
-// each an unmodified web build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's
-// press). What each one's files are called inside its download, the canvas id and global its page host mode looks up,
-// and which formats it opens and writes.
+// each the unmodified web build of its GitHub release, which MOSS ships inside the plugin (moss.build.json pins it by url and
+// SHA-256; the release stages it into `editors/<id>-web/`). What each one's files are called inside its build, the canvas id and
+// global its page host mode looks up, and which formats it opens and writes.
 
 export type AppId = "wordcraft" | "gridcraft" | "deckcraft";
 export type PanelKey = "documents" | "sheets" | "slides";
 
 export interface OfficeApp {
-  /** The editor's own id: its download's name, its canvas id's prefix, its global and its event names' prefix. */
+  /** The editor's own id: its build's folder prefix, its canvas id's prefix, its global and its event names' prefix. */
   id: AppId;
   /** The panel's key in the manifest (`panel` entry) and what `shell.openPanel` takes. */
   panel: PanelKey;
@@ -20,8 +20,6 @@ export interface OfficeApp {
   /** Where it comes from, as the person reads it. */
   source: string;
   version: string;
-  /** The download's size in bytes (the manifest's `size`). */
-  size: number;
   glue: string;
   wasm: string;
   /** The format it writes a document in, and the ones it writes besides (Save keeps one of these). */
@@ -40,6 +38,11 @@ export interface OfficeApp {
   untitled: string;
 }
 
+/** Where MOSS's build of the editor is in the plugin's folder (staged by the release; never committed). */
+export const bundledFolder = (app: { id: string }): string => `editors/${app.id}-web`;
+/** The small module that imports the build's glue and leaves it where the panel looks (committed, beside the staged folder). */
+export const bootFile = (app: { id: string }): string => `editors/${app.id}-boot.js`;
+
 export const MEDIA = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -54,7 +57,7 @@ export const MEDIA = {
 export const APPS: readonly OfficeApp[] = [
   {
     id: "wordcraft", panel: "documents", title: "Documents", editor: "WordCraft", kind: "a word processor",
-    source: "github.com/storytold/wordcraft", version: "0.21.0", size: 44087302,
+    source: "github.com/storytold/wordcraft", version: "0.21.0",
     glue: "wordcraft-web-b872e7deba1bf0a8.js", wasm: "wordcraft-web-b872e7deba1bf0a8_bg.wasm",
     native: "docx", writes: ["docx", "odt"], importOnly: ["doc"], exports: ["pdf", "png", "md", "txt", "html", "rtf"],
     copies: ["docx", "odt", "rtf", "html", "md", "txt", "pdf"],
@@ -62,7 +65,7 @@ export const APPS: readonly OfficeApp[] = [
   },
   {
     id: "gridcraft", panel: "sheets", title: "Sheets", editor: "GridCraft", kind: "a spreadsheet editor",
-    source: "github.com/storytold/gridcraft", version: "0.20.0", size: 14452431,
+    source: "github.com/storytold/gridcraft", version: "0.20.0",
     glue: "gridcraft-web-1e8d4f6cb124dea7.js", wasm: "gridcraft-web-1e8d4f6cb124dea7_bg.wasm",
     native: "xlsx", writes: ["xlsx"], importOnly: ["xls", "ods", "xlsb", "csv", "tsv"], exports: ["pdf", "csv", "tsv", "html", "json"],
     copies: ["xlsx", "csv", "tsv", "json", "html"],
@@ -70,7 +73,7 @@ export const APPS: readonly OfficeApp[] = [
   },
   {
     id: "deckcraft", panel: "slides", title: "Slides", editor: "DeckCraft", kind: "a presentation editor",
-    source: "github.com/storytold/deckcraft", version: "0.20.0", size: 14201850,
+    source: "github.com/storytold/deckcraft", version: "0.20.0",
     glue: "deckcraft-web-27935687ad1ad1bb.js", wasm: "deckcraft-web-27935687ad1ad1bb_bg.wasm",
     native: "pptx", writes: ["pptx"], importOnly: ["ppt", "pot", "pps"], exports: ["pdf", "png", "jpg", "gif", "deckcraft"],
     copies: ["pptx"],
@@ -138,14 +141,9 @@ export function appForMediaType(mediaType: string): OfficeApp | undefined {
   return APPS.find((a) => a.mediaTypes.includes(mediaType));
 }
 
-/** "about 14 MB" */
-export function aboutSize(bytes: number): string {
-  return `about ${Math.round(bytes / 1_000_000)} MB`;
-}
-
-/** The credit line under the panel's first card. */
+/** The credit line (in the panel's notice when MOSS has no build of the editor, and on the open-source page). */
 export function creditOf(app: OfficeApp): string {
-  return `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+  return `${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), shipped unmodified from its GitHub release.`;
 }
 
 /** The most a document the plugin opens may be: one message on the panel's channel (CHANNEL_MESSAGE_MAX_BYTES). */
@@ -155,10 +153,3 @@ export const PENDING_OPEN_MS = 10 * 60_000;
 /** One piece of a host read. */
 export const READ_PIECE = 1024 * 1024;
 
-/** The command-line program downloads (the manifest's `<app id>-cli-<platform>`), by name: their archives' sizes in bytes, for the
- *  card that asks before one is fetched. A test holds them equal to the manifest's. */
-export const CLI_SIZES: Record<string, number> = {
-  "wordcraft-cli-darwin-arm64": 120870652, "wordcraft-cli-linux-x64": 173578039, "wordcraft-cli-linux-arm64": 167189607, "wordcraft-cli-windows-x64": 174731870,
-  "gridcraft-cli-darwin-arm64": 21049868, "gridcraft-cli-linux-x64": 63805153, "gridcraft-cli-linux-arm64": 61259583, "gridcraft-cli-windows-x64": 63113797,
-  "deckcraft-cli-darwin-arm64": 96301900, "deckcraft-cli-linux-x64": 111511787, "deckcraft-cli-linux-arm64": 108231120, "deckcraft-cli-windows-x64": 111137479,
-};

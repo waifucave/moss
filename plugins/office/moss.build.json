@@ -1,0 +1,169 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): the unmodified upstream release files its panels and tools use, each pinned by url and SHA-256 (the same pins the manifest's `downloads` held before MOSS shipped them): the web builds in editors/<name>-web/ (served to the panel from the plugin's own folder; plugins/office/editors/<name>-boot.js loads their glue) and the command-line programs in bin/<name>-cli/ (named in host.outside.programs as `staged:`; the macOS ones keep their publisher's Developer ID signature, team DJ6XS33FX8, read on a CI runner: hardened runtime, timestamped, verified; the GUI program in each Linux and Windows archive is left out). Each archive's own LICENSE, NOTICE and ATTRIBUTION files stay with it. Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "all": [
+      {
+        "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-web-0.21.0.zip",
+        "sha256": "56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f",
+        "into": "editors/wordcraft-web",
+        "format": "zip"
+      },
+      {
+        "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-web-0.20.0.zip",
+        "sha256": "0ae1cc078775c692fcdb1f034367024d56f41cd143d9e47086f1b63796f07e4e",
+        "into": "editors/gridcraft-web",
+        "format": "zip"
+      },
+      {
+        "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-web-0.20.0.zip",
+        "sha256": "43df09982a8472b7abf3519b9018c049f3b5024e77f7983ed7fd9644860e0551",
+        "into": "editors/deckcraft-web",
+        "format": "zip"
+      }
+    ],
+    "darwin-arm64": [
+      {
+        "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-cli-0.21.0-macos-universal.zip",
+        "sha256": "10affbdc798ba17bd5d136422ac94d460fe006fa738412f2d0fcc76b387dcfd0",
+        "into": "bin/wordcraft-cli",
+        "format": "zip",
+        "executables": {
+          "wordcraft-cli": {
+            "sign": "publisher",
+            "team": "DJ6XS33FX8"
+          }
+        }
+      },
+      {
+        "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-cli-0.20.0-macos-universal.zip",
+        "sha256": "bc35bdc767ee4e058688d4c96b70946163bfb2ed5aea009af6d9521d2b14f9cd",
+        "into": "bin/gridcraft-cli",
+        "format": "zip",
+        "executables": {
+          "gridcraft-cli": {
+            "sign": "publisher",
+            "team": "DJ6XS33FX8"
+          }
+        }
+      },
+      {
+        "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-cli-0.20.0-macos-universal.zip",
+        "sha256": "bf4bbf5e44cc6f764c6ef8b6c1aad1479e7ea10871177b0aee752aeeec567dc0",
+        "into": "bin/deckcraft-cli",
+        "format": "zip",
+        "executables": {
+          "deckcraft-cli": {
+            "sign": "publisher",
+            "team": "DJ6XS33FX8"
+          }
+        }
+      }
+    ],
+    "linux-x64": [
+      {
+        "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-x86_64.tar.gz",
+        "sha256": "c2528a92a18eed37bd19439323cf86fb67d05088b5c9ef925a5105c2e9b5dde7",
+        "into": "bin/wordcraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/wordcraft"
+        ],
+        "executables": {
+          "bin/wordcraft-cli": {}
+        }
+      },
+      {
+        "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-x86_64.tar.gz",
+        "sha256": "c990bb81168d50382ac5194b09cb93db4cd37a21ccd517c190f5557f57233165",
+        "into": "bin/gridcraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/gridcraft"
+        ],
+        "executables": {
+          "bin/gridcraft-cli": {}
+        }
+      },
+      {
+        "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-x86_64.tar.gz",
+        "sha256": "3ba276cb994b598aa20dfc3d32aaa39a025deeac59aeaba2c55c120b07d920c8",
+        "into": "bin/deckcraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/deckcraft"
+        ],
+        "executables": {
+          "bin/deckcraft-cli": {}
+        }
+      }
+    ],
+    "linux-arm64": [
+      {
+        "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-aarch64.tar.gz",
+        "sha256": "ccc5fe7b0b705c13dd7ab136f16a62689f58a7abbd85f3f98da9735488b3b0be",
+        "into": "bin/wordcraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/wordcraft"
+        ],
+        "executables": {
+          "bin/wordcraft-cli": {}
+        }
+      },
+      {
+        "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-aarch64.tar.gz",
+        "sha256": "34afda8d11522185d13c54e2ca9d6d7d28d54be5c1e1894ab90fd928c36bcf53",
+        "into": "bin/gridcraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/gridcraft"
+        ],
+        "executables": {
+          "bin/gridcraft-cli": {}
+        }
+      },
+      {
+        "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-aarch64.tar.gz",
+        "sha256": "f0a66c96490484d99cdcd1c2079ee378551e45171f12e1e54beb3b8387b8fea4",
+        "into": "bin/deckcraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/deckcraft"
+        ],
+        "executables": {
+          "bin/deckcraft-cli": {}
+        }
+      }
+    ],
+    "windows-x64": [
+      {
+        "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-windows-x64-portable.zip",
+        "sha256": "84a967c288c661a6ed08575501e33608cc975da788725a1a3fce170a714b66e0",
+        "into": "bin/wordcraft-cli",
+        "format": "zip",
+        "exclude": [
+          "wordcraft.exe"
+        ]
+      },
+      {
+        "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-windows-x64-portable.zip",
+        "sha256": "947fc02b71b3b9a7ee69fa4e3f3c769427349f2e2da588a2c06bf471021563ca",
+        "into": "bin/gridcraft-cli",
+        "format": "zip",
+        "exclude": [
+          "gridcraft.exe"
+        ]
+      },
+      {
+        "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-windows-x64-portable.zip",
+        "sha256": "742230a2cc80460cac8346d91454e80bdde6b3d722055a517cf61ab8aa9e14b5",
+        "into": "bin/deckcraft-cli",
+        "format": "zip",
+        "exclude": [
+          "deckcraft.exe"
+        ]
+      }
+    ]
+  }
+}

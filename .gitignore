@@ -84,3 +84,12 @@ apple/Winter/vendor/libreoffice/
 # leaves one of these behind next to gate.docx. Harmless (LO recreates/overwrites it fine on the
 # next open) but must never be committed as tracked-tree noise.
 .~lock.*#
+
+# What the release stages for the Craft plugins (plugins/<id>/moss.build.json): the upstream web builds and programs. Fetched at release time,
+# never committed (the committed editors/<name>-boot.js files beside them are plugin code).
+plugins/office/editors/*-web/
+plugins/creative/editors/*-web/
+plugins/media/editors/*-web/
+plugins/mochi-maker/editors/*-web/
+plugins/office/bin/
+plugins/creative/bin/

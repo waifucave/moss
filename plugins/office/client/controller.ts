@@ -1,5 +1,5 @@
-// One Office panel's state and actions, apart from how it is drawn: its editor's download (fetched only on the
-// person's press of "Get the editor"), the editor's start, the open document and where its Save writes, the person's
+// One Office panel's state and actions, apart from how it is drawn: its editor's start (the build MOSS ships, found in the
+// plugin's own folder: nothing is downloaded), the open document and where its Save writes, the person's
 // Open…, Save and Save as…, a file the editor handed over that waits for a Save as…, and the channel to the host half
 // that relays a bot's calls and carries every write.
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
@@ -8,15 +8,13 @@ import { baseName, extOf, OPEN_MAX, type OfficeApp } from "../shared/apps";
 import { buildManifest, FALLBACK_NOTE, keptNote, lostInRoundTrip, offersSaveAs, refusalLine, refusalText, TOO_BIG_NOTE, UNREADABLE_NOTE, type Refused } from "../shared/save-guard";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel, type WriteAnswer } from "../shared/wire";
-import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
+import type { Bundled, EditorLike, HeldFile } from "./editor";
 import { DIFFERENT_DOCUMENT } from "./identity";
 
 export interface PanelView {
-  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
-  fetched: PanelState["fetched"] | "checking";
-  got?: number;
-  size: number;
-  fetchError?: string;
+  /** "checking": MOSS's build of the editor is being looked for (the panel shows the same as for a start).
+   *  "unbundled": this MOSS has no build of it (a development tree before the release staged it). */
+  fetched: PanelState["fetched"] | "checking" | "unbundled";
   editor: EditorLike["status"];
   editorError?: string;
   name?: string;
@@ -29,7 +27,7 @@ export interface PanelView {
   busy?: string;
 }
 
-type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
+type Api = Pick<PluginApi, "host" | "streams"> & { readonly files?: PluginApi["files"] };
 
 export interface ControllerOptions {
   api: Api;
@@ -37,8 +35,8 @@ export interface ControllerOptions {
   session?: string;
   editor: EditorLike;
   doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
-  /** How often the download's progress is read while it runs. */
-  pollMs?: number;
+  /** MOSS's build of the editor in the plugin's own folder: found, the editor starts from it; none, the panel says so. */
+  bundle: () => Promise<Bundled | undefined>;
   /** How long after the editor starts a document is made when none was opened. */
   newAfterMs?: number;
   reconnectMs?: number;
@@ -100,7 +98,7 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.view = { fetched: "checking", editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     this.#undo.push(o.editor.onHeld((f) => this.#update({ held: f, note: { text: `${o.app.title} made ${f.name}: use Save as… to keep it.` } })));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
@@ -147,7 +145,7 @@ export class PanelController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       ...(v.held !== undefined ? { held: v.held.name } : {}),
@@ -165,50 +163,18 @@ export class PanelController {
     this.#push();
   }
 
-  /** Reads where the download stands; starts the editor if it is already there. Connects to the host half. */
+  /** Looks for MOSS's build of the editor and starts it; connects to the host half. */
   async init(): Promise<void> {
     void this.#connect();
     try {
-      const s = await this.#o.api.downloads.status(this.#o.app.id);
-      this.#update({ fetched: s.state, size: s.size || this.#o.app.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
-      if (s.state === "ready" && s.base !== undefined) void this.#start(s.base);
-      else if (s.state === "fetching") void this.#follow();
+      const b = await this.#o.bundle();
+      if (this.#disposed) return;
+      if (b === undefined) return this.#update({ fetched: "unbundled" });
+      this.#update({ fetched: "ready" });
+      void this.#o.editor.start(b.base, b.load, b.files);
     } catch (e) {
-      this.#update({ fetched: "failed", fetchError: message(e) });
+      this.#update({ fetched: "failed", editorError: message(e) });
     }
-  }
-
-  /** "Get the editor" (and its retry): the person's own press fetches the download. */
-  getEditor(): Promise<void> {
-    this.#update({ fetched: "fetching", got: 0, fetchError: undefined });
-    const fetching = this.#o.api.downloads.fetch(this.#o.app.id);
-    void this.#follow();
-    return fetching.then(
-      (r) => {
-        this.#update({ fetched: "ready", got: this.view.size });
-        void this.#start(r.base);
-      },
-      (e) => this.#update({ fetched: "failed", fetchError: message(e) }),
-    );
-  }
-
-  async #follow(): Promise<void> {
-    while (!this.#disposed && this.view.fetched === "fetching") {
-      await new Promise((r) => setTimeout(r, this.#o.pollMs ?? 500));
-      const s = await this.#o.api.downloads.status(this.#o.app.id).catch(() => undefined);
-      if (s === undefined || this.view.fetched !== "fetching") continue;
-      if (s.state === "fetching") this.#update({ got: s.got ?? 0 });
-      else if (s.state === "failed") this.#update({ fetched: "failed", fetchError: s.error ?? "the download failed" });
-      else if (s.state === "ready" && s.base !== undefined) {
-        this.#update({ fetched: "ready", got: this.view.size });
-        void this.#start(s.base);
-      }
-    }
-  }
-
-  async #start(base: string): Promise<void> {
-    const load = glueLoaderOf(this.#o.api, this.#o.app);
-    await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load));
   }
 
   #afterReady(): void {

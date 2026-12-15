@@ -3,7 +3,7 @@
 // frame a call goes to, a file that waits for its panel, and a file over 3 MB carried whole both ways.
 import { describe, expect, test } from "bun:test";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
+import type { Channel, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { keyOf, lastWrite, sameFile, SaveGuards } from "../host/files";
 import { servePanel } from "../host/index";
@@ -63,19 +63,18 @@ async function panel(frames: Frames, app: AppId, o: { session?: string; state?: 
   return { ui: pair.ui as Channel, host: pair.host, asked, tell };
 }
 
-const downloads = (states: Partial<Record<AppId, DownloadStatus["state"]>> = {}) => ({ status: async (name: string): Promise<DownloadStatus> => ({ state: states[name as AppId] ?? "absent", size: 1 }) });
 const textOf = (r: ToolResult) => (r.content[0] as { text: string }).text;
-const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}): ToolDeps => ({ frames, files, guards: new SaveGuards(), checkWaitMs: 0, downloads: downloads({ gridcraft: "ready" }), ...extra });
+const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}): ToolDeps => ({ frames, files, guards: new SaveGuards(), checkWaitMs: 0, ...extra });
 
 describe("the office tools", () => {
-  test("OfficeStatus: what is downloaded, which panels are open, their file and unsaved state", async () => {
+  test("OfficeStatus: the editors come with MOSS, which panels are open, their file and unsaved state", async () => {
     const frames = new Frames();
     await panel(frames, "gridcraft", { session: "s1", state: { name: "Budget.xlsx", target: "home/S/Budget.xlsx", dirty: true } });
     const r = await runTool(deps(frames), "OfficeStatus", {});
     const s = JSON.parse(textOf(r));
-    expect(s.sheets.downloaded).toBe("ready");
+    expect(s.sheets.comesWithMoss).toBe(true);
     expect(s.sheets.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "Budget.xlsx", savesTo: "home/S/Budget.xlsx", unsaved: true }]);
-    expect(s.documents).toMatchObject({ downloaded: "absent", panels: [] });
+    expect(s.documents).toMatchObject({ comesWithMoss: true, panels: [] });
   });
 
   test("no panel open: the answer says so and names its button", async () => {
@@ -93,10 +92,10 @@ describe("the office tools", () => {
     expect(p.asked).toEqual([]);
   });
 
-  test("the editor not downloaded, or still starting", async () => {
+  test("an editor this MOSS has no build of, or one still starting", async () => {
     const frames = new Frames();
     await panel(frames, "deckcraft", { state: { fetched: "absent", ready: false } });
-    expect(textOf(await runTool(deps(frames), "OfficeInspect", { app: "slides" }))).toContain(`press "Get the editor" in the Slides panel`);
+    expect(textOf(await runTool(deps(frames), "OfficeInspect", { app: "slides" }))).toContain("comes with MOSS, and this copy of MOSS has no build of it");
     const f2 = new Frames();
     await panel(f2, "deckcraft", { state: { fetched: "ready", ready: false } });
     expect(textOf(await runTool(deps(f2), "OfficeInspect", { app: "slides" }))).toContain("still starting");
@@ -388,7 +387,7 @@ describe("opening and saving", () => {
   });
 });
 
-test("the editors' ids are the downloads' names", () => {
+test("the editors' ids are their build folders' names", () => {
   expect(appById("gridcraft")?.panel).toBe("sheets");
 });
 
@@ -643,7 +642,7 @@ describe("the save guard on the host half", () => {
     const frames = new Frames();
     const sheets = await panel(frames, "gridcraft", { state: { target: "home/S/Plan.xlsx", name: "Plan.xlsx" } });
     const slides = await panel(frames, "deckcraft");
-    const d = deps(frames, files, { downloads: downloads({ gridcraft: "ready", deckcraft: "ready" }) });
+    const d = deps(frames, files);
     expect(textOf(await runTool(d, "OfficeOpen", { path: "home/S/Plan.xlsx" }))).toBe(`Opened Plan.xlsx in Sheets. ${SAVE_REFUSED_LINE} (Strict Open XML).`);
     expect(textOf(await runTool(d, "OfficeOpen", { path: "home/S/Deck.pptx" }))).toBe(`Opened Deck.pptx in Slides. ${SAVE_REFUSED_LINE} (equations).`);
     expect(sheets.asked[0]!.m).toMatchObject({ op: "open", notes: [`${SAVE_REFUSED_LINE} (Strict Open XML).`], blocked: "Strict Open XML" });

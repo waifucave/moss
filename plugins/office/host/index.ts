@@ -16,7 +16,7 @@ import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
 import { readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
-import { Headless } from "./headless";
+import { Headless, type Runner } from "./headless";
 import { runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
@@ -102,10 +102,18 @@ export const ui = {
   },
 };
 
+/** The engine's `outside.run` as the program runner: a staged program (named in the manifest's `host.outside.programs`) run from MOSS's verified copy, in the copy's folder. */
+const runnerOf = (a: HostPluginApi): Runner => async (program, args, cwd, timeoutMs) => {
+  const run = a.outside?.run;
+  if (run === undefined) throw new Error("this MOSS can't run a program outside the plugin's sandbox");
+  const r = await run(program, args, { cwd, timeoutMs });
+  return { code: r.code ?? -1, stdout: r.stdout, stderr: r.stderr, ...(r.timedOut === true ? { timedOut: true } : {}), ...(r.truncated === true ? { overCap: true } : {}) };
+};
+
 /** The tools without a panel: one per plugin process, so a document's copy outlives one tool call. */
 let headless: Headless | undefined;
 const headlessOf = (a: HostPluginApi): Headless =>
-  (headless ??= new Headless({ files: filesOf(a), guards, downloads: a.downloads, confirm: (text) => a.confirm(text), tmpRoot: join(tmpdir(), "office-headless") }));
+  (headless ??= new Headless({ files: filesOf(a), guards, run: runnerOf(a), tmpRoot: join(tmpdir(), "office-headless") }));
 
 export const mcp = {
   office: (transport: McpServerTransport, a: HostPluginApi) =>
@@ -113,6 +121,6 @@ export const mcp = {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a) }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, headless: headlessOf(a) }, name, args),
     }),
 };

@@ -1,19 +1,19 @@
 // The Office tools without a panel: when the editor's panel isn't showing, a bot's OfficeOpen, OfficeExecute, OfficeInspect,
-// OfficeCommands and OfficeSave are done by the app's own command-line program (WordCraft, GridCraft, DeckCraft: the
-// manifest's `<app>-cli-*` downloads), one process per call, never the app's window and never its MCP server.
+// OfficeCommands and OfficeSave are done by the app's own command-line program (WordCraft, GridCraft, DeckCraft: the unmodified
+// program of each upstream release, staged inside MOSS at `bin/<app>-cli/`, named in the manifest's `host.outside.programs`), one
+// process per call, never the app's window and never its MCP server.
 //
 // The program works on a COPY of the document in this plugin's own temp folder (the plugin sees nothing else of the person's
 // files): OfficeOpen copies the file in through the files API, each OfficeExecute runs the program on the copy and keeps its
 // result as the copy, and OfficeSave writes the copy back through `writeInPlace`, the same guarded write a panel's save uses
 // (a result that lacks content the original had is refused and the file is left as it was).
 //
-// The program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
-// engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing.
+// The program comes with MOSS: there is nothing to download and no card. It runs through `outside.run` (the engine runs a staged program
+// only from MOSS's verified copy, as the person, outside the sandbox), on the copy's folder alone.
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { APPS, appForFile, baseName, CLI_SIZES, extOf, samePath, type AppId, type OfficeApp } from "../shared/apps";
+import { APPS, appForFile, baseName, extOf, samePath, type AppId, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import { isRefusalText, refusalText } from "../shared/save-guard";
 import { readWhole, sameFile, writeDocument, writeInPlace, type FileCalls, type SaveGuards } from "./files";
@@ -27,20 +27,11 @@ export const KILL_GRACE_MS = 2_000;
 /** Starts a program (a test's seam): its path, its arguments, the folder it runs in. */
 export type Runner = (program: string, args: string[], cwd: string, timeoutMs: number) => Promise<RunResult>;
 
-export interface HeadlessDownloads {
-  list(): Promise<string[]>;
-  status(name: string): Promise<DownloadStatus>;
-  fetch(name: string): Promise<{ base: string }>;
-  program(name: string, path: string): Promise<{ path: string; dir: string }>;
-}
-
 export interface HeadlessDeps {
   files: FileCalls;
   guards: SaveGuards;
-  downloads: HeadlessDownloads;
-  /** `api.confirm`: a sealed card from this plugin; the person's answer. */
-  confirm(text: string): Promise<boolean>;
-  run?: Runner;
+  /** Starts a program (the engine's `outside.run`: a staged program, from MOSS's verified copy); tests give `run` instead. */
+  run: Runner;
   /** Where the copies live (the plugin's own temp folder). */
   tmpRoot?: string;
   platform?: NodeJS.Platform;
@@ -48,10 +39,18 @@ export interface HeadlessDeps {
   timeoutMs?: number;
 }
 
-/** The program's download is named `<app id>-cli-<platform>`; its file in the download, by platform. */
+/** The program's file in the folder MOSS stages for it (`bin/<app>-cli/`, the upstream release's own layout), by platform. */
 export function programPath(app: AppId, platform: NodeJS.Platform): string {
   return platform === "win32" ? `${app}-cli.exe` : platform === "darwin" ? `${app}-cli` : `bin/${app}-cli`;
 }
+
+/** What the manifest's `host.outside.programs` names for the program: `staged:` and its path from the plugin's top folder. */
+export function stagedProgram(app: AppId, platform: NodeJS.Platform): string {
+  return `staged:bin/${app}-cli/${programPath(app, platform)}`;
+}
+
+/** The systems the programs are staged for (the release's targets). */
+export const PROGRAM_PLATFORMS: readonly NodeJS.Platform[] = ["darwin", "linux", "win32"];
 
 /** How each program takes a file in and out. */
 const CLI: Record<AppId, { prog: string; in: string; out: string; inspect: string[] }> = {
@@ -59,14 +58,6 @@ const CLI: Record<AppId, { prog: string; in: string; out: string; inspect: strin
   gridcraft: { prog: "gridcraft-cli", in: "--in", out: "--out", inspect: ["info", "--json"] },
   deckcraft: { prog: "deckcraft-cli", in: "--in", out: "--save", inspect: ["info"] },
 };
-
-/** The size a program's download is, as its card says it (decimal megabytes). */
-export const sizeText = (bytes: number): string => `${Math.round(bytes / 1_000_000)} MB`;
-
-/** The card's words. */
-export function cardText(app: OfficeApp, bytes: number): string {
-  return `${app.editor}'s command-line program, ${sizeText(bytes)} from github.com. Office would download it so a bot can work on ${app.kind === "a word processor" ? ".docx" : app.id === "gridcraft" ? ".xlsx" : ".pptx"} files while the ${app.title} panel isn't showing, and run it on this computer (no window opens). Download it now?`;
-}
 
 class Refusal extends Error {}
 const refuse = (m: string): never => {
@@ -135,47 +126,18 @@ const ext = (name: string) => extOf(name);
 
 export class Headless {
   readonly #copies = new Map<AppId, Copy>();
-  readonly #ready = new Map<AppId, string>();
-  readonly #asking = new Map<AppId, Promise<boolean>>();
   #seq = 0;
 
   constructor(private readonly d: HeadlessDeps) {}
 
-  #run = (program: string, args: string[], cwd: string) => (this.d.run ?? spawnProgram)(program, args, cwd, this.d.timeoutMs ?? 120_000);
+  #run = (program: string, args: string[], cwd: string) => this.d.run(program, args, cwd, this.d.timeoutMs ?? 120_000);
   #platform = () => this.d.platform ?? process.platform;
 
-  /** The program's name among this computer's downloads. */
-  async #nameOf(app: OfficeApp): Promise<string> {
-    const name = (await this.d.downloads.list()).find((n) => n.startsWith(`${app.id}-cli`));
-    return name ?? refuse(`${app.editor}'s command-line program isn't offered for this computer, so ${app.title} needs its panel showing.`);
-  }
-
-  /** The program's file, asking the person (once, with a sealed card) before it is downloaded. */
-  async program(app: OfficeApp, mayAsk = true): Promise<string> {
-    const cached = this.#ready.get(app.id);
-    if (cached !== undefined) return cached;
-    const name = await this.#nameOf(app);
-    const st = await this.d.downloads.status(name);
-    if (st.state !== "ready") {
-      // A read-only call never raises the card: the program is asked for at the first call that reads or edits a document.
-      if (!mayAsk) refuse(`${app.editor}'s command-line program isn't downloaded yet; it is asked for at the first OfficeOpen or OfficeExecute without the ${app.title} panel.`);
-      let ask = this.#asking.get(app.id);
-      if (ask === undefined) {
-        ask = this.d.confirm(cardText(app, CLI_SIZES[name] ?? 0)).finally(() => this.#asking.delete(app.id));
-        this.#asking.set(app.id, ask);
-      }
-      if (!(await ask)) {
-        return refuse(`Not downloaded: you said no to ${app.editor}'s command-line program. Nothing was downloaded. Don't ask again unless the person wants it: ${app.title} works with its panel showing (its "${app.title}" button in the session's bar).`);
-      }
-      try {
-        await this.d.downloads.fetch(name);
-      } catch (e) {
-        return refuse(`${app.editor}'s command-line program couldn't be downloaded: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    const placed = await this.d.downloads.program(name, programPath(app.id, this.#platform()));
-    this.#ready.set(app.id, placed.path);
-    return placed.path;
+  /** The program, as the engine names it to run it. MOSS stages it for the systems it ships for; elsewhere a panel is the way in. */
+  async program(app: OfficeApp): Promise<string> {
+    const platform = this.#platform();
+    if (!PROGRAM_PLATFORMS.includes(platform)) refuse(`${app.editor}'s command-line program isn't offered for this computer, so ${app.title} needs its panel showing.`);
+    return stagedProgram(app.id, platform);
   }
 
   /** One run of the program in `dir`; refuses with the program's own words when it fails. */
@@ -193,10 +155,10 @@ export class Headless {
   }
 
   /** The copy of the document the program works on: the one open, or `path` opened now. */
-  async #copyFor(app: OfficeApp, path: unknown, ask = true): Promise<Copy> {
+  async #copyFor(app: OfficeApp, path: unknown): Promise<Copy> {
     if (typeof path === "string" && path !== "") {
       const have = this.#copies.get(app.id);
-      if (have?.target === undefined || !(samePath(have.target, path) || (await sameFile(this.d.files, have.target, path)))) await this.open(app, path, false, ask);
+      if (have?.target === undefined || !(samePath(have.target, path) || (await sameFile(this.d.files, have.target, path)))) await this.open(app, path, false);
     }
     return this.#copies.get(app.id) ?? refuse(`no ${app.title} document is open without the panel: pass the file's path (or OfficeOpen it first).`);
   }
@@ -225,15 +187,15 @@ export class Headless {
     for (const app of [...this.#copies.keys()]) this.forget(app);
   }
 
-  async open(app: OfficeApp, path: string, discard: boolean, ask = true): Promise<string> {
+  async open(app: OfficeApp, path: string, discard: boolean): Promise<string> {
     const e = ext(path);
     if (![...app.writes, ...app.importOnly].includes(e)) refuse(`${app.title} doesn't open .${e || "(no extension)"} files`);
     const old = this.#copies.get(app.id);
     if (old?.dirty === true && discard !== true && !(old.target !== undefined && samePath(old.target, path))) refuse(`${baseName(old.target ?? "the document")} has changes that aren't saved. Save it first, or pass discard: true to replace it.`);
-    // The file is read before the program is asked for: a path that isn't a file is refused without a card.
+    // The file is read first: a path that isn't a file is refused before anything runs.
     const data = await readWhole(this.d.files, path);
     const prep = await this.d.guards.prepare(path, data);
-    const prog = await this.program(app, ask);
+    const prog = await this.program(app);
     const root = this.d.tmpRoot ?? tmpdir();
     mkdirSync(root, { recursive: true });
     const dir = mkdtempSync(join(root, `office-${app.id}-`));
@@ -279,14 +241,14 @@ export class Headless {
   }
 
   async inspect(app: OfficeApp, path: unknown): Promise<string> {
-    const c = await this.#copyFor(app, path, false);
-    const prog = await this.program(app, false);
+    const c = await this.#copyFor(app, path);
+    const prog = await this.program(app);
     return this.#exec(prog, [...CLI[app.id].inspect, c.file], c.dir);
   }
 
   async commands(app: OfficeApp, search: string, path: unknown): Promise<string> {
-    const have = typeof path === "string" && path !== "" ? await this.#copyFor(app, path, false) : this.#copies.get(app.id);
-    const prog = await this.program(app, false);
+    const have = typeof path === "string" && path !== "" ? await this.#copyFor(app, path) : this.#copies.get(app.id);
+    const prog = await this.program(app);
     const root = this.d.tmpRoot ?? tmpdir();
     mkdirSync(root, { recursive: true });
     const own = have === undefined ? mkdtempSync(join(root, `office-${app.id}-cmds-`)) : undefined;
@@ -338,12 +300,8 @@ export class Headless {
   async status(): Promise<Record<string, unknown>> {
     const out: Record<string, unknown> = {};
     for (const app of APPS) {
-      let program = "unknown";
-      try {
-        program = (await this.d.downloads.status(await this.#nameOf(app))).state;
-      } catch {
-        program = "not offered for this computer";
-      }
+      // The program comes with MOSS: it is there on the systems MOSS ships for.
+      const program = PROGRAM_PLATFORMS.includes(this.#platform()) ? "bundled" : "not offered for this computer";
       const c = this.#copies.get(app.id);
       out[app.panel] = { program, ...(c !== undefined ? { file: c.target ?? c.file, unsaved: c.dirty } : {}) };
     }

@@ -1,13 +1,13 @@
-// A panel with the SDK's fakes: its download card (not fetched → "Get the editor" → progress → the editor starts; a
-// failed download → its reason and a retry), its header once the editor is up, and its saves: Save writes the open
+// A panel with the SDK's fakes: the editor MOSS ships (found in the plugin's folder → it starts; none → the panel says this MOSS
+// has none, with no button), its header once the editor is up, and its saves: Save writes the open
 // file through the host half, a new document or an import-only format goes to Save as… in the native format, and a file
 // the editor hands over on its own (an export) is held for Save as…, never written over the open file.
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { acceptChannels, type Channel, type DownloadStatus, type FilePickResult } from "@waifucave/moss-plugin-sdk";
+import { acceptChannels, type Channel, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { PanelController } from "../client/controller";
-import { glueLoaderOf, NO_LOADER } from "../client/editor";
+import { bundledBase, findBundled, type Bundled } from "../client/editor";
 import type { EditorLike, EditorStatus, HeldFile, OpenResult } from "../client/editor";
 import { OfficePanel, OfficePreview } from "../client/index";
 import { appById, type OfficeApp } from "../shared/apps";
@@ -42,7 +42,7 @@ class FakeEditor implements EditorLike {
   #held = new Set<(f: HeldFile) => void>();
   constructor(readonly app: OfficeApp) {}
   tell() { for (const f of [...this.#change]) f(); }
-  async start(base: string, load?: (f: string) => Promise<never>) { this.started.push(base); this.loaders.push(load); this.status = "loading"; this.tell(); }
+  async start(base: string, load?: (f: string) => Promise<unknown>) { this.started.push(base); this.loaders.push(load); this.status = "loading"; this.tell(); }
   becomeReady() { this.status = "ready"; this.tell(); }
   attach() {}
   async call(method: string, args: unknown[]) { this.calls.push({ method, args }); return { ok: method }; }
@@ -77,10 +77,12 @@ class FakeEditor implements EditorLike {
 }
 
 const sheets = appById("gridcraft")!;
+/** MOSS's build of an editor, found: its base, its files and a loader that records what it was asked for. */
+const stubBundle = async (): Promise<Bundled> => ({ base: bundledBase("office", "editors/gridcraft-web"), files: { glue: sheets.glue, wasm: sheets.wasm }, version: sheets.version, load: (async () => ({ default: async () => undefined })) as never });
 
-/** A panel's world: the plugin API (its downloads controlled by the test), the host half's end of the channel (its
+/** A panel's world: the plugin API, the host half's end of the channel (its
  *  writes recorded), and the picks the person makes. */
-function world(o: { refuse?: string | Refused; failWrite?: string; status?: DownloadStatus; fetch?: () => Promise<{ base: string }>; save?: FilePickResult; openPick?: FilePickResult } = {}) {
+function world(o: { refuse?: string | Refused; failWrite?: string; save?: FilePickResult; openPick?: FilePickResult } = {}) {
   const streams = fakeStreams();
   const writes: { to: unknown; size: number }[] = [];
   const checks: { path: string; id?: string; result: unknown }[] = [];
@@ -100,12 +102,10 @@ function world(o: { refuse?: string | Refused; failWrite?: string; status?: Down
       }
     });
   });
-  let status: DownloadStatus = o.status ?? { state: "absent", size: sheets.size };
   let save = o.save;
   const picks: { kind: string; opts: unknown }[] = [];
   const api = fakeApi({
     pluginId: "office",
-    downloads: { status: async () => status, list: async () => [], fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never, program: (async () => { throw new Error("no program in this test"); }) as never, import: (async () => { throw new Error("no import in this test"); }) as never },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeFiles({
@@ -114,7 +114,7 @@ function world(o: { refuse?: string | Refused; failWrite?: string; status?: Down
       url: (token) => `https://files.invalid/${token}`,
     }),
   });
-  return { api, writes, checks, hostChannels, picks, setStatus: (s: DownloadStatus) => void (status = s), setSave: (p: FilePickResult) => void (save = p) };
+  return { api, writes, checks, hostChannels, picks, setSave: (p: FilePickResult) => void (save = p) };
 }
 
 const until = async (what: string, ok: () => boolean) => {
@@ -122,98 +122,57 @@ const until = async (what: string, ok: () => boolean) => {
   if (!ok()) throw new Error(`never: ${what}`);
 };
 
-describe("the download card", () => {
-  test("not fetched → the person's press → progress → ready, and the editor starts from the download's base", async () => {
-    let finish!: (v: { base: string }) => void;
-    const w = world({ fetch: () => new Promise((r) => (finish = r)) });
+describe("the editor MOSS ships", () => {
+  test("found in the plugin's folder: the panel is ready at once with no press, and the editor starts from that folder with its own files", async () => {
+    const w = world();
     const editor = new FakeEditor(sheets);
-    const c = new PanelController({ api: w.api, app: sheets, editor, pollMs: 5 });
+    const c = new PanelController({ bundle: stubBundle, api: w.api, app: sheets, editor });
+    expect(c.view.fetched).toBe("checking");
     await c.init();
-    expect(c.view.fetched).toBe("absent");
-    expect(editor.started).toEqual([]);
-    const fetching = c.getEditor();
-    expect(c.view.fetched).toBe("fetching");
-    w.setStatus({ state: "fetching", size: sheets.size, got: 7_000_000 });
-    await until("progress", () => c.view.got === 7_000_000);
-    finish({ base: "/_x/office/gridcraft/" });
-    await fetching;
     expect(c.view.fetched).toBe("ready");
-    expect(editor.started).toEqual(["/_x/office/gridcraft/"]);
+    expect(editor.started).toEqual(["/_p/office/editors/gridcraft-web/"]);
     expect(c.view.editor).toBe("loading");
     editor.becomeReady();
     expect(c.view.editor).toBe("ready");
     c.dispose();
   });
 
-  test("while the download's status is unanswered the panel says Starting, with no button; once it answers absent the button appears", async () => {
+  test("this MOSS has no build of it (a development tree before the release staged it): the panel says so, with no button, and the host half hears it failed", async () => {
     const w = world();
-    let answer!: (s: DownloadStatus) => void;
-    (w.api.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
     const editor = new FakeEditor(sheets);
     const runtime = runtimeWith({ api: () => w.api });
-    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} /></TestLayer>);
+    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={async () => undefined} /></TestLayer>);
+    await act(() => settle());
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText(/comes with MOSS, and this copy of MOSS doesn't have it/)).toBeTruthy();
+    expect(container.querySelector("[data-office-state]")?.getAttribute("data-office-state")).toBe("unbundled");
+    expect(editor.started).toEqual([]);
+  });
+
+  test("findBundled: upstream's release (no moss-editor.json) is found by its wasm, with the app's own file names and the plugin's boot module; a folder with none is not found", async () => {
+    const seen: string[] = [];
+    const found = await findBundled(sheets, "office", { fetch: (async (url: string, init?: { method?: string }) => { seen.push(`${init?.method ?? "GET"} ${url}`); return new Response("", { status: url.endsWith("moss-editor.json") ? 404 : 200 }); }) as never, doc: document });
+    expect(found?.base).toBe("/_p/office/editors/gridcraft-web/");
+    expect(found?.files).toEqual({ glue: sheets.glue, wasm: sheets.wasm });
+    expect(seen).toEqual(["GET /_p/office/editors/gridcraft-web/moss-editor.json", `HEAD /_p/office/editors/gridcraft-web/${sheets.wasm}`]);
+    expect(await findBundled(sheets, "office", { fetch: (async () => new Response("", { status: 404 })) as never, doc: document })).toBeUndefined();
+  });
+
+  test("findBundled: a build MOSS made itself says what it is in moss-editor.json, and names only files of its folder", async () => {
+    const manifest = { editor: "gridcraft", version: "9.9.9", glue: "g-1.js", wasm: "g-1_bg.wasm", boot: "moss-boot.js" };
+    const ok = await findBundled(sheets, "office", { fetch: (async () => new Response(JSON.stringify(manifest))) as never, doc: document });
+    expect([ok?.files, ok?.version]).toEqual([{ glue: "g-1.js", wasm: "g-1_bg.wasm" }, "9.9.9"]);
+    expect(await findBundled(sheets, "office", { fetch: (async () => new Response(JSON.stringify({ ...manifest, glue: "../x.js" }))) as never, doc: document })).toBeUndefined();
+    expect(await findBundled(sheets, "office", { fetch: (async () => new Response(JSON.stringify({ ...manifest, editor: "wordcraft" }))) as never, doc: document })).toBeUndefined();
+  });
+
+  test("drawn: nothing to download and nothing to press: the header over the editor once it is ready, with the file name's place and the three buttons", async () => {
+    const w = world();
+    const editor = new FakeEditor(sheets);
+    const runtime = runtimeWith({ api: () => w.api });
+    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={stubBundle} /></TestLayer>);
     await act(() => settle());
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
-    expect(screen.getByText(`Starting ${sheets.title}…`)).toBeTruthy();
-    expect(container.querySelector("[data-office-state]")?.getAttribute("data-office-state")).toBe("download-checking");
-    await act(async () => { answer({ state: "absent", size: sheets.size }); await settle(); });
-    expect(screen.getByRole("button", { name: "Get the editor" })).toBeTruthy();
-    expect(container.querySelector("[data-office-state]")?.getAttribute("data-office-state")).toBe("download-absent");
-  });
-
-  test("a failed download says why, and its retry fetches again", async () => {
-    let n = 0;
-    const w = world({ fetch: async () => { if (++n === 1) throw new Error("the archive's SHA-256 isn't the pinned one"); return { base: "/_x/office/gridcraft/" }; } });
-    const editor = new FakeEditor(sheets);
-    const c = new PanelController({ api: w.api, app: sheets, editor, pollMs: 5 });
-    await c.init();
-    await c.getEditor();
-    expect(c.view).toMatchObject({ fetched: "failed", fetchError: "the archive's SHA-256 isn't the pinned one" });
-    await c.getEditor();
-    expect(c.view.fetched).toBe("ready");
-    expect(c.view.fetchError).toBeUndefined();
-    expect(editor.started.length).toBe(1);
-    c.dispose();
-  });
-
-  test("an editor already downloaded starts with no press", async () => {
-    const w = world({ status: { state: "ready", size: sheets.size, base: "/_x/office/gridcraft/" } });
-    const editor = new FakeEditor(sheets);
-    const c = new PanelController({ api: w.api, app: sheets, editor });
-    await c.init();
-    expect(editor.started).toEqual(["/_x/office/gridcraft/"]);
-    c.dispose();
-  });
-
-  test("the editor's glue is loaded through the runtime's downloads.import, from its own download; without it there is no loader", async () => {
-    const imported: [string, string][] = [];
-    const w = world({ status: { state: "ready", size: sheets.size, base: "/_x/office/gridcraft/" } });
-    (w.api.downloads as { import: unknown }).import = async (n: string, p: string) => { imported.push([n, p]); return { default: async () => undefined }; };
-    const editor = new FakeEditor(sheets);
-    const c = new PanelController({ api: w.api, app: sheets, editor });
-    await c.init();
-    const mod = (await editor.loaders[0]!("gridcraft-web-1e8d4f6cb124dea7.js")) as { default: unknown };
-    expect(typeof mod.default).toBe("function");
-    expect(imported).toEqual([["gridcraft", "gridcraft-web-1e8d4f6cb124dea7.js"]]);
-    c.dispose();
-    expect(glueLoaderOf({ downloads: {} }, sheets)).toBeUndefined();
-    expect(NO_LOADER).toContain("downloads.import");
-  });
-
-  test("drawn: the card with its size, source and credit, then progress, then the header over the editor", async () => {
-    let finish!: (v: { base: string }) => void;
-    const w = world({ fetch: () => new Promise((r) => (finish = r)) });
-    const editor = new FakeEditor(sheets);
-    const runtime = runtimeWith({ api: () => w.api });
-    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} /></TestLayer>);
-    await act(() => settle());
-    expect(screen.getByText(/about 14 MB, from github\.com\/storytold\/gridcraft/)).toBeTruthy();
-    expect(screen.getByText(/Based on GridCraft 0\.20\.0 by the ArtCraft team \(MIT or Apache-2\.0\)/)).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Get the editor" })); await settle(); });
-    w.setStatus({ state: "fetching", size: sheets.size, got: 7_226_000 });
-    await act(async () => { await new Promise((r) => setTimeout(r, 650)); await settle(); });
-    expect(screen.getByText("Downloading… 7.2 of 14.5 MB")).toBeTruthy();
-    await act(async () => { finish({ base: "/_x/office/gridcraft/" }); await settle(); });
     await act(async () => { editor.becomeReady(); await settle(); });
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
@@ -226,7 +185,7 @@ describe("the download card", () => {
 describe("saves from the panel", () => {
   async function ready(w: ReturnType<typeof world>) {
     const editor = new FakeEditor(sheets);
-    const c = new PanelController({ api: w.api, app: sheets, editor, reconnectMs: 5 });
+    const c = new PanelController({ bundle: stubBundle, api: w.api, app: sheets, editor, reconnectMs: 5 });
     await c.init();
     await until("the channel", () => w.hostChannels.length === 1);
     editor.status = "ready";
@@ -413,7 +372,7 @@ describe("saves from the panel", () => {
 describe("a save the host half refuses (content the editor can't keep)", () => {
   async function ready(w: ReturnType<typeof world>) {
     const editor = new FakeEditor(sheets);
-    const c = new PanelController({ api: w.api, app: sheets, editor, reconnectMs: 5 });
+    const c = new PanelController({ bundle: stubBundle, api: w.api, app: sheets, editor, reconnectMs: 5 });
     await c.init();
     await until("the channel", () => w.hostChannels.length === 1);
     editor.status = "ready";
@@ -504,10 +463,10 @@ describe("a save the host half refuses (content the editor can't keep)", () => {
   });
 
   test("drawn: the line in the note, a Save as… offer under it, and what is missing", async () => {
-    const w = world({ refuse: "comments", status: { state: "ready", size: sheets.size, base: "/_x/office/gridcraft/" } });
+    const w = world({ refuse: "comments" });
     const editor = new FakeEditor(sheets);
     const runtime = runtimeWith({ api: () => w.api });
-    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} /></TestLayer>);
+    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={stubBundle} /></TestLayer>);
     await act(() => settle());
     await act(async () => { editor.becomeReady(); await settle(); });
     await until("the channel", () => w.hostChannels.length === 1);
@@ -529,7 +488,7 @@ describe("the editor's round trip of an opened document", () => {
 
   async function ready(w: ReturnType<typeof world>) {
     const editor = new FakeEditor(docs);
-    const c = new PanelController({ api: w.api, app: docs, editor, reconnectMs: 5 });
+    const c = new PanelController({ bundle: stubBundle, api: w.api, app: docs, editor, reconnectMs: 5 });
     await c.init();
     await until("the channel", () => w.hostChannels.length === 1);
     editor.status = "ready";

@@ -4,9 +4,8 @@
 // document, so the canvas and the editor are kept here for the document's life and moved into whichever element shows
 // them. What the editor hands over (`<app>:save`) is ours only while we asked for it; anything else is held for the
 // person's Save as… and never written over the open file.
-import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
-import { nameKey, withExt, type OfficeApp } from "../shared/apps";
+import { bootFile, bundledFolder, nameKey, withExt, type OfficeApp } from "../shared/apps";
 import { bind, closeCalls, DIFFERENT_DOCUMENT, describeSnapshot, isBound, isGone, judgeOpen, readSnapshot, switchCall, type Bound, type DocRef, type Snapshot } from "./identity";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
@@ -25,7 +24,8 @@ export interface EditorLike {
   readonly dirty: boolean;
   /** The open document's name, as the panel last handed it or saved it. */
   readonly name?: string;
-  start(base: string, load?: GlueLoader): Promise<void>;
+  /** `files`: the glue module and wasm by name, when they aren't the app's own (`OfficeApp.glue`, `wasm`): a different build. */
+  start(base: string, load: GlueLoader, files?: EditorFiles): Promise<void>;
   /** Puts the canvas in `el` (the panel's stage). */
   attach(el: HTMLElement): void;
   call(method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot", args: unknown[]): Promise<unknown>;
@@ -96,6 +96,9 @@ export function bytesOfAnswer(r: unknown): Uint8Array | undefined {
     return undefined;
   }
 }
+
+/** An editor build's files by name. */
+export interface EditorFiles { glue: string; wasm: string }
 
 export class Editor implements EditorLike {
   status: EditorStatus = "idle";
@@ -177,15 +180,14 @@ export class Editor implements EditorLike {
     if (this.canvas.parentElement !== el) el.append(this.canvas);
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
     this.#set("loading");
     this.#starting = (async () => {
       try {
         const root = new URL(base.endsWith("/") ? base : `${base}/`, location.href);
-        const wasm = new URL(this.app.wasm, root).href;
-        if (load === undefined) throw new Error(NO_LOADER);
-        const mod = await load(this.app.glue);
+        const wasm = new URL(files?.wasm ?? this.app.wasm, root).href;
+        const mod = await load(files?.glue ?? this.app.glue);
         await mod.default({ module_or_path: wasm });
         // Ready arrives while init runs; one that never comes is said after a while.
         const deadline = Date.now() + 120_000;
@@ -489,13 +491,65 @@ export class Editor implements EditorLike {
  *  runtime's `downloads.import` (a built plugin client may not load a module by URL itself). */
 export type GlueLoader = (glueFile: string) => Promise<{ default(o: { module_or_path: string }): Promise<unknown> }>;
 
-/** The loader for `app` from a component's plugin API, or undefined on a MOSS whose runtime has no `downloads.import`. */
-export function glueLoaderOf(api: { readonly downloads?: Partial<Pick<DownloadsApi, "import">> }, app: OfficeApp): GlueLoader | undefined {
-  const downloads = api.downloads;
-  if (typeof downloads?.import !== "function") return undefined;
-  return async (glueFile) => (await downloads.import!(app.id, glueFile)) as unknown as Awaited<ReturnType<GlueLoader>>;
+/** Where MOSS's build of an editor is served from: the plugin's own files (`/_p/<plugin id>/<folder>/`). */
+export function bundledBase(pluginId: string, folder: string): string {
+  return `/_p/${encodeURIComponent(pluginId)}/${folder.split("/").map(encodeURIComponent).join("/")}/`;
 }
-export const NO_LOADER = "this version of MOSS can't load a downloaded editor into a plugin's panel (it has no downloads.import)";
+
+/** What `moss-editor.json` of a build MOSS makes itself says (a build with its own boot module in its folder). */
+export interface BundledManifest { editor: string; version: string; glue: string; wasm: string; boot: string }
+
+/** A build found: where it is, its files and the loader of its glue. */
+export interface Bundled { base: string; files: EditorFiles; load: GlueLoader; version: string }
+
+const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(js|wasm)$/;
+
+/** MOSS's build of `app` in the plugin's folder, or undefined when this MOSS doesn't ship it. A build MOSS makes itself says what
+ *  it is in `moss-editor.json` beside its own boot module; upstream's unmodified release has no such file, so the files are the
+ *  app's own (`OfficeApp.glue`, `wasm`) and the boot module is the plugin's committed `editors/<id>-boot.js`. Either way the glue is
+ *  loaded by a module script of the plugin's own origin (the layer's script policy allows no other), which leaves it on
+ *  `globalThis.__mossCraftGlue[<app id>]`. */
+export async function findBundled(app: OfficeApp, pluginId: string, o: { fetch?: typeof fetch; doc?: Document } = {}): Promise<Bundled | undefined> {
+  const f = o.fetch ?? fetch;
+  const base = bundledBase(pluginId, bundledFolder(app));
+  let files: EditorFiles = { glue: app.glue, wasm: app.wasm };
+  let boot = `${bundledBase(pluginId, "editors")}${encodeURIComponent(bootFile(app).slice("editors/".length))}`;
+  let version = app.version;
+  try {
+    const r = await f(`${base}moss-editor.json`);
+    if (r.ok) {
+      const m = (await r.json()) as BundledManifest;
+      if (m?.editor !== app.id || ![m.glue, m.wasm, m.boot].every((x) => typeof x === "string" && SAFE_FILE.test(x))) return undefined;
+      files = { glue: m.glue, wasm: m.wasm };
+      boot = `${base}${m.boot}`;
+      version = m.version;
+    } else {
+      // Upstream's release: present when its wasm is.
+      const w = await f(`${base}${files.wasm}`, { method: "HEAD" });
+      if (!w.ok) return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  const doc = o.doc ?? document;
+  const load: GlueLoader = async () => {
+    const had = (globalThis as { __mossCraftGlue?: Record<string, unknown> }).__mossCraftGlue?.[app.id];
+    if (had === undefined) {
+      await new Promise<void>((resolve, reject) => {
+        const script = doc.createElement("script");
+        script.type = "module";
+        script.addEventListener("load", () => resolve(), { once: true });
+        script.addEventListener("error", () => reject(new Error(`${app.title}'s editor (${boot}) didn't load`)), { once: true });
+        script.src = boot;
+        (doc.head ?? doc.documentElement).appendChild(script);
+      });
+    }
+    const glue = (globalThis as { __mossCraftGlue?: Record<string, unknown> }).__mossCraftGlue?.[app.id] as Awaited<ReturnType<GlueLoader>> | undefined;
+    if (typeof glue?.default !== "function") throw new Error(`${app.title}'s editor loaded without its start function`);
+    return glue;
+  };
+  return { base, files, load, version };
+}
 
 /** The editors of this document, one per app, for the document's life (a module starts once per document). */
 const editors = new Map<string, Editor>();

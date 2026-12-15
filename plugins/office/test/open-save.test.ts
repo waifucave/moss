@@ -190,23 +190,17 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
   const craft = new FakeCraft(app, editor.canvas);
   const api = fakeApi({
     pluginId: "office",
-    downloads: {
-      status: async () => ({ state: "ready", size: app.size, base: `http://localhost/_x/office/${appId}/` }),
-      list: async () => [], fetch: async () => ({ base: "x" }),
-      read: (async () => { throw new Error("no read"); }) as never,
-      program: (async () => { throw new Error("no program"); }) as never,
-      import: (async () => ({ default: async () => void editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) })) as never,
-    },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, newAfterMs: 60_000 });
+  const bundle = async () => ({ base: `http://localhost/_p/office/editors/${appId}-web/`, files: { glue: app.glue, wasm: app.wasm }, version: app.version, load: (async () => ({ default: async () => void editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) })) as never });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, newAfterMs: 60_000, bundle });
   live.push(ctl);
   await ctl.init();
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
   expect(frames.list(appId)[0]?.state?.ready).toBe(true);
-  const deps: ToolDeps = { frames, files: fs, guards, checkWaitMs: 0, downloads: { status: async () => ({ state: "ready", size: 1 }) }, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
+  const deps: ToolDeps = { frames, files: fs, guards, checkWaitMs: 0, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
   const tool = async (name: string, args: Record<string, unknown>) => {
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };

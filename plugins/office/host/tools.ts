@@ -1,7 +1,6 @@
 // The Office tools a bot calls (`mcp__office__*`): each one is relayed to the panel frame of the editor it names, over
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
-import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
@@ -19,7 +18,6 @@ export interface ToolDeps {
   files: FileCalls;
   /** What each open document held when it was opened (a write back to its file is checked against it). */
   guards: SaveGuards;
-  downloads: { status(name: string): Promise<DownloadStatus> };
   /** The tools without a panel (headless.ts): absent, a panel that isn't showing is refused as it always was. */
   headless?: Headless;
   /** How long OfficeOpen waits for the editor's round trip of the document, to say what it can't keep (tests shorten it). */
@@ -45,7 +43,7 @@ const DOC_PARAM = { type: "string", description: "Only without the app's panel s
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "OfficeStatus", description: "Which Office editors (Documents, Sheets, Slides) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "OfficeStatus", description: "Which Office editors (Documents, Sheets, Slides) are there (they come with MOSS), which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
   { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file. With the editor's panel showing: in the panel. With no panel showing: the editor's command-line program works on a copy (OfficeExecute, OfficeSave); a file held by a panel that isn't showing is refused.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost)." } }, ["path"]) },
   { name: "OfficeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with OfficeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "OfficeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
@@ -85,7 +83,7 @@ async function readyFrame(d: ToolDeps, app: OfficeApp): Promise<Frame> {
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
-    return refuse(s?.fetched === "fetching" ? `${app.title}'s editor is still downloading; try again in a moment.` : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel.`);
+    return refuse(`${app.title}'s editor isn't there: it comes with MOSS, and this copy of MOSS has no build of it${s?.fetched === "failed" ? "" : " yet"}.`);
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
   if (s.hidden) return refuse(`the ${app.title} panel is open but not showing, and its editor answers only while it shows. Ask the person to bring it into view (${button(app)}).`);
@@ -227,11 +225,10 @@ const noted = (d: ToolDeps, f: Frame): string[] => d.guards.notes(f.state?.targe
 export async function status(d: ToolDeps): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
-    const fetched = await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
     const p = d.frames.pending(app.id);
     out[app.panel] = {
       editor: `${app.editor} ${app.version}`,
-      downloaded: fetched,
+      comesWithMoss: true,
       panels: await Promise.all(d.frames.list(app.id).map(async (f) => ({
         ...(f.session !== undefined ? { session: f.session } : {}),
         editor: f.state === undefined ? "not reported yet" : f.state.ready ? "ready" : f.state.fetched === "ready" ? "starting" : f.state.fetched,
@@ -277,7 +274,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if ("failed" in r) return refuse(`${baseName(path)} wasn't opened: ${r.failed}. The panel's file name and where it saves are unchanged.`);
   if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).${notes}`;
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).${notes}`;
-  if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.${notes}`;
+  if (r.frame.state?.fetched !== "ready") return `${baseName(path)} can't open: ${app.title}'s editor is one that comes with MOSS, and this copy of MOSS has no build of it.${notes}`;
   return `${baseName(path)} will open in ${app.title} as soon as its editor has started.${notes}`;
 }
 

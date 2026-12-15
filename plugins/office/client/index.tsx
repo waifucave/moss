@@ -1,20 +1,19 @@
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
+import { useEntry, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
-import { editorFor, type EditorLike } from "./editor";
+import { editorFor, findBundled, type Bundled, type EditorLike } from "./editor";
 
 type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
 
-const mb = (n: number) => (n / 1_000_000).toFixed(1);
-
-/** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function OfficePanel({ app, session, editor }: { app: OfficeApp; session?: string; editor?: EditorLike }) {
+/** One panel: a line while its editor (the build MOSS ships) starts, then a slim header above the editor's canvas. */
+export function OfficePanel({ app, session, editor, bundle }: { app: OfficeApp; session?: string; editor?: EditorLike; /** Tests: where the build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
+  const pluginId = useEntry()?.pluginId ?? "office";
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -35,8 +34,8 @@ export function OfficePanel({ app, session, editor }: { app: OfficeApp; session?
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
-    <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+    <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : view.fetched === "unbundled" ? "unbundled" : "starting"} onPointerDown={() => ctl.touched()}>
+      {started ? <Header app={app} view={view} ctl={ctl} /> : view.fetched === "unbundled" ? <Unbundled app={app} /> : null}
       {view.held !== undefined ? (
         <div className="office__held" role="status" data-office-held={view.held.name}>
           <span>{app.title} made {view.held.name}.</span>
@@ -51,27 +50,13 @@ export function OfficePanel({ app, session, editor }: { app: OfficeApp; session?
   );
 }
 
-function DownloadCard({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl: PanelController }) {
+/** An editor MOSS ships that this MOSS doesn't have (a development tree before the release staged it). */
+function Unbundled({ app }: { app: OfficeApp }) {
   return (
-    <section className="office__card" aria-label={`${app.title}: get the editor`}>
+    <section className="office__card" aria-label={app.title} data-office-unbundled="">
       <h2 className="office__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel. It downloads once, {aboutSize(view.size)}, from {app.source}.</p>
+      <p>{app.title} runs {app.kind} that comes with MOSS, and this copy of MOSS doesn't have it.</p>
       <p className="office__credit">{creditOf(app)}</p>
-      {view.fetched === "fetching" ? (
-        <div className="office__progress" data-office-progress="">
-          <progress max={view.size} value={view.got ?? 0} />
-          <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
-        </div>
-      ) : view.fetched === "failed" ? (
-        <>
-          <p className="office__line office__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-          <button type="button" className="office__primary" onClick={() => void ctl.getEditor()}>Try again</button>
-        </>
-      ) : view.fetched === "absent" ? (
-        <button type="button" className="office__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
-      ) : (
-        <p className="office__line">Starting {app.title}…</p>
-      )}
     </section>
   );
 }
