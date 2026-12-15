@@ -113,6 +113,9 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       ...(s.attachedChanged === undefined ? {} : { attachedChanged: s.attachedChanged }),
     }, router, tree);
     const marked = new Set<string>();
+    // Calls whose path this hook already made this computer's own real path: the trailing pass (`mergedHooks`' `last`) runs this
+    // hook again on that real path, which an attached session would judge as the attached computer's and refuse.
+    const routedHere = new Set<string>();
     const done = new Set<string>();
     const deny = (why: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
     type Call = { tool_name?: unknown; tool_input?: unknown; tool_use_id?: unknown };
@@ -124,6 +127,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
         const name = typeof c.tool_name === "string" ? c.tool_name : "";
         if (!TREE_CALLS.has(name)) return {};
         const id = typeof c.tool_use_id === "string" ? c.tool_use_id : "";
+        if (id !== "" && routedHere.has(id)) return {};
         let r;
         try { r = router.route(name, c.tool_input); } catch (e) { return deny(`MOSS couldn't tell which computer this call runs on: ${e instanceof Error ? e.message : String(e)}`); }
         if (r.kind === "refused") return deny(r.reason);
@@ -134,7 +138,10 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
           // (the fence's) judge that and not a string of this computer's own disk.
           return r.input === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input } };
         }
-        if (r.kind === "here") return { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input } };
+        if (r.kind === "here") {
+          if (id !== "") { routedHere.add(id); if (routedHere.size > 256) routedHere.delete(routedHere.values().next().value as string); }
+          return { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input } };
+        }
         return {};
       }],
     }];
