@@ -126,7 +126,7 @@ class ExecTools implements MossExecTools {
     const eof = input.eof === true;
     if (command.running && (chars.length > 0 || eof)) {
       try {
-        await command.write(chars, eof);
+        await command.write(chars, eof, signal);
       } catch (e) {
         return err(`could not write to session ID ${id}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -167,7 +167,7 @@ class ExecTools implements MossExecTools {
       }
       return endOf(outcome);
     });
-    return { input: (data, eof) => run.input(data, eof), stop: () => {}, done };
+    return { input: (data, eof, callSignal) => run.input(data, eof, callSignal), stop: () => {}, done };
   }
 
   /** The line a write to an id that isn't (or is no longer) there gets: what is running now. */

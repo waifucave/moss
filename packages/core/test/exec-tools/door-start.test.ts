@@ -87,13 +87,26 @@ describe("startRoutedCall", () => {
     await expect(again.input("late")).rejects.toThrow(TOOL_INPUT_CLOSED);
   });
 
-  test("input sent a moment before the command is registered with its link waits for it", async () => {
+  test("input sent before the command is registered with its link waits for it, however long the person takes to answer that computer's card", async () => {
     const { door, state } = setup();
     const run = await door.startRoutedCall(call, { onOutput: () => {}, signal: new AbortController().signal });
     await until(() => state.ctxs.length === 1);
-    state.inputRefusals = 2;
+    state.inputRefusals = 80; // about 4 s: past any fixed wait
     await run.input("hello\n");
     expect(state.inputs.map((i) => i.data)).toEqual(["hello\n"]);
+  }, 15_000);
+
+  test("a call that stops waiting is told the command hasn't started, not that it ended", async () => {
+    const { door, state } = setup();
+    const run = await door.startRoutedCall(call, { onOutput: () => {}, signal: new AbortController().signal });
+    await until(() => state.ctxs.length === 1);
+    state.inputRefusals = 10_000;
+    const stop = new AbortController();
+    const sent = run.input("hello\n", false, stop.signal);
+    await sleep(120);
+    stop.abort();
+    await expect(sent).rejects.toThrow("hasn't started this command yet");
+    expect(state.inputs).toEqual([]);
   });
 
   test("a link that dropped under it settles `done` with the plain line, and never hangs", async () => {
@@ -125,7 +138,7 @@ describe("startRoutedCall", () => {
 
 describe("patchFiles", () => {
   const files = (written: string[]): TreeFiles => ({
-    computerOf: () => "Beta", stat: async () => null, statNoFollow: async () => null, readText: async () => "",
+    computerOf: (p) => { const [h, c] = p.split("/"); if (h !== "home" || !c) throw new Error("not a tree path"); return c; }, stat: async () => null, statNoFollow: async () => null, readText: async () => "",
     writeText: async (p) => { written.push(p); }, remove: async (p) => { written.push(`rm ${p}`); },
   });
 
@@ -139,6 +152,18 @@ describe("patchFiles", () => {
     await expect(got.files.writeText("home/Beta/proj/.git/hooks/pre-commit", "x")).rejects.toThrow("runs later");
     await got.files.remove("home/Beta/proj/a.txt");
     expect(written).toEqual(["home/Beta/proj/a.txt", "rm home/Beta/proj/a.txt"]);
+  });
+
+  test("a path that is on another computer is refused before anything is written: the patch is for the computer it was made for", async () => {
+    const written: string[] = [];
+    const { door } = setup({ files: () => files(written) });
+    const got = await door.patchFiles({ callId: "p4", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);
+    if (got.kind !== "files") throw new Error("expected files");
+    await expect(got.files.stat("home/Alpha/x.txt")).rejects.toThrow("this patch is for Beta; home/Alpha/x.txt is on Alpha");
+    await expect(got.files.writeText("home/Alpha/x.txt", "x")).rejects.toThrow("this patch is for Beta; home/Alpha/x.txt is on Alpha");
+    await expect(got.files.remove("home/Alpha/x.txt")).rejects.toThrow("is on Alpha");
+    await expect(got.files.readText("/etc/passwd")).rejects.toThrow("isn't in the folder tree");
+    expect(written).toEqual([]);
   });
 
   test("without tree files, or for this computer, it says so", async () => {

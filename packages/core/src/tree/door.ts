@@ -58,7 +58,7 @@ export interface RoutedRun {
 export interface RoutedStart {
   /** More input for the command, in order (pieces of at most `TOOL_INPUT_MAX_BYTES` go out); `eof` closes its input after them. Refused
    *  with `TOOL_INPUT_CLOSED` once the command has ended or its input was closed. */
-  input(data: Uint8Array | string, eof?: boolean): Promise<void>;
+  input(data: Uint8Array | string, eof?: boolean, signal?: AbortSignal): Promise<void>;
   /** How it ended: what the door answers for any call. A link that dropped under it is an `answered` error that says so; this never hangs. */
   done: Promise<RoutedOutcome>;
 }
@@ -307,19 +307,23 @@ export class TreeDoor {
     let closed = false;
     return {
       done,
-      input: async (data, eof = false) => {
+      input: async (data, eof = false, callSignal) => {
         if (closed || settled) throw new ContractError("refused", TOOL_INPUT_CLOSED);
         if (tools?.input === undefined) throw new ContractError("refused", "this computer can't send input to a command on another computer");
-        // The command registers with its link a moment after it starts (hooks, a card, the connection come first): input sent in
-        // that moment waits for it, a little, rather than being refused.
-        for (let tries = 0; ; tries++) {
+        // The command registers with its link a moment after it starts: the hooks, the connection and, when that computer asks the person first,
+        // the person's answer come before. Input sent in that time waits for it, as long as the command is still on its way: until it
+        // ends, or the command's own signal or this call's `callSignal` aborts (then it says it is only waiting).
+        for (;;) {
           try {
             await tools.input(session, call.callId, data, eof);
             if (eof) closed = true;
             return;
           } catch (e) {
-            const notYet = e instanceof ContractError && e.code === "refused" && e.message === TOOL_INPUT_CLOSED && !settled && tries < 60;
+            const notYet = e instanceof ContractError && e.code === "refused" && e.message === TOOL_INPUT_CLOSED && !settled;
             if (!notYet) throw e;
+            if (callSignal?.aborted === true || opts.signal.aborted) {
+              throw new ContractError("refused", `${call.computer ?? this.#router.attachedTo ?? "the other computer"} hasn't started this command yet (it may be waiting for the person's answer); send the input again after it runs`);
+            }
             await new Promise<void>((r) => setTimeout(r, 50));
           }
         }
@@ -340,7 +344,22 @@ export class TreeDoor {
     const held = await this.#h.gate(signal);
     if (held !== undefined) return { kind: "denied", reason: held };
     const ctx = this.#treeCtxFor({ callId: spec.callId, judged: "apply_patch", cwd: spec.folder, level: this.#levelFor([route.computer]), signal });
-    const files = tools.files(ctx);
+    const bare = tools.files(ctx);
+    // The patch is for THIS computer: a path (a `..` has been resolved by now) that is on another is refused before anything is written, whatever
+    // the holder of that other computer would say, so it never rides this call's level and checks.
+    const forThis = (path: string): void => {
+      let on: string | undefined;
+      try { on = bare.computerOf(path); } catch { on = undefined; }
+      if (on !== route.computer) throw new Error(`this patch is for ${route.computer}; ${path} ${on === undefined ? "isn't in the folder tree" : `is on ${on}`}`);
+    };
+    const files: TreeFiles = {
+      ...bare,
+      stat: async (p) => { forThis(p); return bare.stat(p); },
+      statNoFollow: async (p) => { forThis(p); return bare.statNoFollow(p); },
+      readText: async (p) => { forThis(p); return bare.readText(p); },
+      writeText: async (p, t) => { forThis(p); return bare.writeText(p, t); },
+      remove: async (p) => { forThis(p); return bare.remove(p); },
+    };
     const floor = (path: string): void => {
       const refused = this.#tree.remoteFloor?.("Write", { file_path: path }, route.cwd);
       if (refused !== undefined) throw new Error(refused);

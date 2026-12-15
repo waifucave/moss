@@ -56,7 +56,7 @@ export function peerRuntimeSettings(policy: SandboxPolicy): { enabled: true; all
 
 /** The runtime's `onSpawned` for a run whose input another computer feeds: text written first (`FencedRun.stdin`), then the port's writer,
  *  pieces decoded as a stream so a character split between two pieces reaches the command whole. */
-function attachInput(port: NonNullable<FencedRun["stdinPort"]>, first: string | undefined): (info: { writeStdin?: (data: string) => Promise<void>; closeStdin?: () => void }) => void {
+export function attachInput(port: NonNullable<FencedRun["stdinPort"]>, first: string | undefined): (info: { writeStdin?: (data: string) => Promise<void>; closeStdin?: () => void }) => void {
   return (info) => {
     const { writeStdin, closeStdin } = info;
     if (writeStdin === undefined || closeStdin === undefined) return;

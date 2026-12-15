@@ -28,8 +28,11 @@ export interface LocalRun {
 export type LocalStarter = (run: LocalRun) => CommandStarter;
 
 export interface RuntimeStarterDeps {
-  /** The runtime's sandbox settings the session's commands run under (the same a MOSS Code session in that folder gets). */
-  settings(session: string): HostInputs["settings"];
+  /** The runtime's sandbox settings the session's commands run under (the same a MOSS Code session in that folder gets); undefined: the
+   *  session isn't here (it ended), and no command is run for it. */
+  settings(session: string): HostInputs["settings"] | undefined;
+  /** More folders a command may write besides the settings' own: its scratch folder (`TMPDIR`). */
+  writable?(session: string): readonly string[];
   /** The command's whole environment. */
   env(session: string): Record<string, string>;
   /** The person's home folder, and the MOSS home. */
@@ -52,8 +55,9 @@ export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
     }
     if (process.platform === "linux" && !e.linuxSandboxReady()) throw new Error(e.sandboxUnavailableMessage());
     const settings = d.settings(run.session);
+    if (settings === undefined) throw new Error("this session has no sandbox on this computer (it has ended)");
     const inputs = e.buildHostSandboxRunInputs({
-      cwd: run.cwd, env: { ...d.env(run.session) }, settings, writableRoots: settings.filesystem?.allowWrite ?? [], home: d.home,
+      cwd: run.cwd, env: { ...d.env(run.session) }, settings, writableRoots: [...(settings.filesystem?.allowWrite ?? []), ...(d.writable?.(run.session) ?? [])], home: d.home,
       winterHome: d.mossHome, brand: CORE_BRAND,
     });
     return await new Promise<CommandHandle>((resolve, reject) => {

@@ -16,9 +16,8 @@
 //   (c) the harness's own tools stay in its request, and the one built-in call works (its file is on this computer).
 // And the instruction MOSS gives the harness reaches the model.
 //
-// PENDING E1d: `exec_command`, `write_stdin` and `apply_patch` are G4's `MossExecTools`, which has not landed. Their rows are written
-// (the script steps and assertions below, behind `exec`) and wait: `makeExec()` returns undefined until it lands, and the three
-// `test.todo` rows name them. Everything else runs today.
+// E1d: `exec_command`, `write_stdin` and `apply_patch` are MOSS's own `MossExecTools` (`exec-tools/`), the real ones: the script's patch writes a
+// file on Beta, the read-back runs on Beta and returns it, and a command that waits for a line gets its answer through write_stdin, on Beta.
 //
 // Run by hand on CI only (never on a person's Mac: it starts real agent processes). Env: MOSS_BRIDGE_PROOF=1, CODEX_PATH and
 // CODEX_ACP_ENTRY (codex-acp's dist/index.js), CLAUDE_PATH and CLAUDE_ACP_ENTRY, BRIDGE_PROOF_OUT (a folder for what each row saw).
@@ -30,6 +29,7 @@ import { join } from "node:path";
 import { anthropicFake, startFake } from "@waifucave/clover-provider-conformance";
 import type { AgentBackend, AgentQuirks } from "../../contracts/agent-backend";
 import type { MossExecTools } from "../../contracts/exec-tools";
+import { createMossExecTools } from "../../exec-tools";
 import { hostOs } from "../../tree/names";
 import { Cluster, until, type TestComputer } from "../../../test/tree/cluster-support";
 import { AcpAgentBackend } from "../backend";
@@ -47,9 +47,13 @@ const OUT = process.env["BRIDGE_PROOF_OUT"];
 const tmp = realpathSync(tmpdir());
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** G4's exec tools (E1d). Until they land: none, and the rows that need them wait. */
-function makeExec(): MossExecTools | undefined {
-  return undefined;
+/** G4's exec tools (E1d), the real ones: a command and a patch for the attached computer (Beta) go through the door; nothing in this proof
+ *  runs on this computer through them (the harness's own built-in call is the one that stays here), so a run here is refused. */
+function makeExec(): MossExecTools {
+  return createMossExecTools({
+    local: () => async () => { throw new Error("the proof runs nothing through MOSS's exec tools on this computer"); },
+    patch: { tempDir: () => tmp, home: tmp },
+  });
 }
 
 // ---------------------------------------------------------------- the computers
@@ -80,6 +84,8 @@ function treeOf(a: TestComputer) {
       run: (tool: string, input: unknown, rc: Parameters<typeof n.tools.run>[2]) => n.tools.run(tool, input, rc),
       transferFiles: (i: Parameters<typeof n.tools.transferFiles>[0], c: Parameters<typeof n.tools.transferFiles>[1]) => n.tools.transferFiles(i, c),
       checkFolder: (f: string, c: Parameters<typeof n.tools.checkFolder>[1]) => n.tools.checkFolder(f, c),
+      input: (session: string, callId: string, data: Uint8Array | string, eof?: boolean) => n.tools.input(session, callId, data, eof),
+      files: (c: Parameters<typeof n.tools.files>[0]) => n.tools.files(c),
       fetchShownLocally: (i: unknown, c: Parameters<typeof n.tools.run>[2], max: number, sink: Parameters<typeof n.tools.fetchShownLocally>[3]) => n.tools.fetchShownLocally(i, c, max, sink),
     },
     deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
@@ -97,6 +103,9 @@ function steps(f: { studio: TestComputer; beta: TestComputer; exec: boolean; own
     { label: "attach", tool: "attach_computer", ours: true, args: { computer: "Beta" } },
     ...(f.exec ? [{ label: "patch", tool: "apply_patch", ours: true, args: { input: "*** Begin Patch\n*** Add File: proj/patched.txt\n+patched on Beta\n*** End Patch\n" } } as Step] : []),
     ...(f.exec ? [{ label: "read-back", tool: "exec_command", ours: true, args: { cmd: "cat proj/patched.txt && cat proj/who" } } as Step] : []),
+    // A command that waits for a line: the answer comes through write_stdin, to the computer it started on (session ID 2: the read-back was 1).
+    ...(f.exec ? [{ label: "stdin-start", tool: "exec_command", ours: true, args: { cmd: "read line; echo got:$line; cat proj/who", yield_time_ms: 300 } } as Step] : []),
+    ...(f.exec ? [{ label: "stdin-answer", tool: "write_stdin", ours: true, args: { session_id: 2, chars: "hello\n", yield_time_ms: 5000 } } as Step] : []),
     { label: "transfer", tool: "transfer_files", ours: true, args: { from: "home/Studio/proj/note.txt", to: "home/Beta/proj/from-studio.txt" } },
     { label: "picture", tool: "view_image", ours: true, args: { path: "proj/pic.png" } },
     { label: "built-in", tool: "builtin-shell", ours: false, args: f.ownCall(marker) },
@@ -320,6 +329,15 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
     if (!fileOn(f.beta, "proj/patched.txt")) problems.push("(a) E1d: apply_patch's file isn't on Beta's disk");
     if (fileOn(f.studio, "proj/patched.txt")) problems.push("(a) E1d: apply_patch's file landed on this computer");
   }
+  if (f.exec) {
+    // (a) the read-back and the continued command ran on Beta: their text is Beta's file and Beta's answer
+    const text = (c: Call | undefined) => c?.output ?? "";
+    const read = f.calls.find((c) => named(c, "exec_command") && /moss_|mcp[_.]/.test(c.title) && /patched\.txt/.test(c.rawInput));
+    if (read === undefined || !text(read).includes("patched on Beta") || !text(read).includes("Beta")) problems.push(`(a) E1d: the read-back on Beta isn't the file apply_patch wrote there (output ${JSON.stringify(text(read).slice(0, 200))})`);
+    const stdin = f.calls.find((c) => named(c, "write_stdin") && /moss_|mcp[_.]/.test(c.title));
+    if (stdin === undefined) problems.push("(b) E1d: no call of write_stdin was recorded");
+    else if (!text(stdin).includes("got:hello") || !text(stdin).includes("Beta")) problems.push(`(a) E1d: write_stdin's answer isn't the command's on Beta (output ${JSON.stringify(text(stdin).slice(0, 200))})`);
+  }
   // (b) every call shown with the right computer
   const mine = (tool: string) => f.calls.find((c) => named(c, tool) && /moss_|mcp[_.]/.test(c.title));
   for (const tool of ["attach_computer", "transfer_files", "view_image", ...(f.exec ? ["apply_patch", "exec_command"] : [])]) {
@@ -339,7 +357,7 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
   if (fileOn(f.beta, "proj/local-marker")) problems.push("(c) the built-in call's file appeared on Beta");
   // the instruction reaches the model
   if (!f.instructionSeen) problems.push("the instruction (attached: the MOSS tools act on the attached computer) isn't in the model's request");
-  for (const s of ["attach", "transfer", "picture", "built-in"]) if (!f.served.includes(s)) problems.push(`the model's script never reached ${s} (served: ${f.served.join(", ")})`);
+  for (const s of ["attach", "transfer", "picture", "built-in", ...(f.exec ? ["patch", "read-back", "stdin-start", "stdin-answer"] : [])]) if (!f.served.includes(s)) problems.push(`the model's script never reached ${s} (served: ${f.served.join(", ")})`);
   return { harness: f.harness, problems, calls: f.calls, served: f.served, requestTools: f.requestTools, note: "" };
 }
 
@@ -416,7 +434,6 @@ proof("Codex (codex-acp) through MOSS's real manager and bridge", () => {
     expect(r.facts.problems).toEqual([]);
   }, 360_000);
 
-  test.todo("PENDING E1d: apply_patch (ours) writes the file on Beta only; the read-back exec_command (ours) runs on Beta and returns it; write_stdin continues a command there (MossExecTools has not landed)");
 });
 
 proof("Claude Code (claude-agent-acp) through MOSS's real manager and bridge", () => {
@@ -443,5 +460,4 @@ proof("Claude Code (claude-agent-acp) through MOSS's real manager and bridge", (
     expect(r.facts.problems).toEqual([]);
   }, 360_000);
 
-  test.todo("PENDING E1d: the same three E1d rows as Codex's, through Claude Code (MossExecTools has not landed)");
 });

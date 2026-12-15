@@ -40,6 +40,10 @@ import { MOSS_CODE_ID } from "./moss-code/backend";
 import { DEFAULT_SHELL_MODE, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import { botSandbox } from "../runtime-sdk/turn-loop/driver";
+import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
@@ -2107,6 +2111,21 @@ export class AgentManager {
     });
     this.#groups.set(e.id, group);
     return group;
+  }
+
+  /** The command sandbox a harness session's exec tools run under on THIS computer: the settings a MOSS Code session in the same folder gets
+   *  (`moss-code/backend.ts`'s `#agentParts`): the session's fence policy (the home and the secret places denied, the person's read rules in), its
+   *  write roots or its folder alone, `botSandbox`'s floor on top; a bot's agent gets its bot's own builder's, never wider. Undefined for a session
+   *  that is not here (an ended one, one that runs on another computer). */
+  execSandboxOf(sessionId: string): SandboxSettingsConfig | undefined {
+    const e = this.#entries.get(sessionId);
+    if (e === undefined || e.peer !== undefined) return undefined;
+    const fence = withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? agentPolicyOf(this.#o.fence.policy()) : botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules);
+    if (e.bot === undefined) {
+      return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
+    }
+    const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
+    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#o.levelOf?.(e.computer) }));
   }
 
   /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_computer` sets. */

@@ -31,7 +31,7 @@ export interface CommandEnd {
 /** A started command, as the table drives it. */
 export interface CommandHandle {
   /** Input for the command, in order; `eof` closes its input after `data`. Rejects, in one line, when it can't take any more. */
-  input(data: string, eof: boolean): Promise<void>;
+  input(data: string, eof: boolean, signal?: AbortSignal): Promise<void>;
   /** Ends the command (never throws). */
   stop(): void;
   /** Settles once, when the command has ended; never rejects. */
@@ -144,10 +144,10 @@ export class TableCommand {
   }
 
   /** Input to the command. Rejects in one line when it has ended, or can't take input. */
-  async write(data: string, eof: boolean): Promise<void> {
+  async write(data: string, eof: boolean, signal?: AbortSignal): Promise<void> {
     await this.started;
     if (this.#handle === undefined || this.#end !== undefined) throw new Error("the command has ended or its input is closed; it takes no more input");
-    await this.#handle.input(data, eof);
+    await this.#handle.input(data, eof, signal);
   }
 
   /** Ends the command (an abort of its own signal first, which cancels it where it runs). */
