@@ -238,7 +238,18 @@ async function startPanel(ctx: ExampleCtx, e: EditorSpec): Promise<{ ms: number;
   const ms = Date.now() - t0;
   const r = await readyOf(ctx, e);
   say(`${e.key} ready_after_ms=${ms} ${r.why}`);
-  return { ms, note: r.why };
+  // MOSS Editor's frame is "ready" when its page is asked for; the editor draws a while after. The picture waits for the page's own document to say something.
+  let note = r.why;
+  if (e.ready === "vscode") {
+    const t1 = Date.now();
+    const drawn = await until("the editor's page drawn", 150_000, async () => {
+      for (const d of await ctx.cdp.documents()) if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(d.url) && d.text.trim().length > 40) return true;
+      return undefined;
+    }).then(() => true, () => false);
+    note = `${note}${note === "" ? "" : "; "}${drawn ? `the editor's page drew ${Math.round((Date.now() - t1) / 1000)} s after its frame answered` : "the editor's page drew nothing within 150 s of its frame answering"}`;
+    say(`${e.key} ${note}`);
+  }
+  return { ms, note };
 }
 
 /** The second, warm open: the panel closed and opened again. */
