@@ -254,6 +254,7 @@ export const stories: Story[] = [
   {
     id: "conversation/visual-answer-wide",
     title: "A wide table and a chart",
+    height: 1100,
     notes: "An eight-column table over a line chart. In MOSS Code's reading column the card takes the column's width; in a MOSS bubble it keeps the bubble's 560 px and the table scrolls.",
     render: () => <View items={VISUAL_WIDE} onVisualPress={noop} />,
   },
