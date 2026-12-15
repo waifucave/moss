@@ -1,0 +1,64 @@
+# TEMPORARY (lane l1-dependabot): regenerates the lockfiles over the existing files and prints the change between
+# annotations, for the lane to apply and commit itself. No upload, no commit, no write permission. Removed by the
+# lockfile commit.
+name: dep-lock
+
+on:
+  push:
+    branches: [lane/l1-dependabot]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: newer parents of the packages in question
+        run: |
+          node -e '
+          const want = [["app-builder-lib","26.18.0"],["node-gyp","12.4.0"],["@electron/asar","3.4.1"],["rimraf","2.6.3"],["glob","7.2.3"],["minimatch","11.0.8"]];
+          const cmp = (a,b)=>{const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i]}return 0};
+          (async()=>{for(const [n,cur] of want){
+            const r = await fetch("https://registry.npmjs.org/"+n.replace("/","%2F"),{headers:{accept:"application/vnd.npm.install-v1+json"}});
+            const j = await r.json(); const major = cur.split(".")[0];
+            const vs = Object.keys(j.versions).filter(v=>/^\d+\.\d+\.\d+$/.test(v)&&v.split(".")[0]===major&&cmp(v,cur)>0).sort(cmp);
+            const last = vs.slice(-6).map(v=>v+" tar="+(j.versions[v].dependencies||{}).tar+" glob="+(j.versions[v].dependencies||{}).glob+" minimatch="+(j.versions[v].dependencies||{}).minimatch);
+            console.log("::notice title=newer "+n+" (same major as "+cur+")::"+(vs.length+" newer; latest: "+last.join(" | ")));
+            console.log("::notice title=dist-tags "+n+"::"+JSON.stringify(j["dist-tags"]));
+          }})()'
+
+      - name: bun.lock
+        run: bun install --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: pnpm-lock.yaml
+        run: npx --yes pnpm@10.33.0 install --lockfile-only
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: the lock change
+        run: |
+          git status --short
+          git diff --stat
+          for f in bun.lock pnpm-lock.yaml; do
+            git diff --binary -- "$f" | gzip -9n | base64 | tr -d '\n' | fold -w 3500 > "/tmp/$f.b64"
+            n=$(wc -l < "/tmp/$f.b64")
+            echo "$f: $n+1 chunks"
+            i=0
+            while IFS= read -r line || [ -n "$line" ]; do
+              i=$((i + 1))
+              echo "::notice title=lock patch $f part $i::$line"
+            done < "/tmp/$f.b64"
+          done
