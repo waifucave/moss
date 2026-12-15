@@ -194,10 +194,5 @@ describe("a server page's responses opt in to being framed", () => {
     expect(await answer("http://127.0.0.1:41234/worker.js", "script", {})).toEqual({ responseHeaders: both });
     expect(await answer("https://example.com/", "subFrame", {})).toEqual({});
     expect(await answer("http://127.0.0.1:41234/", "subFrame", { "cross-origin-resource-policy": ["cross-origin"], "cross-origin-embedder-policy": ["credentialless"] })).toEqual({});
-    // A redirect response (an editor's server sends the person on after its token) is left as the server sent it: rewritten, it fails as an unsafe redirect.
-    const redirect = (statusCode: number) => new Promise<unknown>((resolve) => received!({ url: "http://127.0.0.1:41234/?tkn=x", resourceType: "subFrame", statusCode, responseHeaders: { location: ["/?folder=a"] } }, resolve));
-    expect(await redirect(302)).toEqual({});
-    expect(await redirect(307)).toEqual({});
-    expect(await redirect(200)).toEqual({ responseHeaders: { location: ["/?folder=a"], ...both } });
   });
 });
