@@ -151,7 +151,7 @@ const title = () => document.querySelector(".cl-window__bar .cl-tab[data-selecte
 /** The bar's buttons: the shortcuts something fills, then the panel button (none when the tab has no panels). */
 /** The shortcuts in the panel's row (the panel is open). */
 const rowShortcuts = () => [...document.querySelectorAll(".cl-panel-tabs > [data-shortcut]")].map((b) => b.getAttribute("aria-label"));
-const toggles = () => [...document.querySelectorAll(".cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
+const toggles = () => [...document.querySelectorAll(".cl-panel-toggles .cl-panel-toggle:not(.cl-panel-toggle--slot)")].map((b) => b.getAttribute("aria-label"));
 const stubText = (label: string) => document.querySelector(`[data-stub="${label}"]`)?.textContent ?? null;
 
 describe("an agent's live tab, its state", () => {

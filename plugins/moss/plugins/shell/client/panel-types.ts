@@ -35,6 +35,8 @@ export interface PanelTogglesProps {
   column?: { open: boolean; onToggle: () => void };
   /** Some panel has not said yet whether anything fills it (a switch to a session, a plugin still loading): the buttons still to come keep their room, so the ones drawn never move. */
   loading?: boolean;
+  /** What the buttons belong to (the session tab): the room held for a button that never came is kept until this changes, so nothing moves when the last answer lands. */
+  roomKey?: string;
 }
 
 /** One view the panel holds: a tab. Its header row is the view's own (a terminal's list, the changes' base), drawn only when
