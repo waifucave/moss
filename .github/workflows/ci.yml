@@ -373,11 +373,22 @@ jobs:
       # folder, then a bot's tab, its pictures, the URL rule, the refused DevTools domains, R13 through the real network
       # filter, a stream and a page's window (`packages/core/test/browser/headless-real.test.ts`). The headless shell
       # opens no window.
+      # The pinned build's install is kept between runs, keyed by the pin file and the integrity file (the version, each
+      # archive's SHA-256 and the tree digest): a new pin is a new key. The installer checks the kept install against the
+      # pinned tree digest before it uses it, and downloads again when it does not match.
+      - name: Daemon · Headless browser (the pinned build's kept install)
+        if: ${{ !cancelled() && env.DAEMON == 'true' }}
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/moss-headless/cft
+          key: headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('plugins/moss/plugins/browser/headless-shell.pins.json', 'packages/core/src/browser/headless/integrity.json') }}
+
       - name: Daemon · Headless browser test
         if: ${{ !cancelled() && env.DAEMON == 'true' }}
         working-directory: packages/core
         env:
           MOSS_HEADLESS_TESTS: "1"
+          MOSS_HEADLESS_DIR: ${{ runner.temp }}/moss-headless
         run: bun test test/browser/headless
 
       - name: App · build the unsigned app
