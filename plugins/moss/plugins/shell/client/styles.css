@@ -351,11 +351,6 @@ button.cl-tab--start[data-selected] {
   mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
 }
 
-/* While its copy floats over the row, the pill under it draws nothing (its box stays, so no tab moves): the name and the close mark show once. */
-.cl-tab[data-floating] > * {
-  visibility: hidden;
-}
-
 /* Selected text anywhere in the window wears the theme's selected state, never the system's blue (docs/brand.md rule 2). */
 .cl-window ::selection {
   background: var(--moss-state-selected-background);
@@ -435,6 +430,13 @@ button.cl-tab--start[data-selected] {
 .cl-tab[data-selected] .cl-tab__close,
 .cl-tab[data-active] .cl-tab__close {
   visibility: visible;
+}
+
+/* While its copy floats over the row, the pill under it draws nothing (its box stays, so no tab moves): the name and the close mark show once.
+   After the rules above, at their weight, so a selected or front pill's close mark hides too. */
+.cl-tab[data-floating] > *,
+.cl-tab[data-floating] .cl-tab__close {
+  visibility: hidden;
 }
 
 .cl-tab__close:hover {
