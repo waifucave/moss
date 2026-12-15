@@ -9,7 +9,10 @@
 //   bun scripts/ci-changes.ts --all          every area (a merge-queue group, a manual run of everything)
 //   bun scripts/ci-changes.ts --tip          a push to an integration branch: the tip checks only (TIP_AREAS, with the names-and-layout job that always runs), no acceptance unit
 //   bun scripts/ci-changes.ts --only-acceptance   no area but the acceptance run, every unit of it (a manual `only: acceptance`)
-//   --refuse-empty                           a diff of no file is every area, not none (a lane's scoped run)
+//   --own                                    with --base: a lane's OWN run (ownAreasFor below: the lane's own checks, Linux first, the other
+//                                            systems' legs only for files that name them); it also prints the own run's outputs (OWN_OUTPUTS)
+//   --areas a,b                              with --own: these areas run too (area names, or `parity`); ACCEPT_UNITS adds acceptance units
+//   --refuse-empty                           a diff of no file is every area, not none (a lane's scoped or own run)
 //   --queue                                  a pull request or a merge-queue group: the new map UNIONED with the frozen old one (ci/queue-map.ts)
 //   --why <text>                             what the scope line says about why (the event that chose it)
 //
@@ -330,9 +333,385 @@ export function scopeOf(input: { changed: readonly string[] | undefined; areas: 
   return { scope: `SCOPED RUN: ${ran.length} of ${CI_AREA_NAMES.length} areas ran, ${skipped.length} skipped as untouched; ${units} (${files}; ${input.why}${narrow.length > 0 ? `; ${narrow.join("; ")}` : ""})`, ran, skipped };
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// A lane's OWN run (`--own`, `scripts/ci/lane start`'s default): the lane's own checks, the ones a lane is handed over on. The full run
+// in main's merge queue guards main. An own run takes:
+//   1. always: names and layout (its own job), the typecheck, the lockfiles and the protocol codegen (TIP_AREAS);
+//   2. the unit tests of what the diff touches, on Linux; their macOS and Windows legs only when a changed file NAMES that system
+//      (namesSystems: the per-OS lists, a file-name marker, a platform guard in the file's text, a test a macOS- or Windows-only step lists by name);
+//   3. a diff of test files only: each file's own job (testHomes: the jobs that run it, read from the workflows' own steps), nothing that
+//      builds or packages;
+//   4. builds, packages, installers, the sealed core, the Windows fence, parity and acceptance units only for their own sources (OWN_SOURCES,
+//      OWN_UNITS), or when the lane names them (`--areas`, `--units`);
+//   5. a path no list knows, CI's own definition, the toolchain or a lockfile: every area a scoped run takes (fail closed); no diff: every job.
+// What an own run adds to the `changes` job's outputs (OWN_OUTPUTS) is printed by an own run ONLY: every other run prints none of them, and
+// each job that reads one reads it so that an empty value changes nothing (`!= 'false'`, or `== 'true'` to turn a job ON).
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The outputs only an own run prints:
+ *   own              'true': the lane gate also counts the Linux jobs a scoped run's lane gate leaves to the queue (cli-linux, mount, the Linux and packaged acceptance)
+ *   workspaceslinux  'true': `workspaces-pr` (the workspaces' tests on linux-x64) runs on this manual run too
+ *   macos_legs       'false': the `macos` job stays out (no changed file names macOS)
+ *   windows_legs     'false': the Windows twins of Linux jobs stay out (machine-windows, link-windows, tree-windows, cli-windows)
+ *   windows_fence    'false': the Windows fence workflow stays out (none of its own sources, no core or CLI file that names Windows)
+ *   parity_rows      'false': the parity workflow stays out (none of its own sources)
+ *   corelinux_reads  'true': `core · linux` runs as ONE job of the core test files that read, import or sit beside the change (scripts/ci/plan.ts
+ *                    `--core-reads`), not the three shards: the core's own sources are not in the diff, and the core's scans of the plugins, the
+ *                    scripts, the examples and the guides are why the area is on at all; the full run and the queue run the three shards */
+export const OWN_OUTPUTS = ["own", "workspaceslinux", "macos_legs", "windows_legs", "windows_fence", "parity_rows", "corelinux_reads"] as const;
+export type OwnOutput = (typeof OWN_OUTPUTS)[number];
+
+/** What builds, packages or seals, and the workflows an own run takes only for their OWN sources (rule 4). An own run keeps an area of
+ *  this list only when the scoped map takes it AND a changed path is in its list here. */
+export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity", readonly Pattern[]>>> = {
+  // the daemon's build and seal (the machines' daemon steps and the sealed core): the build scripts, the compiled entry points, the seal
+  daemon: ["scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/verify-sealed-core.ts", "scripts/moss-core.entitlements", "scripts/ci/unhandled-rejection-compiled.ts",
+    "packages/cli/package.json", "packages/cli/src/main.ts", "packages/cli/src/*-worker.ts", "packages/cli/src/*-worker.source.ts", "native/screen/"],
+  // the app's build (the machines' app steps): the builder configs, the app manifests and their build folders and scripts
+  app: ["apps/desktop/electron-builder.yml", "apps/desktop/package.json", "apps/desktop/build/", "apps/desktop/scripts/", "apps/desktop/electron.vite.config.ts", "apps/desktop/vite.config.ts",
+    "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/build/", "apps/moss/scripts/", "apps/moss/electron.vite.config.ts", "apps/moss/vite.config.ts"],
+  // the Linux packages: packaging/, the build scripts, the builder configs and the release scripts that stage them
+  packages: ["packaging/", "scripts/build-packages.ts", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/release/", "apps/desktop/electron-builder.yml",
+    "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/"],
+  // the compiled gates (the macOS job's verify steps): their scripts and the runtimes' pins
+  verify: ["scripts/verify-", "scripts/stage-runtimes.ts", "scripts/fetch-ant.ts", "scripts/build-winter.ts", "VERSIONS.json"],
+  // the parity workflow and what it runs: its workflow, its scripts and the core's parity rows
+  parity: [".github/workflows/parity.yml", "scripts/ci/parity/", "packages/core/test/parity/"],
+};
+// (the installers' list, CI_AREAS.installers, is already only what makes them; the Windows fence's own sources are the `windows` area and the
+// fence guard's are `fenceguard`; the mount's are `mount`; the parked areas take only their own sources in every run)
+
+/** The acceptance units an own run starts for a source that is not a step file (rule 4's "the unit's own sources"), beside what
+ *  acceptance-scope.ts maps (a step file starts its unit; the harness every unit): MOSS Code's window (the shell plugin's own code, not
+ *  its tests or gallery) is what the window units press on, and the cards unit approves in a frame of it. Lane g5-bar-buttons'
+ *  run 49599991397 went red in `acceptance · window-3` over its own bar change; g5-panel-resize's 49610463987 in `acceptance-linux · cards`. */
+export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [
+  // (and the bundled plugins' manifests and panel pictures: the bar's buttons come from them, and that run's diff changed both)
+  { paths: ["plugins/moss/plugins/shell/", "plugins/*/moss.json", "plugins/*/plugins/*/moss.json", "plugins/**/assets/panel.svg", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/"],
+    units: ["window-1", "window-2", "window-3", "cards"] },
+];
+
+/** What only the acceptance run reads of the scripts: its harness and step files, and its driver and pins (ACCEPTANCE_ALL's scripts). */
+const ACCEPTANCE_OWN: readonly Pattern[] = ["scripts/acceptance/", "scripts/ci/acceptance-unit.ts", "scripts/heavy", "scripts/pinned-bun", "scripts/with-private-secret-service.sh"];
+
+/** Paths that name macOS (rule 2a) and Windows, by list. */
+const MAC_LISTED: readonly Pattern[] = [...READ_BY_CORE_MAC, "native/*/macos/", "**/*.darwin.test.ts", "packages/core/test/helpers/darwin-only.ts", "**/*.swift", "**/*.mm", "**/*.plist", "**/*.entitlements"];
+const WIN_LISTED: readonly Pattern[] = [...WINDOWS_CI, ...CI_AREAS.windows, "native/*/windows/", "native/conpty/", "native/win-launch/", "vendor/srt-win/", "**/*.ps1", "**/*.cmd", "**/*.bat"];
+/** A file-name or folder marker (rule 2b): `.darwin.`, `-mac`, `macos/`; `.win32.`, `-win`, `windows-`, … (never "window" or "machine"). */
+const MAC_MARK = /(?:^|[/._-])(?:darwin|macos|mac)(?:[/._-]|$)/i;
+const WIN_MARK = /(?:^|[/._-])(?:win32|windows|win)(?:[/._-]|$)/i;
+/** A platform guard in a file's text (rule 2c): the platform's literal and the repo's own names for the check, the core's darwin-only test
+ *  helper (packages/core/test/helpers/darwin-only.ts: onDarwin, darwinTest, darwinDescribe) among them. Leaning to more: the bare literal counts. */
+const MAC_TEXT = /["'`]darwin["'`]|\b(?:onDarwin|isDarwin|isMac|onMac|IS_MAC|IS_DARWIN|darwinTest|darwinDescribe)\b|helpers\/darwin-only/;
+const WIN_TEXT = /["'`]win32["'`]|\b(?:isWin|isWindows|onWindows|IS_WIN|IS_WINDOWS)\b/;
+
+/** The workspaces' own files: what `scripts/workspaces.ts run test` runs on the machines (the core and the CLI have jobs of their own). */
+const WORKSPACE_FILES: readonly Pattern[] = [...CI_AREAS.workspaces, "!packages/core/", "!packages/cli/"];
+
+/** A test file by name (the core's, the scripts' and the workspaces' runners take these). A `.proof.ts` runs in a named step and counts as code. */
+export const TEST_FILE = /(?:\.test|_test|\.spec|_spec)\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
+
+/** Reads a changed file's text; `undefined` when it cannot (deleted and not in the base either): then it names both systems. */
+export type ReadFile = (path: string) => string | undefined;
+
+/** A `bun test` a workflow step runs: the job (the ci.yml job that starts it), the systems it runs on, and the paths it names
+ *  (repo paths: an exact file, a folder ending in `/`, or a glob). */
+export interface StepTests { job: string; env: string[]; cond: string; os: Array<"linux" | "macos" | "windows">; exact: string[]; prefixes: string[] }
+
+type WfStep = { run?: string; if?: string; "working-directory"?: string };
+type WfJob = { "runs-on"?: string; uses?: string; if?: string; defaults?: { run?: { "working-directory"?: string } }; strategy?: { matrix?: Record<string, unknown> }; steps?: WfStep[] };
+
+function osOf(runner: string): "linux" | "macos" | "windows" | undefined {
+  return runner.startsWith("ubuntu") ? "linux" : runner.startsWith("macos") ? "macos" : runner.startsWith("windows") ? "windows" : undefined;
+}
+
+function jobOses(job: WfJob): Array<"linux" | "macos" | "windows"> {
+  const runners: string[] = [];
+  const runsOn = job["runs-on"] ?? "";
+  if (!runsOn.includes("${{")) runners.push(runsOn);
+  const m = job.strategy?.matrix ?? {};
+  for (const l of (Array.isArray(m.include) ? m.include : []) as Array<Record<string, unknown>>) if (typeof l.runner === "string") runners.push(l.runner);
+  if (Array.isArray(m.runner)) runners.push(...(m.runner as string[]));
+  return [...new Set(runners.map(osOf).filter((o): o is "linux" | "macos" | "windows" => o !== undefined))];
+}
+
+/** The paths after each `bun test` of a step's script (flags and their values left out). */
+function bunTestArgs(run: string): string[] {
+  const out: string[] = [];
+  for (const m of run.matchAll(/bun(?:\.exe)? test\b([^\n;&|"]*(?:"[^"\n]*"[^\n;&|"]*)*)/g)) {
+    const tokens = m[1]!.match(/"[^"]*"|\S+/g) ?? [];
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i]!;
+      if (t === "-t" || t === "--timeout" || t === "--test-name-pattern") { i++; continue; }
+      if (t.startsWith("-") || t.startsWith('"') || t.includes("${{") || t.includes("$")) continue;
+      out.push(t.replace(/^\.\//, ""));
+    }
+  }
+  return out;
+}
+
+/** Every `bun test` the workflows' steps run, with the ci.yml job behind it: ci.yml's own jobs, and the called workflows' jobs under the
+ *  ci.yml job that calls them (windows-fence.yml's under `windows-fence`, its end-to-end job under `windows-fence-guard` too; parity.yml's
+ *  under `parity`). Read from the workflows each time, so a step that starts running a file moves its home with it. */
+export function workflowTests(root: string = resolve(import.meta.dir, "..")): StepTests[] {
+  const read = (file: string) => (Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { jobs: Record<string, WfJob> }).jobs;
+  const out: StepTests[] = [];
+  const add = (ci: string, job: WfJob) => {
+    const oses = jobOses(job);
+    for (const step of job.steps ?? []) {
+      if (step.run === undefined || !step.run.includes("bun")) continue;
+      const args = bunTestArgs(step.run);
+      if (args.length === 0) continue;
+      const wd = (step["working-directory"] ?? job.defaults?.run?.["working-directory"] ?? "").replace(/^\.\//, "").replace(/\/?$/, "/").replace(/^\/$/, "");
+      const cond = step.if ?? "";
+      const os = oses.filter((o) => {
+        const name = o === "linux" ? "Linux" : o === "macos" ? "macOS" : "Windows";
+        if (new RegExp(`runner\\.os == '${name}'`).test(cond)) return true;
+        if (/runner\.os == '/.test(cond)) return false;
+        return !new RegExp(`runner\\.os != '${name}'`).test(cond);
+      });
+      const env = [...cond.matchAll(/env\.([A-Z_]+) == 'true'/g)].map((x) => x[1]!);
+      const exact: string[] = [];
+      const prefixes: string[] = [];
+      for (const a of args) {
+        const p = wd + a;
+        if (/\.(?:[cm]?[jt]sx?)$/.test(p) && !p.includes("*")) exact.push(p);
+        else prefixes.push(p.includes("*") ? p : p.replace(/\/?$/, "/"));
+      }
+      out.push({ job: ci, env, cond, os, exact, prefixes });
+    }
+  };
+  const ci = read("ci.yml");
+  for (const [id, job] of Object.entries(ci)) {
+    if (job.uses !== undefined) {
+      const called = read(job.uses.replace(/^\.\/\.github\/workflows\//, ""));
+      for (const [cid, cjob] of Object.entries(called)) if (id !== "windows-fence-guard" || cid === "e2e") add(id, cjob);
+    } else add(id, job);
+  }
+  return out;
+}
+
+const covers = (s: StepTests, path: string): "exact" | "folder" | undefined =>
+  s.exact.includes(path) ? "exact" : s.prefixes.some((p) => (p.includes("*") ? matches(path, p) : path.startsWith(p))) ? "folder" : undefined;
+
+/** Whether a changed file names macOS or Windows (rule 2): by list, by its name, by a guard in its text, or (a test) by being named
+ *  file by file in a step that runs only on that system. A file whose text cannot be read names both (leaning to more). */
+export function namesSystems(path: string, read: ReadFile, steps: readonly StepTests[] = []): { mac: boolean; windows: boolean } {
+  const text = /\.(?:[cm]?[jt]sx?|json|ya?ml|sh|ps1|rs|go|swift|mm?)$/.test(path) ? read(path) : "";
+  const listedMac = steps.some((s) => s.os.length > 0 && s.os.every((o) => o === "macos") && covers(s, path) === "exact");
+  const listedWin = steps.some((s) => s.os.length > 0 && s.os.every((o) => o === "windows") && covers(s, path) === "exact");
+  return {
+    mac: text === undefined || matchesAny(path, MAC_LISTED) || MAC_MARK.test(path) || MAC_TEXT.test(text) || listedMac,
+    windows: text === undefined || matchesAny(path, WIN_LISTED) || WIN_MARK.test(path) || WIN_TEXT.test(text) || listedWin,
+  };
+}
+
+/** The setters an own run turns on for a test file's own job (rule 3): area names, OWN_OUTPUTS, or both. */
+type Setter = Array<CiArea | OwnOutput>;
+
+/** The ci.yml jobs a test can call home, and what turns each on in an own run (the jobs that build or package are no test's home). The macOS
+ *  job's steps go by the env they test (CORE, CLI, …). */
+const HOME_JOBS: Readonly<Record<string, Setter>> = {
+  link: ["link"], "link-windows": ["link", "windows_legs"], tree: ["tree"], "tree-windows": ["tree", "windows_legs"],
+  "core-linux-old-bwrap": ["corelinux"], "cli-linux": ["cli"], "cli-windows": ["cli", "windows_legs"], "agent-adapters": ["adapters"],
+  "windows-fence": ["windows", "windows_fence"], "windows-fence-guard": ["fenceguard"], parity: ["parity_rows"], names: [], "test-extension": ["extension"],
+};
+const MACOS_ENV: Readonly<Record<string, CiArea>> = { CORE: "core", CLI: "cli", SCRIPTS: "scriptsmac", VERIFY: "verify", LINK: "link", ADAPTERS: "adapters" };
+
+/** Where a test file runs (rule 3), as the setters that start those jobs in an own run; `undefined` when no job is known to run it (the
+ *  whole diff is then taken as code). A Linux home always counts; a macOS or Windows one only when the file names that system. */
+export function testHomes(path: string, named: { mac: boolean; windows: boolean }, steps: readonly StepTests[], read: ReadFile): Setter | undefined {
+  const homes: Setter = [];
+  const ran = (s: StepTests) => s.os.includes("linux") || (named.mac && s.os.includes("macos")) || (named.windows && s.os.includes("windows"));
+  for (const s of steps) {
+    if (covers(s, path) === undefined) continue;
+    if (s.job === "macos") {
+      if (!named.mac) continue;
+      homes.push("macos_legs", ...s.env.flatMap((e) => (MACOS_ENV[e] === undefined ? [] : [MACOS_ENV[e]!])));
+      continue;
+    }
+    if (s.job === "machine" || s.job === "machine-windows") {
+      // The machines build: a test is at home there only when no other job can run it, the app's UI tests over the built app
+      // and the daemon's headless browser test over its pinned install (the CLI's Windows rows there run in cli-windows too).
+      if (!ran(s)) continue;
+      const app = /\bAPP\b|app-build|moss-build/.test(s.cond);
+      if (!app && !path.startsWith("packages/core/test/browser/headless")) continue;
+      homes.push(app ? "app" : "daemon", ...(s.job === "machine-windows" ? ["windows_legs" as const] : []));
+      continue;
+    }
+    const set = HOME_JOBS[s.job];
+    if (set === undefined || !ran(s)) continue; // a build's or a package's step, or a leg of a system the file does not name
+    homes.push(...set);
+  }
+  // The runners that pick their files themselves (scripts/platform-tests.ts, scripts/workspaces.ts).
+  if (path.startsWith("packages/core/")) {
+    const darwin = path.endsWith(".darwin.test.ts") || /helpers\/darwin-only/.test(read(path) ?? "helpers/darwin-only");
+    if (path.startsWith("packages/core/test/parity/")) homes.push("parity_rows");
+    else if (!path.endsWith(".darwin.test.ts")) homes.push("corelinux");
+    if (darwin) homes.push("core", "macos_legs");
+  } else if (path.startsWith("packages/cli/")) {
+    homes.push("cli");
+    if (named.mac) homes.push("macos_legs");
+  } else if (path.startsWith("scripts/")) {
+    homes.push(path.endsWith(".darwin.test.ts") ? "scriptsmac" : "scripts");
+    if (path.endsWith(".darwin.test.ts")) homes.push("macos_legs");
+  } else if (path.startsWith("extensions/")) {
+    homes.push("extension");
+  } else if (matchesAny(path, WORKSPACE_FILES)) {
+    homes.push("workspaceslinux");
+    // the machines run the workspaces' tests on macOS and Windows (no build: only their workspaces step runs)
+    if (named.mac || named.windows) homes.push("workspaces");
+    if (named.windows) homes.push("windows_legs");
+  }
+  return homes.length === 0 ? undefined : homes;
+}
+
+export interface OwnScope {
+  areas: Record<CiArea, boolean>;
+  outputs: Record<OwnOutput, boolean>;
+  units: string[];
+  /** full: the scoped set (fail closed); tests: a diff of test files only; code: anything else. */
+  mode: "full" | "tests" | "code";
+  /** The first changed file that named macOS and Windows (for the scope line), if any. */
+  macBy?: string;
+  windowsBy?: string;
+  /** Why the run fell back to the scoped set (mode full). */
+  fullWhy?: string;
+}
+
+/** The areas and outputs of a lane's own run. `read` reads a changed file's text (HEAD's, else the base's); `force` the areas the lane
+ *  names (`--areas`, also `parity`), `units` the acceptance units it names (`--units`); `parked` as areasFor's. */
+export function ownAreasFor(changed: readonly string[] | undefined, opts: { read: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string }): OwnScope {
+  const force = opts.force ?? [];
+  const bad = force.filter((a) => a !== "parity" && !CI_AREA_NAMES.includes(a as CiArea));
+  if (bad.length > 0) throw new Error(`ci-changes: --areas takes area names (${CI_AREA_NAMES.join(", ")}, parity), not ${bad.join(", ")}`);
+  // (the acceptance run is its units: named with --units, never as an area)
+  if (force.includes("acceptance")) throw new Error("ci-changes: --areas does not take acceptance: name the units with --units (e.g. --units cards,window-1)");
+  const badUnits = (opts.units ?? []).filter((u) => !ON_GITHUB.includes(u));
+  if (badUnits.length > 0) throw new Error(`ci-changes: --units takes acceptance units on GitHub (${ON_GITHUB.join(", ")}), not ${badUnits.join(", ")}`);
+  const scoped = areasFor(changed, opts.parked);
+  // (the scoped set's outputs: every leg; the machines run the workspaces' tests on linux-x64 already, so `workspaces-pr` stays out)
+  const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, o !== "workspaceslinux" && o !== "corelinux_reads"])) as Record<OwnOutput, boolean>;
+  const fullWhy = changed === undefined ? "no diff to go on" : unmapped(changed).length > 0 ? `${unmapped(changed).length} changed path(s) no area maps, e.g. ${unmapped(changed).slice(0, 3).join(", ")}`
+    : changed.some((p) => matchesAny(p, CI_GLOBAL)) ? `CI's own definition, the toolchain or a lockfile changed (${changed.filter((p) => matchesAny(p, CI_GLOBAL)).slice(0, 3).join(", ")})` : undefined;
+  if (fullWhy !== undefined) {
+    // Rule 5: as big as a scoped run (every area for no diff), with every leg; a named unit is added.
+    const units = [...new Set([...(scoped.acceptance ? acceptanceUnits(changed) : []), ...(opts.units ?? [])])];
+    const areas = { ...scoped, acceptance: units.length > 0 };
+    for (const a of force) if (a !== "parity") areas[a as CiArea] = true;
+    return { areas, outputs, units: ON_GITHUB.filter((u) => units.includes(u)), mode: "full", fullWhy };
+  }
+  const files = changed!;
+  const steps = workflowTests(opts.root);
+  const named = new Map(files.map((p) => [p, namesSystems(p, opts.read, steps)]));
+  const macBy = files.find((p) => named.get(p)!.mac);
+  const windowsBy = files.find((p) => named.get(p)!.windows);
+  const none = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>;
+  const areas: Record<CiArea, boolean> = { ...none };
+  for (const a of TIP_AREAS) areas[a] = true;
+  for (const o of OWN_OUTPUTS) outputs[o] = false;
+  outputs.own = true;
+  const turnOn = (s: CiArea | OwnOutput) => { if ((OWN_OUTPUTS as readonly string[]).includes(s)) outputs[s as OwnOutput] = true; else areas[s as CiArea] = true; };
+  const homes = files.every((p) => TEST_FILE.test(p)) ? files.map((p) => testHomes(p, named.get(p)!, steps, opts.read)) : undefined;
+  const mode: "tests" | "code" = homes !== undefined && homes.every((h) => h !== undefined) ? "tests" : "code";
+  if (mode === "tests") {
+    for (const h of homes!) for (const s of h!) turnOn(s);
+    // A test an area's list names by its exact path is that area's (the fence guard's end-to-end test, the tree's conformance suites); the
+    // fence guard runs for every change it guards (its tests included), and the parked areas for their own sources, as in every run.
+    for (const p of files) for (const a of CI_AREA_NAMES) if (CI_AREAS[a].includes(p)) turnOn(a);
+    for (const a of ["fenceguard", ...PARKED] as CiArea[]) if (scoped[a]) areas[a] = true;
+    if (areas.windows) outputs.windows_fence = true;
+  } else {
+    const touches = (patterns: readonly Pattern[], only?: (p: string) => boolean) => files.some((p) => (only === undefined || only(p)) && matchesAny(p, patterns));
+    const namesIn = (a: CiArea, sys: "mac" | "windows") => files.some((p) => named.get(p)![sys] && matchesAny(p, a === "workspaces" ? WORKSPACE_FILES : CI_AREAS[a]));
+    // Rule 2: the Linux test jobs a scoped run takes, as they are.
+    for (const a of ["corelinux", "cli", "scripts", "extension", "tree", "link", "linuxrepo", "adapters", "gallery", "mount", "windows", "fenceguard", ...PARKED] as CiArea[]) areas[a] = scoped[a];
+    // The core's tests: its Linux shards; its macOS legs when a core file names macOS.
+    if (scoped.core) { areas.corelinux = true; areas.core = namesIn("core", "mac"); }
+    areas.scriptsmac = scoped.scriptsmac && namesIn("scriptsmac", "mac");
+    // The workspaces' tests: linux-x64 (`workspaces-pr`); the machines (no build: only their workspaces step) when a workspace file names a system.
+    outputs.workspaceslinux = scoped.workspaces;
+    areas.workspaces = scoped.workspaces && (namesIn("workspaces", "mac") || namesIn("workspaces", "windows"));
+    // Rule 4: builds, packages and the compiled gates for their own sources only (the installers' area is only that already).
+    for (const a of ["daemon", "app", "packages", "verify"] as CiArea[]) areas[a] = scoped[a] && touches(OWN_SOURCES[a]!);
+    areas.installers = scoped.installers;
+    outputs.parity_rows = touches(OWN_SOURCES.parity!);
+    // The macOS job: a core, CLI, link or adapters file that names macOS, the scripts' macOS tests, or the compiled gates.
+    outputs.macos_legs = areas.core || areas.scriptsmac || areas.verify || ["cli", "link", "adapters"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "mac"));
+    // The Windows twins (machine-windows, link-windows, tree-windows, cli-windows): a file of theirs that names Windows; machine-windows builds too.
+    outputs.windows_legs = ["workspaces", "link", "tree", "cli"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "windows")) || areas.daemon || areas.app;
+    // The Windows fence workflow runs the core's Windows-only tests: its own sources (the `windows` area), or a core or CLI file that names Windows.
+    outputs.windows_fence = areas.windows || ((scoped.core || scoped.cli) && (namesIn("core", "windows") || namesIn("cli", "windows")));
+  }
+  // Rule 4's acceptance: the harness and step files (acceptance-scope.ts) and OWN_UNITS; none for the engine, the app or the plugins at large.
+  const harness = files.filter((p) => !TEST_FILE.test(p) && matchesAny(p, ACCEPTANCE_OWN));
+  const units = new Set<string>([...(harness.length > 0 ? acceptanceUnitsFor(harness) : []), ...(opts.units ?? [])]);
+  if (mode === "code") for (const m of OWN_UNITS) if (files.some((p) => !TEST_FILE.test(p) && matchesAny(p, m.paths))) for (const u of m.units) units.add(u);
+  // What the lane names: those areas with the legs their jobs need (as a scoped run would start them), and parity by name.
+  for (const a of force) {
+    if (a === "parity") { outputs.parity_rows = true; continue; }
+    areas[a as CiArea] = true;
+    if (["core", "cli", "scriptsmac", "verify", "link", "adapters"].includes(a)) outputs.macos_legs = true;
+    if (["workspaces", "link", "tree", "cli", "daemon", "app"].includes(a)) outputs.windows_legs = true;
+    if (["core", "cli", "windows"].includes(a)) outputs.windows_fence = true;
+    if (a === "workspaces") outputs.workspaceslinux = true;
+  }
+  if (areas.daemon || areas.app) outputs.windows_legs = true;
+  // The core's Linux shards for a diff that only feeds the core's scans: one job of the test files that read the change (the core's own sources,
+  // packages/core, are not in the diff, and the lane named neither core nor corelinux). A change to the core, protocol, plugin-sdk or update-feed
+  // takes `scoped.core`; a changed file of packages/core (a test, a fixture) is the core's own as well.
+  outputs.corelinux_reads = areas.corelinux && !areas.core && !scoped.core && !force.some((a) => a === "core" || a === "corelinux") && !files.some((p) => p.startsWith("packages/core/"));
+  // the fence workflow's job starts on the core, the CLI or the `windows` area: the last says it runs
+  if (outputs.windows_fence) areas.windows = true;
+  const list = ON_GITHUB.filter((u) => units.has(u));
+  areas.acceptance = list.length > 0;
+  return { areas, outputs, units: list, mode, ...(macBy !== undefined ? { macBy } : {}), ...(windowsBy !== undefined ? { windowsBy } : {}) };
+}
+
+/** Which scope a manual run really gets. A `scoped` or `all` run started by hand on a lane's own branch (`lane/**`) is an OWN run unless the
+ *  starter says why (the `why` input, or `areas`): two dozen lanes each starting ~100 jobs by hand is what fills the macOS runners. Never on
+ *  main, an integration branch (`lane-int/**`, which the twice-a-day dispatch runs), a merge-queue group or a push; and a run with no base
+ *  commit already runs everything (fail closed), so there is nothing to lower. */
+export function effectiveScope(i: { asked: string; ref: string; event: string; why?: string; areas?: string; hasBase: boolean }): { scope: string; lowered?: string } {
+  const ref = i.ref.replace(/^refs\/heads\//, "");
+  const lane = ref.startsWith("lane/");
+  const given = (i.why ?? "").trim() !== "" || (i.areas ?? "").trim() !== "";
+  if (i.event !== "workflow_dispatch" || !lane || !i.hasBase || given || (i.asked !== "scoped" && i.asked !== "all")) return { scope: i.asked };
+  return { scope: "own", lowered: `asked ${i.asked}, ran own: no reason given (why=)` };
+}
+
+/** An own run's scope line: what ran, which systems' legs and why, what was left to the merge queue's full run. Never read as a full run. */
+export function ownScopeOf(input: { changed: readonly string[] | undefined; own: OwnScope; why: string; base?: string }): { scope: string; ran: string[]; skipped: string[] } {
+  const { own } = input;
+  const ran = CI_AREA_NAMES.filter((a) => own.areas[a]);
+  const skipped = CI_AREA_NAMES.filter((a) => !own.areas[a]);
+  const units = `${own.units.length} of ${ON_GITHUB.length} acceptance units`;
+  const files = input.changed === undefined ? "no diff" : `${input.changed.length} file(s) changed${input.base !== undefined ? ` since ${input.base}` : ""}`;
+  if (own.mode === "full") {
+    return { scope: `OWN RUN, NOT A FULL RUN, as big as a scoped run (fail closed: ${own.fullWhy}): ${ran.length} of ${CI_AREA_NAMES.length} areas ran, every leg; ${units} (${files}; ${input.why})`, ran, skipped };
+  }
+  // (the machines have no Linux-only form: when they run, for a build's own sources or a named system, their macOS leg runs with them)
+  const machines = own.areas.workspaces || own.areas.daemon || own.areas.app;
+  const reads = own.outputs.corelinux_reads ? "; core · linux ran as one job of the core tests that read the change (the full run and the queue run the three shards)" : "";
+  const leg = (on: boolean, by: string | undefined, sys: string) => (on ? `${sys} legs ran${by !== undefined ? ` (${by} names ${sys})` : " (for a build's own sources or named by --areas)"}` : `no ${sys} leg (no changed file names ${sys})`);
+  const what = own.mode === "tests" ? "a diff of test files only: each file's own job, nothing that builds or packages" : "the Linux tests of what changed; builds, packages, parity and acceptance only for their own sources";
+  return {
+    scope: `OWN RUN, NOT A FULL RUN: ${what}; ${ran.length} of ${CI_AREA_NAMES.length} areas ran${own.outputs.workspaceslinux ? " (and the workspaces' tests on linux-x64)" : ""}${reads}; ${leg(own.outputs.macos_legs || machines, own.macBy, "macOS")}; ${leg(own.outputs.windows_legs || own.outputs.windows_fence, own.windowsBy, "Windows")}; ${units}; the merge queue's full run checks the rest (${files}; ${input.why})`,
+    ran, skipped,
+  };
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (name: string): string | undefined => { const at = argv.indexOf(name); return at === -1 ? undefined : (argv[at + 1] ?? ""); };
+  // `--effective-scope <asked> --ref <ref> --event <event> [--has-base] [--why-input <text>] [--areas-input <list>]`: the scope a manual run really gets
+  // (effectiveScope), printed as `scope=` and, when it was lowered, `lowered=`. ci.yml's `changes` job reads it before choosing the run.
+  if (argv.includes("--effective-scope")) {
+    const r = effectiveScope({ asked: flag("--effective-scope") ?? "", ref: flag("--ref") ?? "", event: flag("--event") ?? "", why: flag("--why-input"), areas: flag("--areas-input"), hasBase: argv.includes("--has-base") });
+    console.log(`scope=${r.scope}`);
+    console.log(`lowered=${r.lowered ?? ""}`);
+    process.exit(0);
+  }
   const onlyAcceptance = argv.includes("--only-acceptance");
   const tip = argv.includes("--tip");
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
@@ -352,25 +731,45 @@ if (import.meta.main) {
   const parked = argv.includes("--parked") || unreadable ? "all" : parkedDiff;
   // `--queue`: a pull request or a merge-queue group takes the old map too (queueAreasFor)
   const areaMap = argv.includes("--queue") ? queueAreasFor : areasFor;
+  // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
+  // An own run adds them to its own, with the areas the lane names (`--areas a,b`, the `areas` input).
+  const pick = (process.env.ACCEPT_UNITS ?? "").split(",").map((u) => u.trim()).filter((u) => u !== "");
+  const ownRun = argv.includes("--own") && !tip && !onlyAcceptance && onlyArea === undefined;
+  let own: OwnScope | undefined;
+  if (ownRun) {
+    // A changed file's text (rule 2c): HEAD's, else the base's (a deleted file); neither: it names both systems.
+    const read: ReadFile = (p) => {
+      try { return readFileSync(p, "utf8"); } catch { /* deleted here */ }
+      try { return base === undefined ? undefined : execFileSync("git", ["show", `${base}:${p}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return undefined; }
+    };
+    try {
+      own = ownAreasFor(changed, { read, force: (flag("--areas") ?? "").split(",").map((a) => a.trim()).filter((a) => a !== ""), units: pick, parked });
+    } catch (e) { console.error((e as Error).message); process.exit(2); }
+  }
   const areas: Record<CiArea, boolean> = tip ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, TIP_AREAS.includes(a)])) as Record<CiArea, boolean>)
     : onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true }
     : onlyArea !== undefined ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), [onlyArea]: true }
+    : own !== undefined ? own.areas
     : areaMap(changed, parked);
-  // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
-  const pick = (process.env.ACCEPT_UNITS ?? "").split(",").map((u) => u.trim()).filter((u) => u !== "");
-  const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : areas.acceptance ? acceptanceUnits(changed) : [];
+  const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : own !== undefined ? own.units : areas.acceptance ? acceptanceUnits(changed) : [];
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
-  const scoped = scopeOf({ changed, areas, units, why, ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}), onlyAcceptance });
+  const baseShort = base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {};
+  const scoped = own !== undefined ? ownScopeOf({ changed, own, why, ...baseShort }) : scopeOf({ changed, areas, units, why, ...baseShort, onlyAcceptance });
   if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the twice-a-day run's`;
   const { ran, skipped } = scoped;
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
   const also = alsoDispatchFor(changed ?? parkedDiff);
-  const scope = also.length === 0 ? scoped.scope : `${scoped.scope}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
+  // (a scope the run lowered to own says so first: which scope really ran)
+  const lowered = flag("--lowered") ?? "";
+  const named = lowered === "" ? scoped.scope : `${lowered}; ${scoped.scope}`;
+  const scope = also.length === 0 ? named : `${named}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
+    // (an own run's outputs: no other run prints them, so every job reads exactly what it read before)
+    ...(own !== undefined ? OWN_OUTPUTS.map((o) => `${o}=${own!.outputs[o]}`) : []),
     `acceptance_units=${JSON.stringify(units)}`,
     `scope=${scope}`,
     `scope_ran=${ran.join(" ")}`,

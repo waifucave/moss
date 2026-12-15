@@ -330,22 +330,8 @@ struct BotConversationView: View {
         _model = State(initialValue: ConversationModel(source: .bot(bot), client: client, autoSend: autoSend))
     }
     var body: some View {
+        // The bot's face and name are the conversation's top (`BotTopBar`), drawn by the conversation itself.
         ConversationScreen(model: model, cards: cards)
-            .navigationTitle(bot.name)
-            .toolbar { ToolbarItem(placement: .principal) { BotTitle(bot: bot) } }
-    }
-}
-
-struct BotTitle: View {
-    let bot: Bot
-    var body: some View {
-        HStack(spacing: 8) {
-            BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 22)
-            Text(bot.name).font(.headline)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(bot.name)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
