@@ -598,6 +598,10 @@
                   "type": "string",
                   "maxLength": 128
                 },
+                "shellMode": {
+                  "type": "string",
+                  "maxLength": 32
+                },
                 "definition": {
                   "type": "string",
                   "maxLength": 200
@@ -1206,6 +1210,10 @@
               "routine": {
                 "type": "string",
                 "maxLength": 128
+              },
+              "shellMode": {
+                "type": "string",
+                "maxLength": 32
               },
               "definition": {
                 "type": "string",
@@ -5487,6 +5495,10 @@
               "routine": {
                 "type": "string",
                 "maxLength": 128
+              },
+              "shellMode": {
+                "type": "string",
+                "maxLength": 32
               },
               "definition": {
                 "type": "string",
