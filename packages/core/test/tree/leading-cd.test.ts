@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { movesFolder, parseLeadingCd } from "../../src/tree/leading-cd";
-import { TreeRouter } from "../../src/tree/route";
+import { TreeRouter, type TreeRoute } from "../../src/tree/route";
 import { bashTarget, simpleWords, transferParse } from "../../src/tree/tools";
 
 const LUNA: Caller = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" };
@@ -102,14 +102,14 @@ describe("the router, on the shared reading", () => {
 
   test("a CRLF after a cd into this computer's own folder gives a command with no \\r in it", () => {
     const got = router().route("Bash", { command: "cd home/Alpha/proj\r\ncat who" });
-    expect(got.kind).toBe("here");
-    const command = (got as { input: { command: string } }).input.command;
+    if (got.kind !== "here") throw new Error(`expected a here route, got ${got.kind}`);
+    const command = String(got.input.command);
     expect(command).toBe("cd '/home/Alpha/proj' \n cat who");
     expect(command).not.toContain("\r");
   });
 
   test("a cd that is only data marks nothing: the next cross-computer cp goes by the direct path; a real cd does mark it", () => {
-    const direct = { kind: "other", computer: "Beta", online: true, cwd: "home/Alpha" };
+    const direct: TreeRoute = { kind: "other", computer: "Beta", online: true, cwd: "home/Alpha" };
     const r = router();
     r.settled({ kind: "local" }, undefined, "printf '%s' cd");
     expect(r.route("Bash", { command: "cp home/Beta/a home/Gamma/b" })).toEqual(direct);
