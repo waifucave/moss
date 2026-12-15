@@ -804,7 +804,7 @@ const palette = (() => {
 
 describe("the card palette", () => {
   test("its ten names are the bots' face colours, in the faces kit's order", () => {
-    expect([...COLOUR_NAMES]).toEqual(PALETTE.map(([name]) => name));
+    expect<string[]>([...COLOUR_NAMES]).toEqual(PALETTE.map(([name]) => name));
     expect([...palette.keys()]).toEqual([...COLOUR_NAMES]);
   });
 
