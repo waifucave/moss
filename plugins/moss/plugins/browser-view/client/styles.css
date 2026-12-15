@@ -131,6 +131,12 @@
 }
 
 /* The chrome under the row: toolbar, frame, annotate strip. */
+/* Selected text wears the theme's selected state, never the system's blue (docs/brand.md rule 2): the address when its words are selected. */
+.cl-browser ::selection {
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
+}
+
 .cl-browser {
   display: flex;
   flex: 1 1 auto;

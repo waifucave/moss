@@ -212,6 +212,14 @@ describe("the line and the handle (docs/brand.md)", () => {
   const tabsCss = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
   const decl = (all: typeof rules, selector: string, property: string) =>
     all.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+
+  test("a hovered tab's name and close mark show once: the pill under its floating copy draws nothing, and keeps its box", () => {
+    expect(decl(rules, ".cl-tab[data-floating] > *", "visibility")).toBe("hidden");
+  });
+
+  test("selected text wears the selected state's tokens, never the system's blue", () => {
+    expect([decl(rules, ".cl-window ::selection", "background"), decl(rules, ".cl-window ::selection", "color")]).toEqual(["var(--moss-state-selected-background)", "var(--moss-state-selected-text)"]);
+  });
   const LINE = "var(--moss-line-width) solid var(--moss-color-hairline)";
 
   test("every separator is one colour token at one width token: sidebar | conversation, conversation | panel, the bar's rule, the panel row's rule, between tabs", () => {

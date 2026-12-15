@@ -292,6 +292,14 @@ for (const theme of ["light", "dark"]) {
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
+        if (act.kind === "focus") {
+          const [r, g, b] = (done.selection.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          const hue = max === min ? -1 : max === r ? (60 * ((g - b) / (max - min)) + 360) % 360 : max === g ? 60 * ((b - r) / (max - min)) + 120 : 60 * ((r - g) / (max - min)) + 240;
+          if (r === undefined || done.selection === "rgba(0, 0, 0, 0)") problems.push(`${theme}/${id}: ${act.target}'s selection colour is the system's (${done.selection})`);
+          else if (hue >= 190 && hue <= 250 && max - min > 24) problems.push(`${theme}/${id}: ${act.target}'s selection is blue (${done.selection})`);
+          else console.log(`  ${theme}/${id}: selected text is drawn on ${done.selection}`);
+        }
         if (/resizer/.test(act.target)) {
           const p = await checkHandle(page, id, act.target, done);
           for (const x of p) problems.push(`${theme}/${id}: ${x}`);

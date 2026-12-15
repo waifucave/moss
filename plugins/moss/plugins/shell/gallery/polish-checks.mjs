@@ -132,7 +132,9 @@ export async function perform(page, id, act) {
   if (act.kind === "focus") {
     await page.keyboard.press("Shift");
     const held = await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => { e.focus(); return document.activeElement === e && e.matches(":focus-visible"); });
-    return { held, release: async () => {} };
+    // Selected text is never blue (docs/brand.md rule 2): the colour its selection is drawn in, by hue.
+    const selection = await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => getComputedStyle(e, "::selection").backgroundColor);
+    return { held, selection, release: async () => {} };
   }
   const x = b.x + b.width / 2;
   const y = b.y + b.height * (act.y ?? 0.5);
@@ -182,6 +184,13 @@ export async function checkFloat(page, id) {
     const float = story?.querySelector("[data-pill-float]");
     if (!float) return ["no widened copy of the hovered tab shows"];
     const out = [];
+    // The name and the close mark show once: the pill under the copy draws nothing visible (no text past the copy's right edge in its box).
+    const under = story.querySelector(".cl-tab[data-floating]");
+    if (!under) out.push("the hovered tab under its copy is not marked");
+    else {
+      const shown = [...under.querySelectorAll(".cl-tab__title, .cl-tab__close, .cl-tab__main > svg")].filter((e) => getComputedStyle(e).visibility !== "hidden" && e.getBoundingClientRect().width > 0);
+      if (shown.length > 0) out.push(`the tab under its copy still draws ${shown.map((e) => e.className.baseVal ?? e.className).join(", ")}: its name or close mark shows twice`);
+    }
     const max = Number.parseFloat(getComputedStyle(float).maxWidth);
     const scale = float.getBoundingClientRect().width / float.offsetWidth || 1;
     const width = float.getBoundingClientRect().width / scale;

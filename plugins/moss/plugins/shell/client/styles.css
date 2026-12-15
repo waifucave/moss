@@ -351,6 +351,17 @@ button.cl-tab--start[data-selected] {
   mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
 }
 
+/* While its copy floats over the row, the pill under it draws nothing (its box stays, so no tab moves): the name and the close mark show once. */
+.cl-tab[data-floating] > * {
+  visibility: hidden;
+}
+
+/* Selected text anywhere in the window wears the theme's selected state, never the system's blue (docs/brand.md rule 2). */
+.cl-window ::selection {
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
+}
+
 /* A hovered pill's copy, as wide as its whole name up to --cl-tab-hover-max, floating over its neighbours: the row never moves. */
 .cl-tab-float {
   position: absolute;
