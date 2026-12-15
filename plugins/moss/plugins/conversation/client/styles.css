@@ -495,6 +495,24 @@
   background: var(--moss-color-raised);
 }
 
+/* MOSS Code's reading column has no bubble: a card may use the column (800 px less its sides) instead of the bubble's 560 px.
+   A table or a chart takes the whole column and scrolls inside it when it needs more; a form keeps a readable width; any
+   other card is as wide as its content. MOSS's own bubbles (`.bubble-row`) sit outside `.cl-conv__column` and keep the cap above. */
+.cl-conv__column .cl-conv-ui__card {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(100%, 240px);
+  max-width: 100%;
+}
+
+.cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__form, .cl-conv-ui__fields) {
+  width: min(100%, 560px);
+}
+
+.cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__table, .cl-conv-ui__chart) {
+  width: 100%;
+}
+
 .cl-conv-ui__header {
   display: flex;
   flex-direction: column;

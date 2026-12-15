@@ -561,11 +561,22 @@ tip = FormControl("Tip %", Slider("tip", 0, 30, 1, $tip))
 total = Stat("Each of two pays", @Round($bill * (1 + $tip / 100) / 2, 2))
 trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")`;
 
+/** A wide table (eight columns) over a line chart: what MOSS Code's reading column lets a card spread across. */
+export const VISUAL_PROGRAM_WIDE = `root = Card([header, table, chart])
+header = CardHeader("Coast weekends, spring and early summer", "Sun, rain, wind, water and price for two")
+table = Table(["Weekend", "Sun (h)", "Rain", "Wind (km/h)", "Sea (C)", "Hotel", "Train", "Total"], [["May 3", 6, "10%", 14, 13, 280, 140, 420], ["May 10", 4, "35%", 22, 13, 250, 130, 380], ["May 17", 7, "5%", 11, 14, 310, 145, 455], ["May 24", 5, "20%", 18, 15, 300, 140, 440], ["May 31", 8, "0%", 9, 16, 340, 150, 490], ["Jun 7", 7, "10%", 12, 17, 360, 150, 510]])
+chart = LineChart(["May 3", "May 10", "May 17", "May 24", "May 31", "Jun 7"], [Series("Sun (h)", [6, 4, 7, 5, 8, 7]), Series("Wind (km/h)", [14, 22, 11, 18, 9, 12])], "Sun and wind by weekend")`;
+
 export const VISUAL: ConversationItem[] = [
   user(at(0, 10, 2), "Which weekend in May is best for the coast? Then help me book it."),
   bot(at(0, 10, 3), ["Here are the three May weekends side by side:", "", openuiBlock(VISUAL_PROGRAM_TRIP), "", "May 17 has the most sun and the least rain. When you've picked, fill this in:", "", openuiBlock(VISUAL_PROGRAM_FORM)].join("\n")),
   user(at(0, 10, 5), "And split the dinner bill?"),
   bot(at(0, 10, 6), ["Move the tip and it adds up as you go:", "", openuiBlock(VISUAL_PROGRAM_TIP)].join("\n")),
+];
+
+export const VISUAL_WIDE: ConversationItem[] = [
+  user(at(0, 10, 8), "Put every weekend side by side, with the wind and the sea."),
+  bot(at(0, 10, 9), ["All six weekends, with what each costs for two:", "", openuiBlock(VISUAL_PROGRAM_WIDE)].join("\n")),
 ];
 
 /** The same reply caught mid-stream: the table done, the chart's statement cut off. */
