@@ -187,10 +187,10 @@ UPSTATE=""
 # names at the end and when the try fails (scripts/try/ship-it.ts TWIN_SHIPIT_LABEL, TWIN_SHIPIT_FOLDER). Squirrel puts its
 # folder under the account's own home (the one the system names), whatever HOME says.
 FEEDKEY=""; FEED="not run (no --upgrade-from)"; FEEDPUB=""
-ACCOUNT_HOME="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')"
+ACCOUNT_HOME="$(scripts/pinned-bun -e 'console.log(require("node:os").userInfo().homedir)' 2>/dev/null | tail -1)"
 shipit_cleanup() {
   launchctl remove com.waifucave.moss-test-twin.code.ShipIt 2>/dev/null
-  case "$ACCOUNT_HOME" in /Users/?*) rm -rf "$ACCOUNT_HOME/Library/Caches/com.waifucave.moss-test-twin.code.ShipIt" ;; esac
+  case "$ACCOUNT_HOME" in /?*/?*) rm -rf "$ACCOUNT_HOME/Library/Caches/com.waifucave.moss-test-twin.code.ShipIt" ;; esac
 }
 # Whether a folder is a kept twin: it holds the BUILD-COMMIT the keeping try wrote, or one of the two apps.
 looks_kept_twin() { [ -f "$1/BUILD-COMMIT" ] || compgen -G "$1/MOSS*.app" >/dev/null; }
