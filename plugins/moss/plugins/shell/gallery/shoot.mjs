@@ -22,6 +22,9 @@ if (!siteArg || !outArg) {
 const site = resolve(siteArg);
 const out = resolve(outArg);
 
+/** One pixel of the page, in what a measurement read through a scaled frame is worth. */
+const scaleTol = (m) => Math.max(1, m.scale);
+
 /** Screens whose transcript goes on past the waiting card: at the end, the card must be pinned. */
 const PINNED = new Set(["screen/card-under-bar-1512"]);
 
@@ -121,6 +124,42 @@ for (const theme of ["light", "dark"]) {
     await frame.scrollIntoViewIfNeeded();
     // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
     await page.mouse.move(0, 0);
+    if (id.startsWith("screen/tabs-")) {
+      // The selected tab's shaded shape stands in the bar's room (above its bottom line) with the same gap above and below, and its title's text box is
+      // centred in it; an unselected tab's title sits on the same line as the selected one's. Read from the real layout; a story whose selected tab is
+      // scrolled out of the strip is not measured.
+      const m = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const bar = story?.querySelector(".cl-window__bar");
+        const strip = story?.querySelector(".cl-tabs__scroll");
+        const pill = story?.querySelector(".cl-tab[data-selected]");
+        if (!bar || !strip || !pill) return { has: false };
+        const b = bar.getBoundingClientRect();
+        const s = strip.getBoundingClientRect();
+        const p = pill.getBoundingClientRect();
+        const start = pill.classList.contains("cl-tab--start");
+        if (!start && (p.left < s.left - 1 || p.right > s.right + 1)) return { has: false, hidden: true };
+        // The bar's bottom line is its last pixel row; scale: the gallery may draw a frame smaller than it lays out.
+        const scale = bar.offsetHeight > 0 ? b.height / bar.offsetHeight : 1;
+        const line = b.bottom - scale;
+        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale };
+        const title = pill.querySelector(".cl-tab__title");
+        if (title) {
+          const t = title.getBoundingClientRect();
+          out.textOff = (t.top + t.bottom) / 2 - (p.top + p.bottom) / 2;
+          const other = [...(story?.querySelectorAll(".cl-tab[data-tab]:not([data-selected])") ?? [])].map((e) => ({ e, r: e.getBoundingClientRect() })).find((x) => x.r.left >= s.left && x.r.right <= s.right);
+          const ot = other?.e.querySelector(".cl-tab__title")?.getBoundingClientRect();
+          if (ot) out.lineOff = ot.top - title.getBoundingClientRect().top;
+        }
+        return out;
+      }, id);
+      if (m.has) {
+        if (Math.abs(m.top - m.bottom) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's shape has ${m.top.toFixed(2)} px above it and ${m.bottom.toFixed(2)} px below it in the bar`);
+        if (m.textOff !== undefined && Math.abs(m.textOff) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's title is ${m.textOff.toFixed(2)} px off the centre of its shape`);
+        if (m.lineOff !== undefined && Math.abs(m.lineOff) > scaleTol(m)) problems.push(`${theme}/${id}: an unselected tab's title sits ${m.lineOff.toFixed(2)} px off the selected one's line`);
+        console.log(`  ${theme}/${id}: tab shape gaps above ${m.top.toFixed(2)} / below ${m.bottom.toFixed(2)}${m.textOff !== undefined ? `, title centre off by ${m.textOff.toFixed(2)}` : ""}${m.lineOff !== undefined ? `, other title line off by ${m.lineOff.toFixed(2)}` : ""}`);
+      } else if (!m.hidden) problems.push(`${theme}/${id}: no selected tab to measure`);
+    }
     if (id.startsWith("screen/")) {
       const card = await checkCard(page, id);
       if (card.has) {

@@ -158,6 +158,8 @@ button.cl-window__title:hover {
 .cl-tabs {
   display: flex;
   flex: 0 100 auto;
+  /* As tall as the bar's own room (above its bottom line): the tabs centre in it, so the pill has the same gap above and below. */
+  align-self: stretch;
   align-items: center;
   gap: 2px;
   min-width: 0;

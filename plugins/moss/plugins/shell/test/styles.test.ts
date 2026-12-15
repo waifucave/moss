@@ -132,6 +132,9 @@ describe("the session tabs in the title bar keep their place", () => {
   test("the strip shrinks before anything else in the bar; its tabs narrow to a floor of 120px, then it scrolls sideways", () => {
     expect(decl(".cl-tabs", "flex")).toBe("0 100 auto");
     expect(decl(".cl-tabs", "min-width")).toBe("0");
+    // The strip is as tall as the bar's room above its line and centres its tabs in it: equal gaps above and below a tab's shaded shape.
+    expect(decl(".cl-tabs", "align-self")).toBe("stretch");
+    expect(decl(".cl-tabs", "align-items")).toBe("center");
     expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
     expect(decl(".cl-tab", "min-width")).toBe("120px");
     expect(decl(".cl-tab", "max-width")).toBe("180px");
