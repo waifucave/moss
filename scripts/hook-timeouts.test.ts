@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { defaultTimeoutDirs, defaultTimeoutTestFiles, hookCalls, ROOT, untimedSlowHooks } from "./hook-timeouts";
+import { defaultTimeoutDirs, defaultTimeoutTestFiles, hookCalls, PLAIN_BUN_TEST_DIRS, ROOT, untimedSlowHooks } from "./hook-timeouts";
 
 describe("reading a hook call", () => {
   test("a hook with a timeout as its second argument has one; a hook without has none", () => {
@@ -37,7 +37,7 @@ describe("reading a hook call", () => {
 
 describe("which hooks need a timeout", () => {
   test("a hook that spawns, execs, builds or awaits a process's exit, with no timeout", () => {
-    for (const body of ["Bun.spawn(['x'])", "spawnSync('x')", "execFileSync('x')", "await Bun.build({})", "await buildGallery(dir)", "await child.exited", "await $`ls`", "await startWorker({})"]) {
+    for (const body of ["await browser.shutdown()", "Bun.spawn(['x'])", "spawnSync('x')", "execFileSync('x')", "await Bun.build({})", "await buildGallery(dir)", "await child.exited", "await $`ls`", "await startWorker({})"]) {
       expect(untimedSlowHooks(`beforeAll(async () => { ${body}; });`)).toHaveLength(1);
       expect(untimedSlowHooks(`beforeAll(async () => { ${body}; }, 60_000);`)).toHaveLength(0);
     }
@@ -59,9 +59,9 @@ describe("which hooks need a timeout", () => {
 describe("the repo's tests", () => {
   test("the scan covers the workspaces' tests and not the core's (which run with --timeout 20000)", () => {
     const dirs = defaultTimeoutDirs();
-    expect(dirs).toContain("plugins/moss/plugins/shell");
-    expect(dirs).toContain("extensions/winter-for-chrome");
-    expect(dirs).not.toContain("packages/core");
+    expect(dirs).toContain("plugins/moss/plugins/shell/");
+    expect(dirs).toEqual(expect.arrayContaining([...PLAIN_BUN_TEST_DIRS]));
+    expect(dirs).not.toContain("packages/core/");
     expect(defaultTimeoutTestFiles()).toContain("plugins/moss/plugins/shell/test/gallery.test.ts");
   });
 

@@ -15,7 +15,7 @@ export const ROOT = join(import.meta.dir, "..");
 
 /** What a hook's body calls that starts or waits on a process or a build. */
 export const SLOW_CALL =
-  /(?:\bBun\.spawn(?:Sync)?\s*\(|(?<![\w.])spawn(?:Sync)?\s*\(|\bexecFile(?:Sync)?\s*\(|\bexecSync\s*\(|(?<![\w.])exec\s*\(|\bexecAsync\s*\(|\bBun\.build\s*\(|\bBun\.\$\s*`|(?<![\w.])\$\s*`|\.exited\b|\bbuild[A-Z]\w*\s*\(|\bcompile[A-Z]?\w*\s*\(|\b(?:startWorker|startTestDaemon|startDaemons|bundleWorker)\s*\()/;
+  /(?:\.shutdown\s*\(|\bBun\.spawn(?:Sync)?\s*\(|(?<![\w.])spawn(?:Sync)?\s*\(|\bexecFile(?:Sync)?\s*\(|\bexecSync\s*\(|(?<![\w.])exec\s*\(|\bexecAsync\s*\(|\bBun\.build\s*\(|\bBun\.\$\s*`|(?<![\w.])\$\s*`|\.exited\b|\bbuild[A-Z]\w*\s*\(|\bcompile[A-Z]?\w*\s*\(|\b(?:startWorker|startTestDaemon|startDaemons|bundleWorker)\s*\()/;
 
 export type HookCall = { hook: string; line: number; body: string; hasTimeout: boolean };
 
@@ -138,18 +138,25 @@ export function trackedTestFiles(root = ROOT): string[] {
     .filter((f) => f && !f.startsWith("vendor/") && !f.startsWith("spikes/") && !f.includes("/node_modules/"));
 }
 
-/** Folders whose tests CI runs with a plain `bun test` outside the workspaces run (ci.yml's winter-for-chrome job). */
-export const PLAIN_BUN_TEST_DIRS: readonly string[] = ["extensions/winter-for-chrome"];
+/** Path prefixes (as `bun test` takes its filters) of the tests CI runs with a plain `bun test` (no `--timeout`) outside the workspaces run:
+ *  ci.yml's winter-for-chrome job, the daemon's headless-browser step, the CLI's Windows server-install step and the Cowork anti-wiring step. */
+export const PLAIN_BUN_TEST_DIRS: readonly string[] = [
+  "extensions/winter-for-chrome/",
+  "packages/core/test/browser/headless",
+  "packages/cli/test/durable.test.ts", "packages/cli/test/self-update.test.ts", "packages/cli/test/plugins-install.test.ts", "packages/cli/test/server-install.test.ts", "packages/cli/test/plugin-bun-install.test.ts",
+  "packages/core/test/cowork/native/anti-wiring.test.ts",
+];
 
-/** The folders whose tests run under bun's 5 s default: every workspace package `scripts/workspaces.ts run test` runs (its `test` script,
- *  not a job of its own), and PLAIN_BUN_TEST_DIRS. The core and the CLI have jobs of their own, which pass `--timeout 20000`. */
+/** The path prefixes of the tests that run under bun's 5 s default: every workspace package `scripts/workspaces.ts run test` runs (its `test` script,
+ *  not a job of its own), and PLAIN_BUN_TEST_DIRS. The core's and the CLI's own jobs, and the parity and Windows-fence workflows, pass a
+ *  `--timeout` (20 s and up) to the rest of their tests. */
 export function defaultTimeoutDirs(root = ROOT): string[] {
   const pkgs = workspacePackages(root).filter((p) => p.scripts.test !== undefined && !p.ownJob);
-  return [...pkgs.map((p) => p.dir), ...PLAIN_BUN_TEST_DIRS].sort();
+  return [...pkgs.map((p) => `${p.dir}/`), ...PLAIN_BUN_TEST_DIRS].sort();
 }
 
 /** The tracked test files that run under bun's 5 s default. */
 export function defaultTimeoutTestFiles(root = ROOT): string[] {
   const dirs = defaultTimeoutDirs(root);
-  return trackedTestFiles(root).filter((f) => dirs.some((d) => f.startsWith(`${d}/`)));
+  return trackedTestFiles(root).filter((f) => dirs.some((d) => f.startsWith(d)));
 }

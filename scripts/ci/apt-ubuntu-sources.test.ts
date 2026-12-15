@@ -128,6 +128,9 @@ describe("the update helper", () => {
   });
 });
 
+/** An apt update on a line, options before the verb included (`-qq`, `-o Acquire::Retries=3`). */
+const APT_UPDATE = /\bapt(-get)?\s+(-o\s+\S+\s+|-\S+\s+)*update\b/;
+
 describe("workflows: an apt update on a hosted Ubuntu runner goes through the helper", () => {
   // The steps that run an apt update on their own on purpose: inside a container, or in a VM the job boots, or pinned by another test.
   const OWN_UPDATE = [
@@ -137,12 +140,18 @@ describe("workflows: an apt update on a hosted Ubuntu runner goes through the he
     { file: "deb-mount.yml", has: "ci@127.0.0.1" }, // inside the cloud image's VM
     { file: "cowork-guest-image-build.yml", has: "sudo apt-get update -qq" }, // its two host-tool lines are pinned by guest-image-build-gates.test.ts
   ];
+  test("an option with a value before the verb (`apt-get -o Acquire::Retries=3 update`) is still an update", () => {
+    const update = APT_UPDATE;
+    expect(update.test("apt-get -o Acquire::Retries=3 update -qq")).toBe(true);
+    expect(update.test("sudo apt-get -qq update")).toBe(true);
+    expect(update.test("apt-get install -y update-notifier")).toBe(false);
+  });
   test("no step calls apt-get update or apt update except the listed ones", () => {
     const dir = join(root, ".github", "workflows");
     const found: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".yml"))) {
       for (const line of readFileSync(join(dir, f), "utf8").split("\n")) {
-        if (/^\s*(#|- name:)/.test(line) || !/\bapt(-get)?\s+(-\S+\s+)*update\b/.test(line) || line.includes("apt-retry.sh")) continue;
+        if (/^\s*(#|- name:)/.test(line) || !APT_UPDATE.test(line) || line.includes("apt-retry.sh")) continue;
         if (OWN_UPDATE.some((o) => o.file === f && line.includes(o.has))) continue;
         found.push(`${f}: ${line.trim()}`);
       }
