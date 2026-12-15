@@ -34,7 +34,15 @@ export const MOUNT_WRITE_BG_STEP = "live folders: a job a bot's command leaves b
 export const MOUNT_WRITE_PROG_STEP = "live folders: a separate program a bot's command starts (perl, opening and writing the file itself) writes a file under home/Beta/project; asserted: at fully automatic with no grant the write does not land and the bot is told by a MOSS sentence, and with the grant given (the one card answered yes) the bytes are on Beta's disk";
 export const MOUNT_WRITE_TOOLS_STEP = "live folders: Write and Edit on the live folder's own path (<scratch>/home/Beta/project/…) write a file and change it, and the bytes are on Beta's disk";
 export const MOUNT_WRITE_TRACKED_STEP = "live folders: a command the Bash tool starts with run_in_background writes a file under home/Beta/project seconds after the call returned; asserted: with the grant given (the one card answered yes) the result names the background task and the bytes land on Beta's disk";
-export const MOUNT_WRITES_STEPS = [MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP] as const;
+// The speed table's live-folder row (only=speed-table, MOSS_ACCEPT_SPEED_TABLE=1): one big file written into, read from and copied to the other
+// computer through the live folder and the file copy, with the disk alone beside them and the delay of a cheap request meanwhile. In every
+// other run it passes at once and says it measured nothing.
+export const MOUNT_SPEED_STEP = "live folders: the speed table's row: 1 GiB written into and read from Beta's folder through the live folder and copied there by `cp`, in MB/s with the disk alone beside them and the delay of a cheap request while it moves (printed, never judged)";
+export const MOUNT_WRITES_STEPS = [MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, MOUNT_SPEED_STEP] as const;
+
+/** A run of the speed table (ci.yml `only=speed-table`): the computers unit's pairing and live-folder rows it needs, and the speed row. */
+export const speedTableRun = (env: NodeJS.ProcessEnv = process.env): boolean => env["MOSS_ACCEPT_SPEED_TABLE"] === "1";
+export const SPEED_TABLE_STEPS = [MOUNT_NONE_STEP, COMPUTERS_PAIR_STEP, MOUNT_FILES_STEP, MOUNT_SPEED_STEP] as const;
 
 export const MOUNT_BASE_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP, ENGINE_NO_LIVE_OPEN_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP] as const;
 export const MOUNT_STEPS = [...MOUNT_BASE_STEPS, ...MOUNT_WRITES_STEPS] as const;

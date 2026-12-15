@@ -4470,7 +4470,7 @@ async function computersRun(): Promise<void> {
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
   const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const unitSteps: readonly string[] = speedTableRun() ? SPEED_TABLE_STEPS : packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -6042,6 +6042,74 @@ async function computersRun(): Promise<void> {
       return `a command started with run_in_background (${cards} card naming Beta answered yes) returned naming its task${returnedAbsent ? ", the file not yet on Beta's disk" : ""}; seconds later the bytes were on Beta's disk; the bot got ${gave(r)}`;
     });
     let dropPoint: string | undefined;
+    await mstep(MOUNT_SPEED_STEP, async () => {
+      if (!speedTableRun()) return "not measured in this run: the speed table's job (ci.yml only=speed-table) does";
+      await bothAt("automatic");
+      await toOwnFolder();
+      const mib = 1024;
+      const there = join(betaUser, "project");
+      const mbps = (m: number, ms: number) => (ms <= 0 ? "?" : `${((m * 1.048576) / (ms / 1000)).toFixed(1)} MB/s`);
+      const timedBash = async (command: string, what: string): Promise<number> => {
+        const t0 = Date.now();
+        const r = await callOn("Bash", { command, description: what }, 900_000);
+        const took = Date.now() - t0;
+        if (r === undefined || r.isError || !r.text.includes("SPEED-OK")) fail(`${what} didn't finish: ${r?.text.slice(0, 500)}`);
+        return took;
+      };
+      // The disk alone, on the end that writes (Beta's folder) and on this one: a plain write of the size, flushed, outside the mount.
+      const diskMs = async (path: string, m: number): Promise<number> => {
+        const t0 = Date.now();
+        const fh = await (await import("node:fs/promises")).open(path, "w");
+        const chunk = Buffer.alloc(1024 * 1024);
+        for (let i = 0; i < m; i++) await fh.write(chunk);
+        await fh.sync();
+        await fh.close();
+        const took = Date.now() - t0;
+        rmSync(path, { force: true });
+        return took;
+      };
+      const diskBeta = await diskMs(join(there, "disk-alone.bin"), mib);
+      const diskAlpha = await diskMs(join(userHome, "disk-alone.bin"), mib);
+      // A cheap request's delay (a lookup of a name that isn't there goes to Beta and back through the mount), idle, then while the file moves.
+      const point = process.platform === "win32" ? undefined : livePoint();
+      const probe = async (stopped: { v: boolean }, out: number[]): Promise<void> => {
+        const fsp = await import("node:fs/promises");
+        for (let i = 0; !stopped.v; i++) {
+          const t = Date.now();
+          await fsp.stat(join(point!, "project", `speed-probe-${Date.now()}-${i}`)).catch(() => undefined);
+          out.push(Date.now() - t);
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      };
+      const med = (xs: number[]) => (xs.length === 0 ? NaN : [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!);
+      const idle: number[] = [];
+      if (point !== undefined) { const s = { v: false }; const p = probe(s, idle); await new Promise((r) => setTimeout(r, 2500)); s.v = true; await p; }
+      const during: number[] = [];
+      const run = async (cmd: string, what: string): Promise<number> => {
+        const s = { v: false };
+        const p = point === undefined ? Promise.resolve() : probe(s, during);
+        try { return await timedBash(cmd, what); } finally { s.v = true; await p; }
+      };
+      const writeMs = await run(`dd if=/dev/zero of=home/Beta/project/speed.bin bs=1M count=${mib} 2>/dev/null && echo SPEED-OK`, "write 1 GiB into Beta's folder through the live folder");
+      const landed = existsSync(join(there, "speed.bin")) ? statSync(join(there, "speed.bin")).size : -1;
+      if (landed !== mib * 1024 * 1024) fail(`the written file is ${landed} bytes on Beta's disk, not ${mib * 1024 * 1024}`);
+      const readMs = await run("dd if=home/Beta/project/speed.bin of=/dev/null bs=1M 2>/dev/null && echo SPEED-OK", "read 1 GiB from Beta's folder through the live folder");
+      writeFileSync(join(userHome, "speed-src.bin"), Buffer.alloc(0));
+      const fsp = await import("node:fs/promises");
+      const src = await fsp.open(join(userHome, "speed-src.bin"), "w");
+      const one = Buffer.alloc(1024 * 1024);
+      for (let i = 0; i < mib; i++) await src.write(one);
+      await src.close();
+      const copyMs = await timedBash("cp home/Alpha/speed-src.bin home/Beta/project/speed-xfer.bin && echo SPEED-OK", "copy 1 GiB from Alpha to Beta with cp (the file copy's direct path)");
+      const copied = existsSync(join(there, "speed-xfer.bin")) ? statSync(join(there, "speed-xfer.bin")).size : -1;
+      if (copied !== mib * 1024 * 1024) fail(`the copied file is ${copied} bytes on Beta's disk, not ${mib * 1024 * 1024}`);
+      for (const f of [join(there, "speed.bin"), join(there, "speed-xfer.bin"), join(userHome, "speed-src.bin")]) rmSync(f, { force: true });
+      await toOwnFolder();
+      const pct = (ms: number) => `${((diskBeta / ms) * 100).toFixed(0)}% of the disk alone`;
+      const line = `SPEED-TABLE live folder ${process.platform} 1 GiB: write into Beta's folder ${mbps(mib, writeMs)} (${pct(writeMs)}), read from it ${mbps(mib, readMs)}, cp Alpha to Beta ${mbps(mib, copyMs)} (${pct(copyMs)}); the disk alone: Beta's ${mbps(mib, diskBeta)} (flushed write), Alpha's ${mbps(mib, diskAlpha)}; a cheap request through the mount (a lookup that goes to Beta and back): idle median ${Number.isNaN(med(idle)) ? "not measured on this system" : `${med(idle)} ms`}, while the file moved ${Number.isNaN(med(during)) ? "not measured on this system" : `${med(during)} ms (${med(during) - med(idle)} ms above idle, target under 50), ${during.length} samples`}`;
+      console.error(`acceptance: ${line}`);
+      return line;
+    });
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
       await bothAt("automatic");
@@ -9520,6 +9588,8 @@ rows.splice(0, rows.length, ...finishTable(rows, STEPS, coldOnly ? stepNumber(FU
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
 // The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.
 if (shardUnits !== undefined && packagedComputers() !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => unitOf(r.name) !== "computers" || (PACKAGED_COMPUTERS_STEPS as readonly string[]).includes(r.name)));
+// The speed table's run keeps the computers unit's pairing and live-folder rows it needs and its speed row (mount-step.ts SPEED_TABLE_STEPS).
+if (shardUnits !== undefined && speedTableRun()) rows.splice(0, rows.length, ...rows.filter((r) => unitOf(r.name) !== "computers" || (SPEED_TABLE_STEPS as readonly string[]).includes(r.name)));
 if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // The old half leaves state behind; what it can't do of the new build's is not a failure of the upgrade.
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.

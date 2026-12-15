@@ -17,7 +17,7 @@ import { appendFileSync, copyFileSync, createWriteStream, existsSync, mkdirSync,
 import { join, resolve } from "node:path";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS } from "../acceptance/measured";
 import { NOT_ON_LINUX, NOT_ON_LINUX_ROWS, NOT_ON_MAC, NOT_ON_MAC_ROWS, NOT_ON_WINDOWS_MARK } from "../acceptance/not-on-linux";
-import { LIVE_FOLDERS_NOT_SET_UP, MOUNT_STEPS, PACKAGED_COMPUTERS_STEPS, packagedComputers } from "../acceptance/mount-step";
+import { LIVE_FOLDERS_NOT_SET_UP, MOUNT_STEPS, PACKAGED_COMPUTERS_STEPS, packagedComputers, SPEED_TABLE_STEPS, speedTableRun } from "../acceptance/mount-step";
 /** The engine's own words when it refuses MOSS's coding agent on Windows (packages/core/src/agents/sandbox/in-process.ts `notAvailableHere`). */
 const NOT_ON_WINDOWS_NOTICE = "isn't available on Windows yet";
 import { expandUnitIds, units, type UnitId } from "../acceptance/shards";
@@ -314,7 +314,7 @@ if (import.meta.main) {
   if (parts.some((id) => !known.some((u) => u.id === id))) { console.error(`acceptance-unit: no unit "${unit}" in scripts/acceptance/shards.ts (${known.map((u) => u.id).join(", ")}, main)`); process.exit(2); }
   // The computers unit's packaged form (mount-step.ts) runs its own rows: those are the ones the table must hold.
   const packaged = unit === "computers" ? packagedComputers() : undefined;
-  const expected = packaged !== undefined ? [...PACKAGED_COMPUTERS_STEPS] : known.filter((u) => parts.includes(u.id)).flatMap((u) => u.rows);
+  const expected = unit === "computers" && speedTableRun() ? [...SPEED_TABLE_STEPS] : packaged !== undefined ? [...PACKAGED_COMPUTERS_STEPS] : known.filter((u) => parts.includes(u.id)).flatMap((u) => u.rows);
   const out = resolve(outArg);
   mkdirSync(out, { recursive: true });
   installExitLine({ prefix: "acceptance-unit", fatalCode: 1 });

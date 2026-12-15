@@ -201,6 +201,12 @@ export class MossLinkTransport implements LinkTransport {
     return this.#o;
   }
 
+  /** A peer as a log line names it: its computer's name, else a short id (never a key). */
+  peerLabel(peer: string): string {
+    const d = this.#o.registry.get(peer);
+    return d?.computer ?? d?.name ?? peer.slice(0, 8);
+  }
+
   async connect(peer: string, opts: { signal?: AbortSignal } = {}): Promise<Link> {
     if (this.#closed) throw new ContractError("closed", "this transport is closed");
     if (opts.signal?.aborted) throw new ContractError("cancelled", "the dial was cancelled");
@@ -441,6 +447,7 @@ class PeerLink implements Link {
   #attempt = 0;
   #since: number | undefined;
   #lastView = "";
+  #lastPath: string | undefined;
   /** The start mark of the last session adopted that carried one: what the peer's engine said of its start. */
   #peerMark: string | undefined;
   /** Dials to this peer failing since (monotonic ms), and the kind of the last failure said (`dialFailureKind`):
@@ -628,6 +635,10 @@ class PeerLink implements Link {
     const key = JSON.stringify({ up: v.up, path: v.path, relay: v.relay, rttMs: v.rttMs });
     if (key === this.#lastView) return;
     this.#lastView = key;
+    // One line each time the link comes up or its path kind changes (lan, direct or relay): so a run's log tells how many links the
+    // relay carried. The peer by its computer's name, else a short id: never a key.
+    if (v.up && v.path !== undefined && v.path !== this.#lastPath) this.#t.opts.log?.(`[link] path ${v.path} to ${this.#t.peerLabel(this.peer)}`);
+    this.#lastPath = v.up ? v.path : undefined;
     this.#t.emitView(v);
   }
 

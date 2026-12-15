@@ -170,7 +170,11 @@ function serve(tb: MossLinkTransport, data: Data, pushes: Pushes): void {
   tb.onStream("speed.pull", (s: LinkStream, meta: unknown) => {
     const bytes = (meta as { bytes: number }).bytes;
     void (async () => {
-      for (let at = 0; at < bytes; at += CHUNK) await s.write(data.raw.subarray(at, Math.min(bytes, at + CHUNK)));
+      // The data cycles when more is asked than it holds (the speed table's 1 GiB).
+      for (let at = 0; at < bytes; at += CHUNK) {
+        const from = ((at / CHUNK) % data.chunks) * CHUNK;
+        await s.write(data.raw.subarray(from, from + Math.min(CHUNK, bytes - at)));
+      }
       s.end();
     })().catch(() => s.abort("pull failed"));
   });
@@ -435,4 +439,100 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
     );
     expect(true).toBe(true);
   }, 300_000);
+});
+
+
+// ---- THE SPEED TABLE (`only=speed-table`, MOSS_SPEED_TABLE=1): one big file over the real link, four ways, plus a control message's delay while it moves.
+// Printed as `SPEED-TABLE …` lines (never judged: a row fails only when bytes arrive changed). The numbers are what the live folder and the file copy
+// ask of the link, on the same path: the raw stream is the yardstick (`%` of it), the bulk requests are the live folder's way (base64, 1 MiB a message,
+// four in flight), and the file copy's way is a raw stream on the files lane, so it is the yardstick itself (the engines' own `cp`, through a real
+// mount, is the acceptance row beside MOUNT_BIG_STEP). MOSS_SPEED_LABEL names the link (`fast`, or the shaping the job put on loopback).
+const SPEED_MIB = Number(process.env.MOSS_SPEED_MIB ?? 1024);
+const speedLabel = process.env.MOSS_SPEED_LABEL ?? "fast";
+
+/** A sends `mib` MiB (the data cycled) on one `files` stream; B hashes. Seconds from the open to B's end; the hash checked against the cycled data. */
+async function bigPush(link: Link, data: Data, mib: number, pushes: Pushes, limit: number): Promise<number> {
+  const id = nextId++;
+  const done = new Promise<Pushed>((resolve) => pushes.set(id, resolve));
+  const t0 = performance.now();
+  const s = link.openStream("speed.push", "files", { id });
+  const send = (async () => {
+    for (let i = 0; i < mib; i++) await s.write(data.raw.subarray((i % data.chunks) * CHUNK, ((i % data.chunks) + 1) * CHUNK));
+    s.end();
+  })();
+  const [r] = await within(Promise.all([done, send]), limit, `a ${mib} MiB stream push`);
+  pushes.delete(id);
+  const h = new Bun.CryptoHasher("sha256");
+  for (let i = 0; i < mib; i++) h.update(data.raw.subarray((i % data.chunks) * CHUNK, ((i % data.chunks) + 1) * CHUNK));
+  if (r.bytes !== mib * MiB || r.hash !== h.digest("hex")) throw new Mismatch("the pushed stream arrived changed");
+  return (r.at - t0) / 1000;
+}
+
+/** A asks B for `mib` MiB on one `files` stream (the data cycled); A hashes. */
+async function bigPull(link: Link, data: Data, mib: number, limit: number): Promise<number> {
+  const t0 = performance.now();
+  const s = link.openStream("speed.pull", "files", { bytes: mib * MiB });
+  const h = new Bun.CryptoHasher("sha256");
+  let n = 0;
+  const done = new Promise<number>((resolve, reject) => {
+    s.onData((c) => { h.update(c); n += c.byteLength; });
+    s.onEnd((e) => (e ? reject(e) : resolve(performance.now())));
+  });
+  const at = await within(done, limit, `a ${mib} MiB stream pull`);
+  const want = new Bun.CryptoHasher("sha256");
+  for (let i = 0; i < mib; i++) want.update(data.raw.subarray((i % data.chunks) * CHUNK, ((i % data.chunks) + 1) * CHUNK));
+  if (n !== mib * MiB || h.digest("hex") !== want.digest("hex")) throw new Mismatch("the pulled stream arrived changed");
+  return (at - t0) / 1000;
+}
+
+const median = (xs: number[]): number => (xs.length === 0 ? NaN : [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!);
+const p95 = (xs: number[]): number => (xs.length === 0 ? NaN : [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * 0.95))]!);
+
+describe.skipIf(!built || process.env.MOSS_SPEED_TABLE !== "1")("the speed table (printed, never judged)", () => {
+  test(`${SPEED_MIB} MiB over the link, four ways, with a control message's delay while it moves`, async () => {
+    const { a, b, wa, wb } = await pairedOnLoopback();
+    const peers = new Map([[a.key.id, { key: a.key.publicKey, direct: wa.direct }], [b.key.id, { key: b.key.publicKey, direct: wb.direct }]]);
+    const mk = (d: Dev, w: SidecarWire) => {
+      const t = new MossLinkTransport({ self: d.key.id, wire: w, registry: d.registry, clock, directory: { target: (id) => peers.get(id) } });
+      stops.push(() => t.close());
+      return t;
+    };
+    const ta = mk(a, wa.w);
+    const tb = mk(b, wb.w);
+    const data = makeData(32);
+    const pushes: Pushes = new Map();
+    serve(tb, data, pushes);
+    const link = await ta.connect(b.key.id);
+    const limit = 40 * 60_000;
+    const idle: number[] = [];
+    await roundTrips(link, 60, "control", idle, 60_000);
+    // Raw A to B, with a control message every ~50 ms meanwhile: its delay above idle while a big file moves.
+    const during: number[] = [];
+    let stop = false;
+    const probe = (async () => {
+      while (!stop) {
+        const t = performance.now();
+        try { await link.request("echo", { n: 1 }, { priority: "control", timeoutMs: 30_000 }); } catch { /* counted by its absence */ }
+        during.push(performance.now() - t);
+        await Bun.sleep(50);
+      }
+    })();
+    const rawPush = await bigPush(link, data, SPEED_MIB, pushes, limit);
+    stop = true;
+    await probe;
+    const rawPull = await bigPull(link, data, SPEED_MIB, limit);
+    const read = await viaRequests(link, "read", data, SPEED_MIB, 4, limit);
+    const write = await viaRequests(link, "write", data, SPEED_MIB, 4, limit);
+    const bytes = SPEED_MIB * MiB;
+    const pct = (sec: number, rawSec: number) => `${((rawSec / sec) * 100).toFixed(0)}% of raw`;
+    const idleMed = median(idle);
+    console.log(
+      `SPEED-TABLE link ${process.platform}-${process.arch} [${speedLabel}] ${SPEED_MIB} MiB, idle control round trip median ${ms(idleMed)} ms (this is the link's own RTT: ~20 ms when shaped as asked): ` +
+      `raw stream A to B ${rate(bytes, rawPush)} (100%), B to A ${rate(bytes, rawPull)} (${pct(rawPull, rawPush)}); ` +
+      `read as the live folder moves it (B to A, 4 in flight, 1 MiB base64 messages) ${rate(bytes, read)} (${pct(read, rawPull)}, against the raw B to A); ` +
+      `write as the live folder moves it (A to B, 4 in flight) ${rate(bytes, write)} (${pct(write, rawPush)}, against the raw A to B); ` +
+      `the file copy's way (a raw stream on the files lane) is the raw stream itself: ${rate(bytes, rawPush)}; ` +
+      `control message during the raw transfer: median ${ms(median(during))} ms, p95 ${ms(p95(during))} ms over ${during.length} samples, i.e. ${ms(median(during) - idleMed)} ms above idle (target: under 50)`,
+    );
+  }, 3_000_000);
 });
