@@ -4,8 +4,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
+import { COVERED } from "./ci/lane-runs";
 import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -354,7 +355,7 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
     // A re-run (attempt 2 on) is a group of its own, one per run: it never takes the branch's waiting place or cancels the newer run in it.
     expect(ci.concurrency.group).toEndWith("${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}");
-    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked"]);
+    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked", "why"]);
     // The scope input defaults to everything: only `scripts/ci/lane start` asks for an own or a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
     expect((ci.on.workflow_dispatch!.inputs!.scope as { options: string[] }).options).toEqual(["all", "scoped", "own"]);
@@ -843,6 +844,73 @@ describe("the shape of the full run", () => {
       expect([f, onLaneInt]).toEqual([f, false]);
     }
   });
+
+  // The workflows a lane's own run covers do not start on a push to a lane's branch: the own run's `changes` job dispatches them when the diff
+  // touches their paths (scripts/ci/lane-runs.ts COVERED). The two below still start on a push to a lane's branch, for their own files only: neither
+  // is on the default branch yet, so the own run cannot dispatch them (GitHub dispatches only a workflow the default branch has).
+  test("a push to a lane/** branch starts no workflow that its own run covers", () => {
+    const STILL_PUSH_ON_LANE = ["deno-notices.yml", "package-manifests.yml"];
+    const onLane = (f: string): boolean => {
+      const doc = Bun.YAML.parse(text(f)) as { on?: { push?: { branches?: string[] } | null } };
+      const push = doc.on?.push;
+      return push !== undefined && push !== null && (push.branches === undefined || push.branches.some((b) => b === "lane/**" || b === "**" || b === "lane/*"));
+    };
+    expect(COVERED).toEqual(["local-ports-apparmor.yml"]);
+    for (const f of COVERED) {
+      expect([f, onLane(f)]).toEqual([f, false]);
+      // ...and it still runs where it did: a push to main, the merge queue (its paths), the weekly schedule, by hand, and the twice-a-day run.
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; merge_group: { paths: string[] }; schedule: unknown[]; workflow_dispatch: unknown } };
+      expect(doc.on.push.branches).toEqual(["main"]);
+      expect(doc.on.merge_group.paths.length).toBeGreaterThan(0);
+      expect(doc.on.schedule.length).toBe(1);
+      expect("workflow_dispatch" in doc.on).toBe(true);
+      expect(text("nightly-lane-int.yml")).toContain(`start ${f} ""`);
+    }
+    for (const f of STILL_PUSH_ON_LANE) expect([f, onLane(f)]).toEqual([f, true]);
+  });
+
+  test("ci.yml's `changes` job alone can cancel and dispatch runs (actions: write), and the starter's reason is an input", () => {
+    const ci = Bun.YAML.parse(text("ci.yml")) as { permissions: Record<string, string>; on: { workflow_dispatch: { inputs: Record<string, { type: string; default: unknown }> } }; jobs: Record<string, { permissions?: Record<string, string>; steps?: Array<{ name?: string; if?: string; "continue-on-error"?: boolean; run?: string }> }> };
+    expect(ci.permissions).toEqual({ contents: "read", packages: "read", actions: "read" });
+    expect(ci.jobs.changes!.permissions).toEqual({ contents: "read", packages: "read", actions: "write" });
+    for (const [id, j] of Object.entries(ci.jobs)) if (id !== "changes") expect([id, j.permissions?.actions === "write"]).toEqual([id, false]);
+    expect(ci.on.workflow_dispatch.inputs.why).toEqual(expect.objectContaining({ type: "string", default: "" }));
+    const step = ci.jobs.changes!.steps!.find((st) => (st.name ?? "").startsWith("Older heads"))!;
+    expect(step["continue-on-error"]).toBe(true);
+    expect(step.if).toContain("startsWith(github.head_ref || github.ref_name, 'lane/')");
+    expect(step.run).toContain("lane-runs.ts cancel-older");
+    expect(step.run).toContain("|| true");
+  });
+});
+
+// Scoped becomes own unless said why: one decision (effectiveScope), read by ci.yml's `changes` job.
+describe("effectiveScope", () => {
+  const lane = { ref: "lane/l1-x", event: "workflow_dispatch", hasBase: true };
+  test("a scoped or full run by hand on a lane's branch is an own run unless a reason is given", () => {
+    expect(effectiveScope({ ...lane, asked: "scoped" })).toEqual({ scope: "own", lowered: "asked scoped, ran own: no reason given (why=)" });
+    expect(effectiveScope({ ...lane, asked: "all" })).toEqual({ scope: "own", lowered: "asked all, ran own: no reason given (why=)" });
+    expect(effectiveScope({ ...lane, asked: "scoped", why: "   " }).scope).toBe("own");
+    expect(effectiveScope({ ...lane, asked: "scoped", ref: "refs/heads/lane/l1-x" }).scope).toBe("own");
+  });
+  test("with a reason (why, or areas) it runs as asked; an own run stays own", () => {
+    expect(effectiveScope({ ...lane, asked: "scoped", why: "probe" })).toEqual({ scope: "scoped" });
+    expect(effectiveScope({ ...lane, asked: "all", why: "release check" })).toEqual({ scope: "all" });
+    expect(effectiveScope({ ...lane, asked: "scoped", areas: "packages" })).toEqual({ scope: "scoped" });
+    expect(effectiveScope({ ...lane, asked: "own" })).toEqual({ scope: "own" });
+  });
+  test("never on main, lane-int/**, a merge group, a push or the twice-a-day dispatch; no base commit already runs everything", () => {
+    for (const ref of ["main", "lane-int/moss", "lane-int/x", "gh-readonly-queue/main/pr-1-abc", "cowork/output-integration"]) expect([ref, effectiveScope({ ...lane, ref, asked: "all" }).scope]).toEqual([ref, "all"]);
+    for (const event of ["merge_group", "push", "schedule", "pull_request"]) expect([event, effectiveScope({ ...lane, event, asked: "all" }).scope]).toEqual([event, "all"]);
+    // (nightly-lane-int.yml dispatches `only=all scope=all` on lane-int/moss)
+    expect(effectiveScope({ asked: "all", ref: "lane-int/moss", event: "workflow_dispatch", hasBase: false })).toEqual({ scope: "all" });
+    expect(effectiveScope({ ...lane, asked: "scoped", hasBase: false })).toEqual({ scope: "scoped" });
+  });
+  test("the scope line of an own run says which scope really ran, when it was lowered", () => {
+    const out = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--own", "--refuse-empty", "--base", "HEAD", "--lowered", "asked scoped, ran own: no reason given (why=)", "--why", "a lane's own run"], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }).stdout.toString();
+    expect(out).toMatch(/^scope=asked scoped, ran own: no reason given \(why=\); OWN RUN, NOT A FULL RUN/m);
+    const cli = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--effective-scope", "scoped", "--ref", "lane/x", "--event", "workflow_dispatch", "--has-base", "--why-input", "", "--areas-input", ""], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" }).stdout.toString();
+    expect(cli).toBe("scope=own\nlowered=asked scoped, ran own: no reason given (why=)\n");
+  });
 });
 
 // A lane's own run (`--own`, ownAreasFor): what the script prints, and the lane gate's count of it.
@@ -857,7 +925,7 @@ describe("own runs", () => {
     }
     // A base that counts no file is every job (as a scoped run's), said as an own run that is not a full run, every leg on.
     const out = run(["--own", "--refuse-empty", "--base", "HEAD", "--why", "a lane's own run"]).stdout.toString();
-    for (const o of OWN_OUTPUTS) expect(out).toContain(`${o}=${o !== "workspaceslinux"}`);
+    for (const o of OWN_OUTPUTS) expect(out).toContain(`${o}=${o !== "workspaceslinux" && o !== "corelinux_reads"}`);
     expect(out).toMatch(/^scope=OWN RUN, NOT A FULL RUN, as big as a scoped run \(fail closed: no diff to go on\)/m);
   });
 

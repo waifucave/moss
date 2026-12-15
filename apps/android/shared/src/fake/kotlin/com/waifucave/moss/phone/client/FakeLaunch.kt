@@ -17,12 +17,15 @@ import com.waifucave.moss.phone.ui.Sample
 data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scenario = FakeEngineClient.Scenario.idle) {
     /** The pairing screens start unpaired whatever the scenario. */
     val effectiveScenario: FakeEngineClient.Scenario
-        get() = if (launch.screen == Screen.pairScan || launch.screen == Screen.pairWords) FakeEngineClient.Scenario.unpaired else scenario
+        get() = if (launch.screen in UNPAIRED_SCREENS) FakeEngineClient.Scenario.unpaired else scenario
 
     fun client(): FakeEngineClient = FakeEngineClient(effectiveScenario)
     fun still(): FakeLaunch = copy(launch = launch.copy(still = true))
 
     companion object {
+        /** The screens of the pairing flow start unpaired whatever the scenario. */
+        internal val UNPAIRED_SCREENS = setOf(Screen.pairScan, Screen.pairWords, Screen.pairLink, Screen.pairLinkOther)
+
         /** The sample file a picture stages, and one over the limit for the refusal. */
         val SAMPLE_FILE = PresetFile("Quarterly report.pdf", 1_240_000)
         val BIG_FILE = PresetFile("Site backup.zip", 60_000_000)
@@ -68,7 +71,7 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
     override val bots: List<Bot> = SampleData.bots
     override val sessions: List<SessionRow> = SampleData.sessions
     override val pairCode: String = "moss-pair:sample"
-    override val unpaired: Boolean = screen == Screen.pairScan || screen == Screen.pairWords || scenario == FakeEngineClient.Scenario.unpaired
+    override val unpaired: Boolean = screen in FakeLaunch.UNPAIRED_SCREENS || scenario == FakeEngineClient.Scenario.unpaired
     override val sendsOnOpen: String? = if (scenario == FakeEngineClient.Scenario.sendFails) "Can you also look at the invoice?" else null
     override val browserTab: ViewableTab? = if (scenario == FakeEngineClient.Scenario.browserTab) SampleData.alphaTab else null
 }

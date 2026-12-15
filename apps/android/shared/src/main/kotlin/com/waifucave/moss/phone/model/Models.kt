@@ -283,7 +283,8 @@ data class PairedComputer(val name: String, val deviceName: String, /** When the
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */
 data class PairingProposal(val pairingId: String, val computer: String, val words: List<String>)
 
-enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable }
+/** `openInMoss` and `openInMossCode`: a pairing link made for the other phone app (the one named) was read here. */
+enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable, openInMoss, openInMossCode }
 
 /** Swift throws the error enums themselves; Kotlin throws them wrapped. */
 class PairingException(val error: PairingError) : Exception(error.name)

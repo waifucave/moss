@@ -92,6 +92,11 @@ const KEPT: string[] = [
   "updater: the daemon can't be asked whether it is idle; the update waits",
   "updater: the daemon refused the update's exit; 0.125.0 waits for the next idle moment",
   "updater: no GitHub publish settings in app-update.yml; this build doesn't update itself",
+  // The test twin's feed seam (a test-marked build's only): its marker, the try's loopback feed, a version, a fixed reason.
+  "updater: moss-test-feed-seam: the try's feed http://127.0.0.1:43123/, checked with the try's key",
+  "updater: moss-test-feed-seam: 1.2.4 downloaded and checked",
+  "updater: moss-test-feed-seam: not taken (the feed address isn't http://127.0.0.1:<port>/)",
+  "updater: moss-test-feed-seam: not taken (the key isn't an Ed25519 public key in base64)",
   "window: the test's size 800x600",
   "window: the test's size let go",
   "window: the test seam says the main window is in front",
@@ -434,7 +439,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 186, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 188, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
@@ -451,7 +456,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "start-time.ts": 2, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {
