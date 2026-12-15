@@ -36,7 +36,7 @@ import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
 import { MEMORY_FOLDER } from "./holder";
 import { incompleteCdMessage, movesFolder, parseLeadingCd } from "./leading-cd";
-import { transferParse, type Transfer } from "./tools";
+import { transferParse, treePathFor, type Transfer } from "./tools";
 import type { TreeDirectory } from "./tree";
 
 /** The file tools whose path the router reads, and the field each names it in. */
@@ -113,6 +113,8 @@ export class TreeRouter {
   readonly #shell: ShellMode;
   /** Attached mode: the computer every call acts on (this computer until `attach` says otherwise). */
   #attached: string;
+  /** Attached mode: where a command starts there when `attach` named a folder (a tree path on that computer); its home otherwise. */
+  #folder: string | undefined;
 
   /** `o.shell`: how calls pick their computer (`DEFAULT_SHELL_MODE`). `o.attached`: the computer an attached session starts
    *  on (a child starts on its parent's current computer); this computer when left out. */
@@ -132,14 +134,65 @@ export class TreeRouter {
     return this.#attached;
   }
 
-  /** Attached mode: where a command starts on the attached computer when it is another one (its home); undefined here. */
+  /** Attached mode: where a command starts on the attached computer when it is another one (its home, or the folder
+   *  `attach` named); undefined here. */
   get attachedFolder(): string | undefined {
-    return this.#attached === this.#d.directory.self() ? undefined : `home/${this.#attached}`;
+    return this.#attached === this.#d.directory.self() ? undefined : (this.#folder ?? `home/${this.#attached}`);
   }
 
-  /** Attached mode: the session acts on `computer` from now on (the caller checked it is there and online). */
-  attach(computer: string): void {
+  /** Attached mode: the session acts on `computer` from now on (the caller checked it is there and online), starting in
+   *  `folder`, a tree path on it (its home when left out). */
+  attach(computer: string, folder?: string): void {
     this.#attached = computer;
+    this.#folder = folder;
+  }
+
+  /** A copy with this router's state, to ask a question of `route` without changing what a later call meets. */
+  #clone(): TreeRouter {
+    const c = new TreeRouter(this.#d, this.#as, { shell: this.#shell, attached: this.#attached });
+    c.#folder = this.#folder;
+    c.#treeCwd = this.#treeCwd;
+    c.#keptHere = this.#keptHere;
+    c.#shellAt = this.#shellAt;
+    return c;
+  }
+
+  /** The computer a call runs on, by the same routing `route` does and without touching this router's state (`route` moves
+   *  the folder a later call meets): for a lock that is one per computer. A `cp` or `mv` between computers, written as a
+   *  command (by-folder) or given to `transfer_files`, is the DESTINATION's computer. A call that is refused (or names no
+   *  computer) is the attached computer's, or this one's. */
+  computerOf(tool: string, input: unknown, o: { computer?: string } = {}): string {
+    const self = this.#d.directory.self();
+    const resolved = o.computer === undefined ? undefined : this.#d.directory.get(o.computer)?.name;
+    if (tool === "transfer_files") {
+      const to = (input as { to?: unknown } | null)?.to;
+      if (typeof to === "string") {
+        try {
+          const path = treePathFor(to, this.#attached === self ? undefined : (this.#folder ?? `home/${this.#attached}`));
+          const p = this.#place(path);
+          if (p !== null && "here" in p) return self;
+          if (p !== null && "other" in p) return p.other;
+        } catch { /* not a path of the tree: the attached computer's */ }
+      }
+      return resolved ?? this.#attached;
+    }
+    const r = this.#clone().route(tool, input, o);
+    if (tool === "Bash" && this.#shell === "by-folder" && input !== null && typeof input === "object") {
+      const command = (input as { command?: unknown }).command;
+      if (typeof command === "string") {
+        const cd = parseLeadingCd(command);
+        const rest = cd === null ? command : (cd.rest ?? "");
+        const t = rest === "" ? null : transferParse(rest, cd === null ? "\0" : cd.folder);
+        if (t !== null && !("refused" in t)) {
+          const p = this.#place(t.to);
+          if (p !== null && "here" in p) return self;
+          if (p !== null && "other" in p) return p.other;
+        }
+      }
+    }
+    if (r.kind === "other") return r.computer;
+    if (r.kind === "refused") return resolved ?? (this.#shell === "attached" ? this.#attached : self);
+    return self;
   }
 
   /** Bash's folder on another computer, if any. */
@@ -199,7 +252,7 @@ export class TreeRouter {
   /** The attached computer's route: this computer's own shell and tools (local), or the other computer's, in its home. */
   #onAttached(at: string): TreeRoute {
     if (at === this.#d.directory.self()) return LOCAL;
-    return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd: `home/${at}` };
+    return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd: at === this.#attached ? (this.#folder ?? `home/${at}`) : `home/${at}` };
   }
 
   /** Attached mode: a tree path in a file tool's path names its computer as always; any other relative path, and a search

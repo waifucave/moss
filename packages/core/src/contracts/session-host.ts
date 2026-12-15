@@ -165,6 +165,9 @@ export interface SessionSpec {
   /** How its calls pick their computer (`SessionView.shellMode`): recorded when the session is first made, never changed
    *  by a later open of the same session. */
   shellMode?: string;
+  /** The device an attached session starts attached to (`SessionView.attachedComputer`): recorded when the session is first
+   *  made (a child's: its parent's current computer), never changed by a later open; `update` moves it. */
+  attachedComputer?: string;
 }
 
 export interface TurnEnd {

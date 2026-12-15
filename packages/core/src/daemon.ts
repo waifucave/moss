@@ -5721,7 +5721,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name),
             // A file tool given a live folder's own path runs there under its tree path, `home/<Computer>/…` (mount/live-folder-input.ts);
             // on Windows `home\<Computer>\…` written relative to the scratch folder too (`windowsMountTreePath`).
-            tools: { ...liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)), transferFiles: (i: Parameters<typeof node.tools.transferFiles>[0], c: Parameters<typeof node.tools.transferFiles>[1]) => node.tools.transferFiles(i, c) },
+            tools: { ...liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)), transferFiles: (i: Parameters<typeof node.tools.transferFiles>[0], c: Parameters<typeof node.tools.transferFiles>[1]) => node.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof node.tools.checkFolder>[1]) => node.tools.checkFolder(f, c) },
+            // A computer's device id and back (this computer's included): an attached session records the device.
+            deviceOf: (name: string) => node.registry.get(name)?.device, nameOfDevice: (device: string) => node.registry.byDevice(device)?.name,
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
             attachments: new AttachmentBook(),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).

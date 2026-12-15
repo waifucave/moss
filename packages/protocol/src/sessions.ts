@@ -159,6 +159,10 @@ export const SessionView = z.object({
    *  `by-folder` (the folder a call names). Absent: `by-folder`. A plain string and not an enum on purpose: a value a later
    *  release records (it may add a third) must still parse here, and reads as `by-folder`. */
   shellMode: utf16(32).optional(),
+  /** The computer an attached session acts on (`shellMode: "attached"`), as a device id: it survives a restart and a
+   *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
+   *  still parses, and the session starts on its own computer and says so. */
+  attachedComputer: utf16(200).optional(),
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),

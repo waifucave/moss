@@ -554,6 +554,20 @@ export class TreeTools {
     });
   }
 
+  /** Why `folder` (a tree path) isn't a folder this session can reach, or undefined when it is: the same asynchronous look a
+   *  `cd … && cp` is given before it moves anything. */
+  async checkFolder(folder: string, ctx: TreeToolContext): Promise<string | undefined> {
+    const as: Caller = { kind: "session", sessionId: ctx.session, sessionKind: ctx.sessionKind, ...(ctx.bot === undefined ? {} : { bot: ctx.bot }) };
+    try {
+      if (this.#o.directory.get(this.#o.tree.computersFor([folder])[0]!)?.online !== true) return `${folder} is on a computer that is offline.`;
+      await this.#folderIsThere(folder, ctx, as);
+      return undefined;
+    } catch (e) {
+      if (isContractError(e)) return `${folder}: ${e.message}.`;
+      throw e;
+    }
+  }
+
   /** `transfer_files`: copies (or moves) `from` to `to` by the direct path (`#transfer`: the destination stages the data and
    *  publishes it after receipt, nothing there is overwritten, a move removes only what still matches), as the same
    *  holders' judgement and cards as a `cp` or `mv` between computers. Paths are tree paths (`home/<Computer>/…`);

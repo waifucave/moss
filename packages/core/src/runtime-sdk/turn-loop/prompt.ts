@@ -59,6 +59,8 @@ export interface HarnessPromptInput {
   mounted?: boolean;
   /** The session is attached to one computer (`tree/route.ts` `ShellMode`): the block says so in place of the by-folder line. */
   attached?: boolean;
+  /** One plain line for the devices block: where an attached session is, when that is not where it was. */
+  attachedNote?: string;
   /** The read rules the person wrote, as they wrote them (`Read(~/.ssh/**)`), which the session is held to. */
   /** The person has read rules that bind this session (never listed in the prompt). */
   readRulesHeld?: boolean;
@@ -157,7 +159,7 @@ export function mcpBlock(servers: readonly PromptMcpServer[]): string {
 /** The devices block (§9.1): the computers of the folder tree and where this session runs. */
 /** `mounted`: the session's shell has the other computers' files as a live folder (lane XC's slice d, the memory
  *  block's line says where); without it only `cp` and `mv` carry files between computers. */
-export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined, mounted = false, attached = false): string {
+export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined, mounted = false, attached = false, attachedNote?: string): string {
   const list = computers === undefined || computers.length === 0 ? [{ name: computer, online: true } satisfies PromptComputer] : computers;
   const lines = list.map((c) => {
     const bits = [c.os === undefined ? undefined : defuseTags(c.os), c.online ? "on" : "off", c.main === true ? "the main computer" : undefined, c.name === computer ? "this session runs here" : undefined].filter((b): b is string => b !== undefined);
@@ -168,6 +170,7 @@ export function devicesBlock(computer: string, computers: readonly PromptCompute
     `You run on ${defuseTags(computer)}. The user's computers:`,
     ...lines,
     `A tool that works on files or runs commands works on the computer that holds them; a computer that is off answers "computer offline". Where a tool takes a \`computer\` field, it says which computer runs it. ${attached ? `Your shell and file tools act on the computer you are attached to (list_computers, attach_computer); transfer_files carries files between computers.${mounted ? " The others' files are also readable as a live folder in your scratch folder, home/<Computer>/…." : ""}` : mounted ? "A shell command runs on one computer, and reaches the others' files as a live folder in your scratch folder, home/<Computer>/…." : "A shell command runs on one computer; only `cp` and `mv` move files between computers."}`,
+    ...(attachedNote === undefined ? [] : [attachedNote]),
     "</devices>",
   ].join("\n");
 }
@@ -236,7 +239,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",
     ...(i.memory !== undefined && i.memory.trim() !== "" ? [defuseMemoryBlock(i.memory)] : []),
-    devicesBlock(i.computer, i.computers, i.mounted === true, i.attached === true),
+    devicesBlock(i.computer, i.computers, i.mounted === true, i.attached === true, i.attachedNote),
     mcpBlock(i.mcpServers ?? []),
   ].join("\n\n");
 }

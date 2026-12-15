@@ -44,8 +44,11 @@ export interface ComputerToolsDeps {
   names(): readonly string[];
   /** `transfer_files` through the driver's door: this computer's judgement, the levels and the cards of any other call. */
   transfer(input: { from: string | string[]; to: string; move?: boolean }, signal?: AbortSignal): Promise<{ text: string; isError: boolean }>;
-  /** Told once a session attached (the driver keeps the book for the sessions it starts). */
-  attached?(computer: string): void;
+  /** Whether `folder` (a tree path on `computer`) is a folder there: the reason it is not, or undefined. Asked before an attach
+   *  that names a folder; never blocks the engine (the check is the tree's own asynchronous one). */
+  checkFolder?(folder: string): Promise<string | undefined>;
+  /** Told once a session attached (the driver keeps the book for the sessions it starts, and records the device). */
+  attached?(computer: string, folder?: string): void;
 }
 
 const text = (t: string, isError = false) => ({ text: t, isError });
@@ -73,19 +76,38 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
     },
     {
       name: "attach_computer",
-      description: "Attaches to a computer: from now on your shell commands and file tools act there, until you attach to another. Its files are home/<Computer>/…; a relative path is its home folder's. An offline computer can't be attached.",
-      inputSchema: { type: "object", properties: { computer: { type: "string", description: "The computer's name (see list_computers)." } }, required: ["computer"], additionalProperties: false },
+      description: "Attaches to a computer: from now on your shell commands and file tools act there, until you attach to another. Its files are home/<Computer>/…; a relative path is the starting folder's (its home folder unless you name one). An offline computer can't be attached.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          computer: { type: "string", description: "The computer's name (see list_computers)." },
+          folder: { type: "string", description: "Where your commands start there: a folder of that computer, home/<Computer>/… or relative to its home folder. Its home folder when left out." },
+        },
+        required: ["computer"], additionalProperties: false,
+      },
       async run(input) {
         const wanted = (input as { computer?: unknown } | null)?.computer;
+        const folderIn = (input as { folder?: unknown } | null)?.folder;
         if (typeof wanted !== "string" || wanted.trim() === "") return text("attach_computer takes the computer's name (see list_computers).", true);
         const c = d.directory.get(wanted.trim());
         if (c === undefined) return text(`No computer is called ${wanted.trim()} (the computers: ${d.names().join(", ")}). Nothing changed: you are still attached to ${d.router.attachedTo}.`, true);
         if (c.online !== true) return text(`computer_offline: ${c.name} is offline, so it can't be attached. Nothing changed: you are still attached to ${d.router.attachedTo}.`, true);
-        d.router.attach(c.name);
-        d.attached?.(c.name);
+        let folder: string | undefined;
+        if (folderIn !== undefined && folderIn !== "") {
+          if (typeof folderIn !== "string") return text("folder is a path on that computer.", true);
+          if (c.name === self()) return text(`folder is for another computer: on ${c.name} (this computer) your shell stays where it is. Nothing changed: you are still attached to ${d.router.attachedTo}.`, true);
+          const given = folderIn.replace(/\/+$/, "");
+          const path = given === `home/${c.name}` || given.startsWith(`home/${c.name}/`) ? given : given.startsWith("home/") ? "" : `home/${c.name}/${given.replace(/^\.?\//, "")}`;
+          if (path === "" || path.split("/").some((x) => x === "." || x === "..") ) return text(`${folderIn} isn't a folder of ${c.name}: name it as home/${c.name}/… or relative to its home folder. Nothing changed: you are still attached to ${d.router.attachedTo}.`, true);
+          const why = await d.checkFolder?.(path);
+          if (why !== undefined) return text(`${why} Nothing changed: you are still attached to ${d.router.attachedTo}.`, true);
+          folder = path;
+        }
+        d.router.attach(c.name, folder);
+        d.attached?.(c.name, folder);
         return text(c.name === self()
           ? `Attached to ${c.name} (this computer). Your shell and file tools act here again.`
-          : `Attached to ${c.name}. Your shell commands run there, starting in home/${c.name} (its home folder), and your file tools act there; a relative path is that folder's. Use transfer_files to move files between computers.`);
+          : `Attached to ${c.name}. Your shell commands run there, starting in ${folder ?? `home/${c.name}`}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there; a relative path is that folder's. Use transfer_files to move files between computers.`);
       },
     },
     {

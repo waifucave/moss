@@ -115,6 +115,10 @@ export interface BotSessionContext {
   /** The session this one was started from (a side thread's bot conversation): an attached session starts on its parent's
    *  current computer. */
   readonly parentSession?: string;
+  /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
+  readonly attachedComputer?: string;
+  /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
+  attachedChanged?(device: string): void;
   /** Who the session is when it calls anything, its bot named (§5.4; the controller's L-M1 answer): the runtime binds
    *  each tool call's caller from this, never from what a plugin says (R7). */
   readonly caller: Extract<Caller, { kind: "session" }>;
@@ -1256,10 +1260,11 @@ export class BotService {
       // A conversation made before the field has no recorded mode: it stays by-folder. A new one records the person's now.
       const known = host.get(live.mainSession);
       const shellMode = known === undefined ? this.#newShellMode() : known.shellMode;
+      const attachedComputer = known?.attachedComputer;
       host.open({
         id: live.mainSession, kind: "bot", bot: bot.id, computer: runner, title: plainText(eff.name).slice(0, 200), model: eff.model,
         ...(eff.effort === undefined ? {} : { effort: eff.effort }), ...(shellMode === undefined ? {} : { shellMode }),
-      }, this.#driver(live, this.#context(live, live.mainSession, "bot", runner, undefined, shellMode)));
+      }, this.#driver(live, this.#context(live, live.mainSession, "bot", runner, undefined, shellMode, attachedComputer)));
     } catch (err) {
       this.#warn(`the bot ${bot.id}'s conversation didn't open: ${err instanceof Error ? err.message : String(err)}`);
       return;
@@ -1489,12 +1494,16 @@ export class BotService {
     return stored === undefined ? DEFAULT_SHELL_MODE : shellModeOf(stored);
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string): BotSessionContext {
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     return {
       ...(level === undefined ? {} : { level }),
       ...(shellMode === undefined ? {} : { shellMode }),
+      ...(attachedComputer === undefined ? {} : { attachedComputer }),
+      attachedChanged: (device: string) => {
+        try { this.#o.host.update(sessionId, { attachedComputer: device }); } catch { /* a session that has ended records nothing */ }
+      },
       ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}),
       botId: live.id,
       sessionId,

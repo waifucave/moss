@@ -216,6 +216,9 @@ export interface SessionMeta {
   /** `SessionView.shellMode`: how its calls pick their computer, recorded at its first open. Absent: by-folder. A value this
    *  version doesn't know is kept as it is when the meta is saved again. */
   shellMode?: string;
+  /** `SessionView.attachedComputer`: the device an attached session acts on. Absent: its own computer. Kept as it is when
+   *  the meta is saved again, an unknown id included. */
+  attachedComputer?: string;
   startedAt: number;
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
@@ -238,7 +241,7 @@ export interface SessionMeta {
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
  *  `undefined` leaves a field as it is, and `null` clears it (the session's `computer` can't be cleared). */
-export type SessionSpecPatch = { computer?: string } & {
+export type SessionSpecPatch = { computer?: string; attachedComputer?: string } & {
   [K in "title" | "backend" | "model" | "effort" | "root" | "routine" | "definition"]?: string | null;
 };
 
@@ -840,6 +843,7 @@ function readMeta(path: string): SessionMeta | undefined {
   // How its calls pick their computer: a short plain string, kept as it is (a value a later release wrote stays); anything
   // else is dropped, which reads as by-folder (a view never carries what it can't parse).
   if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
+  if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
   // A damaged or edited record never widens who may reach a bot: only plain bot ids are kept, at most `WROTE_BOTS_MAX`.
   if (meta.wroteBy !== undefined) {
     const ids = Array.isArray(meta.wroteBy) ? [...new Set(meta.wroteBy.filter((b): b is string => typeof b === "string" && b !== "" && b.length <= 200))].slice(0, WROTE_BOTS_MAX) : [];
@@ -965,6 +969,7 @@ export class DurableSessionHost implements SessionHost {
     // How its calls pick their computer is recorded here, at its first open, and only here: a later open of the same session
     // (a restart, a takeover) never changes it, so a session from before the field stays by-folder.
     if (spec.shellMode !== undefined) meta.shellMode = spec.shellMode;
+    if (spec.attachedComputer !== undefined) meta.attachedComputer = spec.attachedComputer;
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {
@@ -1904,7 +1909,7 @@ export class DurableSessionHost implements SessionHost {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
       };
-      for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode"] as const) if (view[k] !== undefined) meta[k] = view[k];
+      for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;
@@ -1919,6 +1924,9 @@ export class DurableSessionHost implements SessionHost {
       this.#patchMeta(s, { computer: view.computer });
       s.view = { ...s.view, computer: view.computer };
     }
+    // The computer the session acts on, as the computer running it last said (a copy only: where it runs here, its own
+    // attach is the truth).
+    if (s.driver === undefined && view.attachedComputer !== undefined && view.attachedComputer !== s.meta.attachedComputer) this.#patchMeta(s, { attachedComputer: view.attachedComputer });
     const hosted = s;
     const target = this.#logOf(hosted);
     // The copies replayed onto what the session holds now, as a restart would read the whole log.
@@ -3043,6 +3051,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.model === undefined ? {} : { model: meta.model }),
     ...(meta.effort === undefined ? {} : { effort: meta.effort }),
     ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
+    ...(meta.attachedComputer === undefined ? {} : { attachedComputer: meta.attachedComputer }),
     ...(meta.root === undefined ? {} : { root: meta.root }),
     ...(meta.routine === undefined ? {} : { routine: meta.routine }),
     ...(meta.definition === undefined ? {} : { definition: meta.definition }),

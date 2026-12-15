@@ -51,12 +51,14 @@ async function threeComputers() {
 const sig = new AbortController().signal;
 let calls = 0;
 
-function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: AttachmentBook; parentSession?: string; sessionId?: string; hooks?: TurnHooks }) {
+function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: AttachmentBook; parentSession?: string; sessionId?: string; hooks?: TurnHooks; attachedComputer?: string; recorded?: string[] }) {
   const sessionId = o.sessionId ?? "b_luna";
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
     bot, botId: "luna", sessionId, kind: o.parentSession === undefined ? "bot" : "side-thread", computer: c.name, paths: botPaths(c.mossHome, "luna"),
     ...(o.parentSession === undefined ? {} : { parentSession: o.parentSession }),
+    ...(o.attachedComputer === undefined ? {} : { attachedComputer: o.attachedComputer }),
+    attachedChanged: (device) => { o.recorded?.push(device); },
     caller: { kind: "session", sessionId, sessionKind: o.parentSession === undefined ? "bot" : "side-thread", bot: "luna" },
     current: () => bot, memoryBlock: () => "<memory>\nnothing yet\n</memory>",
     mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
@@ -70,7 +72,8 @@ function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: Attachme
     tree: {
       shell: o.shell, ...(o.attachments === undefined ? {} : { attachments: o.attachments }),
       directory: n.peers.directory(), resolve: (p, as) => n.tree.resolve(p, as), names: () => n.registry.list().map((x) => x.name),
-      tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc) },
+      tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc), checkFolder: (f, rc) => n.tools.checkFolder(f, rc) },
+      deviceOf: (name) => n.registry.get(name)?.device, nameOfDevice: (device) => n.registry.byDevice(device)?.name,
       judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
     },
   });
@@ -331,5 +334,196 @@ test("a session started from another begins on its parent's current computer, an
     }
   } finally {
     await parent.stop();
+  }
+}, 60_000);
+
+const deviceOf = (c: TestComputer, name: string) => c.node.registry.get(name)!.device;
+
+test("the attached computer is recorded as a device and kept: a restart starts on it, an off one fails and stays, an unpaired one falls back and says so", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, ran } = await threeComputers();
+  const recorded: string[] = [];
+  const first = driverOn(alpha, { shell: "attached", recorded });
+  const s1 = session(first);
+  try {
+    await s1.tool("attach_computer", { computer: "Beta" });
+    await s1.tool("attach_computer", { computer: "Gamma" });
+    await s1.tool("attach_computer", { computer: "Beta" });
+    expect(recorded).toEqual([deviceOf(alpha, "Beta"), deviceOf(alpha, "Gamma"), deviceOf(alpha, "Beta")]);
+  } finally {
+    await first.stop();
+  }
+  // A restart: the same session, its record read back.
+  const again = driverOn(alpha, { shell: "attached", attachedComputer: recorded.at(-1)! });
+  const s2 = session(again);
+  try {
+    expect((await s2.tool("list_computers")).text).toContain("Beta (attached, online)");
+    expect(textOf(await s2.bash("cat proj/who"))).toContain("Beta");
+    expect(again.treeHooksForTest().attachedNote()).toBeUndefined();
+  } finally {
+    await again.stop();
+  }
+  // The computer is paired but off: its calls fail at once and say it is off; the session stays attached to it, nothing
+  // runs anywhere else.
+  cluster!.net.partition(beta.device);
+  await until(() => alpha.node.registry.get("Beta")?.state !== "online", 5000, "Beta offline on Alpha");
+  const off = driverOn(alpha, { shell: "attached", attachedComputer: deviceOf(alpha, "Beta") });
+  const s3 = session(off);
+  try {
+    const failed = await s3.bash("cat proj/who");
+    expect(failed).toMatchObject({ kind: "ran", isError: true });
+    expect(textOf(failed)).toContain("computer offline: Beta is offline");
+    expect((await s3.tool("list_computers")).text).toContain("Beta (attached, offline)");
+    expect(ran.Alpha).toEqual([]);
+    expect(ran.Gamma).toEqual([]);
+  } finally {
+    await off.stop();
+  }
+  // A device no computer here has (unpaired): the session starts on its own computer, and the prompt says so in one line.
+  const lost = driverOn(alpha, { shell: "attached", attachedComputer: "dev_unpaired_0000" });
+  const s4 = session(lost);
+  try {
+    expect((await s4.tool("list_computers")).text).toContain("Alpha (this computer, attached, online)");
+    expect((await s4.bash("cat proj/who")).kind).toBe("local");
+    const note = lost.treeHooksForTest().attachedNote();
+    expect(note).toBe("The computer you were attached to is no longer one of the user's paired computers, so you are attached to Alpha, the computer you run on.");
+    expect(note!.includes("\n")).toBe(false);
+  } finally {
+    await lost.stop();
+  }
+}, 60_000);
+
+test("attach_computer takes a starting folder: a folder of that computer, checked first; without one, its home", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, ran } = await threeComputers();
+  const driver = driverOn(alpha, { shell: "attached" });
+  const s = session(driver);
+  try {
+    const to = await s.tool("attach_computer", { computer: "Beta", folder: "proj/sub" });
+    expect(to.isError).toBe(false);
+    expect(to.text).toContain("starting in home/Beta/proj/sub");
+    expect(textOf(await s.bash("cat who"))).toContain("Beta/sub");
+    expect(ran.Beta.at(-1)!.cwd).toBe(join(beta.home, "proj", "sub"));
+    expect(textOf(await s.call("Read", { file_path: "who" }))).toContain("Beta/sub");
+    // A tree path of that computer works; a folder that isn't there, a file, another computer's folder, `..`, this computer's: refused, still where it was.
+    expect((await s.tool("attach_computer", { computer: "Beta", folder: "home/Beta/proj" })).isError).toBe(false);
+    expect(textOf(await s.bash("cat who"))).toBe("Beta");
+    for (const folder of ["nowhere", "home/Beta/proj/who", "home/Gamma/proj", "../x", "home/Beta/../x"]) {
+      const bad = await s.tool("attach_computer", { computer: "Beta", folder });
+      expect([folder, bad.isError]).toEqual([folder, true]);
+      expect(bad.text).toContain("Nothing changed");
+    }
+    expect((await s.tool("attach_computer", { computer: "Alpha", folder: "proj" })).isError).toBe(true);
+    expect(textOf(await s.bash("cat who"))).toBe("Beta");
+    // Without a folder: its home again.
+    await s.tool("attach_computer", { computer: "Gamma" });
+    expect(ran.Beta.length).toBeGreaterThan(0);
+    expect(textOf(await s.bash("cat proj/who"))).toContain("Gamma");
+    expect(ran.Gamma.at(-1)!.cwd).toBe(cluster!.get("Gamma").home);
+  } finally {
+    await driver.stop();
+  }
+}, 60_000);
+
+test("THE LOCK KEY: computerFor is pure, answers the same computer the door runs the call on, and a transfer is the destination's", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, gamma, ran } = await threeComputers();
+  const driver = driverOn(alpha, { shell: "attached" });
+  const s = session(driver);
+  const dev = (n: string) => deviceOf(alpha, n);
+  try {
+    // Attached to this computer: its own device, whatever the call.
+    expect(driver.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(dev("Alpha"));
+    await s.tool("attach_computer", { computer: "Beta" });
+    const inputs: [string, Record<string, unknown>][] = [
+      ["Bash", { command: "cat proj/who" }], ["Read", { file_path: "proj/who" }], ["Write", { file_path: "k.txt", content: "k" }],
+      ["Edit", { file_path: "k.txt", old_string: "k", new_string: "kk" }], ["Glob", { pattern: "proj/*" }], ["Grep", { pattern: "a", path: "proj" }],
+    ];
+    // The attached computer, then each call's own computer; the door runs each where computerFor said.
+    for (const computer of [undefined, "Gamma", "Beta"] as const) {
+      for (const [name, input] of inputs) {
+        const key = driver.computerFor({ name, input, ...(computer === undefined ? {} : { computer }) });
+        const expected = dev(computer ?? "Beta");
+        expect([name, computer, key]).toEqual([name, computer, expected]);
+        const out = await driver.dispatchRoutedCall({ name, input, callId: `lock-${++calls}`, ...(computer === undefined ? {} : { computer }) }, sig);
+        expect([name, computer, out.kind]).toEqual([name, computer, "answered"]);
+        const where = computer ?? "Beta";
+        if (name === "Bash") expect(ran[where as "Beta" | "Gamma"].at(-1)!.command).toBe("cat proj/who");
+        if (name === "Write") expect(readFileSync(join(where === "Beta" ? beta.home : gamma.home, "k.txt"), "utf8")).toBe("k");
+        if (name === "Edit") expect(readFileSync(join(where === "Beta" ? beta.home : gamma.home, "k.txt"), "utf8")).toBe("kk");
+        if (name === "Glob") expect((out as { text: string }).text).toContain(`home/${where}/proj/who`);
+        if (name === "Grep") expect((out as { text: string }).text).toContain(`home/${where}/proj/`);
+        if (name === "Edit") writeFileSync(join(where === "Beta" ? beta.home : gamma.home, "k.txt"), "k");
+      }
+    }
+    // A transfer is the destination's, written as a path or relative to the attached computer; a tree path in a file tool names its own.
+    expect(driver.computerFor({ name: "transfer_files", input: { from: "proj/who", to: "home/Gamma/x" } })).toBe(dev("Gamma"));
+    expect(driver.computerFor({ name: "transfer_files", input: { from: "home/Gamma/x", to: "land" } })).toBe(dev("Beta"));
+    expect(driver.computerFor({ name: "transfer_files", input: { from: "proj/who", to: "home/Alpha/x" } })).toBe(dev("Alpha"));
+    expect(driver.computerFor({ name: "Read", input: { file_path: "home/Gamma/proj/who" } })).toBe(dev("Gamma"));
+    expect(driver.computerFor({ name: "Bash", input: { command: "cd home/Gamma/x && ls" } })).toBe(dev("Beta"));
+    expect(driver.computerFor({ name: "Bash", input: { command: "ls" }, computer: "Nowhere" })).toBe(dev("Beta"));
+    // Pure: nothing it was asked changed the attach state.
+    expect((await s.tool("list_computers")).text).toContain("Beta (attached, online)");
+    // An off computer still answers its own id.
+    cluster!.net.partition(beta.device);
+    await until(() => alpha.node.registry.get("Beta")?.state !== "online", 5000, "Beta offline on Alpha");
+    expect(driver.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(dev("Beta"));
+  } finally {
+    await driver.stop();
+  }
+
+  // By-folder: the computer the paths or the leading cd name; a cp or mv between computers is the destination's; and
+  // asking never moves the folder a later call meets.
+  const folder = driverOn(alpha, { shell: "by-folder", sessionId: "b_luna_f" });
+  try {
+    const dev2 = (n: string) => deviceOf(alpha, n);
+    expect(folder.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(dev2("Alpha"));
+    expect(folder.computerFor({ name: "Bash", input: { command: "cd home/Gamma/proj && ls" } })).toBe(dev2("Gamma"));
+    expect(folder.computerFor({ name: "Bash", input: { command: "cd home/Gamma/proj\nls" } })).toBe(dev2("Gamma"));
+    expect(folder.computerFor({ name: "Bash", input: { command: "cp home/Beta/proj/who home/Gamma/b" } })).toBe(dev2("Gamma"));
+    expect(folder.computerFor({ name: "Bash", input: { command: "cp home/Gamma/proj/who home/Alpha/b" } })).toBe(dev2("Alpha"));
+    expect(folder.computerFor({ name: "Bash", input: { command: "cd home/Beta/proj && cp who home/Gamma/b" } })).toBe(dev2("Gamma"));
+    expect(folder.computerFor({ name: "Read", input: { file_path: "home/Beta/x" } })).toBe(dev2("Beta"));
+    expect(folder.computerFor({ name: "Read", input: { file_path: "x" } })).toBe(dev2("Alpha"));
+    // Asking about `cd home/Gamma` left no folder behind: the next plain command is this computer's.
+    expect((await session(folder).bash("cat proj/who")).kind).toBe("local");
+  } finally {
+    await folder.stop();
+  }
+}, 60_000);
+
+test("no call to one computer waits behind a call to another: two slow calls, one on each of two computers, finish in about the time of one", async () => {
+  if (process.platform === "win32") return;
+  const { alpha } = await threeComputers();
+  const driver = driverOn(alpha, { shell: "attached" });
+  const s = session(driver);
+  const door = (command: string, computer: string) => driver.dispatchRoutedCall({ name: "Bash", input: { command }, callId: `slow-${++calls}`, computer }, sig);
+  try {
+    await s.tool("attach_computer", { computer: "Beta" });
+    const t0 = Date.now();
+    const [b, g] = await Promise.all([door("sleep 1.5; echo on-beta", "Beta"), door("sleep 1.5; echo on-gamma", "Gamma")]);
+    const took = Date.now() - t0;
+    expect((b as { text: string }).text).toContain("on-beta");
+    expect((g as { text: string }).text).toContain("on-gamma");
+    expect(took).toBeLessThan(2_700);
+    // The same through the runtime's hook: calls of one round to the attached computer and a second session's to another.
+    const other = driverOn(alpha, { shell: "attached", sessionId: "b_luna_o" });
+    const so = session(other);
+    await so.tool("attach_computer", { computer: "Gamma" });
+    const t1 = Date.now();
+    const [x, y] = await Promise.all([s.bash("sleep 1.5; echo hook-beta"), so.bash("sleep 1.5; echo hook-gamma")]);
+    expect(Date.now() - t1).toBeLessThan(2_700);
+    expect(textOf(x)).toContain("hook-beta");
+    expect(textOf(y)).toContain("hook-gamma");
+    // And two calls of ONE session's round to its attached computer and another's don't line up behind each other either.
+    const t2 = Date.now();
+    const [p, q] = await Promise.all([s.bash("sleep 1.5; echo one"), door("sleep 1.5; echo two", "Gamma")]);
+    expect(Date.now() - t2).toBeLessThan(2_700);
+    expect(textOf(p)).toContain("one");
+    expect((q as { text: string }).text).toContain("two");
+    await other.stop();
+  } finally {
+    await driver.stop();
   }
 }, 60_000);

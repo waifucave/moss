@@ -602,6 +602,10 @@
                   "type": "string",
                   "maxLength": 32
                 },
+                "attachedComputer": {
+                  "type": "string",
+                  "maxLength": 200
+                },
                 "definition": {
                   "type": "string",
                   "maxLength": 200
@@ -1214,6 +1218,10 @@
               "shellMode": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "attachedComputer": {
+                "type": "string",
+                "maxLength": 200
               },
               "definition": {
                 "type": "string",
@@ -5499,6 +5507,10 @@
               "shellMode": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "attachedComputer": {
+                "type": "string",
+                "maxLength": 200
               },
               "definition": {
                 "type": "string",

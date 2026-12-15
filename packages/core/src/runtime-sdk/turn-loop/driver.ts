@@ -390,6 +390,11 @@ export interface BotDriverDeps {
     shell?: ShellMode;
     /** The attached computer of each session, for a session started from another to begin on its parent's current one. */
     attachments?: AttachmentBook;
+    /** A computer's device id (`ComputerRegistry.get(name).device`, this computer's included), and the computer a device is
+     *  (`byDevice`, a paired one's): an attached session records the device, so the computer it acts on survives a restart
+     *  and a takeover under any name. Without them the session starts on its own computer and `computerFor` answers names. */
+    deviceOf?(computer: string): string | undefined;
+    nameOfDevice?(device: string): string | undefined;
     /** The node's tree tools (`ComputerNode.tools`): a call on another computer's path runs there, fenced and judged
      *  by that computer. Without them such a call is refused with the reason. */
     tools?: TreeHandOffTools;
@@ -610,7 +615,7 @@ export const REMOTE_READ_MAX = 64 * 1024 * 1024;
 export interface RemoteCopy { path: string; original: string; input: string; used?: true }
 
 /** The tree tools the hand-off uses. */
-type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally" | "transferFiles">>;
+type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally" | "transferFiles" | "checkFolder">>;
 
 /** A call through THE DOOR (`BotSessionDriver.dispatchRoutedCall`): one of the tree's tools (Bash, Read, Write, Edit, Glob,
  *  Grep) with its input; `computer`, for this call alone, a computer's name that wins over the attached one. */
@@ -760,6 +765,9 @@ export class BotSessionDriver implements SessionDriver {
    *  `#bashTurnDone`: when the call is routed here, refused, handed off, stopped (its hook's signal), or ends. */
   #bashTurn(name: string, callId: string, signal: AbortSignal): Promise<void> {
     if (name !== "Bash" || this.#router === undefined || callId === "" || this.#bashTurns.has(callId)) return Promise.resolve();
+    // Attached, no Bash call changes where the next one runs (only `attach_computer` does), so no call waits for another's
+    // hand-off: a slow command on one computer never holds up a call to another.
+    if (this.#router.shell === "attached") return Promise.resolve();
     // The runtime's second pass of a call whose first pass already had its turn (a policy changed in between): its
     // place was where the call is, so it isn't queued again behind later calls; a marked call's kept answer comes back.
     if (this.#bashTurned.has(callId)) return Promise.resolve();
@@ -986,16 +994,26 @@ export class BotSessionDriver implements SessionDriver {
   /** The session's inputs on their way through the `message.in` hooks, one at a time in the order they arrived (a
    *  turn's first input, then each fold): a slow or failing hook never lets a later input reach the model first. */
   #inChain: Promise<void> = Promise.resolve();
+  /** The device recorded as this session's attached computer that no computer here has: said once in the prompt. */
+  #attachedLost: string | undefined;
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
     this.#ctx = ctx;
     this.#d = deps;
     this.#fileFence = deps.fileFence?.(ctx);
-    this.#router = deps.tree === undefined ? undefined : new TreeRouter(deps.tree, ctx.caller, {
-      shell: deps.tree.shell ?? shellModeOf(ctx.shellMode),
-      // A session started from another (a side thread from its bot's conversation) begins on its parent's computer.
-      ...((from) => (from === undefined ? {} : { attached: from }))(ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession)),
-    });
+    const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
+    // Where an attached session starts: the computer recorded for it (its device is looked up again, so a rename of the
+    // computer changes nothing); else its parent's current one (a side thread from its bot's conversation); else its own. A
+    // recorded device no computer here has (it was unpaired) is not followed: the session starts on its own computer, and
+    // the prompt says so. A paired computer that is off is followed all the same: its calls fail, they never move.
+    let attached: string | undefined;
+    if (deps.tree !== undefined && shell === "attached") {
+      if (ctx.attachedComputer !== undefined && deps.tree.nameOfDevice !== undefined) {
+        attached = deps.tree.nameOfDevice(ctx.attachedComputer);
+        if (attached === undefined) this.#attachedLost = ctx.attachedComputer;
+      } else if (ctx.parentSession !== undefined) attached = deps.tree.attachments?.get(ctx.parentSession);
+    }
+    this.#router = deps.tree === undefined ? undefined : new TreeRouter(deps.tree, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }) });
     this.#log = deps.log ?? (() => {});
     this.#statePath = join(deps.home, "sessions-runtime", `${ctx.sessionId.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
   }
@@ -1571,8 +1589,40 @@ export class BotSessionDriver implements SessionDriver {
     return computerTools({
       router, directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()],
       transfer: (input, signal) => this.#transferFiles(input, signal),
-      attached: (computer) => tree.attachments?.set(this.#ctx.sessionId, computer),
+      attached: (computer) => {
+        tree.attachments?.set(this.#ctx.sessionId, computer);
+        const device = tree.deviceOf?.(computer);
+        if (device !== undefined) this.#ctx.attachedChanged?.(device);
+      },
+      checkFolder: (folder) => this.#checkAttachFolder(folder),
     });
+  }
+
+  /** The prompt's one line when the recorded attached computer is no longer paired. */
+  #attachedNoteLine(): string | undefined {
+    return this.#attachedLost === undefined ? undefined : `The computer you were attached to is no longer one of the user's paired computers, so you are attached to ${this.#ctx.computer}, the computer you run on.`;
+  }
+
+  /** `attach_computer`'s folder: the tree's own look (`TreeTools.checkFolder`), through the same context as any call. */
+  async #checkAttachFolder(folder: string): Promise<string | undefined> {
+    const tools = this.#d.tree?.tools;
+    if (tools?.checkFolder === undefined) return undefined;
+    const stop = new AbortController();
+    const held = await this.#gate(stop.signal);
+    if (held !== undefined) return held;
+    const computer = this.#d.tree!.directory.get(folder.split("/")[1] ?? "")?.name ?? "";
+    return tools.checkFolder(folder, this.#treeCtxFor({ callId: crypto.randomUUID(), judged: `attach_computer ${folder}`, cwd: folder, level: this.#levelFor(computer === "" ? [] : [computer]), signal: stop.signal }));
+  }
+
+  /** THE LOCK KEY: the device id of the computer a call runs on, for G4's script tool's lock (one per computer). Pure: the
+   *  directory, the attach state and the call's own text, no change to the router and no I/O; the same routing
+   *  `dispatchRoutedCall` uses (`TreeRouter.computerOf` asks `route` of a copy). Order: the call's own `computer`, the
+   *  attached computer, this computer; by-folder: the computer the paths or the leading `cd` name. A `cp`/`mv` between
+   *  computers and `transfer_files` take the destination's. A paired computer that is off still answers its own id. */
+  computerFor(call: { name: string; input: unknown; computer?: string }): string {
+    const tree = this.#d.tree;
+    const name = this.#router === undefined || tree === undefined ? this.#ctx.computer : this.#router.computerOf(call.name, call.input, call.computer === undefined ? {} : { computer: call.computer });
+    return tree?.deviceOf?.(name) ?? tree?.deviceOf?.(this.#ctx.computer) ?? name;
   }
 
   /** `transfer_files` (`tree/computer-tools.ts`): through the same checks as any call to another computer: the pause and the
@@ -1608,6 +1658,8 @@ export class BotSessionDriver implements SessionDriver {
     postToolFailure: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<Record<string, unknown>>;
     /** The session's own computer tools (`list_computers`, `attach_computer`, `transfer_files`): none in a by-folder session. */
     computerTools: () => readonly CoreToolDef[];
+    /** The one plain line the prompt gives when the computer recorded as attached is no longer paired. */
+    attachedNote: () => string | undefined;
   } {
     if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("treeHooksForTest isn't in a release build");
     const hook = this.#treeHandOff().hooks[0]!;
@@ -1615,6 +1667,7 @@ export class BotSessionDriver implements SessionDriver {
       postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
       postToolFailure: (raw, id, signal) => this.#postToolFailure(raw, id, signal),
       computerTools: () => this.#computerTools(),
+      attachedNote: () => this.#attachedNoteLine(),
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       handOff: (raw, id, signal) => Promise.resolve(hook(raw as never, id, { signal } as never)),
       canUse: (inner) => this.#gatedCanUseTool(inner),
@@ -2087,6 +2140,7 @@ export class BotSessionDriver implements SessionDriver {
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: bot.instructions },
       kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
       ...(this.#router?.shell === "attached" ? { attached: true } : {}),
+      ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
       ...(this.#d.mounts?.canMount() ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
