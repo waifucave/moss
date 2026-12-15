@@ -1508,6 +1508,9 @@ jobs:
 
       - name: Typecheck
         run: bun run typecheck
+        env:
+          # The workspaces' typechecks four at a time (the runner's four cores): one at a time took 10 to 15 minutes.
+          WORKSPACES_JOBS: "4"
 
   # The two lockfiles agree with the manifests: bun.lock (the install above every job fails on drift) and
   # pnpm-lock.yaml, which the pnpm scripts and the browser extension use. Resolution only: nothing installed.
