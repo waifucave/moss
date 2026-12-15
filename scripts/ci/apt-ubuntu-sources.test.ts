@@ -131,9 +131,9 @@ describe("the update helper", () => {
 describe("workflows: an apt update on a hosted Ubuntu runner goes through the helper", () => {
   // The steps that run an apt update on their own on purpose: inside a container, or in a VM the job boots, or pinned by another test.
   const OWN_UPDATE = [
-    { file: "ci.yml", has: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip" }, // the container legs
+    { file: "ci.yml", has: "apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip && break" }, // the container legs
     { file: "ci.yml", has: "docker run --rm debian:12" }, // inside a Debian container
-    { file: "parity.yml", has: "apt-get install -y -qq --no-install-recommends ca-certificates unzip git" }, // the no-systemd leg's Debian container
+    { file: "parity.yml", has: "apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends ca-certificates unzip git && break" }, // the no-systemd leg's Debian container
     { file: "deb-mount.yml", has: "ci@127.0.0.1" }, // inside the cloud image's VM
     { file: "cowork-guest-image-build.yml", has: "sudo apt-get update -qq" }, // its two host-tool lines are pinned by guest-image-build-gates.test.ts
   ];
@@ -148,6 +148,19 @@ describe("workflows: an apt update on a hosted Ubuntu runner goes through the he
       }
     }
     expect(found).toEqual([]);
+  });
+
+  // A container's own update and install (no checkout yet, so no helper) take the helper's way inline: tried three times, and a tool still
+  // missing fails by name. Once a failed update skipped the install, and the next line's `sqv --version` failed as exit 127.
+  test("a container step's own apt install is tried three times and names a tool still missing", () => {
+    for (const { file, has } of OWN_UPDATE.filter((o) => o.has.endsWith("&& break"))) {
+      const text = readFileSync(join(root, ".github", "workflows", file), "utf8");
+      const at = text.indexOf(has);
+      expect(at).toBeGreaterThan(0);
+      const step = text.slice(text.lastIndexOf("- name:", at), text.indexOf("\n\n", at));
+      expect(step).toContain("for try in 1 2 3; do");
+      expect(step).toContain("is not installed after the apt install");
+    }
   });
 
   // A script a job runs can update apt itself: Playwright's `install --with-deps` does, as root. The files that call it are listed here
