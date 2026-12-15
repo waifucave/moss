@@ -28,6 +28,8 @@ export interface DropRule {
   /** Close before forwarding (the call never reaches the upstream), or `afterMs` after forwarding it. */
   before: boolean;
   afterMs?: number;
+  /** Forward the call, but never pass its answer back to the client before the connection is dropped. */
+  holdAnswer?: boolean;
 }
 
 export interface ExecStandIn {
@@ -41,6 +43,8 @@ export interface ExecStandIn {
   readonly connections: number;
   switchTo(upstream: string, label: string): void;
   dropOn(rule: DropRule): void;
+  /** Rewrites the `result` of the upstream's answers to these methods (forward mode): the stand-in saying something else. */
+  rewrite(map: Record<string, (result: Record<string, unknown>) => Record<string, unknown>>): void;
   stop(): void;
 }
 
@@ -73,7 +77,8 @@ export function startExecStandIn(o: { mode: "deny" | "forward"; upstream?: strin
   const rules: (DropRule & { fired: boolean })[] = [];
   let label = "A";
   let upstream = o.upstream;
-  type Data = { up?: WebSocket; queue: string[]; conn: number; label: string; init?: string; initialized?: string; swapping: boolean };
+  let rewrites: Record<string, (result: Record<string, unknown>) => Record<string, unknown>> = {};
+  type Data = { holdId?: number | string; pending: Map<number | string, string>; up?: WebSocket; queue: string[]; conn: number; label: string; init?: string; initialized?: string; swapping: boolean };
   const sockets = new Set<Bun.ServerWebSocket<Data>>();
   const env = { shell: { name: "bash", path: "/bin/bash" }, executorVersion: "0.0.0", cwd: pathToFileURL(o.cwd).href };
   const note = (what: string) => events.push({ at: Date.now(), what });
@@ -90,9 +95,21 @@ export function startExecStandIn(o: { mode: "deny" | "forward"; upstream?: strin
       for (const q of ws.data.queue.splice(0)) up.send(q);
     };
     up.onmessage = (e) => {
-      const s = String(e.data);
+      let s = String(e.data);
       if (ws.data.up !== up) return;
       if (s.includes(`"${SWITCH_ID}"`)) { note(`handshake replayed to ${ws.data.label}`); return; }
+      let parsed: { id?: number | string; result?: Record<string, unknown> } | undefined;
+      try { parsed = JSON.parse(s); } catch { /* not json */ }
+      if (parsed?.id !== undefined && ws.data.holdId !== undefined && parsed.id === ws.data.holdId) {
+        log.push({ at: Date.now(), dir: "s2c", id: parsed.id, note: "answer held back", conn: ws.data.conn });
+        return;
+      }
+      const method = parsed?.id === undefined ? undefined : ws.data.pending.get(parsed.id);
+      if (method && parsed?.result && rewrites[method]) {
+        parsed.result = rewrites[method]!(parsed.result);
+        s = JSON.stringify(parsed);
+        note(`rewrote the answer to ${method}`);
+      }
       log.push({ ...describeMessage(s, "s2c"), target: ws.data.label, conn: ws.data.conn });
       keep(ws, "s2c", s);
       ws.send(s);
@@ -104,7 +121,7 @@ export function startExecStandIn(o: { mode: "deny" | "forward"; upstream?: strin
     port: 0,
     hostname: "127.0.0.1",
     fetch(req, srv) {
-      return srv.upgrade(req, { data: { queue: [], conn: 0, label, swapping: false } }) ? undefined : new Response("stand-in exec-server", { status: 426 });
+      return srv.upgrade(req, { data: { queue: [], conn: 0, label, swapping: false, pending: new Map() } }) ? undefined : new Response("stand-in exec-server", { status: 426 });
     },
     websocket: {
       open(ws) {
@@ -118,6 +135,7 @@ export function startExecStandIn(o: { mode: "deny" | "forward"; upstream?: strin
         const entry = { ...describeMessage(s, "c2s"), ...(o.mode === "forward" ? { target: ws.data.label } : {}), conn: ws.data.conn };
         log.push(entry);
         keep(ws, "c2s", s);
+        if (entry.id !== undefined && entry.method) ws.data.pending.set(entry.id, entry.method);
         if (entry.method === "initialize" && !ws.data.init) ws.data.init = s;
         if (entry.method === "initialized") ws.data.initialized = s;
         const rule = rules.find((r) => !r.fired && r.method === entry.method);
@@ -129,7 +147,8 @@ export function startExecStandIn(o: { mode: "deny" | "forward"; upstream?: strin
             ws.terminate();
             return;
           }
-          setTimeout(() => { note(`dropped the connection ${rule.afterMs ?? 0} ms after ${rule.method}`); ws.data.up?.close(); ws.terminate(); }, rule.afterMs ?? 0);
+          if (rule.holdAnswer && entry.id !== undefined) ws.data.holdId = entry.id;
+          setTimeout(() => { note(`dropped the connection ${rule.afterMs ?? 0} ms after ${rule.method}${rule.holdAnswer ? " (its answer held back)" : ""}`); ws.data.up?.close(); ws.terminate(); }, rule.afterMs ?? 0);
         }
         if (o.mode === "forward") {
           const up = ws.data.up!;
@@ -165,6 +184,7 @@ export function startExecStandIn(o: { mode: "deny" | "forward"; upstream?: strin
       }
     },
     dropOn(rule) { rules.push({ ...rule, fired: false }); },
+    rewrite(map) { rewrites = map; },
     stop: () => void server.stop(true),
   };
 }

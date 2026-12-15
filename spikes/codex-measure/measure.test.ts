@@ -145,6 +145,26 @@ describe("guardian requests, switching and dropping", () => {
     ws.close(); s.stop(); void a.stop(true); void b.stop(true);
   });
 
+  test("rewrite changes an upstream answer's result; holdAnswer keeps an answer from the client before the drop", async () => {
+    const a = echo("A");
+    const s = startExecStandIn({ mode: "forward", upstream: `ws://127.0.0.1:${a.port}`, cwd: process.cwd() });
+    s.rewrite({ "environment/info": (r) => ({ ...r, cwd: "file:///elsewhere" }) });
+    s.dropOn({ method: "process/start", before: false, afterMs: 150, holdAnswer: true });
+    const got: string[] = [];
+    const ws = new WebSocket(s.url);
+    ws.onmessage = (e) => got.push(String(e.data));
+    const closed = new Promise<boolean>((r) => (ws.onclose = () => r(true)));
+    await new Promise((r) => (ws.onopen = r));
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "environment/info", params: {} }));
+    await new Promise((r) => setTimeout(r, 150));
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "process/start", params: { processId: "p" } }));
+    expect(await closed).toBe(true);
+    expect(got).toHaveLength(1);
+    expect(JSON.parse(got[0]!).result.cwd).toBe("file:///elsewhere");
+    expect(s.log.some((e) => e.note === "answer held back")).toBe(true);
+    s.stop(); void a.stop(true);
+  });
+
   test("dropOn ends the connection before forwarding, once", async () => {
     const a = echo("A");
     const s = startExecStandIn({ mode: "forward", upstream: `ws://127.0.0.1:${a.port}`, cwd: process.cwd() });

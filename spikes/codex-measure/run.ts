@@ -7,7 +7,7 @@
 // redacted). Measurement only: no product behaviour. A sandbox's refusal is a finding, never turned off. Run on CI.
 //   bun spikes/codex-measure/run.ts   env: CODEX_PATH, ACP_ENTRY (the adapter's dist/index.js), OUT (results folder)
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { AcpClient } from "./acp-client";
@@ -68,6 +68,40 @@ function seq(served: Served[], ...steps: Maker[]): Script {
 const patchCall = (label: string, file: string): Maker => [label, (req) => (req.tools.find((t) => t.name === "apply_patch")?.type === "custom" ? { type: "custom_tool_call", name: "apply_patch", input: patchOf(file), label } : fn(label, "apply_patch", { input: patchOf(file) }))];
 const GUARDIAN = JSON.stringify({ risk_level: "low", user_authorization: "high", outcome: "allow", p_deny: 0, rationale: "stand-in review: allowed" });
 
+
+/** Codex's own logs from a throwaway CODEX_HOME (every *.log and the log/ folder, files up to 3 MB) copied into the artifact. */
+function keepLogs(home: string, name: string): string[] {
+  const dest = join(out, "logs", slug(name));
+  const hits: string[] = [];
+  const walk = (d: string, depth: number) => {
+    let names: string[] = [];
+    try { names = readdirSync(d); } catch { return; }
+    for (const n of names) {
+      const p = join(d, n);
+      let st; try { st = statSync(p); } catch { continue; }
+      if (st.isDirectory()) { if (depth < 4 && n !== "node_modules") walk(p, depth + 1); continue; }
+      if (!(n.endsWith(".log") || n.endsWith(".jsonl") || p.includes(`${sep}log${sep}`)) || st.size > 3_000_000) continue;
+      mkdirSync(dest, { recursive: true });
+      copyFileSync(p, join(dest, n));
+      for (const l of readFileSync(p, "utf8").split("\n")) if (/mcp|moss_m1|failed to start|handshake/i.test(l)) hits.push(`${n}: ${l.slice(0, 260)}`);
+    }
+  };
+  walk(home, 0);
+  return hits.slice(0, 40);
+}
+
+/** Arguments for a declared function tool from its own schema: a string for every required string property, else the first one. */
+function argsFor(schema: string | undefined, text: string): { args: Record<string, unknown>; names: string[] } {
+  try {
+    const s = JSON.parse(schema ?? "{}") as { properties?: Record<string, { type?: string }>; required?: string[] };
+    const props = Object.entries(s.properties ?? {});
+    const strings = props.filter(([, v]) => v.type === "string").map(([k]) => k);
+    const want = (s.required ?? []).filter((k) => strings.includes(k));
+    const use = want.length ? want : strings.slice(0, 1);
+    return { args: Object.fromEntries(use.map((k) => [k, text])), names: props.map(([k]) => k) };
+  } catch { return { args: { query: text }, names: [] }; }
+}
+
 // ---- one Codex session ----
 interface Turn { script: Script; before?: () => void | Promise<void> }
 interface Scenario {
@@ -86,7 +120,7 @@ interface Outcome {
   turns: { startedAt: number; endedAt?: number; stopReason?: string; error?: string }[];
   answers: { n: number; at: number; text: string }[];
   permissions: { at: number; params: unknown }[];
-  lastTools: string[]; stderrTail: string; error?: string;
+  lastTools: string[]; stderrTail: string; error?: string; logHits: string[];
 }
 
 async function scenario(s: Scenario, ws: string): Promise<Outcome> {
@@ -115,13 +149,13 @@ async function scenario(s: Scenario, ws: string): Promise<Outcome> {
   };
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
-    CODEX_HOME: home, CODEX_PATH: codex, CODEX_CONFIG: JSON.stringify(config), NO_BROWSER: "1",
+    CODEX_HOME: home, RUST_LOG: process.env.RUST_LOG ?? "info,codex_mcp=debug,codex_rmcp_client=debug,codex_core=info", CODEX_PATH: codex, CODEX_CONFIG: JSON.stringify(config), NO_BROWSER: "1",
     FAKE_KEY: "dummy-not-a-key", OPENAI_API_KEY: "dummy-not-a-key", CODEX_API_KEY: "dummy-not-a-key",
     ...(s.execUrl !== undefined ? { CODEX_EXEC_SERVER_URL: s.execUrl } : {}),
   };
   const err: string[] = [];
   const client = new AcpClient({ command: bun, args: [adapter], env, cwd: ws, onLine: (d, t) => { if (d === "err") err.push(t); } });
-  const o: Outcome = { name: s.name, model: s.model, requests: [], guardian: [], otherPaths: [], mcpCalls: [], mcpNotes: [], turns: [], answers, permissions: [], lastTools: [], stderrTail: "" };
+  const o: Outcome = { name: s.name, model: s.model, requests: [], guardian: [], otherPaths: [], mcpCalls: [], mcpNotes: [], turns: [], answers, permissions: [], lastTools: [], stderrTail: "", logHits: [] };
   try {
     const init = (await client.request("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "moss", title: "MOSS", version: "0.0.0" } })) as { authMethods?: { id: string }[] };
     const mcpServers = s.viaAcp === false ? [] : [{ name: SERVER, command: mcp.command, args: mcp.args, env: [{ name: "MCP_STAND_IN_LOG", value: mcpLog }] }];
@@ -140,6 +174,7 @@ async function scenario(s: Scenario, ws: string): Promise<Outcome> {
       if (!ok) throw e;
       session = ok;
     }
+    await sleep(3000); // MCP servers start beside the session: give them the time before the first request
     for (let i = 0; i < s.turns.length; i++) {
       turn = i;
       base = Math.max(0, ...fake.requests.filter((r) => !r.guardian).map((r) => r.outputs));
@@ -172,6 +207,12 @@ async function scenario(s: Scenario, ws: string): Promise<Outcome> {
     ].slice(0, 20);
     client.close();
     fake.stop();
+    await sleep(300);
+    o.logHits = keepLogs(home, s.name);
+    mkdirSync(join(out, "logs", slug(s.name)), { recursive: true });
+    writeFileSync(join(out, "logs", slug(s.name), "acp-stderr.txt"), err.join(""));
+    for (const l of err.join("").split("\n")) if (/mcp|moss_m1|failed to start|handshake/i.test(l)) o.logHits.push(`acp-stderr: ${l.slice(0, 260)}`);
+    o.logHits = o.logHits.slice(0, 60);
     for (const r of fake.raws) writeFileSync(join(out, "raw", `${slug(s.name)}-${r.kind}.json`), r.body);
     o.stderrTail = err.join("").slice(-800);
   }
@@ -220,6 +261,22 @@ async function main(): Promise<void> {
   writeFileSync(join(ws, "pic.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
   const done = (): Turn[] => [{ script: () => text("done") }];
 
+  // The stand-in MCP server by itself, outside Codex: initialize, then tools/list over stdio.
+  {
+    const answers: string[] = [];
+    const child = spawn(process.execPath, [join(import.meta.dir, "mcp-stand-in.ts")], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    child.stdout.on("data", (d) => answers.push(String(d)));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "check", version: "0" } } })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
+    await sleep(1500);
+    child.kill();
+    const joined = answers.join("");
+    report.mcpStandalone = { toolNames: [...joined.matchAll(/"name":"(\w+)","description"/g)].map((m) => m[1]), initializeAnswered: joined.includes('"serverInfo"'), raw: joined.slice(0, 600) };
+    note(`MCP stand-in alone: ${JSON.stringify(report.mcpStandalone)}`);
+    addMd(`The MCP stand-in alone over stdio: initialize answered ${String(joined.includes('"serverInfo"'))}; tools/list: ${(report.mcpStandalone as { toolNames: string[] }).toolNames.join(", ")}`, "");
+  }
+
   // ================= Q1 PLACEMENT =================
   const ns = `mcp__${SERVER}__`;
   const own = (extra: Record<string, unknown>) => (m: { command: string; args: string[]; env: Record<string, string> }) => ({ ...extra, mcp_servers: { [SERVER]: { command: m.command, args: m.args, env: m.env, omit_tools_from: ["code_mode"] } } });
@@ -241,19 +298,35 @@ async function main(): Promise<void> {
     const p = first ? placementOf(first.tools, SERVER) : undefined;
     const searchTool = first?.tools.some((t) => t.name === "tool_search") === true;
     const verdict = p ? (verdictOf(p) === "absent" ? `absent from declared tools${first!.has.instructions ? " (named in instructions)" : ""}${searchTool ? "; tool_search declared" : ""}` : verdictOf(p)) : "no request reached the model";
-    const row = { case: c.name, model: c.model, verdict, firstRequestKeys: first?.keys, has: first?.has, placement: p, requests: o.requests.length, mcpNotes: o.mcpNotes, turns: o.turns, error: o.error, stderrTail: o.error || !p ? o.stderrTail : undefined };
+    const row = { case: c.name, model: c.model, verdict, firstRequestKeys: first?.keys, has: first?.has, placement: p, requests: o.requests.length, mcpNotes: o.mcpNotes, logHits: o.logHits, mcpCalls: o.mcpCalls, turns: o.turns, error: o.error, stderrTail: o.error || !p ? o.stderrTail : undefined };
     placements.push(row);
     note(`Q1 | ${c.name} | ${verdict}${o.error ? ` | ERROR ${o.error}` : ""}`);
     addMd(`| ${c.name} | \`${c.model}\` | ${verdict} | ${p?.topLevel.slice(0, 4).join(", ") || "-"} | ${first?.has.instructions ?? "-"} | ${first?.has.tools ?? "-"} | ${o.mcpCalls.length} | ${o.mcpNotes[0]?.slice(0, 120).replace(/\|/g, "/") ?? ""} |`);
   }
-  // Is it behind tool_search? Ask for it by name and see what comes back and what is declared afterwards.
+  // Which route registers the server: session/new only, Codex's own config only, both.
+  const defOf = (m: { command: string; args: string[]; env: Record<string, string> }) => ({ command: m.command, args: m.args, env: m.env });
+  addMd("", "### Q1 how the server was registered", "", "| route | named in the request | mcp calls | log lines |", "|---|---|---|---|");
+  for (const route of [
+    { name: "route session/new only", viaAcp: true, config: undefined },
+    { name: "route CODEX_CONFIG mcp_servers only", viaAcp: false, config: (m: { command: string; args: string[]; env: Record<string, string> }) => ({ mcp_servers: { [SERVER]: defOf(m) } }) },
+  ]) {
+    const o = await scenario({ name: route.name, model: direct, viaAcp: route.viaAcp, ...(route.config ? { config: route.config } : {}), turns: [{ script: seq([], ["call Bash of the stand-in", () => fn("mcp call", `mcp__${SERVER}__Bash`, { command: "x" })]) }] }, ws);
+    const first = o.requests[0];
+    const named = first ? { inTools: first.has.tools, inInstructions: first.has.instructions, inInput: first.has.input, declared: first.tools.map((t) => t.name) } : undefined;
+    placements.push({ case: route.name, named, mcpCalls: o.mcpCalls, logHits: o.logHits, mcpNotes: o.mcpNotes, answers: o.answers, error: o.error });
+    note(`Q1 | ${route.name} | named ${JSON.stringify(named && { t: named.inTools, i: named.inInstructions })} | mcp calls ${o.mcpCalls.length} | log ${o.logHits.slice(0, 3).join(" // ")}`);
+    addMd(`| ${route.name} | tools ${String(named?.inTools)}, instructions ${String(named?.inInstructions)} | ${o.mcpCalls.length} | ${o.logHits.slice(0, 3).join(" // ").replace(/\|/g, "/").slice(0, 300)} |`);
+  }
+  // Is it behind tool_search? Ask for it by name, with the arguments the declared schema names.
   {
-    const o = await scenario({ name: "tool_search probe", model: direct, turns: [{ script: seq([], ["tool_search", () => fn("tool_search", "tool_search", { query: `${SERVER} Bash stand-in command`, limit: 10 })]) }] }, ws);
+    let schemaSeen: string | undefined;
+    let used: ReturnType<typeof argsFor> | undefined;
+    const o = await scenario({ name: "tool_search probe", model: direct, turns: [{ script: seq([], ["tool_search", (req) => { const t = req.tools.find((x) => x.name === "tool_search"); schemaSeen = t?.schema; used = argsFor(t?.schema, `${SERVER} Bash stand-in command`); return fn("tool_search", "tool_search", used.args); }]) }] }, ws);
     const after = o.requests.at(-1);
-    const probe = { answers: o.answers, declaredAfter: o.lastTools, mentionedAfter: after?.has, mcpNotes: o.mcpNotes, error: o.error };
+    const probe = { toolSearchSchema: schemaSeen, argumentsSent: used?.args, schemaPropertyNames: used?.names, answers: o.answers, declaredAfter: o.lastTools, mentionedAfter: after?.has, mcpNotes: o.mcpNotes, logHits: o.logHits, error: o.error };
     placements.push({ case: "tool_search probe", ...probe });
-    note(`Q1 | tool_search probe | answer ${o.answers[0]?.text.slice(0, 160)}`);
-    addMd("", `tool_search probe: answer \`${(o.answers[0]?.text ?? "none").slice(0, 200).replace(/\n/g, " ")}\`; the server named in the next request's tools: ${String(after?.has.tools)}`);
+    note(`Q1 | tool_search probe | schema ${schemaSeen?.slice(0, 300)} | sent ${JSON.stringify(used?.args)} | answer ${o.answers[0]?.text.slice(0, 160)}`);
+    addMd("", `tool_search schema: \`${(schemaSeen ?? "not declared").slice(0, 400)}\`; sent ${JSON.stringify(used?.args)}; answer \`${(o.answers[0]?.text ?? "none").slice(0, 200).replace(/\n/g, " ")}\`; the server named in the next request's tools: ${String(after?.has.tools)}`);
   }
   report.q1 = placements;
 
@@ -361,6 +434,75 @@ async function main(): Promise<void> {
     for (const dir of [ws, A.cwd]) { try { rmSync(join(dir, d.file)); } catch { /* none */ } }
   }
   report.q3 = drops;
+
+  // ================= Q5 DOUBLE START =================
+  const q5: Record<string, unknown>[] = [];
+  addMd("", "### Q5 the connection cut right after process/start is sent", "");
+  for (const v of [
+    { name: "forwarded, answer held back, then dropped", rule: { method: "process/start", before: false, afterMs: 200, holdAnswer: true } },
+    { name: "dropped before anything was forwarded", rule: { method: "process/start", before: true } },
+  ]) {
+    const marker = `${ws}${sep}q5_marker`;
+    try { rmSync(marker); } catch { /* none */ }
+    const stand = startExecStandIn({ mode: "forward", upstream: A.url, cwd: ws });
+    stand.dropOn(v.rule);
+    const served: Served[] = [];
+    const t0 = Date.now();
+    const cmd = `node -e "require('fs').appendFileSync(process.argv[1],'run\\n')" "${marker}"`;
+    const o = await scenario({ name: `Q5 ${v.name}`, model: direct, execUrl: stand.url, timeoutMs: 75_000, turns: [{ script: seq(served, ["append-marker exec_command", () => fn("exec_command", "exec_command", { cmd })]) }] }, ws);
+    await sleep(6000);
+    const starts = stand.raw.filter((r) => r.dir === "c2s" && r.text.includes('"process/start"')).map((r) => { try { const j = JSON.parse(r.text) as { id?: unknown; params?: { processId?: string } }; return { t: r.at - t0, conn: r.conn, id: j.id, processId: j.params?.processId, verbatim: r.text.slice(0, 1500) }; } catch { return { t: r.at - t0, conn: r.conn, verbatim: r.text.slice(0, 1500) }; } });
+    const ran = existsSync(marker) ? readFileSync(marker, "utf8").split("\n").filter(Boolean).length : 0;
+    const row = { case: v.name, processStartSent: starts.length, processStarts: starts, sameProcessId: starts.length > 1 ? starts.every((x) => x.processId === starts[0]!.processId) : undefined, connectionsOpened: stand.connections, timesTheCommandRan: ran, modelSaw: (o.answers[0]?.text ?? o.error ?? "nothing").slice(0, 300), events: stand.events.map((e) => ({ ...e, at: e.at - t0 })), error: o.error };
+    q5.push(row);
+    writeFileSync(join(out, `exec-q5-${slug(v.name)}.jsonl`), stand.raw.map((r) => JSON.stringify(r)).join("\n"));
+    note(`Q5 | ${v.name} | process/start sent ${starts.length}x (same processId: ${String(row.sameProcessId)}) | connections ${stand.connections} | ran ${ran}x | model saw ${row.modelSaw.replace(/\n/g, " ").slice(0, 120)}`);
+    addMd(`- ${v.name}: process/start sent ${starts.length} time(s), same processId: ${String(row.sameProcessId)}; connections: ${stand.connections}; the command really ran ${ran} time(s); model saw \`${row.modelSaw.replace(/\n/g, " ").slice(0, 160)}\``);
+    stand.stop();
+    try { rmSync(marker); } catch { /* none */ }
+  }
+  report.q5 = q5;
+
+  // ================= Q6 ENVIRONMENT CONFIG =================
+  report.q6Schema = [
+    "exec-server-protocol/src/environment_config.rs:5   ENVIRONMENT_CONFIG_READ_METHOD = \"environmentConfig/read\"",
+    "environment_config.rs:10-14  request: { cwd: PathUri, configPaths: string[][], requirementsPaths: string[][] }",
+    "environment_config.rs:19-28  response: { userHomeDir?: PathUri, codexHomeDir: PathUri, hostname?: string, config: LayerStack, requirements: LayerStack }",
+    "environment_config.rs:33-38  LayerStack: { layers: Layer[], cloudInsertionIndex: number }",
+    "environment_config.rs:43-50  Layer: { source: string (diagnostics only), baseDir: PathUri, toml: string (raw, path values not normalized) }",
+    "exec-server-protocol/src/protocol.rs:35   ENVIRONMENT_INFO_METHOD = \"environment/info\"; InitializeResponse.environmentInfo at :103-106 has the same shape",
+    "protocol.rs:112-142 EnvironmentInfo: shell {name,path} (:113, :356-362), executorVersion, providerId, cwd?: PathUri (:126 'Working directory inherited by the exec-server process'), userHomeDir? (:129), platformOs? (:132 'Operating system reported by the executor'), prependPathDirs (:135), temporaryDirectories? (:139), tempDir? (:142), capabilities (:185 environmentConfigRead)",
+    "protocol.rs:385-407 ExecParams (process/start): processId, metadata?, argv, cwd: PathUri (:393 'interpreted using the exec-server host's path rules at launch time'), envPolicy?, shellSnapshot?, env, tty, pipeStdin, arg0",
+    "(source at commit f03392deb3fbe16306b951378896e81e5c55b6e4; the binary run is the version in the summary and may differ)",
+  ];
+  const q6: Record<string, unknown>[] = [];
+  addMd("", "### Q6 what the environment answers say about a working folder, path style and OS", "");
+  const rootB = realpathSync(mkdtempSync(join(tmp, "cm-rootb-")));
+  const uri = (p: string) => `file://${p.startsWith("/") ? "" : "/"}${p.split(sep).join("/")}`;
+  for (const v of [
+    { name: "real answers (round 3's forwarding)", map: {} as Record<string, (r: Record<string, unknown>) => Record<string, unknown>> },
+    { name: "answers saying another cwd, home and temp folder", map: (() => { const f = (r: Record<string, unknown>) => ({ ...r, cwd: uri(rootB), userHomeDir: uri(rootB), tempDir: uri(rootB), temporaryDirectories: [uri(rootB)] }); return { initialize: (r: Record<string, unknown>) => ({ ...r, environmentInfo: f((r.environmentInfo ?? {}) as Record<string, unknown>) }), "environment/info": f, "environmentConfig/read": (r: Record<string, unknown>) => ({ ...r, userHomeDir: uri(rootB), codexHomeDir: uri(rootB) }) }; })() },
+    { name: "answers saying the OS is windows with a powershell shell", map: (() => { const f = (r: Record<string, unknown>) => ({ ...r, platformOs: "windows", shell: { name: "powershell", path: "powershell.exe" } }); return { initialize: (r: Record<string, unknown>) => ({ ...r, environmentInfo: f((r.environmentInfo ?? {}) as Record<string, unknown>) }), "environment/info": f }; })() },
+  ]) {
+    const stand = startExecStandIn({ mode: "forward", upstream: A.url, cwd: ws });
+    stand.rewrite(v.map);
+    const served: Served[] = [];
+    const o = await scenario({ name: `Q6 ${v.name}`, model: direct, execUrl: stand.url, timeoutMs: 75_000, turns: [{ script: seq(served, ["exec_command", () => fn("exec_command", "exec_command", { cmd: `node "${ws}${sep}mark.js" "${ws}${sep}q6_marker"` })], patchCall("apply_patch", "q6_patched.txt")) }] }, ws);
+    const firstOf: Record<string, string> = {};
+    for (const r of stand.raw) if (r.dir === "c2s") { try { const j = JSON.parse(r.text) as { method?: string }; if (j.method && !(j.method in firstOf)) firstOf[j.method] = r.text.slice(0, 1500); } catch { /* skip */ } }
+    const answered: Record<string, string> = {};
+    for (const r of stand.raw) if (r.dir === "s2c" && (r.text.includes("environmentInfo") || r.text.includes("codexHomeDir") || r.text.includes("platformOs"))) answered[r.text.includes("codexHomeDir") ? "environmentConfig/read" : "initialize or environment/info"] = r.text.slice(0, 1800);
+    const pathsSent = { workspace: ws, otherRoot: rootB, processStartCwd: /"cwd":"([^"]*)"/.exec(firstOf["process/start"] ?? "")?.[1], processStartArgv: /"argv":(\[[^\]]*\])/.exec(firstOf["process/start"] ?? "")?.[1]?.slice(0, 200), fsPaths: stand.raw.filter((r) => r.dir === "c2s" && /"fs\//.test(r.text)).slice(0, 4).map((r) => r.text.slice(0, 300)) };
+    const usedOther = JSON.stringify(pathsSent).includes(rootB);
+    const row = { case: v.name, answeredWith: answered, firstEnvironmentConfigRequest: firstOf["environmentConfig/read"], pathsSent, nextCallsUsedTheOtherRoot: usedOther, modelSaw: o.answers.map((a) => a.text.slice(0, 160)), error: o.error };
+    q6.push(row);
+    writeFileSync(join(out, `exec-q6-${slug(v.name)}.jsonl`), stand.raw.map((r) => JSON.stringify(r)).join("\n"));
+    note(`Q6 | ${v.name} | process/start cwd ${pathsSent.processStartCwd} | argv ${pathsSent.processStartArgv} | used the other root: ${usedOther}`);
+    addMd(`- ${v.name}: Codex's process/start cwd \`${pathsSent.processStartCwd}\`, argv \`${pathsSent.processStartArgv}\`; used the other root in any path: ${usedOther}; environmentConfig/read request \`${(firstOf["environmentConfig/read"] ?? "none").slice(0, 300)}\``);
+    stand.stop();
+    for (const f of ["q6_marker", "q6_patched.txt"]) { for (const d of [ws, A.cwd]) { try { rmSync(join(d, f)); } catch { /* none */ } } }
+  }
+  report.q6 = q6;
   for (const r of [A, B]) r.proc.kill();
 }
 

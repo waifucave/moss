@@ -10,6 +10,8 @@ export interface DeclaredTool {
   tools?: string[];
   /** The definition's own text (description), cut. */
   description?: string;
+  /** The parameters' JSON schema as declared (cut), for a function tool. */
+  schema?: string;
 }
 
 export interface CapturedRequest {
@@ -46,7 +48,8 @@ export function declaredOf(tools: unknown): DeclaredTool[] {
     const name = typeof o.name === "string" ? o.name : type;
     const inner = Array.isArray(o.tools) ? (o.tools as Record<string, unknown>[]).map((x) => String(x.name ?? "?")) : undefined;
     const description = typeof o.description === "string" ? o.description : undefined;
-    return { type, name, ...(inner ? { tools: inner } : {}), ...(description ? { description: description.slice(0, 4000) } : {}) };
+    const sch = o.parameters ?? o.input_schema;
+    return { type, name, ...(sch === undefined ? {} : { schema: JSON.stringify(sch).slice(0, 2000) }), ...(inner ? { tools: inner } : {}), ...(description ? { description: description.slice(0, 4000) } : {}) };
   });
 }
 
