@@ -8,7 +8,10 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. The title bar blurs what scrolls under
  *  it, and holds only the title and the panel toggles. */
-const LEAVES: string[] = [".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image", // a bar button's picture, drawn as a mask: it holds nothing
+const LEAVES: string[] = [
+  // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
+  ".cl-window__title-text", ".cl-window__note", ".cl-agent-tab__where", ".cl-panel__title",
+  ".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image", // a bar button's picture, drawn as a mask: it holds nothing
   // A name's fade (a mask over its end) and a divider's circle (its transform puts it on the line): text and a picture, they hold nothing.
   ".cl-tab__title", ".cl-tab__stem", ".cl-tab__tail", ".cl-divider__knob"];
 
@@ -170,11 +173,11 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-window__bar", "-webkit-app-region")).toBe("drag");
   });
 
-  test("the status line keeps its dot and state word whole, and cuts the agent's name", () => {
+  test("the status line keeps its dot and state word whole, and fades the agent's name", () => {
     expect(decl(".cl-agent-tab__state", "flex")).toBe("none");
     expect(decl(".cl-agent-tab__state", "white-space")).toBe("nowrap");
     expect(decl(".cl-agent-tab__dot", "flex")).toBe("none");
-    expect(decl(".cl-agent-tab__where", "text-overflow")).toBe("ellipsis");
+    expect(decl(".cl-agent-tab__where", "animation")).toBe("cl-fade-end linear both");
     expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
     // It is no longer an item of the title bar.
     expect(css).not.toContain(".cl-window__toggles:has(> .cl-agent-tab__status)");

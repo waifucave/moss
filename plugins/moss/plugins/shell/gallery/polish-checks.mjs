@@ -49,6 +49,25 @@ export async function readStill(page, id) {
       if (first && (first.width !== want.width || first.color !== want.color || want.width === "0px" || want.width === "auto")) out.problems.push(`the separators are ${first.color} ${first.width}, not the theme's line (${want.color} ${want.width})`);
       for (const l of lines) if (first && (l.color !== first.color || l.width !== first.width)) out.problems.push(`the separator ${l.name} is ${l.color} ${l.width}, not ${first.name}'s ${first.color} ${first.width}`);
       if (lines.length > 0) out.notes.push(`${lines.length} separators, all ${first.color} ${first.width}`);
+      // 3b. Every other dividing line in the window, panels' own included: an element that draws a 1 px border on some of its sides but not all
+      // four (all four is a control's or a card's outline) draws it in the line's colour. A border in the colour of the ground behind it is a gap,
+      // not a line.
+      const groundOf = (el) => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return ""; };
+      const off = new Map();
+      for (const el of win.querySelectorAll("*")) {
+        const cs = getComputedStyle(el);
+        const sides = ["Top", "Right", "Bottom", "Left"].filter((k) => cs[`border${k}Style`] !== "none" && cs[`border${k}Width`] !== "0px");
+        if (sides.length === 0 || sides.length === 4) continue;
+        for (const k of sides) {
+          const color = cs[`border${k}Color`];
+          if (cs[`border${k}Width`] !== "1px" || color === "rgba(0, 0, 0, 0)" || color === groundOf(el)) continue;
+          if (color !== want.color) {
+            const name = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} (${k.toLowerCase()} ${color})`;
+            off.set(name, (off.get(name) ?? 0) + 1);
+          }
+        }
+      }
+      for (const [name, n] of off) out.problems.push(`a dividing line is not the line's colour: ${name}${n > 1 ? ` x${n}` : ""}`);
       // 4. Mac-shaped (the window's three buttons drawn at the top left): the first tab in the bar and the sidebar clear them.
       const controls = story.querySelector(".g-frame__controls");
       const firstTab = win.querySelector(".cl-window__bar .cl-tab");
@@ -103,6 +122,27 @@ export async function readStill(page, id) {
         seen.set(v, title.textContent);
       }
       if (seen.size > 1) out.notes.push(`row shows ${[...seen.keys()].map((k) => JSON.stringify(k)).join(", ")}`);
+    }
+    // 6. No text in the window is cut with an "…" (text-overflow), and none is cut at all while its row has more than 40 px free: the text takes
+    // the room first, and fades only when the row is really full (docs/brand.md, the fade).
+    const seenCut = new Set();
+    for (const el of story.querySelectorAll("*")) {
+      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim() !== "");
+      if (!own || el.closest("[aria-hidden=true]")) continue;
+      const cs = getComputedStyle(el);
+      if (cs.overflowX !== "hidden" && cs.overflowX !== "clip") continue;
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      const what = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} "${(el.textContent ?? "").trim().slice(0, 40)}"`;
+      if (cs.textOverflow === "ellipsis") { if (!seenCut.has(`e${what}`)) out.problems.push(`a text is cut with an ellipsis: ${what}`); seenCut.add(`e${what}`); }
+      let row = el.parentElement;
+      while (row && !(getComputedStyle(row).display.includes("flex") && !getComputedStyle(row).flexDirection.startsWith("column"))) row = row.parentElement === story ? null : row.parentElement;
+      if (!row) continue;
+      const rs = getComputedStyle(row);
+      const kids = [...row.children].filter((k) => { const c = getComputedStyle(k); return c.display !== "none" && c.position !== "absolute" && c.position !== "fixed"; });
+      const used = kids.reduce((n, k) => { const c = getComputedStyle(k); return n + k.offsetWidth + (Number.parseFloat(c.marginLeft) || 0) + (Number.parseFloat(c.marginRight) || 0); }, 0);
+      const gaps = (Number.parseFloat(rs.columnGap) || 0) * Math.max(0, kids.length - 1);
+      const free = row.clientWidth - (Number.parseFloat(rs.paddingLeft) || 0) - (Number.parseFloat(rs.paddingRight) || 0) - used - gaps;
+      if (free > 40 && !seenCut.has(what)) { out.problems.push(`a text is cut while its row has ${Math.round(free)} px free: ${what} (row ${row.tagName.toLowerCase()}.${[...row.classList].join(".")})`); seenCut.add(what); }
     }
     return out;
   }, id);

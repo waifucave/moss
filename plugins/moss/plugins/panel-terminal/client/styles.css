@@ -136,7 +136,7 @@
   flex: none;
   margin: 0;
   padding: var(--moss-space-xs) 11px;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }

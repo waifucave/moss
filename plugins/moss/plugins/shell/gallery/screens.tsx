@@ -24,6 +24,7 @@ import vscodeManifest from "../../../../vscode/moss.json";
 import screenViewManifest from "../../screen-view/moss.json";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
@@ -411,6 +412,29 @@ const longTabs = (act?: ScreenConfig["act"]): ScreenConfig => ({
 const withAct = (c: ScreenConfig, act: ScreenConfig["act"]): ScreenConfig => ({ ...c, ...(act !== undefined ? { act } : {}) });
 const SIDEBAR_EDGE = ".cl-sidebar-resizer";
 const PANEL_EDGE_SEL = ".cl-panel-resizer";
+/** The polish screens have the browser plugin's panel too (a stand-in under the stock `browser` key), as the app has: the picker and the
+ *  + menu list Terminal, Changes, Files and Browser. */
+const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
+  pluginId: "moss/browser-view",
+  components: { PanelStub },
+  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "PanelStub", fields: { title: "Browser" } }],
+};
+const withBrowser = (c: ScreenConfig): ScreenConfig => ({ ...c, world: { ...c.world, extra: [BROWSER_PLUGIN, ...(c.world?.extra ?? [])] } });
+/** The long-names screen (the room rules, docs/brand.md): a coding session whose title, computer and model are all long, with the session column
+ *  open beside it so its cards are narrow. */
+const LONG_COMPUTER = "Studio Mac mini in the back office";
+const LONG_ROOM: SessionView = {
+  id: "long-room", kind: "coding", computer: LONG_COMPUTER, backend: "Codex", root: "home/Studio/projects/moss", title: LONG_NAMES[0]!,
+  model: "openrouter/qwen/qwen3-coder-480b-a35b-instruct", effort: "extra high", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 60_000,
+};
+const longRoom: ScreenConfig = {
+  start: { route: { route: "agent", params: { session: LONG_ROOM.id } }, panels: ["session"], tabs: [LONG_ROOM.id] },
+  world: {
+    transcripts: { [LONG_ROOM.id]: { items: CODE_ITEMS } },
+    extraSessions: [LONG_ROOM],
+    computers: [computerView(LONG_COMPUTER, { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] })],
+  },
+};
 const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "polish-panel-closed", title: "The panel closed: the four shortcuts", notes: "Terminal, Changes, Files and Browser show in the bar only while the panel is closed.", config: code([]) },
   { id: "polish-panel-open", title: "The panel open: + alone", notes: "With the panel open the bar draws no shortcuts and the panel's row has none: its + offers every tab type.", config: code(["files"]) },
@@ -427,6 +451,7 @@ const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }
   { id: "polish-names", title: "Long names in the sidebar and the tabs", notes: "Names that do not fit fade out over their last 24 px, in the tabs and in the sidebar's session list; never an ellipsis.", config: longTabs() },
   { id: "polish-compact", title: "Many panel tabs: compact, names faded", notes: "Seven tabs in the panel's row: names fade, never cut with an ellipsis; below about six letters a tab is its icon.", config: { start: { route: CODE_TAB, panels: ["diff", "terminal", "files", "office#sheets", "office#documents", "office#slides", "creative#vector"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS } } },
   { id: "polish-sidebar-default", title: "The wider default sidebar (264 px)", notes: "The sidebar starts at 264 px (was 247); on a Mac the first session tab and the sidebar clear the window's three buttons.", config: tabbed(["session-panels", "session-hub"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
+  { id: "polish-long-names", title: "Long names everywhere", notes: "A long title, computer and model, with the session column open: the footer drops the effort word, then the computer's name, before the mode or the model fades; the side cards wrap a name to two lines first; nothing shows an ellipsis.", config: longRoom },
   { id: "polish-sidebar-kept", title: "The sidebar at a width the person kept", notes: "The sidebar at the 340 px kept in the shell's sidebarWidth setting.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, settings: { sidebarWidth: 340 } } } },
 ];
 
@@ -439,11 +464,11 @@ export const screenStories: Story[] = [
       width: size.width,
       height: size.height,
       desktop: true,
-      render: () => <Screen config={s.config} />,
+      render: () => <Screen config={withBrowser(s.config)} />,
     })),
   ),
   // The frame series: the pointer moves down the panel's edge (6 frames), then presses and drags it 120 px (6 frames). shoot.mjs writes them as frames/.
-  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, render: () => <Screen config={code(["files"])} /> },
+  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, render: () => <Screen config={withBrowser(code(["files"]))} /> },
   // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
   { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, render: () => <Screen config={panelEdge(true)} /> },
   ...PANEL_EDGE.flatMap((s) =>

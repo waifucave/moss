@@ -120,7 +120,9 @@ button.cl-window__title:hover {
 .cl-window__title-text {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -131,7 +133,9 @@ button.cl-window__title:hover {
   overflow: hidden;
   color: var(--moss-color-attention-text);
   font-size: var(--moss-font-size-label);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -605,7 +609,7 @@ button.cl-tab--start[data-selected] {
   gap: var(--moss-space-m);
   min-height: 28px;
   padding: 0 var(--moss-space-m);
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-label);
 }
@@ -736,7 +740,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-new-session__agent + .cl-new-session__agent {
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-new-session__agent:hover[data-installed="true"] {
@@ -926,7 +930,9 @@ button.cl-tab--start[data-selected] {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -1019,7 +1025,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-panel__view + .cl-panel__view {
-  border-top: 1px solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-panel__head {
@@ -1030,7 +1036,7 @@ button.cl-tab--start[data-selected] {
   gap: 4px;
   height: var(--moss-plugin-moss-bar-height);
   padding: 0 var(--moss-space-s) 0 21px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-panel__head-main {
@@ -1059,7 +1065,9 @@ button.cl-tab--start[data-selected] {
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-label);
   font-weight: var(--moss-font-weight-regular);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -1593,4 +1601,15 @@ button.cl-tab--start[data-selected] {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
 }

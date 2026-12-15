@@ -37,7 +37,7 @@ export function PanelOptions({ options, onOpen, column }: PanelOptionsProps) {
           <li>
             <button type="button" className="cl-panel-options__item" data-panel-option="session" aria-pressed={column.open} onClick={column.onToggle}>
               <span className="cl-panel-options__icon"><IconSession /></span>
-              <span className="cl-panel-options__title">{S.toggle(S.views.session!, column.open)}</span>
+              <span className="cl-panel-options__title">{S.views.session}</span>
             </button>
           </li>
         )}

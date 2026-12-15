@@ -157,6 +157,9 @@ function Menu({
   );
 }
 
+/** How many parts of the footer give way whole, in order (`data-drop-order`): the effort word, then the computer's name. */
+export const FOOTER_DROPS = 2;
+
 export function Composer(props: ComposerProps) {
   const {
     botName,
@@ -321,6 +324,26 @@ export function Composer(props: ComposerProps) {
       )
     : null;
 
+  // The footer is one line. When its words do not fit, whole parts give way before anything is cut: the effort word first, then the
+  // computer's name (both stay in the pills' tooltips); only then do the mode and the model fade (docs/brand.md, the fade).
+  const footerRow = useRef<HTMLDivElement | null>(null);
+  const footerKey = [model?.model, model?.effort, level?.level, level?.computer, options.map((o) => `${o.id}=${o.value}`).join(",")].join("|");
+  useLayoutEffect(() => {
+    const row = footerRow.current;
+    if (!row) return;
+    const fit = () => {
+      const cut = () => [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")].some((el) => el.offsetParent !== null && el.scrollWidth > el.clientWidth + 1);
+      let drop = 0;
+      row.dataset.drop = "0";
+      while (drop < FOOTER_DROPS && cut()) row.dataset.drop = String(++drop);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(fit);
+    watch.observe(row);
+    return () => watch.disconnect();
+  }, [footerKey, controlsInside]);
+
   const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";
   const modelButton = model
     ? action(
@@ -336,8 +359,8 @@ export function Composer(props: ComposerProps) {
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "model" ? null : "model"))}
         >
-          <span className="cl-composer__pill-label">{modelLabel}</span>
-          {model.effort && <span className="cl-composer__pill-detail">{model.effort}</span>}
+          <span className="cl-composer__pill-label" title={model.effort ? `${modelLabel}, ${model.effort}` : modelLabel}>{modelLabel}</span>
+          {model.effort && <span className="cl-composer__pill-detail" data-drop-order="1">{model.effort}</span>}
           <IconChevronDown />
         </button>,
       )
@@ -375,8 +398,8 @@ export function Composer(props: ComposerProps) {
         "level",
         <span key="level" className="cl-composer__pill cl-composer__pill--static" data-level={level.level} aria-label={S.level(level.computer, levelLabel, undefined)}>
           <IconShield />
-          <span className="cl-composer__pill-label">{levelLabel}</span>
-          <span className="cl-composer__pill-detail" title={level.computer}>{level.computer}</span>
+          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>
         </span>,
       )
     : level
@@ -396,8 +419,8 @@ export function Composer(props: ComposerProps) {
           onClick={() => setMenu((m) => (m === "level" ? null : "level"))}
         >
           <IconShield />
-          <span className="cl-composer__pill-label">{levelLabel}</span>
-          <span className="cl-composer__pill-detail" title={level.computer}>{level.computer}</span>
+          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>
           {requestedLabel && <span className="cl-composer__pill-request">{S.levelAsked(requestedLabel)}</span>}
           <IconChevronDown />
         </button>,
@@ -673,7 +696,7 @@ export function Composer(props: ComposerProps) {
         </div>
         {controlsInside && (
           // Inside the box (the theme's arrangement): the level and the model at the start, stop or send at the end.
-          <div className="cl-composer__under" data-inside="">
+          <div className="cl-composer__under" data-inside="" ref={footerRow}>
             {levelButton}
             {modelButton}
             {optionButtons}
@@ -685,7 +708,7 @@ export function Composer(props: ComposerProps) {
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
       </div>
       {!controlsInside && (levelButton || modelButton || optionButtons.length > 0) && (
-        <div className="cl-composer__under">
+        <div className="cl-composer__under" ref={footerRow}>
           {levelButton}
           <span className="cl-composer__spacer" />
           {modelButton}

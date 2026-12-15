@@ -752,7 +752,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     const office = ["docs", "sheets", "slides"].map((k, i) => added("office", k, k === "docs" ? "Documents" : k === "sheets" ? "Sheets" : "Slides", { pluginName: "Office", order: 600 + i }));
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, office);
     fireEvent.click(screen.getByRole("button", { name: "Panel" }));
-    expect([...document.querySelectorAll(".cl-panel-options__title")].map((t) => t.textContent)).toEqual(["Terminal", "Documents", "Sheets", "Slides", "Show Session"]);
+    expect([...document.querySelectorAll(".cl-panel-options__title")].map((t) => t.textContent)).toEqual(["Terminal", "Documents", "Sheets", "Slides", "Session"]);
     expect(document.querySelectorAll(".cl-panel-options__icon svg, .cl-panel-options__icon [data-own-icon]").length).toBe(5);
     // No plugin button in the bar, no menu, no "Other panels".
     expect(screen.queryByRole("button", { name: "Office" })).toBeNull();
@@ -1273,7 +1273,8 @@ describe("several terminals, the session column's button, and pages a bot opened
 
   test("the session column keeps a button of its own in the bar, whether or not the panel is open", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
-    const button = () => screen.getByRole("button", { name: "Session" });
+    // The bar's button (the options page lists the column as "Session" too).
+    const button = () => document.querySelector<HTMLButtonElement>('.cl-window__toggles button[aria-label="Session"]')!;
     expect(button().getAttribute("aria-pressed")).toBe("false");
     expect(stubText("panel:session")).toBeNull();
     fireEvent.click(button());
