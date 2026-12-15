@@ -174,7 +174,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
 
 /** The phone in light or dark (so resources such as a mark's dark file follow), at a text scale. */
 @Composable
-private fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
+internal fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
     val base = LocalContext.current
     val context = remember(dark) {
         val config = Configuration(base.resources.configuration)
