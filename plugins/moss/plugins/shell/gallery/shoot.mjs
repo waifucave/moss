@@ -314,6 +314,9 @@ for (const [id, label] of presses) {
 // A screen whose button's menu must show open names the button (`data-press-open`): pressed with a real click just before that
 // screen's own shot, in each theme (one open menu at a time: a press anywhere else closes it), and checked to show inside the frame.
 const opens = new Map(await page.$$eval("[data-story] [data-press-open]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-open")])));
+// A screen whose panel edge must show focused names it (`data-focus-edge`): the edge is focused with the keyboard's own focus just before that
+// screen's shot, in each theme (a page has one focus), so the focus line shows as a person's Tab would draw it.
+const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 
@@ -451,7 +454,49 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: the "${openName}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
-    const shot = await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (focusEdges.has(id)) {
+      try {
+        // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
+        // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
+        const edge = page.locator(`[data-story="${id}"] .cl-panel-resizer`).first();
+        let held = false;
+        let who = "";
+        for (let i = 0; i < 10 && !held; i++) {
+          await page.keyboard.press("Shift");
+          // Focused and checked in one step, with no wait after: the shot follows at once.
+          const r = await edge.evaluate((e) => { e.focus(); const a = document.activeElement; return { held: a === e && e.matches(":focus-visible"), active: a ? `${a.tagName.toLowerCase()}.${String(a.className).slice(0, 40)}[${a.getAttribute("role") ?? ""}]` : "none", inert: !!e.closest("[inert]"), hidden: !!e.closest("[aria-hidden=true]") }; });
+          held = r.held;
+          who = JSON.stringify(r);
+        }
+        console.log(`  ${theme}/${id}: edge focus ${who}`);
+        if (!held) problems.push(`${theme}/${id}: the panel edge would not take the keyboard focus (${who})`);
+      } catch (e) {
+        problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
+    // A story whose panel edge is focused is shot as a clip of the page (the focus stays where it was put), and says whether the edge still held it.
+    const frameBox = focusEdges.has(id) ? await frame.boundingBox() : null;
+    const shot = frameBox
+      ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
+      : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (frameBox) {
+      // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground
+      // a few pixels further in. (Read from the PNG, not from computed style.)
+      const rect = await page.locator(`[data-story="${id}"] .cl-panel-resizer`).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, h: r.height }; });
+      const px = await page.evaluate(async ([b64, x, y, dpr]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const at = (cx) => Array.from(g.getImageData(Math.round(cx * dpr), Math.round(y * dpr), 1, 1).data.slice(0, 3));
+        return { line: at(x + 0.5), ground: at(x + 4.5) };
+      }, [shot.toString("base64"), rect.x - frameBox.x, rect.y - frameBox.y + rect.h / 2, 2]);
+      const drawn = px.line.reduce((n, v, i) => n + Math.abs(v - px.ground[i]), 0) > 60;
+      if (!drawn) problems.push(`${theme}/${id}: the picture shows no line at the panel's edge (edge pixel ${px.line}, ground ${px.ground})`);
+      else console.log(`  ${theme}/${id}: the picture shows the focus line (edge pixel ${px.line}, ground ${px.ground})`);
+    }
     if (tabsAt !== undefined) {
       // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
       // read down a column just inside the shape's left edge. They must be equal within one device pixel.

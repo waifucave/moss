@@ -10,7 +10,7 @@
     "./host": "./src/web-host.ts"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "bun scripts/run-tests.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
