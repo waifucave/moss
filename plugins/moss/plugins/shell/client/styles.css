@@ -176,6 +176,22 @@ button.cl-window__title:hover {
   scrollbar-width: none;
 }
 
+/* Tabs cut off at an edge fade out there (a mask on this leaf only, which holds no frame). */
+.cl-tabs__scroll[data-more="left"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px);
+  mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px);
+}
+
+.cl-tabs__scroll[data-more="right"] {
+  -webkit-mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
+  mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
+}
+
+.cl-tabs__scroll[data-more="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px, var(--moss-color-text) calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px, var(--moss-color-text) calc(100% - 24px), transparent);
+}
+
 .cl-tabs__scroll::-webkit-scrollbar {
   display: none;
 }
@@ -754,7 +770,7 @@ button.cl-tab--start[data-selected] {
   font-size: var(--moss-font-size-label);
 }
 
-/* In main the status is one quiet line over the composer: the dot, the state word, and the agent's name beside them. */
+/* In main the status is one quiet line over the composer: the dot and the state word. */
 .cl-agent-tab__status[data-quiet] .cl-agent-tab__state {
   color: var(--moss-color-text-secondary);
 }

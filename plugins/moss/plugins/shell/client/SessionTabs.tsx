@@ -5,7 +5,7 @@
 // are not part of this strip.
 import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { useEffect, useRef, type WheelEvent } from "react";
+import { useEffect, useRef, useState, type WheelEvent } from "react";
 import { IconStart, IconTabClose } from "./icons";
 import { S } from "./strings";
 
@@ -51,6 +51,16 @@ export interface SessionTabsProps {
 
 export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSelect, onClose }: SessionTabsProps) {
   const scroller = useRef<HTMLDivElement>(null);
+  // Which edge has tabs cut off past it: the strip fades there, so a cut tab reads as "more this way".
+  const [more, setMore] = useState<"left" | "right" | "both" | undefined>();
+  const measure = () => {
+    const box = scroller.current;
+    if (box === null) return;
+    const left = box.scrollLeft > 1;
+    const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 1;
+    const next = left && right ? "both" : left ? "left" : right ? "right" : undefined;
+    setMore((m) => (m === next ? m : next));
+  };
   // The selected tab is brought into view: only this strip scrolls (never a scrolling ancestor, which scrollIntoView would also move).
   useEffect(() => {
     const box = scroller.current;
@@ -64,9 +74,10 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
       else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
     };
     reveal();
+    measure();
     // The strip's room settles after the first frame (the bar's buttons are measured, a window is resized): the tab is brought into view again then.
     if (typeof ResizeObserver !== "function") return;
-    const ro = new ResizeObserver(reveal);
+    const ro = new ResizeObserver(() => { reveal(); measure(); });
     ro.observe(box);
     return () => ro.disconnect();
   }, [selected, page, tabs.length]);
@@ -79,7 +90,7 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
       <button type="button" role="tab" className="cl-tab cl-tab--start" aria-selected={startSelected} data-selected={startSelected || undefined} aria-label={S.startTab} title={S.startTab} onClick={onStart}>
         <IconStart />
       </button>
-      <div className="cl-tabs__scroll" ref={scroller} role="presentation" onWheel={onWheel}>
+      <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-more={more} onWheel={onWheel} onScroll={measure}>
         {tabs.map((t) => {
           const on = t.id === selected;
           return (

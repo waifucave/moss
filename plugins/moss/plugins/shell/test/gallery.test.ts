@@ -260,7 +260,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     const tab = frame("agent-tab").querySelector('.cl-window__content .cl-agent-tab[data-place="main"]')!;
     expect(frame("agent-tab").querySelector(".cl-window__bar .cl-agent-tab__status")).toBeNull();
     expect(tab.querySelector(".cl-bot-tab__composer .cl-agent-tab__status")?.textContent).toContain("Working");
-    expect(tab.querySelector(".cl-bot-tab__composer .cl-agent-tab__status")?.textContent).toContain("Codex");
+    expect(tab.querySelector(".cl-bot-tab__composer .cl-agent-tab__status")?.textContent).toBe("Working");
     expect(tab.querySelector(".cl-composer")).toBeTruthy();
   });
 

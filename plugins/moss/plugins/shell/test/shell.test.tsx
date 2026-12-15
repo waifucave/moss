@@ -1076,8 +1076,8 @@ describe("the session tabs in the top bar", () => {
     await waitFor(() => expect(document.querySelector(".cl-agent-tab[data-place=\"main\"] .cl-bot-tab__composer .cl-agent-tab__status")).not.toBeNull());
     const line = document.querySelector(".cl-agent-tab__status")!;
     expect(line.textContent).toContain("Waiting for you");
-    expect(line.textContent).toContain("Codex");
-    expect(line.textContent).not.toContain(" on Studio");
+    // Only the dot and the state word: the composer names the agent and the computer.
+    expect(line.textContent).toBe("Waiting for you");
     expect(document.querySelector(".cl-window__bar .cl-agent-tab__status")).toBeNull();
     expect(document.querySelector(".cl-window__bar")!.textContent).not.toContain("Waiting for you");
     // The toggles are the last thing in the bar, in their own toolbar, with nothing else in it.

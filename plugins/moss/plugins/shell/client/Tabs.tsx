@@ -12,8 +12,8 @@ import { BotTab } from "./Window";
 const speaker = (s: SessionView, nameOf: (backend: string | undefined) => string | undefined): BotRef => ({ id: s.bot && s.kind === "side-thread" ? s.bot : (s.backend ?? s.id), name: nameOf(s.backend) ?? s.title ?? s.id });
 
 /** A session's state: over the composer, in the panel and in `main` alike. In the panel it also says where the session runs (its backend on
- *  its computer). In `main` (`quiet`) it is one quiet line at the bottom of the transcript, a dot and the state word, and names only the
- *  agent: the composer's own line below it names the computer (its approval-level pill), and the title bar holds none of it. */
+ *  its computer). In `main` (`quiet`) it is one quiet line at the bottom of the transcript, a dot and the state word only: the composer
+ *  below it names the agent (its placeholder) and the computer (its approval-level pill), and the title bar holds none of it. */
 export function AgentStatus({ session, quiet = false }: { session: SessionView; quiet?: boolean }) {
   const nameOf = useBackendNames();
   // A failure is named before the live word when no turn runs (the engine keeps it while the next turn runs): a crashed session that sits idle is not "Waiting for you".
@@ -22,11 +22,7 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
     <div className="cl-agent-tab__status" data-quiet={quiet || undefined}>
       <span className="cl-agent-tab__dot" data-status={session.status} aria-hidden="true" />
       <span className="cl-agent-tab__state">{named ? END_LABEL[named] : (S.agentStatus[session.status] ?? session.status)}</span>
-      {session.backend && (
-        <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>
-          {quiet ? (nameOf(session.backend) ?? session.backend) : S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}
-        </span>
-      )}
+      {!quiet && session.backend && <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
     </div>
   );
 }
