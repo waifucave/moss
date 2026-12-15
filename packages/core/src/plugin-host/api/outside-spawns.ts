@@ -28,6 +28,7 @@ import type { HostProcess } from "@waifucave/moss-protocol";
 import { STREAM_CHUNK_MAX } from "@waifucave/moss-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import { chmodSync, statSync } from "node:fs";
+import { sep } from "node:path";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
@@ -313,6 +314,19 @@ export class PluginSpawns {
     if (s === undefined) return false;
     void this.#halt(s, why);
     return true;
+  }
+
+  /** Stops every spawn whose program is inside one of `folders` (real paths), as `PluginServers.stopUnder`. */
+  stopUnder(folders: readonly string[], why: string): { names: string[]; exited: Promise<unknown> } {
+    const names: string[] = [];
+    const exits: Promise<unknown>[] = [];
+    for (const s of [...this.#spawns.values()]) {
+      const at = s.argv[0] ?? "";
+      if (!folders.some((f) => at.startsWith(f + sep))) continue;
+      names.push(`${s.pluginId}/${s.name}`);
+      exits.push(this.#halt(s, why));
+    }
+    return { names, exited: Promise.all(exits) };
   }
 
   /** Stops every spawn of `pluginId` (and of its children). */

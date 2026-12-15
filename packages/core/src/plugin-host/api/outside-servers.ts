@@ -26,7 +26,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { OUTSIDE_SERVE_READY_MS, OUTSIDE_SERVER_RESTARTED_EVENT } from "@waifucave/moss-plugin-sdk/api-calls";
 import { ContractError } from "../../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
@@ -304,6 +304,22 @@ export class PluginServers {
       this.#log(`[plugins] ${pluginId}: server ${name} stopped (pid ${child.pid}): ${why}`);
     }
     rmSync(s.tokenFile, { force: true });
+  }
+
+  /** Stops every server whose program is inside one of `folders` (real paths: a bundled plugin's placed folders, before the
+   *  engine's tree is renamed by an update). Its names, and a promise that settles once each has exited. A server stopped
+   *  here starts again at its plugin's next `serve` (a panel's next open). */
+  stopUnder(folders: readonly string[], why: string): { names: string[]; exited: Promise<unknown> } {
+    const names: string[] = [];
+    const exits: Promise<unknown>[] = [];
+    for (const s of [...this.#servers.values()]) {
+      const at = s.argv[0] ?? "";
+      if (!folders.some((f) => at.startsWith(f + sep))) continue;
+      names.push(`${s.pluginId}/${s.name}`);
+      if (s.child !== undefined) exits.push(s.child.exited.catch(() => undefined));
+      this.stop(s.pluginId, s.name, why);
+    }
+    return { names, exited: Promise.all(exits) };
   }
 
   /** Stops every server of `pluginId` (and of its children). */

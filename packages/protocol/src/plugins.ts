@@ -315,6 +315,10 @@ export const UiPluginView = z.object({
    *  layer origin once the engine has placed it, and never a folder of another hash. */
   // This computer's only: a plugin offers at most 8 on any one platform (the SDK's DOWNLOADS_MAX).
   downloads: z.array(z.object({ name: utf16(32, 1), sha256: z.string().regex(/^[0-9a-f]{64}$/), folder: utf16(4096, 1) })).max(8).optional(),
+  /** A bundled plugin's placed folders (the engine's registry/placed.ts): a folder its build staged from another project
+   *  (an editor's web build, a server), relative to `assetBase`, and where the engine's copy of the build keeps it (outside
+   *  the staged copy, read-only to every runner). The app serves a file under `folder` from `at`, as it serves `assetBase`'s. */
+  placed: z.array(z.object({ folder: utf16(1024, 1), at: utf16(4096, 1) })).max(32).optional(),
   ui: z.array(z.record(z.string(), z.unknown())).max(500),
   themes: z.array(z.object({ id: utf16(128), file: utf16(4096) })).max(100),
   locales: z.array(z.object({ lang: utf16(35), file: utf16(4096) })).max(200),

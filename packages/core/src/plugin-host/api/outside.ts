@@ -36,6 +36,7 @@ import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFi
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
+import { inPlaced } from "../../registry/placed";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
 import type { HostProcess } from "@waifucave/moss-protocol";
@@ -64,8 +65,11 @@ export interface StagedPrograms {
   built: (pluginId: string) => boolean;
   /** The staged copy's folder (`stagedBundledDir`: `<MOSS home>/run/bundled-plugins`). */
   dir: string;
-  /** Every staged file's SHA-256, by its path in the staged copy, as staging measured it (`stageBundledPlugins`). */
+  /** Every staged file's SHA-256, by its path in the staged copy, as staging measured it (`stageBundledPlugins`); a placed
+   *  folder's files by their path where they are used, with the compiled-in manifest's digests. */
   digests: ReadonlyMap<string, string>;
+  /** By top plugin: the folders used in place (registry/placed.ts) and the tree they are in (`StageResult.inPlace`). */
+  inPlace?: ReadonlyMap<string, { tree: string; folders: readonly string[] }>;
 }
 
 function stagedSite(program: string, path: string, pluginId: string, staged: StagedPrograms | undefined): { at: string; folder: string; tree: string } {
@@ -74,9 +78,12 @@ function stagedSite(program: string, path: string, pluginId: string, staged: Sta
   }
   let copy: string;
   let tree: string;
+  // A program of a placed folder runs where the build's copy keeps it (never copied into the staged copy): its tree is there.
+  const placed = staged.inPlace?.get(topPluginIdOf(pluginId));
+  const inPlace = placed !== undefined && inPlaced(placed.folders, path);
   try {
-    copy = realpathSync(staged.dir);
-    tree = realpathSync(join(staged.dir, topPluginIdOf(pluginId)));
+    copy = realpathSync(inPlace ? dirname(placed.tree) : staged.dir);
+    tree = realpathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
   } catch {
     throw new ContractError("refused", `${program} isn't staged on this computer, so it doesn't run`);
   }

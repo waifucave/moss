@@ -202,6 +202,33 @@ const copyFolder = (from: string, to: string): void => cpSync(from, to, { recurs
  *  paths are inside `root` (a link out of the bundle names nothing) and a sidecar must sit beside the engine. Throws on any
  *  failure, leaving the old set as it was (a failed rename is undone) or restorable from `.old`. */
 export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): void {
+  swapSet(home, stageSet(home, src, platform, verifyStaged, verifySidecar), copy);
+}
+
+/** `placeEngine` with one step between the staging (every file copied and checked) and the first rename: `beforeSwap`, which
+ *  the release switch uses to stop what runs from the installed tree (a bundled plugin's server started from a placed
+ *  folder, registry/placed.ts: Windows can't rename a folder that holds a running program). It runs only once the new set
+ *  is whole and checked, so a copy that is refused stops nothing. A rename that still fails is undone as `placeEngine`'s:
+ *  the old set stays in use. */
+export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, beforeSwap?: () => Promise<void>): Promise<void> {
+  const set = stageSet(home, src, platform, verifyStaged, verifySidecar);
+  try {
+    await beforeSwap?.();
+  } catch (err) {
+    set.clear(".new");
+    throw err;
+  }
+  swapSet(home, set, copy);
+}
+
+/** A set staged beside its places (`.new`) and checked: what `swapSet` moves in, and how to clear the staging. */
+interface StagedSet {
+  swaps: { dest: string; folder: boolean }[];
+  stale: { dest: string; folder: boolean }[];
+  clear(suffix: string): void;
+}
+
+function stageSet(home: string, src: EngineSource, platform: NodeJS.Platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): StagedSet {
   const from = resolveSource(src, platform);
   const specs = src.specs ?? engineSidecars(platform);
   const bin = engineBinaryPath(home, platform);
@@ -243,6 +270,11 @@ export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, p
     throw err;
   }
   const swaps = [...sidecars.map((s) => ({ dest: s.dest, folder: s.folder })), ...(from.tree !== undefined ? [{ dest: plugins, folder: false }] : []), { dest: bin, folder: false }];
+  return { swaps, stale, clear };
+}
+
+/** Moves a staged set in (sidecars, tree, engine), the old ones aside as `.old`, and writes the marker; a failure is undone. */
+function swapSet(home: string, { swaps, stale, clear }: StagedSet, copy: EngineCopy): void {
   const done: { dest: string; hadOld: boolean }[] = [];
   try {
     for (const { dest, folder } of swaps) {
