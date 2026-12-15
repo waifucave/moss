@@ -158,10 +158,36 @@ final class CardColoursTests: XCTestCase {
 
     // MARK: Drawn
 
-    /// The card hosted in a window of its own and drawn to pixels (2 per point), in light or dark.
-    @MainActor private func picture(_ code: String, dark: Bool = false, accent: String? = nil) async throws -> (pixels: [UInt8], width: Int, height: Int) {
-        let host = UIHostingController(rootView: VisualBlock(code: code, live: false, canSend: true, send: { _ in true }, accent: accent) { Text("SHOWN AS CODE") }
-            .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color(uiColor: .systemBackground)))
+    private typealias Picture = (pixels: [UInt8], width: Int, height: Int)
+
+    private func pixels(of image: UIImage) throws -> Picture {
+        let cg = try XCTUnwrap(image.cgImage)
+        var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        let context = try XCTUnwrap(CGContext(data: &pixels, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        return (pixels, cg.width, cg.height)
+    }
+
+    /// How many different colours a picture holds (a picture of nothing holds one or two).
+    private func distinctColours(_ p: Picture) -> Int {
+        var seen = Set<UInt32>()
+        var i = 0
+        while i < p.pixels.count, seen.count < 64 {
+            seen.insert(UInt32(p.pixels[i]) << 16 | UInt32(p.pixels[i + 1]) << 8 | UInt32(p.pixels[i + 2]))
+            i += 4 * 7
+        }
+        return seen.count
+    }
+
+    /// The card hosted and drawn to pixels (2 per point), in light or dark: in a window of its own, else by its layer, else by SwiftUI's own renderer.
+    /// The way that worked is printed (`PICTURE ...`), with the number of colours the picture holds.
+    @MainActor private func picture(_ code: String, dark: Bool = false, accent: String? = nil) async throws -> Picture {
+        func card() -> some View {
+            VisualBlock(code: code, live: false, canSend: true, send: { _ in true }, accent: accent) { Text("SHOWN AS CODE") }
+                .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color(uiColor: .systemBackground))
+        }
+        let host = UIHostingController(rootView: card())
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.rootViewController = host
@@ -171,20 +197,25 @@ final class CardColoursTests: XCTestCase {
         host.view.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2; format.opaque = true
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        var made = try pixels(of: renderer.image { _ in _ = host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+        var how = "window"
+        if distinctColours(made) < 3 {
+            made = try pixels(of: renderer.image { ctx in host.view.layer.render(in: ctx.cgContext) })
+            how = "layer"
         }
-        let cg = try XCTUnwrap(image.cgImage)
-        var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
-        let context = try XCTUnwrap(CGContext(data: &pixels, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
-                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         window.isHidden = true
-        return (pixels, cg.width, cg.height)
+        if distinctColours(made) < 3 {
+            let r = ImageRenderer(content: card().environment(\.colorScheme, dark ? .dark : .light).frame(width: 390, height: 800))
+            r.scale = 2
+            if let image = r.uiImage { made = try pixels(of: image); how = "swiftui" }
+        }
+        print("PICTURE \(how) \(dark ? "dark" : "light"): \(made.width)x\(made.height), \(distinctColours(made)) colours, drawn as an interface: \(VisualLibrary.drawable(code))")
+        return made
     }
 
     /// How many pixels are within 3 of `color` (as the screen resolves it in this theme) in every channel.
-    private func count(_ picture: (pixels: [UInt8], width: Int, height: Int), _ color: UIColor, dark: Bool) -> Int {
+    private func count(_ picture: Picture, _ color: UIColor, dark: Bool) -> Int {
         let want = hex(color, dark: dark)
         let r = Int(want.dropFirst().prefix(2), radix: 16)!, g = Int(want.dropFirst(3).prefix(2), radix: 16)!, b = Int(want.dropFirst(5).prefix(2), radix: 16)!
         var n = 0
@@ -196,8 +227,8 @@ final class CardColoursTests: XCTestCase {
         return n
     }
 
-    private func shows(_ p: (pixels: [UInt8], width: Int, height: Int), _ name: String, dark: Bool) -> Bool { count(p, CardPalette.uiColor(name), dark: dark) > 40 }
-    private func showsAnyName(_ p: (pixels: [UInt8], width: Int, height: Int)) -> Bool {
+    private func shows(_ p: Picture, _ name: String, dark: Bool) -> Bool { count(p, CardPalette.uiColor(name), dark: dark) > 40 }
+    private func showsAnyName(_ p: Picture) -> Bool {
         CardPalette.names.contains { n in [false, true].contains { count(p, CardPalette.uiColor(n), dark: $0) > 0 } }
     }
 
