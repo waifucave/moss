@@ -22,6 +22,8 @@ name: picture-craft
 # blank (one colour). The artifact `craft-pictures` (30 days; `craft-pictures-windows` and `-macos` for the other systems) holds the pictures,
 # index.md (each picture with its editor's version), measures.json and result.json.
 on:
+  push:
+    branches: ["lane/g6-ce5-*"]
   workflow_dispatch:
     inputs:
       editors:
@@ -125,7 +127,7 @@ jobs:
         id: pictures
         shell: bash
         env:
-          EDITORS: ${{ inputs.editors }}
+          EDITORS: ${{ inputs.editors || 'photos,preview' }}
         run: |
           set -u
           out="$RUNNER_TEMP/craft-pictures"
