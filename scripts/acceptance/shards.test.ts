@@ -59,6 +59,13 @@ describe("the split", () => {
     for (const n of [1, 2, 3, 4]) expect(planShards(n).flat()).not.toEqual(expect.arrayContaining(["stage"]));
   });
 
+  test("the day measure is planned by no sharded run: it runs when `--units` names it, source only", () => {
+    expect(planShards(2).flat()).not.toContain("day");
+    expect(planShards(1).flat()).not.toContain("day");
+    expect(units().some((u) => u.id === "day")).toBe(true);
+    expect(SOURCE_ONLY_UNITS).toContain("day");
+  });
+
   test("N shards: each parallel unit in one shard, the chain first in its own, the load spread", () => {
     expect(planShards(1)).toEqual([["chain", "window-1", "window-2", "window-3", "examples", "bundled-tools", "cards", "workshop", "reopen", "arrivals", "addons", "archive", "acp", "builder-examples", "workshop-points", "release", "plugin-app", "browser", "models", "moss", "setup", "canvas", "canvas-app", "computers", "office", "creative", "media", "preview-device"]]);
     for (const n of [2, 3, 4, 8]) {

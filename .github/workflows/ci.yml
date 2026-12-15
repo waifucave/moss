@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too"
+        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. day: only the working-day measure (scripts/acceptance/day-step.ts): two engines on one runner on macOS, Linux and Windows, ordinary steps for `day_rounds` rounds with an event between rounds; it measures and gates nothing"
         type: choice
-        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device]
+        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, day]
         default: all
       units:
         description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit"
@@ -45,6 +45,10 @@ on:
         description: "true: also run the parked areas (swift, cowork), whatever changed"
         type: boolean
         default: false
+      day_rounds:
+        description: "with only=day: the rounds of the working-day measure (1 to 30; empty: 7, one per event after the first round)"
+        type: string
+        default: ""
 
 # A manual run says what it is in its title (`CI · all · all` is a full run), so the twice-a-day workflow and the lane gate can tell a
 # full run from a scoped or single-area one; every other event keeps GitHub's own title.
@@ -171,7 +175,10 @@ jobs:
             # A push to an integration branch runs the tip checks only; the full run is the queue's and the twice-a-day one's.
             push) bun scripts/ci-changes.ts --tip --why "a push to an integration branch" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = preview-device ]; then
+            *) if [ "$ONLY" = day ]; then
+                 # The working-day measure is a job of its own (`day`): no area, no acceptance unit.
+                 bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
+               elif [ "$ONLY" = preview-device ]; then
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
@@ -2767,6 +2774,169 @@ jobs:
         shell: bash
         env:
           ARTIFACT: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The working day's measure (scripts/acceptance/day-step.ts, the `day` unit): two engines on throwaway homes on one runner, paired as the
+  # computers unit pairs them, then ordinary steps through the live folder and the shell route for `day_rounds` rounds with one event
+  # between rounds (an engine restarted, the other computer off past the offline window, the link cut, sleep and wake approximated by a
+  # suspended process, a full disk on Linux). It MEASURES: its table (per step ok, failed, longest time; per event the time to the first
+  # step that worked; files lost or changed; messages lost or duplicated; waits over 5 s with and without a line saying why) is printed in
+  # the job's log, and written as day-report.txt and day-report.json in the kept logs. Gates nothing: a manual run only (`only=day`),
+  # in no gate. One job on each OS; source engines (no packaged form).
+  day:
+    name: day measure · ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'day'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos
+            runner: macos-latest
+          - os: linux
+            runner: ubuntu-24.04
+          - os: windows
+            runner: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+      MOSS_DAY_ROUNDS: ${{ github.event.inputs.day_rounds }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The private Secret Service's tools, the fence's, and the display
+        if: matrix.os == 'linux'
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
+
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # macOS: the real mount helper beside the engines' executable (the runner's Bun), as the `computers` unit's job puts it.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: matrix.os == 'macos'
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - name: "Live folders (macOS): the real mount helper beside the engines' executable (the runner's Bun)"
+        if: matrix.os == 'macos'
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: |
+          set -e
+          ( cd native/mount/macos && go build -mod=readonly -trimpath -o "$RUNNER_TEMP/moss-mount" . )
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount"
+          bash scripts/mount-helper-signature.sh "$RUNNER_TEMP/moss-mount"
+          at="$(dirname "$(bun -e 'console.log(process.execPath)')")/moss-mount"
+          install -m 0755 "$RUNNER_TEMP/moss-mount" "$at"
+          line="$(bun -e 'const m = await import("./packages/core/src/mount/engine-mounts.ts"); console.log(m.liveFoldersStatusLine(m.thisComputerMountSupport("macos")) + " " + m.macosHelperPath())')"
+          echo "[day] $line"
+          test "$line" = "sandbox: liveFolders: available $at" || { echo "::error::the engine's own lookup doesn't find the helper beside Bun"; exit 1; }
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+          # A mount's socket path has at most 103 bytes: the run's homes go under /private/tmp.
+          echo "TMPDIR=/private/tmp/" >> "$GITHUB_ENV"
+
+      # Linux: MOSS Code's mount launcher where its deb puts it, with the deb's own AppArmor entry.
+      - name: The mount launcher, as the deb installs it
+        if: matrix.os == 'linux'
+        run: |
+          bash native/mount/ci/install-as-package.sh
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+
+      # Windows: the fence's launcher and a ready sandbox, then WinFsp and the mount helper, as the `computers-windows` job sets them up.
+      - name: Windows fence · build srt-win from the pinned source
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      - name: Windows fence · build moss-core.exe
+        if: matrix.os == 'windows'
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+
+      - name: Windows fence · sandbox setup, from the protected copy
+        if: matrix.os == 'windows'
+        timeout-minutes: 40
+        shell: pwsh
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      - name: "Live folders (Windows): WinFsp from its pinned installer, the real mount helper beside the engines' executable (the runner's Bun)"
+        if: matrix.os == 'windows'
+        shell: pwsh
+        env:
+          WM_PROBE: "1"
+        run: |
+          . native/mount/ci/windows/lib.ps1
+          $ErrorActionPreference = 'Stop'
+          $inst = Install-WinFsp ''
+          if (@(0, 3010, 1641) -notcontains $inst.exitCode) { throw "WinFsp's installer exited $($inst.exitCode)" }
+          cargo build --release --locked --manifest-path native/mount/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'the mount helper did not build' }
+          $at = Join-Path (Split-Path (bun -e 'console.log(process.execPath)')) 'moss-mount.exe'
+          Copy-Item -Force native/mount/target/release/moss-mount.exe $at
+          Write-Output "[day] the helper beside the engines' executable: $at"
+          $piece = bun -e "import('./packages/core/src/mount/windows-mounts.ts').then((m) => console.log(JSON.stringify(m.windowsMountPiece())))"
+          if ("$piece" -notmatch '"helper"') { throw "the engine's own lookup doesn't find the helper and WinFsp" }
+          'MOSS_ACCEPTANCE_LIVE_FOLDERS=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: The day measure
+        run: |
+          if [ "${{ matrix.os }}" = linux ]; then
+            xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts day "$RUNNER_TEMP/day"
+          else
+            bun scripts/ci/acceptance-unit.ts day "$RUNNER_TEMP/day"
+          fi
+        env:
+          MOSS_ACCEPTANCE_LINK_BIN: ${{ format('{0}/native/link/target/release/moss-link{1}', github.workspace, matrix.os == 'windows' && '.exe' || '') }}
+
+      # The table, again, from the kept file, so it is the last thing in the job's log and in its summary.
+      - name: The day measure's table
+        if: ${{ !cancelled() }}
+        run: |
+          f="$RUNNER_TEMP/day/logs/day-report.txt"
+          if [ -f "$f" ]; then cat "$f"; { echo "### day measure · ${{ matrix.os }}"; echo; echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; else echo "no day-report.txt was written (the run ended before its report)"; fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
+        if: ${{ !cancelled() }}
+        with:
+          name: day-${{ matrix.os }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/day
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: day-${{ matrix.os }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"

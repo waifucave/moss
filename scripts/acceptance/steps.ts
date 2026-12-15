@@ -48,6 +48,7 @@ import { OFFICE_STEPS } from "./office-step";
 import { CREATIVE_STEPS } from "./creative-step";
 import { MEDIA_STEPS } from "./media-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
+import { DAY_STEPS } from "./day-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 
 export type Status = "PASS" | "FAIL" | "BLOCKED";
@@ -184,6 +185,8 @@ export const FULL_STEPS = [
   ...CREATIVE_STEPS,
   // The device preview plugin against the real tool (preview-device-step.ts; the `preview-device` unit): a CI runner's own job.
   ...PREVIEW_DEVICE_STEPS,
+  // The working day's measure (day-step.ts; the `day` unit): two engines, ordinary steps for a number of rounds, an event between rounds; its own CI job.
+  ...DAY_STEPS,
   COLD_START_STEP,
   // Lane MR1's live-folder write rows (the `computers` unit, mount-step.ts): here so no row before them changes its number.
   ...MOUNT_WRITES_STEPS,

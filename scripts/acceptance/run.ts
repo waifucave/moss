@@ -169,6 +169,7 @@ import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP } from "./mount-step";
+import { DAY_STEPS, DAY_PAIR_STEP, DAY_RESTART_BETA_STEP, DAY_RESTART_ALPHA_STEP, DAY_OFFLINE_STEP, DAY_LINK_STEP, DAY_SLEEP_STEP, DAY_DISK_STEP, DayBook, bigMiB, checkLedger, dayRounds, renderReport, rowsOf, runDay, writeReport, type DayDeps } from "./day-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -4464,13 +4465,13 @@ function engineStacks(who: string, pid: number, file: string): string {
   ].join("\n");
 }
 
-async function computersRun(): Promise<void> {
+async function computersRun(day = false): Promise<void> {
   const row = (name: string) => stepNumber(FULL_STEPS, name);
   // The packaged form (mount-step.ts PACKAGED_COMPUTERS_STEPS): both engines the staged, test-marked moss-core, which finds
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
-  const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const packaged = day ? undefined : packagedComputers();
+  const unitSteps: readonly string[] = day ? DAY_STEPS : packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -4757,9 +4758,9 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
       });
-      put(COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, the engine's add card on each side with the four words, each answered); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
+      put(day ? DAY_PAIR_STEP : COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, the engine's add card on each side with the four words, each answered); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
     } catch (err) {
-      put(COMPUTERS_PAIR_STEP, statusOf(err), why(err));
+      put(day ? DAY_PAIR_STEP : COMPUTERS_PAIR_STEP, statusOf(err), why(err));
       throw err;
     }
 
@@ -6290,6 +6291,164 @@ async function computersRun(): Promise<void> {
       }
       return (await betaWindow.request<{ notices: { kind: string }[] }>("notices.list", {})).notices;
     };
+    // ── the `day` unit (day-step.ts): the working day's measure, on the pair this function has set up. Nothing below is a bar: every step
+    // and event is timed and recorded, a fault is kept and the run goes on. The steps' own rows are skipped here (`runs`), so this is all that runs. ──
+    if (day) {
+      if (!liveExpected) fail("the day measure runs through the live folder, and this job put no mount launcher or helper where a person's install has it");
+      // Beta gets the staged bundled plugins and the fake model (the key rows' own preparation), so an agent placed on it can take a turn.
+      await keysDeps.prepareBeta();
+      mkdirSync(join(userHome, "day-agents"), { recursive: true });
+      mkdirSync(join(betaUser, "project", "day"), { recursive: true });
+      // The bot's own folder on Alpha: its first command makes it (the rows before pairing do this in the computers unit).
+      await botCall("Bash", { command: "echo day > own-file.txt", description: "make the bot's own folder" });
+      const toOwn = async (): Promise<void> => {
+        await bothAt("automatic");
+        await toOwnFolder();
+        await bothAt(DEFAULT_LEVEL);
+        await mossInFront();
+      };
+      const wrapped = async (tool: string, input: Record<string, unknown>, timeoutMs: number) => {
+        const t0 = Date.now();
+        const a = carded("approve");
+        try {
+          const r = await callOn(tool, input, timeoutMs, a.answer);
+          return { ok: r !== undefined && !r.isError, text: r?.text ?? "no result", ms: Date.now() - t0, cards: a.beta().length };
+        } catch (err) { return { ok: false, text: `the turn failed: ${why(err)}`, ms: Date.now() - t0, cards: a.beta().length }; }
+      };
+      const started = new Set<string>();
+      const botModel = async () => (await c.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((x) => x.id === "alpha")?.model;
+      let suspended: { pid: number; windows: boolean } | undefined;
+      let loop: { img: string; mnt: string } | undefined;
+      const sh = (cmd: string, args: string[], ms = 60_000) => spawnSync(cmd, args, { encoding: "utf8", timeout: ms });
+      const winSuspend = (pid: number, how: "NtSuspendProcess" | "NtResumeProcess") => sh("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+        `Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'; $p = [System.Diagnostics.Process]::GetProcessById(${pid}); [W.N]::${how}($p.Handle)`]);
+      const waitOffline = (offline: boolean) => until(`Beta ${offline ? "offline" : "online"} on Alpha`, 90_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        const on = got !== undefined && (got.computer.online === true || got.computer.state === "online");
+        return on !== offline ? true : undefined;
+      });
+      const stopBeta = async () => { betaProc.kill("SIGTERM"); await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true)); };
+      const startBetaAgain = async () => {
+        betaProc = await startBeta();
+        const at = Date.now();
+        betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+        opened.push(betaApp);
+        tb = await terminal(betaHome);
+        return at;
+      };
+      const events: DayDeps["event"] = async (name) => {
+        if (name === DAY_RESTART_BETA_STEP) {
+          await stopBeta();
+          return { detail: "Beta's engine ended (SIGTERM) and started again on its home", from: await startBetaAgain() };
+        }
+        if (name === DAY_RESTART_ALPHA_STEP) {
+          alpha.proc.kill("SIGTERM");
+          await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
+          alpha = await startAlpha();
+          const at = Date.now();
+          c = (await appDriver(appRelease)).client;
+          ta = await terminal(home);
+          // MOSS's own connection and its answer key, as the app registers them on every connection.
+          mossApp = (await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" })).client;
+          opened.push(mossApp);
+          await mossApp.request("device.programKey.set", { publicKey: mossPub, held: "none", alg: "ed25519", signature: registration(mossKey, mossPub) });
+          return { detail: "Alpha's engine ended (SIGTERM) and started again on its home; the run's app and MOSS connections made again, as the apps make them", from: at };
+        }
+        if (name === DAY_OFFLINE_STEP) {
+          await stopBeta();
+          await waitOffline(true);
+          // Past the offline window: Alpha has said Beta is off, and a while more passes.
+          await sleep(20_000);
+          return { detail: "Beta's engine was off until Alpha showed it offline and 20 s more, then started again", from: await startBetaAgain() };
+        }
+        if (name === DAY_LINK_STEP) {
+          if (bin === undefined || bin === "") return { notRun: "the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN)" };
+          const seen = await linkSidecarsUnder(betaProc.pid!, bin);
+          if (seen.pids.length !== 1) return { notRun: `Beta's engine has ${seen.pids.length} link process(es) under it, not one (${seen.account.slice(0, 200)})` };
+          process.kill(seen.pids[0]!, "SIGKILL");
+          return { detail: `Beta's link process (pid ${seen.pids[0]}) ended; the engine starts it again, which is what the link does when a network changes under it (the link is redialled): a cut-and-return of the link, not a change of the runner's own network`, from: Date.now() };
+        }
+        if (name === DAY_SLEEP_STEP) {
+          const pid = betaProc.pid;
+          if (pid === undefined) return { notRun: "Beta's engine has no pid" };
+          if (process.platform === "win32") { const r = winSuspend(pid, "NtSuspendProcess"); if (r.status !== 0) return { notRun: `the process could not be suspended on Windows (${String(r.stderr ?? "").trim().slice(0, 150)})` }; } else process.kill(pid, "SIGSTOP");
+          suspended = { pid, windows: process.platform === "win32" };
+          await sleep(45_000);
+          if (process.platform === "win32") winSuspend(pid, "NtResumeProcess"); else process.kill(pid, "SIGCONT");
+          suspended = undefined;
+          return { detail: "Beta's engine was suspended for 45 s and resumed: an approximation of the computer sleeping (its link process, the machine's clock and its disk went on)", from: Date.now() };
+        }
+        // The disk filling: a small loop volume under Beta's folder, on a GitHub-hosted Linux runner only.
+        if (process.platform !== "linux") return { notRun: `a small quota volume is made on a Linux runner only (loop mount); ${process.platform === "darwin" ? "macOS" : "Windows"} has none a job may make` };
+        if (process.env.GITHUB_ACTIONS !== "true") return { notRun: "the volume is mounted with sudo, which this run does on a GitHub-hosted runner only" };
+        if (sh("sudo", ["-n", "true"]).status !== 0) return { notRun: "sudo is not available without a password here" };
+        const img = join(root, "day-full.img");
+        const mnt = join(betaUser, "project", "day", "full");
+        mkdirSync(mnt, { recursive: true });
+        if (sh("truncate", ["-s", "48M", img]).status !== 0 || sh("sudo", ["-n", "mkfs.ext4", "-q", "-F", img]).status !== 0) return { notRun: "the small volume's image could not be made" };
+        const m = sh("sudo", ["-n", "mount", "-o", "loop", img, mnt]);
+        if (m.status !== 0) return { notRun: `the volume could not be mounted (${String(m.stderr ?? "").trim().slice(0, 150)})` };
+        loop = { img, mnt };
+        sh("sudo", ["-n", "chown", `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`, mnt]);
+        // Fill it, then a bot's write there: it must fail plainly and promptly, never hang.
+        sh("dd", ["if=/dev/zero", `of=${join(mnt, "fill.bin")}`, "bs=1M", "count=60", "status=none"]);
+        const t0 = Date.now();
+        const full = await wrapped("Bash", { command: "true && echo more > home/Beta/project/day/full/more.txt", description: "write while the disk is full" }, 120_000);
+        const fullMs = Date.now() - t0;
+        rmSync(join(mnt, "fill.bin"), { force: true });
+        const at = Date.now();
+        return { detail: `Beta's disk was full (a 48 MiB volume under its folder): a bot's write there ${full.ok ? "went through (unexpected)" : "was refused"} after ${(fullMs / 1000).toFixed(1)} s (${full.text.replace(/\s+/g, " ").slice(-120)}); the room was freed`, from: at };
+      };
+      const deps: DayDeps = {
+        platform: process.platform,
+        rounds: dayRounds(),
+        bunPath: process.execPath,
+        betaProject: join(betaUser, "project"),
+        alphaOwn: () => ownFolder() ?? fail("the bot's own folder on Alpha isn't known"),
+        bash: (command, description, timeoutMs = 180_000) => wrapped("Bash", { command, description }, timeoutMs),
+        tool: (tool, input, timeoutMs = 150_000) => wrapped(tool, input, timeoutMs),
+        toOwn,
+        startAgent: async (computer, prompt) => {
+          const model = await botModel();
+          const at = computer === "Beta" ? "home/Beta/project/day" : "home/Alpha/day-agents";
+          const r = await c.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: at, ...(model !== undefined ? { model } : {}), prompt }, 30_000);
+          started.add(r.session);
+          return r.session;
+        },
+        pump: async (sessions) => {
+          for (const cl of [c, betaApp]) {
+            for (const card of await cards(cl).catch(() => [])) if (sessions.includes(String(card.session))) await approve(cl, card).catch(() => undefined);
+          }
+          await sleep(1_000);
+        },
+        requests: () => fake!.requests,
+        logs: () => ({ alpha: alpha.log, beta: beta?.log }),
+        sleep: async (ms) => { await sleep(ms); },
+        say: (line) => console.error(`acceptance: ${line}`),
+        event: events,
+        rescue: async (name) => {
+          if (name !== DAY_RESTART_ALPHA_STEP) return undefined;
+          // The person's way for an Alpha that did not take its bots back (the reinstall row's own): Alpha made the main from its terminal, the card answered.
+          const chosen = await ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice });
+          if (chosen.applied !== true && chosen.card !== undefined) await approve(c, await until("Alpha's card making it the main", 30_000, async () => (await cards(c)).find((k) => k.id === chosen.card)));
+          return "Alpha made the main again from its terminal (main.set)";
+        },
+        finish: async () => {
+          if (suspended !== undefined) { if (suspended.windows) winSuspend(suspended.pid, "NtResumeProcess"); else process.kill(suspended.pid, "SIGCONT"); }
+          if (loop !== undefined) { sh("sudo", ["-n", "umount", "-l", loop.mnt]); rmSync(loop.img, { force: true }); }
+        },
+        keepLogs,
+      };
+      const book = new DayBook();
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      await runDay(deps, book);
+      const checked = checkLedger(book);
+      const lines = renderReport(book, { os: process.platform, rounds: deps.rounds, bigMiB: bigMiB(process.platform), checked });
+      for (const l of lines) console.error(`acceptance: ${l}`);
+      if (keepLogs !== undefined) { try { writeReport(keepLogs, book, lines, { os: process.platform, rounds: deps.rounds }); } catch (e) { console.error(`acceptance: the day report could not be written: ${why(e)}`); } }
+      for (const r of rowsOf(book, { checked })) put(r.name, r.status, r.detail);
+    }
     await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));
     // The unit's last row: it unpairs Beta.
@@ -6457,6 +6616,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); return; }
   if (ids.includes("browser-host")) { await browserOnlyRun(app, { withHost: true }); return; }
   if (ids.includes("computers")) { await computersRun(); return; }
+  if (ids.includes("day")) { await computersRun(true); return; }
   if (ids.includes("surface-copy-host")) { await browserOnlyRun(app, { withHost: true, row: "surface-copy" }); return; }
   try {
     // The previous app's session in the home's store before the daemon first opens it (the archive row).

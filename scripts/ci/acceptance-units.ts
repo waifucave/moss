@@ -18,5 +18,6 @@ export const NOT_ON_GITHUB: Readonly<Record<string, string>> = {
   cold: "measures the cold start's deadline, alone on the machine: the Mac's merge check runs it",
   idle: "measures idle CPU, alone on the machine: the Mac's merge check runs it",
   "preview-device": "runs the device preview plugin against the real tool (baguette) and fetches it on the runner: ci.yml's own `preview-device` job runs it (only=preview-device, or a change to plugins/preview), never this matrix",
+  day: "the working day's measure (scripts/acceptance/day-step.ts): two engines on one runner for several rounds with an event between them, on macOS, Linux and Windows; it measures and gates nothing: ci.yml's own `day` job runs it (only=day), never this matrix",
   release: "needs a packaged test build signed with the Developer ID, which a GitHub runner does not have: the Mac's merge check runs it on the try build",
 };

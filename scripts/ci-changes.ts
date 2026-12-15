@@ -338,12 +338,14 @@ if (import.meta.main) {
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
   const onlyArea = flag("--only-area") as CiArea | undefined;
   if (onlyArea !== undefined && !CI_AREA_NAMES.includes(onlyArea)) { console.error(`ci-changes: --only-area takes an area (${CI_AREA_NAMES.join(", ")}), not ${onlyArea}`); process.exit(2); }
+  // `--only-none`: no area and no acceptance unit (a manual `only: day`, whose own job runs without any area of this file).
+  const onlyNone = argv.includes("--only-none");
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
-  let changed = onlyAcceptance || tip || onlyArea !== undefined ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
+  let changed = onlyAcceptance || tip || onlyArea !== undefined || onlyNone ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
   // `--refuse-empty` (a lane's scoped run): a base that counts NO changed file is not a scope, it is a mistake (the base is HEAD, or the lane has
   // nothing of its own): the run starts every job (the parked ones too: not knowing is not a reason to skip) rather than a green over nothing.
-  const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && changed.length === 0 && argv.includes("--refuse-empty");
+  const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && !onlyNone && changed.length === 0 && argv.includes("--refuse-empty");
   if (emptyDiff) changed = undefined;
   // The parked areas (PARKED): their own sources in the diff, else nothing. A forced run (`--parked`), or a diff that could not be read
   // (a base this runner cannot fetch), runs them: not knowing is not a reason to skip.
@@ -355,6 +357,7 @@ if (import.meta.main) {
   const areas: Record<CiArea, boolean> = tip ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, TIP_AREAS.includes(a)])) as Record<CiArea, boolean>)
     : onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true }
     : onlyArea !== undefined ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), [onlyArea]: true }
+    : onlyNone ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>)
     : areaMap(changed, parked);
   // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
   const pick = (process.env.ACCEPT_UNITS ?? "").split(",").map((u) => u.trim()).filter((u) => u !== "");
