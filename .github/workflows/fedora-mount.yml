@@ -12,9 +12,12 @@ name: fedora mount
 on:
   schedule:
     - cron: "17 5 * * 1"
+  # In the merge queue and the twice-a-day run (nightly-lane-int.yml), not on a push to an integration branch (ci.yml's quick checks only).
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
   push:
-    branches: ["main", "lane-int/moss", "lane/fs-mount-fedora", "lane/fs-linked-home", "lane/fs2-mount-distros"]
+    branches: ["main", "lane/fs-mount-fedora", "lane/fs-linked-home", "lane/fs2-mount-distros"]
     paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/fedora-mount.yml", "packages/core/src/mount/engine-mounts.ts", "packages/cli/src/linux-sandbox-check.ts"]
 
 permissions:
