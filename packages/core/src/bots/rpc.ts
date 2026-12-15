@@ -483,6 +483,14 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
+    [M.sessionSetIcon.name]: handler(M.sessionSetIcon, async ({ id, icon }, ctx) => {
+      requireUser(ctx, "choose a session's icon");
+      // Any session this computer knows, a copy of another computer's included (and a record bot's conversation still waiting for its copy).
+      if (host.get(id) === undefined && bots.awaitingView(id) === undefined) throw new ContractError("not_found", `no session ${id}`);
+      host.icons.set(id, icon ?? undefined);
+      return { ok: true as const };
+    }),
+
     [M.sessionSetModel.name]: handler(M.sessionSetModel, async ({ id, model, effort }, ctx) => {
       requireUser(ctx, "switch a session's model");
       const v = view(id);

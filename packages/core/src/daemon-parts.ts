@@ -152,6 +152,8 @@ export interface DaemonBotsInput {
   connectorsOf?: SessionPanelDeps["connectorsOf"];
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
+  /** The person's session icons: the one store the settings sync reads too. */
+  icons?: BotSideOptions["icons"];
   /** The plugin host that runs `pill.target` entries' handlers (#323's `user.send`). */
   pillTargets?: BotSideOptions["pillTargets"];
   /** Lane B's plugin triggers' arm and disarm, where the daemon gives no `pluginHost` (whose webhook ingress this
@@ -968,6 +970,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
     ...(b.titles ? { titles: b.titles } : {}),
+    ...(b.icons ? { icons: b.icons } : {}),
   };
 }
 

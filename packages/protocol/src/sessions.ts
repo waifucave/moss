@@ -122,6 +122,12 @@ export const ArchivedSessionView = z.object({
 });
 export type ArchivedSessionView = z.infer<typeof ArchivedSessionView>;
 
+/** A session's icon: a short name the person picked from the drawing set a client ships (`^[a-z][a-z0-9-]{0,31}$`). It is a
+ *  plain id and not an enum on purpose: each client (the phones, the window) owns its own drawings, and a name it doesn't
+ *  have draws as its default. */
+export const SessionIcon = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+export type SessionIcon = z.infer<typeof SessionIcon>;
+
 export const SessionView = z.object({
   id: SessionId,
   kind: SessionKind,
@@ -170,6 +176,10 @@ export const SessionView = z.object({
   waiting: SessionWaiting.optional(),
   /** The subagents its agent reported through its tool calls, oldest first: rows under it, never sessions. */
   subagents: z.array(SessionSubagent).max(SUBAGENTS_MAX).optional(),
+  /** The icon the person chose for it (`session.setIcon`), the same on every computer and phone (it travels on a record stream of its own,
+   *  beside the session's own log). Absent: none chosen, and a client draws its default. A change reaches every reader as
+   *  `session_changed`. */
+  icon: SessionIcon.optional(),
 });
 export type SessionView = z.infer<typeof SessionView>;
 
@@ -526,6 +536,12 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, model: utf16(200, 1), effort: utf16(32).optional() }),
     result: Ok,
     doc: "Switches an agent's or coding session's model mid-session; a bot's model is its user layer (§6.3).",
+  }),
+  sessionSetIcon: defineMethod({
+    name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, icon: SessionIcon.nullable() }),
+    result: Ok,
+    doc: "Sets the icon the person chose for a session, or clears it (`icon: null`): the person's own app, terminal or phone only (a bot, a plugin's page or another session is refused). The icon is one record on a signed record stream of its own, so every computer and phone shows it; it may be set for a copy of a session another computer runs.",
   }),
   sessionSetConfig: defineMethod({
     name: "session.setConfig", owner: "D", roles: ["app", "cli"], userOnly: true,

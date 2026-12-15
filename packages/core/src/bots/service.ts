@@ -463,9 +463,11 @@ export class BotService {
     if (id === undefined || runner === undefined) return undefined;
     const eff = this.#effective(this.#waitingLive(id));
     const at = this.#records?.get(id)?.createdAt ?? this.#o.clock.now();
+    const icon = this.#o.host.icons.get(session);
     return {
       id: session, kind: "bot", bot: id, computer: runner, title: plainText(eff.name).slice(0, 200), status: "idle", startedAt: at, updatedAt: at,
       model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
+      ...(icon === undefined ? {} : { icon }),
     };
   }
 

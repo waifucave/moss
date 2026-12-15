@@ -1287,6 +1287,10 @@ impl Connection {
     pub async fn set_model(&self, session: String, model: String, effort: Option<String>) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::set_model(&*i, &session, &model, effort))
     }
+    /// `session.setIcon`: the person's icon for a session (a short name from the app's own set); `None` clears it.
+    pub async fn set_session_icon(&self, session: String, icon: Option<String>) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::set_session_icon(&*i, &session, icon))
+    }
     /// `session.composerOffers`.
     pub async fn composer_offers(&self, session: String) -> Result<crate::engine::ComposerOffers, CoreError> {
         typed!(self, |i| crate::engine::composer(&*i, &session))

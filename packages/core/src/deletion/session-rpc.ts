@@ -13,6 +13,8 @@ export interface SessionDeletionMethodsDeps {
   host: {
     get(id: string): SessionView | undefined;
     remove(id: string): Promise<{ id: string; bot?: string; kind: string }[]>;
+    /** The person's session icons: a deleted session's icon record is cleared, so the other computers drop it too. */
+    icons?: { set(id: string, icon: undefined): boolean };
   };
   bots?: {
     mainSession(bot: string): string;
@@ -65,7 +67,14 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   tombstoneSessions(deps.home, removed.map((s) => s.id).filter((s) => s !== id), at);
   journalSessionDeletion(deps.home, removed);
   await removeSessionFiles({ home: deps.home, ...(deps.files ?? {}), ...(deps.log ? { log: deps.log } : {}) }, removed);
-  for (const s of removed) deps.bots?.sessionRemoved(s.id);
+  for (const s of removed) {
+    deps.bots?.sessionRemoved(s.id);
+    try {
+      deps.host.icons?.set(s.id, undefined);
+    } catch (err) {
+      deps.log?.(`session ${s.id}: its icon wasn't cleared (${err instanceof Error ? err.name : "error"})`);
+    }
+  }
   if (main !== undefined) await deps.bots?.conversationDeleted(main);
   return removed.map((s) => s.id);
 }
