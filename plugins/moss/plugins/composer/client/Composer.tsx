@@ -338,13 +338,16 @@ export function Composer(props: ComposerProps) {
       while (drop < FOOTER_DROPS && cut()) row.dataset.drop = String(++drop);
     };
     fit();
-    // Again once the faces have loaded (a word's width changes with them, the row's does not).
+    // Again whenever a face finishes loading (a word's width changes with it, the row's does not), and whenever the row or one of its
+    // pills changes size (a pill grows with its words until the row is full).
     let live = true;
-    void document.fonts?.ready.then(() => { if (live) fit(); });
-    if (typeof ResizeObserver === "undefined") return () => { live = false; };
-    const watch = new ResizeObserver(fit);
-    watch.observe(row);
-    return () => { live = false; watch.disconnect(); };
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    const onFonts = () => { if (live) fit(); };
+    void fonts?.ready.then(onFonts);
+    fonts?.addEventListener?.("loadingdone", onFonts);
+    const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fit);
+    if (watch) for (const el of [row, ...row.children]) watch.observe(el);
+    return () => { live = false; fonts?.removeEventListener?.("loadingdone", onFonts); watch?.disconnect(); };
   }, [footerKey, controlsInside]);
 
   const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";

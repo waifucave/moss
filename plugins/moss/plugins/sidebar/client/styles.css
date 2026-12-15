@@ -190,6 +190,22 @@
   margin: 18px calc(-1 * var(--moss-space-s)) 0;
   padding: 0 var(--moss-space-s) var(--moss-space-s);
   overflow-y: auto;
+  /* More below: the list fades into the account row over its last --cl-fade, so a row half under it never shows a hard edge. On the
+     list's own block scroll timeline: drawn while there is more to scroll to, gone at the end (and when nothing scrolls). */
+  animation: cl-sidebar-more linear both;
+  animation-timeline: scroll(self block);
+}
+
+@keyframes cl-sidebar-more {
+  0%,
+  99.9% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+  100% {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }
 
 .cl-sidebar[data-collapsed] .cl-sidebar__scroll {

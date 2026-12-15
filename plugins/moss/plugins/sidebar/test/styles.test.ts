@@ -8,7 +8,9 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
 // A name's fade (a mask over its end) is on text, which holds nothing.
-const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__project-name", ".cl-sidebar__account-detail"];
+const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__project-name", ".cl-sidebar__account-detail",
+  // The list fades into the account row while there is more below: it holds session rows, never a sealed frame.
+  ".cl-sidebar__scroll"];
 
 /** Nothing in the sidebar leaves the flow. */
 const POSITIONED: string[] = [];

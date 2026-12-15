@@ -13,13 +13,15 @@ export function useDropWhole(row: RefObject<HTMLElement | null>, cut: string, ke
       if (isCut) el.dataset.drop = "1";
     };
     fit();
+    // Again whenever a face finishes loading (a word's width changes with it), and whenever the row, its parent (an inline row keeps
+    // its size while its parent narrows) or one of its parts changes size.
     let live = true;
-    void document.fonts?.ready.then(() => { if (live) fit(); });
-    if (typeof ResizeObserver === "undefined") return () => { live = false; };
-    const watch = new ResizeObserver(fit);
-    watch.observe(el);
-    // The row's own box may keep its size while its parent narrows (an inline row): watch the parent too.
-    if (el.parentElement) watch.observe(el.parentElement);
-    return () => { live = false; watch.disconnect(); };
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    const onFonts = () => { if (live) fit(); };
+    void fonts?.ready.then(onFonts);
+    fonts?.addEventListener?.("loadingdone", onFonts);
+    const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fit);
+    if (watch) for (const part of [el, ...(el.parentElement ? [el.parentElement] : []), ...el.children]) watch.observe(part);
+    return () => { live = false; fonts?.removeEventListener?.("loadingdone", onFonts); watch?.disconnect(); };
   }, [row, cut, key]);
 }

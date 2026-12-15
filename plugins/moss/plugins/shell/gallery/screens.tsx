@@ -422,19 +422,24 @@ const withBrowser = (c: ScreenConfig): ScreenConfig => ({ ...c, world: { ...c.wo
 /** The long-names screen (the room rules, docs/brand.md): a coding session whose title, computer and model are all long, with the session column
  *  open beside it so its cards are narrow. */
 const LONG_COMPUTER = "Studio Mac mini in the back office";
+/** The computer the long-names session runs on: another of the person's, so the cards and lines name it rather than "This computer". */
+const LONG_RUNS_ON = "Laptop in the upstairs reading room";
 const LONG_ROOM: SessionView = {
-  id: "long-room", kind: "coding", computer: LONG_COMPUTER, backend: "Codex", root: "home/Studio/projects/moss", title: LONG_NAMES[0]!,
+  id: "long-room", kind: "coding", computer: LONG_RUNS_ON, backend: "Codex", root: "home/Studio/projects/moss", title: LONG_NAMES[0]!,
   model: "openrouter/qwen/qwen3-coder-480b-a35b-instruct", effort: "extra high", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 60_000,
 };
 /** The run's computer is the long one too ("on <computer>" in a tool line). */
-const LONG_ITEMS_ROOM: readonly ConversationItem[] = JSON.parse(JSON.stringify(CODE_ITEMS).replaceAll('"Studio"', JSON.stringify(LONG_COMPUTER)));
+const LONG_ITEMS_ROOM: readonly ConversationItem[] = JSON.parse(JSON.stringify(CODE_ITEMS).replaceAll('"Studio"', JSON.stringify(LONG_RUNS_ON)));
 const LONG_PERSON = "Alexandra Montgomery-Fairweather";
 const longRoom = (panels: string[]): ScreenConfig => ({
   start: { route: { route: "agent", params: { session: LONG_ROOM.id } }, panels, tabs: [LONG_ROOM.id] },
   world: {
     transcripts: { [LONG_ROOM.id]: { items: LONG_ITEMS_ROOM } },
     extraSessions: [LONG_ROOM],
-    computers: [computerView(LONG_COMPUTER, { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] })],
+    computers: [
+      computerView(LONG_COMPUTER, { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] }),
+      computerView(LONG_RUNS_ON, { device: "dev_laptop", level: "ask-risky", link: "lan", agents: ["codex"] }),
+    ],
     accountName: LONG_PERSON,
   },
 });

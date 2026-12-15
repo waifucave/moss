@@ -135,7 +135,10 @@ export async function readStill(page, id) {
       if (cs.clipPath !== "none" || (cs.clip && cs.clip !== "auto")) continue;
       const hidesX = cs.overflowX === "hidden" || cs.overflowX === "clip";
       const cutX = hidesX && el.scrollWidth > el.clientWidth + 1;
-      const cutY = (cs.overflowY === "hidden" || cs.overflowY === "clip") && cs.whiteSpace !== "nowrap" && el.scrollHeight > el.clientHeight + 1;
+      // Cut at the foot only where the text wraps (a one-line `pre` or `nowrap` text may stand taller than its box on purpose: a tab
+      // name's part is trimmed to its capitals with a padding it then takes back).
+      const wraps = !["nowrap", "pre"].includes(cs.whiteSpace) && cs.textWrapMode !== "nowrap";
+      const cutY = (cs.overflowY === "hidden" || cs.overflowY === "clip") && wraps && el.scrollHeight > el.clientHeight + 1;
       if (!cutX && !cutY) continue;
       const what = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} "${(el.textContent ?? "").trim().slice(0, 40)}"`;
       if (seenCut.has(what)) continue;
