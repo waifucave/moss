@@ -24,7 +24,6 @@ import vscodeManifest from "../../../../vscode/moss.json";
 import screenViewManifest from "../../screen-view/moss.json";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
