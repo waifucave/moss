@@ -249,10 +249,17 @@ export class UiRuntime {
     this.themes.clear();
     this.strings.clear();
     this.changed(true);
-    // A frame's document served to load another module than its plugin has now (a client the core built at load that
-    // landed after the frame was served, or built again): it loads again, so its boot loads the module there is now.
-    // A frame loading again already (its token issued, not yet served) isn't reloaded again: it takes the plugin as it
-    // is now, and is served the module there is then.
+    this.syncFrames();
+  }
+
+  /** A frame's document served to load another module than its plugin has now (a client the core built at load that
+   *  landed after the frame was served, or built again): it loads again, so its boot loads the module there is now.
+   *  A frame loading again already (its token issued, not yet served) isn't reloaded again: it takes the plugin as it
+   *  is now, and is served the module there is then.
+   *  A frame that holds unsaved work (`holdAwake`), or has a frame under it that does, is NOT loaded again: that would drop
+   *  what the person has not saved. It keeps its document, and takes the new version when it lets go (`holdAwake(false)`
+   *  looks again) or the next time it is opened. */
+  private syncFrames(): void {
     for (const m of [...this.mounts.values()]) {
       if (m.kind !== "frame" || m.plugin === undefined) continue;
       const now = this.plugins.find((p) => p.id === m.plugin!.id);
@@ -270,6 +277,7 @@ export class UiRuntime {
         continue;
       }
       if (micChanged) {
+        if (this.heldDeep(m)) continue;
         m.plugin = now;
         m.servedModule = this.assets({ ...m, plugin: now }).module;
         this.refreshDocument(m, "its plugin's hold on the microphone changed");
@@ -277,6 +285,10 @@ export class UiRuntime {
       }
       const module = this.assets({ ...m, plugin: now }).module;
       if (module === m.servedModule) continue;
+      if (this.heldDeep(m)) {
+        this.log(`layers: ${m.id} (${m.plugin.id}): its client changed, but it holds unsaved work; it keeps its document until it lets go`);
+        continue;
+      }
       m.plugin = now;
       m.servedModule = module;
       this.refreshDocument(m, "its plugin's client changed");
@@ -1157,6 +1169,8 @@ export class UiRuntime {
     if (held) doc.held = true;
     else delete doc.held;
     this.refreshHolds(doc);
+    // A change that came while it held (a plugin's new client) is taken now.
+    if (!held) this.syncFrames();
   }
 
   /** A frame far from the screen for a while sleeps (§5.5): its document and everything under it go, and its process

@@ -713,6 +713,22 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.mountForDocument(again!).assets.module).toBe(`/_b/fixture-composer/${"cd".repeat(8)}/index.js`);
   });
 
+  test("a frame that holds unsaved work keeps its document when its plugin's module changes (an update), and takes the new one once it lets go", () => {
+    const { s, item, child } = withFixtureFrame();
+    const reloads = () => s.sent.filter((x) => x.m.type === "child-reload");
+    s.rt.holdAwake(child, true);
+    s.sent.length = 0;
+    const built = composerFixture().map((p) => ({ ...p, clientEntry: undefined, clientBuild: { base: "/x", file: "index.js", sha256: "cd".repeat(32) } }));
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...built]);
+    expect(reloads()).toEqual([]);
+    // Another registry change meanwhile changes nothing for it.
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...built]);
+    expect(reloads()).toEqual([]);
+    s.rt.holdAwake(child, false);
+    expect(reloads()).toHaveLength(1);
+    expect(reloads()[0]!.m).toMatchObject({ type: "child-reload", child: item.mount });
+  });
+
   test("a document loaded again for a changed module is sent its address once: a load of the address it replaced, a moment later, sends it no second time (the parent would load the spent one twice)", () => {
     let t = 2_000_000;
     const waits: unknown[] = [];
