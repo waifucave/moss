@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { FULL_STEPS, IDLE_STEP, UPGRADE_STEPS, COPY_UPGRADE_STEPS } from "./steps";
 import { OLD_HALF_STATE_STEPS, oldHalfRow } from "./state";
 import { units, unitOf } from "./shards";
-import { KEEP_STEPS, UPGRADE_KEPT_STEPS, keptRoutineTag, keptRoutineWrong, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { KEEP_STEPS, NO_LINK_SEAM, UPGRADE_KEPT_STEPS, keptPairGate, keptRoutineTag, keptRoutineWrong, linkSeamProblem, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
 
 describe("the upgrade's kept-state rows: their places in the tables", () => {
   test("the old half's rows come just before the idle row, which stays last; the new half's after the eleven rows before them", () => {
@@ -58,5 +60,27 @@ describe("the memory note and the pairing's cards", () => {
   test("only a device's trust cards count as the pairing asking again", () => {
     expect(pairingCards([{ kind: "change", change: "device-add" }, { kind: "change", change: "device-revoke" }])).toEqual(["a device-add card", "a device-revoke card"]);
     expect(pairingCards([{ kind: "change", change: "computer-level" }, { kind: "plugin-ok" }, { kind: "tool" }])).toEqual([]);
+  });
+});
+
+describe("the pairing row's gates", () => {
+  test("a kept pairing with no link binary fails", () => {
+    expect(keptPairGate({ peerKept: true, linkWhy: "no built link sidecar" })).toEqual({ status: "FAIL", detail: "the old half paired a peer but the new half has no link binary: no built link sidecar" });
+  });
+
+  test("an old half that made no pairing is not run, with or without a link binary", () => {
+    expect(keptPairGate({ peerKept: false, peerMissing: "the old half's pairing row: BLOCKED: x" })).toEqual({ status: "BLOCKED", detail: "not run: the old half's pairing row: BLOCKED: x" });
+    expect(keptPairGate({ peerKept: false, linkWhy: "none" })!.status).toBe("BLOCKED");
+    expect(keptPairGate({ peerKept: true })).toBeUndefined();
+  });
+
+  test("an old build with no link seam is not run", () => {
+    expect(linkSeamProblem("const linkBin = process.env.OTHER;")).toBe(NO_LINK_SEAM);
+    expect(NO_LINK_SEAM.startsWith("not run: ")).toBe(true);
+    expect(linkSeamProblem("MOSS_ACCEPTANCE_LINK_BIN MOSS_ACCEPTANCE_LINK_PORT MOSS_ACCEPTANCE_COMPUTER_NAME")).toBeUndefined();
+  });
+
+  test("this checkout's own acceptance daemon has the seam", () => {
+    expect(linkSeamProblem(readFileSync(join(import.meta.dir, "daemon.ts"), "utf8"))).toBeUndefined();
   });
 });

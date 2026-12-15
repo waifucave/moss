@@ -141,7 +141,7 @@ import { MCP_APPS_CALL_STEP, MCP_APPS_VIEW_STEP, mcpAppsCallStep, mcpAppsViewSte
 import { MOSS_ENV, MOSS_STEPS, mossListsArchived, mossShowsOldConversation, mossUnit, seedLongConversation, type MossUnitCtx } from "./moss-step";
 import { botMoveUpgradeCheck } from "./bot-move-upgrade-step";
 import { ROUTINE_NAME, ROUTINE_SCHEDULE, routineTag, scheduledRunWrong, SCHEDULED_ROUTINE_STEP, type RunSeen } from "./routine-schedule-step";
-import { KEEP_ONLY_NOTE, KEEP_MEMORY_STEP, KEEP_PAIR_STEP, KEEP_ROUTINE_STEP, KEEP_STEPS, KEPT_ROUTINE_NAME, KEPT_ROUTINE_PERIOD_MS, KEPT_ROUTINE_SCHEDULE, MEMORY_NOTE_FILE, PEER_FILE, PEER_NAME, SELF_NAME, UPGRADE_MEMORY_STEP, UPGRADE_PAIR_STEP, UPGRADE_ROUTINE_STEP, keptRoutineTag, keptRoutineWrong, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
+import { KEEP_ONLY_NOTE, KEEP_MEMORY_STEP, KEEP_PAIR_STEP, KEEP_ROUTINE_STEP, KEEP_STEPS, KEPT_ROUTINE_NAME, KEPT_ROUTINE_PERIOD_MS, KEPT_ROUTINE_SCHEDULE, MEMORY_NOTE_FILE, PEER_FILE, PEER_NAME, SELF_NAME, UPGRADE_MEMORY_STEP, UPGRADE_PAIR_STEP, UPGRADE_ROUTINE_STEP, keptPairGate, keptRoutineTag, keptRoutineWrong, linkSeamProblem, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
 import { TAB_FLASH_STEP, launchSamples, tabFlashStep, TAB_FLASH_SLEEP_MS } from "./tab-flash-step";
 import { HTTP_MCP_MARK, httpMcpFixture } from "./http-mcp-fixture";
 import { API_AREAS_STEP, apiProbePairs, apiProbeWrong } from "./api-areas-step";
@@ -9392,13 +9392,20 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       const link = upgradeLinkBin();
       if ("why" in link) block(`not run: ${link.why}`);
       const bin = (link as { bin: string }).bin;
+      // The old build's own acceptance daemon (this tree's) must take the link seam: judged from its text, before anything stops.
+      const daemonScript = join(REPO, "scripts", "acceptance", "daemon.ts");
+      const seam = linkSeamProblem(existsSync(daemonScript) ? readFileSync(daemonScript, "utf8") : "");
+      if (seam !== undefined) block(seam);
       const alphaPort = String(await udpPort());
       const betaPort = String(await udpPort());
       // This engine again with its link (the chain's engines ran with none), on the same home.
-      if (lastDaemon !== undefined && alive(lastDaemon.proc)) { stoppingDaemon = true; await endChild(lastDaemon.proc, 20_000); stoppingDaemon = false; }
+      if (lastDaemon !== undefined && alive(lastDaemon.proc)) {
+        stoppingDaemon = true;
+        try { await endChild(lastDaemon.proc, 20_000); } finally { stoppingDaemon = false; }
+      }
       const self = await startDaemonProc(selfLinkEnv(bin, alphaPort));
       await connect();
-      const peer = { user: join(keepState, "peer"), home: join(keepState, "peer", ".moss"), daemon: join(REPO, "scripts", "acceptance", "daemon.ts"), cwd: REPO, port: betaPort };
+      const peer = { user: join(keepState, "peer"), home: join(keepState, "peer", ".moss"), daemon: daemonScript, cwd: REPO, port: betaPort };
       peerEngine = await startPeer(peer, bin);
       await nodeUp(SELF_NAME, self);
       await nodeUp(PEER_NAME, peerEngine);
@@ -9519,10 +9526,12 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
   let peerEngine: { proc: ChildProcess; log: string } | undefined;
   let peerApp: MossClient | undefined;
   try {
-    if (k.peer === undefined) block(`not run: ${k.peerMissing ?? "the old half left no pairing (it never reached that row, or its harness is from before the row)"}`);
-    const p = k.peer!;
     const link = upgradeLinkBin();
-    if ("why" in link) block(`not run: ${link.why}`);
+    const gate = keptPairGate({ peerKept: k.peer !== undefined, ...(k.peerMissing !== undefined ? { peerMissing: k.peerMissing } : {}), ...("why" in link ? { linkWhy: link.why } : {}) });
+    if (gate !== undefined) (gate.status === "BLOCKED" ? block : fail)(gate.detail);
+    const p = k.peer!;
+    // The peer is off until here: a computer that is offline raises no card and no notice (a tool call routed to it is told
+    // "computer offline", and none of the rows before routes there), so the rows before need nothing of it.
     // A try (scripts/try/run.sh) removes the old tree before the new half: then the old build's engine can't start again.
     if (!existsSync(p.daemon)) block(`not run: the old build's engine (${p.daemon}) is gone before the new half`);
     peerEngine = await startPeer({ ...p, port: p.betaPort }, (link as { bin: string }).bin);

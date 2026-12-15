@@ -59,3 +59,18 @@ export const DEVICE_TRUST_CHANGES: readonly string[] = ["device-add", "device-re
 export function pairingCards(cards: readonly { kind: string; change?: string }[]): string[] {
   return cards.filter((c) => c.kind === "change" && c.change !== undefined && DEVICE_TRUST_CHANGES.includes(c.change)).map((c) => `a ${c.change} card`);
 }
+
+/** The old half's pairing needs the old build's acceptance daemon to take the link seam (its loopback link sidecar, port and
+ *  computer name): an old build without it is not run, never a failure. Judged from that daemon script's own text. */
+export const NO_LINK_SEAM = "not run: the old build has no link seam (its acceptance daemon takes no MOSS_ACCEPTANCE_LINK_BIN, _PORT and _COMPUTER_NAME)";
+export function linkSeamProblem(daemonSource: string): string | undefined {
+  return ["MOSS_ACCEPTANCE_LINK_BIN", "MOSS_ACCEPTANCE_LINK_PORT", "MOSS_ACCEPTANCE_COMPUTER_NAME"].every((v) => daemonSource.includes(v)) ? undefined : NO_LINK_SEAM;
+}
+
+/** The new half's pairing row before it starts anything: not run when the old half made no pairing; a FAIL when it did and
+ *  this half has no link binary to reach it with (the kept pairing would go unchecked). Undefined when the row can run. */
+export function keptPairGate(o: { peerKept: boolean; peerMissing?: string; linkWhy?: string }): { status: "BLOCKED" | "FAIL"; detail: string } | undefined {
+  if (!o.peerKept) return { status: "BLOCKED", detail: `not run: ${o.peerMissing ?? "the old half left no pairing (it never reached that row, or its harness is from before the row)"}` };
+  if (o.linkWhy !== undefined) return { status: "FAIL", detail: `the old half paired a peer but the new half has no link binary: ${o.linkWhy}` };
+  return undefined;
+}
