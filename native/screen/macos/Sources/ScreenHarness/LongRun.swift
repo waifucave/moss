@@ -227,10 +227,14 @@ enum LongRun {
             let ok = a.p50.isFinite && b.p50.isFinite && a.p95.isFinite && b.p95.isFinite && b.p50 <= a.p50 * 1.5 && b.p95 <= a.p95 * 1.5
             row("long_latency_m\(minutes)_within_1_5x_of_m1", "\(ok) (p50 m1=\(Stats.fmt(a.p50)) m\(minutes)=\(Stats.fmt(b.p50)) ratio=\(String(format: "%.2f", b.p50 / a.p50)); p95 m1=\(Stats.fmt(a.p95)) m\(minutes)=\(Stats.fmt(b.p95)) ratio=\(String(format: "%.2f", b.p95 / a.p95)); ms)")
         } else { row("long_latency_m\(minutes)_within_1_5x_of_m1", "not evaluated (the run was \(minutes) minutes)") }
+        // The memory row: held to 1.5x of m10 (the general row), or to SCREEN_LONG_MEM_RATIO when a run names a tighter one (it names itself: 1.2 -> within_1_2x).
+        let ratioText = ProcessInfo.processInfo.environment["SCREEN_LONG_MEM_RATIO"].flatMap { Double($0) != nil ? $0 : nil } ?? "1.5"
+        let memLimit = Double(ratioText) ?? 1.5
+        let memName = "long_memory_m\(minutes)_within_\(ratioText.replacingOccurrences(of: ".", with: "_"))x_of_m10"
         if minutes > 10, let a = m[10], let b = m[minutes] {
-            let ok = a.rss > 0 && b.rss > 0 && b.rss <= a.rss * 1.5
-            row("long_memory_m\(minutes)_within_1_5x_of_m10", "\(ok) (rss m10=\(Stats.fmt(a.rss)) m\(minutes)=\(Stats.fmt(b.rss)) MB, ratio=\(String(format: "%.2f", b.rss / a.rss)))")
-        } else { row("long_memory_m\(minutes)_within_1_5x_of_m10", "not evaluated (the run was \(minutes) minutes)") }
+            let ok = a.rss > 0 && b.rss > 0 && b.rss <= a.rss * memLimit
+            row(memName, "\(ok) (rss m10=\(Stats.fmt(a.rss)) m\(minutes)=\(Stats.fmt(b.rss)) MB, ratio=\(String(format: "%.2f", b.rss / a.rss)))")
+        } else { row(memName, "not evaluated (the run was \(minutes) minutes)") }
         _ = detailGroup.wait(timeout: .now() + 90)
         row("long_clicks_sent", "\(clicks)")
         row("long_keys_received", "\(seen)/\(sent)")
@@ -281,6 +285,42 @@ enum LongRun {
             row("long_in_flight_frames_max_m\(minute)", "\(fl)")
             row("long_dropped_total_m\(minute)", "\(dropped)")
         }
+    }
+}
+
+extension LongRun {
+    /// `screen-harness idle`: the helper started as a child and left with NO stream for `SCREEN_IDLE_MINUTES` minutes (10 by default). Its resident memory is
+    /// printed every minute (`idle_rss_m<N>`) and, at the end, the slope of a least-squares line through minutes 2 to N, in MB a minute
+    /// (`idle_slope_mb_per_min`; minute 1 is start-up). `SCREEN_IDLE_HELPER` names another `moss-screen` to run in place of the one built beside this
+    /// harness (the workflow runs the base commit's helper this way, to tell a leak that grows with no stream from one that needs a stream).
+    static func runIdle(card: Card) {
+        let minutes = Int(ProcessInfo.processInfo.environment["SCREEN_IDLE_MINUTES"] ?? "").flatMap { $0 >= 3 ? $0 : nil } ?? 10
+        guard let exe = Bundle.main.executableURL else { row("idle", "can't run: no executable path"); exit(1) }
+        var helper = exe.deletingLastPathComponent().appendingPathComponent("moss-screen")
+        if let other = ProcessInfo.processInfo.environment["SCREEN_IDLE_HELPER"], !other.isEmpty { helper = URL(fileURLWithPath: other) }
+        let label = ProcessInfo.processInfo.environment["SCREEN_IDLE_LABEL"] ?? "helper"
+        row("idle_helper", "\(label) \(helper.path)")
+        row("idle_minutes", "\(minutes)")
+        let v: Viewer
+        do { v = try Viewer(card: card, helper: helper) } catch { row("idle", "can't run: \(error)"); exit(1) }
+        guard v.wait("ready") != nil else { row("idle", "can't run: no ready event"); _ = v.finish(); exit(1) }
+        let pid = v.helperPid
+        var samples: [(minute: Int, rss: Double)] = []
+        for minute in 1...minutes {
+            sleep(60)
+            guard let s = LongRun.procStats(pid) else { row("idle", "can't read the helper's memory at minute \(minute)"); break }
+            samples.append((minute, s.rssMB))
+            row("idle_rss_m\(minute)", "\(label) \(Stats.fmt(s.rssMB)) MB")
+        }
+        let fit = samples.filter { $0.minute >= 2 }
+        if fit.count >= 2 {
+            let n = Double(fit.count)
+            let mx = fit.map { Double($0.minute) }.reduce(0, +) / n, my = fit.map { $0.rss }.reduce(0, +) / n
+            let num = fit.map { (Double($0.minute) - mx) * ($0.rss - my) }.reduce(0, +)
+            let den = fit.map { (Double($0.minute) - mx) * (Double($0.minute) - mx) }.reduce(0, +)
+            row("idle_slope_mb_per_min", "\(label) \(String(format: "%.3f", num / den)) (m2 to m\(minutes): \(Stats.fmt(fit.first!.rss)) to \(Stats.fmt(fit.last!.rss)) MB)")
+        } else { row("idle_slope_mb_per_min", "\(label) not evaluated") }
+        row("idle_helper_exit_status", "\(label) \(v.finish())")
     }
 }
 

@@ -84,7 +84,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         cfg.showsCursor = false
         self.handler = handler
         let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: []), configuration: cfg, delegate: self)
-        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "screen.capture"))
+        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "screen.capture", autoreleaseFrequency: .workItem))
         try await s.startCapture()
         stream = s
         return (w, h)
