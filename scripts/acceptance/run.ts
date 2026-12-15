@@ -166,7 +166,7 @@ import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SI
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -5843,53 +5843,69 @@ async function computersRun(): Promise<void> {
       return t.length <= 700 ? t : `${t.slice(0, 300)} … ${t.slice(-400)}`;
     };
     const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
-    /** One way of writing, two parts. Part 1 (fully automatic, no grant) only PRINTS what the bot got: it never fails the row (a known
-     *  product gap, lane MR2). Part 2 (the default level, the one card naming Beta answered yes) is asserted when `assertGrant`, else printed
-     *  too. Part 2 runs whatever part 1 said. */
-    const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, assertGrant: boolean, side?: (f: string, first: boolean) => Promise<string>): Promise<string> => {
+    /** One way of writing, two parts. Part 1 (fully automatic, no grant): the write does not land and the bot is told by a MOSS
+     *  sentence (`toldOf`); a system whose logs show no such sentence prints that line instead of asserting it. Part 2 (the default
+     *  level, the one card naming Beta answered yes): the bytes land (`grantEnds` false) or, for a job left behind with `&` on
+     *  Linux and Windows, the job ends with its command (nothing written, no task named). Part 2 runs whatever part 1 said. */
+    /** A MOSS sentence the bot got for a write that was not let through (lane MR2's, and the older ones): the holder's reviewer could
+     *  not judge the command, a held grant's holder refused it, the engine refused the changes, or (a Mac) the sandbox refused a write
+     *  under home/Beta/ with no grant asked. */
+    const toldOf = (text: string): string | undefined =>
+      [
+        /[^\n]*couldn't judge this command[^\n]*so it ran without access to[^\n]*/,
+        /[^\n]*\d+ changes? through the live folder (?:was|were) refused[^\n]*/,
+        /[^\n]*gave this command no write access to[^\n]*/,
+        /[^\n]*The sandbox refused a write to home\/Beta\/[^\n]*name the folder as an argument[^\n]*/,
+      ].map((re) => re.exec(text)?.[0]).find((l) => l !== undefined);
+    /** A background task named in a result: the runtime's form, or the Windows shell's own (`win_bg_<8 hex>`, fence/win-shell-tools.ts). */
+    const TASK = /(?:background task [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|Command running in the background with ID: win_bg_[0-9a-f]{8})/;
+    const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, grantEnds: boolean, side?: (f: string) => Promise<string>): Promise<string> => {
       await writeSetup();
       const lines: string[] = [];
-      let broke: string | undefined;
+      const broke: string[] = [];
       // Part 1.
       const f1 = `${file}-auto.txt`;
       try {
-        const r = await callOn("Bash", { command: command(f1), description: `${kind} at fully automatic` });
+        const { r, all } = await toolAll("Bash", { command: command(f1), description: `${kind} at fully automatic` });
         if (r === undefined) throw new StepFail("no result");
-        const told = (r.text.includes("couldn't judge this command") && r.text.includes("so it ran without access to")) || /\d+ changes? through the live folder (was|were) refused/.test(r.text);
-        let landed = diskOf(f1) === bytes;
-        if (later && !told && !landed) landed = await until("the job's file on Beta's disk", 40_000, () => (diskOf(f1) === bytes ? true : undefined), 500).then(() => true, () => false);
-        const x = side === undefined ? "" : await side(f1, true);
-        if (landed) lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
-        else if (told) lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written; the bot got: ${gave(r)}${x}`);
-        else lines.push(`KNOWN GAP (MR2): part 1 (fully automatic, Beta's reviewer can't judge): not written, and the bot got no MOSS sentence: ${gave(r)}${x}`);
-      } catch (e) { lines.push(`part 1 (fully automatic): the call itself failed: ${why(e)}`); }
+        const said = toldOf(all);
+        // A job writes 8 s after its command returned: the disk is read once that is over.
+        if (later) await new Promise((res) => setTimeout(res, 11_000));
+        const landed = diskOf(f1) === bytes;
+        const x = side === undefined ? "" : await side(f1);
+        if (landed) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
+        else if (said === undefined) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, but the bot got no MOSS sentence: ${gave(r)}${x}`);
+        else lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, and the bot was told "${said.trim().slice(0, 260)}"${x}`);
+      } catch (e) { broke.push(`part 1 (fully automatic): the call itself failed: ${why(e)}`); }
       // Part 2.
       const f2 = `${file}-grant.txt`;
       let x2 = "";
       try {
         const m = await throughMount(command(f2), `${kind} with the grant given`);
         const r = m.r;
-        if (later && diskOf(f2) !== bytes) await until("the job's file on Beta's disk", 60_000, () => (diskOf(f2) === bytes ? true : undefined), 500).catch(() => undefined);
-        x2 = side === undefined ? "" : await side(f2, false);
+        if (later && !grantEnds && diskOf(f2) !== bytes) await until("the job's file on Beta's disk", 60_000, () => (diskOf(f2) === bytes ? true : undefined), 500).catch(() => undefined);
+        // A job that ends with its command: its sleep is over (8 s) before the disk is read.
+        if (later && grantEnds) await new Promise((res) => setTimeout(res, 14_000));
+        x2 = side === undefined ? "" : await side(f2);
         const got = diskOf(f2);
-        if (r !== undefined && !r.isError && r.text.includes(done) && got === bytes && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk; the bot got ${gave(r)}${x2}`);
-        else {
-          const why2 = `${r === undefined || r.isError || !r.text.includes(done) ? "the command failed or was refused" : got !== bytes ? `the write did not land (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`;
-          if (assertGrant) broke = `part 2 (grant given): ${why2}`;
-          else lines.push(`KNOWN GAP (MR2): ${kind} with the grant given: ${why2}`);
-        }
-      } catch (e) { broke = `part 2 (grant given): ${why(e)}${x2}`; }
+        const ok = r !== undefined && !r.isError && r.text.includes(done);
+        const named = r !== undefined && TASK.test(r.text);
+        if (grantEnds) {
+          if (ok && got === "absent" && !named && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): the job ends with its command: nothing written (Beta's disk holds nothing), no background task named; the bot got ${gave(r)}${x2}`);
+          else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== "absent" ? `the job wrote after its command (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : named ? "the result named a background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
+        } else if (ok && got === bytes && m.cards === 1 && (!later || named)) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk${later ? ", after the command returned, the result naming its task" : ""}; the bot got ${gave(r)}${x2}`);
+        else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== bytes ? `the write did not land (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : later && !named ? "the result named no background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
+      } catch (e) { broke.push(`part 2 (grant given): ${why(e)}${x2}`); }
       await bothAt("automatic");
-      if (broke !== undefined) fail([...lines, broke].join(" || "));
+      if (broke.length > 0) fail([...lines, ...broke].join(" || "));
       return lines.join(" || ");
     };
     await mstep(MOUNT_WRITE_FG_STEP, () =>
-      writeRow("a foreground command's write", "w-fg", "fg one\n", (f) => `printf 'fg one\\n' > home/Beta/project/${f} && echo done-fg`, "done-fg", false, true));
+      writeRow("a foreground command's write", "w-fg", "fg one\n", (f) => `printf 'fg one\\n' > home/Beta/project/${f} && echo done-fg`, "done-fg", false, false));
     // The job's output and input are closed so the command returns while it lives on; it waits 8 s, then writes.
     await mstep(MOUNT_WRITE_BG_STEP, () =>
-      writeRow("a background job's write", "w-bg", "bg one\n", (f) => `(sleep 8; printf 'bg one\\n' > home/Beta/project/${f}) >/dev/null 2>${f.replace(/\.txt$/, ".err")} </dev/null & echo started-bg`, "started-bg", true, false, async (f, first) => {
+      writeRow("a background job's write", "w-bg", "bg one\n", (f) => `(sleep 8; printf 'bg one\\n' > home/Beta/project/${f}) >/dev/null 2>${f.replace(/\.txt$/, ".err")} </dev/null & echo started-bg`, "started-bg", true, process.platform !== "darwin", async (f) => {
         // The job's stderr, read from Alpha's own folder (the bot's scratch, where its shell stands) whether the row passes or fails.
-        if (first) await new Promise((r) => setTimeout(r, 10_000));
         const own = ownFolder();
         const file = own === undefined ? undefined : join(own, f.replace(/\.txt$/, ".err"));
         const got = file === undefined || !existsSync(file) ? "no stderr file" : readFileSync(file, "utf8").trim() === "" ? "empty" : tail(readFileSync(file, "utf8"));
@@ -5900,7 +5916,7 @@ async function computersRun(): Promise<void> {
         // The path is an argument (its own word in the command, as a command names a live folder's path), and perl opens and writes it itself.
         const perl = `open(my $f, ">", $ARGV[0]) or die "open: $!\\n"; print $f "prog one\\n"; close($f) or die "close: $!\\n"; print "done-prog\\n";`;
         return `/usr/bin/perl -e '${perl}' home/Beta/project/${f}`;
-      }, "done-prog", false, true));
+      }, "done-prog", false, false));
     await mstep(MOUNT_WRITE_TOOLS_STEP, async () => {
       await writeSetup();
       const point = livePoint();
@@ -5918,6 +5934,26 @@ async function computersRun(): Promise<void> {
       ].filter((x): x is string => x !== undefined);
       if (bad.length > 0) fail(bad.join("; "));
       return "Write made home/Beta/project/w-tools.md and Edit changed it, each by the live folder's own path; both are on Beta's disk";
+    });
+    // The tracked form of a background job, on every system: the same write, made by a command the Bash tool starts with
+    // `run_in_background: true` (as the ports row starts its server). The grant is given as `throughMount` gives it (the one card
+    // naming Beta answered yes; the call's input carries the flag, which `throughMount` doesn't take).
+    await mstep(MOUNT_WRITE_TRACKED_STEP, async () => {
+      await writeSetup();
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      const file = "w-track-grant.txt";
+      const r = await callOn("Bash", { command: `sleep 8; printf 'track one\\n' > home/Beta/project/${file}`, description: "a tracked job's write with the grant given", run_in_background: true }, 180_000, a.answer);
+      const cards = a.beta().length;
+      const named = r !== undefined && TASK.test(r.text);
+      const returnedAbsent = diskOf(file) === "absent";
+      await until("the tracked job's file on Beta's disk", 60_000, () => (diskOf(file) === "track one\n" ? true : undefined), 500).catch(() => undefined);
+      const got = diskOf(file);
+      await bothAt("automatic");
+      const facts = `${r === undefined || r.isError ? "the command failed or was refused" : "the command returned"}; a background task ${named ? "was" : "was NOT"} named; Beta's disk holds ${got === "absent" ? "no file" : JSON.stringify(got.slice(0, 60))}; ${cards} card(s) naming Beta; the bot got ${gave(r)}`;
+      if (r === undefined || r.isError || !named || got !== "track one\n" || cards !== 1) fail(facts);
+      return `a command started with run_in_background (${cards} card naming Beta answered yes) returned naming its task${returnedAbsent ? ", the file not yet on Beta's disk" : ""}; seconds later the bytes were on Beta's disk; the bot got ${gave(r)}`;
     });
     let dropPoint: string | undefined;
     await mstep(MOUNT_DROP_STEP, async () => {
@@ -5942,8 +5978,13 @@ async function computersRun(): Promise<void> {
       // for the old one's successor), Alpha's own is ended too. The row says which ended it.
       const betaPid = sidecar("Beta", betaProc.pid);
       process.kill(betaPid, "SIGKILL");
+      console.error(`acceptance: the link-drop row: ended Beta's link process (pid ${betaPid}) at ${new Date().toISOString()}; waiting up to ${scaled(40_000) / 1000} s for Alpha's engine to end Beta's live folder`);
       let by = `Beta's link process (pid ${betaPid})`;
       let seen = await until("Alpha's engine to end Beta's live folder", 40_000, () => (ended() ? true : undefined), 250).then(() => true, () => false);
+      {
+        const last = readLog(alpha.log).slice(from).split(/\r?\n/).filter((l) => /links:/.test(l)).slice(-3).map((l) => l.slice(0, 300)).join(" | ");
+        console.error(`acceptance: the link-drop row: the first wait ended at ${new Date().toISOString()}: ${seen ? "seen" : "not seen"}; Alpha's last links lines: ${last === "" ? "none" : last}`);
+      }
       if (!seen) {
         const alphaPid = sidecar("Alpha", alpha.proc.pid);
         process.kill(alphaPid, "SIGKILL");

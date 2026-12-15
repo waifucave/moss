@@ -15,6 +15,11 @@
 //     holder's own cap. A renewal that fails stops for that grant, and at its expiry the bot is told in one sentence
 //     why (`manager.tell` through `tell`): an older holder (`not_found`, it serves no `tree.renew`), a refusal, or the
 //     holder out of reach.
+//   * A WINDOWS BACKGROUND JOB (lane MR4): the core's own shell tool runs it (`fence/win-shell-tools.ts`, ids `win_bg_<hex>`), not
+//     the runtime, so no runtime task names it. The tool tells `jobStarted` (before the job's own spawn takes the grants
+//     settled for its command) and `jobEnded` (the job's own end: exit, TaskStop, an abort, the fence growing): the
+//     command's grants stay live under the same key while a job it started lives, renewed as above, and are let go at
+//     the job's end. The result's text is never read for it.
 //   * The session's level changing, or the session ending: every grant of it let go, background ones too.
 // ON only with the mount switch AND the pinned runtime at 0.0.101+ (`mount/engine-wiring.ts`); off: `on()` false,
 // nothing is asked and nothing granted. A grant reaches the point's writes only at 0.0.102+ (`MOUNT_WRITES_RUNTIME_MIN`,
@@ -76,6 +81,8 @@ interface BackgroundHold {
   key: string;
   /** The task ids its result named that may still run. */
   tasks: Set<string>;
+  /** The Windows background jobs its command started that still live (the core's own; their end is `jobEnded`). */
+  jobs: Set<string>;
   /** Those seen in the session's live task set. */
   confirmed: Set<string>;
   /** Grants whose renewal failed: never asked again; the bot told at their expiry. */
@@ -158,6 +165,8 @@ export class MountWrites {
   readonly #seen = new Map<string, Set<string>>();
   /** What waits for a key's grants to be let go (the macOS write lock, Linux's link). */
   readonly #waiters = new Map<string, (() => void)[]>();
+  /** Windows background jobs running, by id: the session and the key of the command that started each. */
+  readonly #jobs = new Map<string, { session: string; key: string }>();
   /** Per key: the computers a grant was asked of, and the holder's refusals said as sentences. */
   readonly #asked = new Map<string, Set<string>>();
   readonly #refusals = new Map<string, string[]>();
@@ -244,8 +253,9 @@ export class MountWrites {
    *  grants it refused, and why a sandbox-refused write under a live folder had no grant asked. */
   async after(s: { session: string; toolUseId: string; command: string; result?: unknown }): Promise<string | undefined> {
     const key = EngineGrants.key(s.session, s.toolUseId, s.command);
-    const ids = backgroundTaskIds(s.result);
-    if (!(ids.length > 0 && this.grants.liveOf(key).length > 0 && this.#hold(s.session, key, ids))) await this.#release(key);
+    const ids = this.grants.liveOf(key).length > 0 ? backgroundTaskIds(s.result) : [];
+    const jobs = [...this.#jobs].filter(([, j]) => j.key === key).map(([id]) => id);
+    if (!((ids.length > 0 || jobs.length > 0) && this.grants.has(key) && this.#hold(s.session, key, ids, jobs))) await this.#release(key);
     const lines: string[] = [];
     const refused = this.refused.take(s.session);
     if (refused !== undefined) lines.push(refused);
@@ -278,13 +288,35 @@ export class MountWrites {
         if (now.has(t)) h.confirmed.add(t);
         else h.tasks.delete(t);
       }
-      if (h.tasks.size === 0) void this.#letGo(h);
+      if (h.tasks.size === 0 && h.jobs.size === 0) void this.#letGo(h);
     }
+  }
+
+  /** A Windows background job is about to start for `command` of `session` (before its own spawn takes the grants settled
+   *  for that command): remembered, so the command's end keeps those grants while it lives. Nothing without grants. */
+  jobStarted(session: string, id: string, command: string): void {
+    if (!this.d.on()) return;
+    const key = this.grants.settledKey(session, command);
+    if (key === undefined) return;
+    this.#jobs.set(id, { session, key });
+    while (this.#jobs.size > KEYED_MAX) this.#jobs.delete(this.#jobs.keys().next().value!);
+  }
+
+  /** That job ended (its exit, a stop, an abort): the grants it kept let go once it was the last thing keeping them. */
+  async jobEnded(session: string, id: string): Promise<void> {
+    const j = this.#jobs.get(id);
+    if (j === undefined || j.session !== session) return;
+    this.#jobs.delete(id);
+    const h = this.#holds.get(j.key);
+    if (h === undefined) return;
+    h.jobs.delete(id);
+    if (h.tasks.size === 0 && h.jobs.size === 0) await this.#letGo(h);
   }
 
   /** The session's level changed, or it ended: every grant of it let go. */
   async dropSession(session: string): Promise<void> {
     for (const h of [...this.#holds.values()]) if (h.session === session) this.#forget(h);
+    for (const [id, j] of [...this.#jobs]) if (j.session === session) this.#jobs.delete(id);
     const gone = this.grants.dropSession(session);
     for (const k of [...this.#waiters.keys()]) if (k.startsWith(`${session}\0`)) this.#wake(k);
     for (const m of [this.#asked, this.#refusals]) for (const k of [...m.keys()]) if (k.startsWith(`${session}\0`)) m.delete(k);
@@ -298,18 +330,19 @@ export class MountWrites {
     return this.#holds.size;
   }
 
-  /** Keeps `key`'s live grants for these tasks: true when one may still run (in the live set now, or not seen yet). */
-  #hold(session: string, key: string, ids: readonly string[]): boolean {
+  /** Keeps `key`'s grants for these tasks and jobs: true when one may still run (a task in the live set now, or not seen
+   *  yet; a job its own end hasn't come for). */
+  #hold(session: string, key: string, ids: readonly string[], jobs: readonly string[]): boolean {
     const live = this.#live.get(session), seen = this.#seen.get(session);
-    const h: BackgroundHold = { session, key, tasks: new Set(), confirmed: new Set(), failed: new Set(), notes: [] };
+    const h: BackgroundHold = { session, key, tasks: new Set(), jobs: new Set(jobs), confirmed: new Set(), failed: new Set(), notes: [] };
     for (const id of ids) {
       if (live?.has(id) === true) { h.tasks.add(id); h.confirmed.add(id); }
       else if (seen?.has(id) !== true) h.tasks.add(id);
       // Seen live and gone already: it ended before the command's end was heard.
     }
-    if (h.tasks.size === 0) return false;
+    if (h.tasks.size === 0 && h.jobs.size === 0) return false;
     this.#holds.set(key, h);
-    this.d.log?.(`mount: ${session}'s command keeps its write grants for background task ${[...h.tasks].join(", ")}`);
+    this.d.log?.(`mount: ${session}'s command keeps its write grants for background task ${[...h.tasks, ...h.jobs].join(", ")}`);
     this.#schedule(h);
     return true;
   }
@@ -327,9 +360,10 @@ export class MountWrites {
 
   async #renew(h: BackgroundHold): Promise<void> {
     if (this.#holds.get(h.key) !== h) return;
-    // Renewed only while a task its result named is in the session's live set; otherwise let go.
+    // Renewed only while a task its result named is in the session's live set, or a Windows job it started lives (its
+    // own end lets go); otherwise let go.
     const live = this.#live.get(h.session);
-    if (![...h.tasks].some((t) => h.confirmed.has(t) && live?.has(t) === true)) { await this.#letGo(h); return; }
+    if (h.jobs.size === 0 && ![...h.tasks].some((t) => h.confirmed.has(t) && live?.has(t) === true)) { await this.#letGo(h); return; }
     let busy = false;
     for (const g of this.grants.liveOf(h.key)) {
       if (h.failed.has(g.id)) continue;
@@ -346,7 +380,7 @@ export class MountWrites {
         h.failed.add(g.id);
         const why = code === "not_found" ? "older" : code === "refused" ? "refused" : "offline";
         this.d.log?.(`mount: renewing a write grant on ${g.computer} for ${h.session} failed (${code ?? "error"}); it ends at its expiry`);
-        const task = [...h.tasks][0];
+        const task = [...h.tasks][0] ?? [...h.jobs][0];
         h.notes.push(this.#timers.set(() => {
           if (this.#holds.get(h.key) !== h) return;
           this.d.tell?.(h.session, renewEndedLine(g.computer, g.folder, task, why));
