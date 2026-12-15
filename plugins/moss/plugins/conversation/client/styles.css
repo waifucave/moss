@@ -484,6 +484,77 @@
   margin: 0 0 var(--moss-space-m);
 }
 
+/* The card palette. A card's accent is a name on an element (`data-accent`, from the bot whose reply it is, a card's own
+   `color`, a series, a figure or a button); the stylesheet answers it with one colour per theme, here and nowhere else.
+   The ten are the bots' face colours, moved in lightness (never in hue) until each holds 3:1 on the card in both themes and
+   on the window's own card surface in MOSS; the ink is what a filled control's text wears on it, black or white by
+   luminance. test/openui.test.tsx reads this block and prints its contrast table. With no accent the default is the text
+   colour on the surface's, as before: an agent's reply has no bot face, and a session's colour would be set here later. */
+.cl-conv-ui {
+  --cl-conv-ui-accent: var(--moss-color-text);
+  --cl-conv-ui-ink: var(--moss-color-surface);
+}
+
+.cl-conv-ui[data-accent="gold"],
+.cl-conv-ui [data-accent="gold"] {
+  --cl-conv-ui-accent: light-dark(#A97715, #E5A72E);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="coral"],
+.cl-conv-ui [data-accent="coral"] {
+  --cl-conv-ui-accent: light-dark(#EC421E, #F0694C);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="sky"],
+.cl-conv-ui [data-accent="sky"] {
+  --cl-conv-ui-accent: light-dark(#1981E7, #4A9CEC);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="mint"],
+.cl-conv-ui [data-accent="mint"] {
+  --cl-conv-ui-accent: light-dark(#2E906A, #3DBE8B);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="violet"],
+.cl-conv-ui [data-accent="violet"] {
+  --cl-conv-ui-accent: light-dark(#8B68EE, #9A7BF0);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="lagoon"],
+.cl-conv-ui [data-accent="lagoon"] {
+  --cl-conv-ui-accent: light-dark(#198E97, #1FB2BE);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="lime"],
+.cl-conv-ui [data-accent="lime"] {
+  --cl-conv-ui-accent: light-dark(#708A27, #A2C73B);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="orchid"],
+.cl-conv-ui [data-accent="orchid"] {
+  --cl-conv-ui-accent: light-dark(#BE54CE, #C86FD6);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="ember"],
+.cl-conv-ui [data-accent="ember"] {
+  --cl-conv-ui-accent: light-dark(#D15F0C, #F4893A);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="iris"],
+.cl-conv-ui [data-accent="iris"] {
+  --cl-conv-ui-accent: light-dark(#5F70E2, #6878E4);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
 .cl-conv-ui__card {
   display: flex;
   flex-direction: column;
@@ -493,6 +564,24 @@
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-large);
   background: var(--moss-color-raised);
+}
+
+/* MOSS Code's reading column has no bubble: a card may use the column (800 px less its sides) instead of the bubble's 560 px.
+   A table or a chart takes the whole column and scrolls inside it when it needs more; a form keeps a readable width; any
+   other card is as wide as its content. MOSS's own bubbles (`.bubble-row`) sit outside `.cl-conv__column` and keep the cap above. */
+.cl-conv__column .cl-conv-ui__card {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(100%, 240px);
+  max-width: 100%;
+}
+
+.cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__form, .cl-conv-ui__fields) {
+  width: min(100%, 560px);
+}
+
+.cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__table, .cl-conv-ui__chart) {
+  width: 100%;
 }
 
 .cl-conv-ui__header {
@@ -531,6 +620,7 @@
 }
 
 .cl-conv-ui__stat-value {
+  color: var(--cl-conv-ui-accent);
   font-variant-numeric: tabular-nums;
 }
 
@@ -640,6 +730,7 @@
   font-size: var(--moss-font-size-caption);
 }
 
+.cl-conv-ui .cl-conv-ui__table th[data-number],
 .cl-conv-ui .cl-conv-ui__table td[data-number] {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -667,14 +758,27 @@
 }
 
 .cl-conv-ui__button[data-variant="primary"] {
-  border-color: var(--moss-color-text);
-  background: var(--moss-color-text);
-  color: var(--moss-color-surface);
+  border-color: var(--cl-conv-ui-accent);
+  background: var(--cl-conv-ui-accent);
+  color: var(--cl-conv-ui-ink);
 }
 
 .cl-conv-ui__button[data-variant="primary"]:hover:not(:disabled) {
   border-color: var(--moss-color-text-secondary);
   background: var(--moss-color-text-secondary);
+}
+
+/* With a colour (the bot's, the card's or the button's own) the hover deepens the fill toward the text colour instead. */
+.cl-conv-ui[data-accent] .cl-conv-ui__button[data-variant="primary"]:hover:not(:disabled),
+.cl-conv-ui [data-accent] .cl-conv-ui__button[data-variant="primary"]:hover:not(:disabled),
+.cl-conv-ui__button[data-accent][data-variant="primary"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--cl-conv-ui-accent) 84%, var(--moss-color-text));
+  background: color-mix(in srgb, var(--cl-conv-ui-accent) 84%, var(--moss-color-text));
+}
+
+/* A secondary button that names a colour wears it as its outline. */
+.cl-conv-ui__button[data-accent]:not([data-variant="primary"]):not(:disabled) {
+  border-color: var(--cl-conv-ui-accent);
 }
 
 .cl-conv-ui__button:disabled,
@@ -809,6 +913,34 @@
   color: var(--moss-color-text-placeholder);
 }
 
+.cl-conv-ui__s4 {
+  color: var(--moss-color-text-muted);
+}
+
+/* A series with a colour draws in it; its dash, marker and shade step stay, so hue is never the only difference. */
+.cl-conv-ui__chart g[data-accent],
+.cl-conv-ui__chart li[data-accent] > .cl-conv-ui__swatch,
+.cl-conv-ui__chart li[data-accent] > .cl-conv-ui__swatch-line {
+  color: var(--cl-conv-ui-accent);
+}
+
+/* A legend entry's words stay the text's own colour (they are small text, held to a higher contrast than a mark); only its swatch wears the colour. */
+.cl-conv-ui__chart li[data-accent] {
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv-ui__chart [data-step="1"] .cl-conv-ui__bar,
+.cl-conv-ui__chart [data-step="1"] .cl-conv-ui__swatch {
+  background: color-mix(in srgb, currentColor 76%, var(--moss-color-text));
+  fill: color-mix(in srgb, currentColor 76%, var(--moss-color-text));
+}
+
+.cl-conv-ui__chart [data-step="2"] .cl-conv-ui__bar,
+.cl-conv-ui__chart [data-step="2"] .cl-conv-ui__swatch {
+  background: color-mix(in srgb, currentColor 54%, var(--moss-color-text));
+  fill: color-mix(in srgb, currentColor 54%, var(--moss-color-text));
+}
+
 .cl-conv-ui__bar,
 .cl-conv-ui__dot,
 .cl-conv-ui__swatch {
@@ -833,6 +965,10 @@
   stroke-dasharray: 10 3 2 3;
 }
 
+.cl-conv-ui__s4 .cl-conv-ui__line {
+  stroke-dasharray: 14 3 3 3 3 3;
+}
+
 .cl-conv-ui .cl-conv-ui__legend {
   display: flex;
   flex-wrap: wrap;
@@ -853,6 +989,14 @@
   height: 10px;
   border-radius: 2px;
   background: currentColor;
+}
+
+/* A line series' legend entry: its own dash and marker. */
+.cl-conv-ui__swatch-line {
+  display: inline-block;
+  width: 24px;
+  height: 10px;
+  overflow: visible;
 }
 
 /* The streaming caret: a leaf at the end of the last line of text, inside a list's last item or a

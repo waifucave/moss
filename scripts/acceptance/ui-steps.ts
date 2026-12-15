@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import type { Cdp } from "./cdp";
-import { closeOwnPanel, openOwnPanel } from "./example-steps";
+import { closeOwnPanel, openNextOwnMenu, openOwnPanel, type AimTrace } from "./example-steps";
+import { wrongLanding } from "./press-landing";
 import type { MossClient } from "./client";
 import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FIELDS_IDS, MIC_IDS, OFFICE_ID, OFFICE_REFUSAL, writeBackground, writeBotParts, writeMicrophone, writeOfficePanels } from "./manifest-fields-step";
 import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writeActiveOne, type ActiveSeen } from "./active-one-step";
@@ -2180,12 +2181,38 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // failed with the button present), (b) it is pressed and the plugin's frame holds no panel marker, or (c) the panel's button
       // is in neither the bar nor the Other-panels menu.
       let openError = "";
-      await openOwnPanel(cdp, PANEL_TITLE, 20_000).catch((e: unknown) => { openError = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 300); });
+      const logBefore = ctx.appLog();
+      const aim: AimTrace = { misses: 0, under: "" };
+      await openOwnPanel(cdp, PANEL_TITLE, 20_000, { aim }).catch((e: unknown) => { openError = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 300); });
       const startedAt = Date.now();
+      // Where the one press landed, by the shell's own line for it (a bar that changed under the aimed point opens another panel): read for up to
+      // 3 s, as the line comes a moment after the press; a press on the media panel's own button, or none, goes on to the checks below.
+      for (let i = 0; i < 8; i++) {
+        const wrong = wrongLanding(linesSince(logBefore, ctx.appLog()), aim);
+        if (wrong !== undefined) fail(`one press after the switch to a coding session landed elsewhere: ${wrong}`);
+        if (linesSince(logBefore, ctx.appLog()).some((l) => /shell: w\d+ press on the bar: /.test(l))) break;
+        await sleep(400);
+      }
+      // The Other-panels menu, opened and read: names whether the button is there when the bar does not show it.
+      const menuHolds = async (): Promise<string> => {
+        const items: string[] = [];
+        for (const d of await treeDocs(cdp)) {
+          const tried = new Set<string>();
+          for (let i = 0; i < 4 && (await openNextOwnMenu(cdp, d.session, tried)); i++) {
+            const got = await cdp.evaluate(d.session, "[...document.querySelectorAll('[role=menuitemcheckbox]')].map((e) => (e.innerText || e.getAttribute('aria-label') || '').trim() + '=' + e.getAttribute('aria-checked')).join(',')").catch(() => "");
+            if (String(got) !== "") items.push(String(got));
+          }
+        }
+        return items.join(" | ");
+      };
       const seen = async (): Promise<string> => {
         const state = await panelState(cdp);
         const waited = `after ${Math.round((Date.now() - startedAt) / 1000)} s`;
-        if (/button: not found/.test(state)) return `(c) panel not offered: its button is in neither the bar nor the Other-panels menu (the open said ${openError === "" ? "nothing" : openError}); ${waited}; ${state}; ${await frameChain(cdp)}`;
+        if (/button: not found/.test(state)) {
+          const menu = await menuHolds();
+          if (menu.split(/[|,]/).some((i) => i.trim().startsWith(`${PANEL_TITLE}=`))) return `(c) the panel's button was in the Other-panels menu, not the bar (the open said ${openError === "" ? "nothing" : openError}); ${waited}; the menus' items: ${menu}; ${state}`;
+          return `(c) panel not offered: its button is in neither the bar nor the Other-panels menu (the menus' items: ${menu || "none"}; the open said ${openError === "" ? "nothing" : openError}); ${waited}; ${state}; ${await frameChain(cdp)}`;
+        }
         if (openError !== "" || /pressed=false/.test(state)) return `(a) press not registered: ${openError !== "" ? `the open failed with the button present (${openError})` : "the button still reads unpressed"}; ${waited}; ${state}`;
         return `(b) pressed, frame not drawn: ${waited}; ${state}; ${await frameChain(cdp)}`;
       };

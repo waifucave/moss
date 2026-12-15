@@ -6,3 +6,5 @@ export { openUIFence, OpenUIBlock, drawable } from "./Block";
 export { FENCE_TAG, visualAnswersPrompt, catalog } from "./catalog";
 export { library } from "./library";
 export { TurnLiveContext, VisualPressContext, useVisualPress, type VisualPress } from "./press";
+export { AccentContext } from "./block-context";
+export { COLOUR_NAMES, colourName, seriesColours, type ColourName } from "./palette";

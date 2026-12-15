@@ -69,6 +69,7 @@ export type SessionView = {
     startedAt: number;
     endedAt?: number;
   }[];
+  icon?: string;
 };
 
 export type ArchivedSessionView = {
