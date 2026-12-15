@@ -14,7 +14,7 @@ const BLUE = { from: 190, to: 250 };
 const MIN_SATURATION = 0.15;
 
 /** Galleries are test pictures, not what a person sees. */
-const SKIP_FILES = /(^|\/)gallery\.tsx$/;
+const SKIP_FILES = /(^|[\\/])gallery\.tsx$/;
 
 /** Files whose blues are a third party's own brand: the agent plugins' manifests (brand fields), quirks and logos. */
 const THIRD_PARTY_BRAND = /^plugins\/moss\/plugins\/agent-[a-z0-9-]+\/(moss\.json|quirks\.json|[^/]+\.svg)$/;
@@ -34,7 +34,7 @@ function* files(dir: string): Generator<string> {
     const path = join(dir, name);
     const st = statSync(path);
     if (st.isDirectory()) yield* files(path);
-    else if (EXT.test(name) && !SKIP_FILES.test(path) && !/\.(test|spec)\./.test(name) && !name.endsWith(".d.ts")) yield path;
+    else if (EXT.test(name) && !SKIP_FILES.test(name) && !/\.(test|spec)\./.test(name) && !name.endsWith(".d.ts")) yield path;
   }
 }
 
@@ -78,6 +78,12 @@ describe("no blue anywhere a person can see", () => {
     expect(blues("c: rgba(13, 84, 255, 0.5)")).toEqual(["rgba(13, 84, 255)"]);
     expect(blues("c: hsl(215 80% 50%)")).toEqual(["hsl(215 80% 50%)"]);
     expect(blues("c: #F5F5F5 #0A0A0A #00000012 #FFFFFF1F #6F52C4 #B19EDE #C27C00 #FFC747")).toEqual([]);
+  });
+
+  test("galleries are skipped on a Windows-style path too", () => {
+    expect(SKIP_FILES.test("plugins\\moss\\plugins\\pill\\src\\gallery.tsx")).toBe(true);
+    expect(SKIP_FILES.test("plugins/moss/plugins/pill/src/gallery.tsx")).toBe(true);
+    expect(SKIP_FILES.test("plugins/moss/plugins/pill/src/mygallery.tsx")).toBe(false);
   });
 
   test("no source file holds a blue-hued colour literal", () => {

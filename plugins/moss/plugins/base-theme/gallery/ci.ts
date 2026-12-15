@@ -2,7 +2,8 @@
 // page, installs Playwright's Chromium, renders every story (render.mjs) and copies the result, `out/`, to
 // $MOSS_GALLERY_OUT/base-theme/. CI only: it downloads and runs a browser (render.mjs refuses to run elsewhere too).
 import { spawnSync } from "node:child_process";
-import { cpSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.env.MOSS_GALLERY_OUT;
@@ -26,3 +27,26 @@ run(["bun", "run", "build.ts"]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
 run(["node", "render.mjs"]);
 cpSync(join(here, "out"), join(root, "base-theme"), { recursive: true });
+
+// The job's artifact can't be downloaded, so the pictures that show the pill's plume and the island's working strip are also
+// printed into the log, in the format of the shell gallery's printer: a manifest, then per picture a BEGIN line (label, name,
+// bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE. render.mjs draws these in the light
+// scheme only. A picture that is missing is named, not skipped.
+const label = "base-theme-gallery";
+const wanted = ["pill__working.png", "pill__working-stopping.png", "pill__plume-palettes.png", "island__strip-working.png"];
+console.log(`@@MANIFEST ${label} ${wanted.length}`);
+let printed = 0;
+for (const name of wanted) {
+  const path = join(here, "out", "png", name);
+  if (!existsSync(path)) {
+    console.log(`@@MISSING ${label} ${name} (not rendered)`);
+    continue;
+  }
+  const bytes = readFileSync(path);
+  console.log(`@@BEGIN ${label} ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+  const b64 = bytes.toString("base64");
+  for (let i = 0; i < b64.length; i += 3000) console.log(`@@D ${b64.slice(i, i + 3000)}`);
+  console.log(`@@END ${label} ${name}`);
+  printed++;
+}
+console.log(`@@DONE ${label} ${printed}`);
