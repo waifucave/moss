@@ -41,6 +41,9 @@ struct BotTopBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 4).padding(.bottom, 6)
+        // The element's frame is the bar itself (the inset the conversation keeps clear), not the blur behind it.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("bot-top")
         // What passes under the top is blurred and faded behind the face and the name (the system's soft edge covers only
         // the status bar's zone above a bar of our own), reaching a little past the bar's lower edge.
         .background(alignment: .top) {
@@ -51,8 +54,6 @@ struct BotTopBar: View {
                 .padding(.bottom, -24)
                 .ignoresSafeArea(edges: .top)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("bot-top")
     }
 }
 
