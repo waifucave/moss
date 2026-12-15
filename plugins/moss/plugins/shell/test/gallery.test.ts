@@ -1,7 +1,7 @@
 // The whole gallery, as CI renders it: built with one React for every part (as the screenshot job
 // builds it, but in development mode so React's warnings show), then run under happy-dom. Every
 // story must mount, none may fail, and nothing may log an error.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +31,10 @@ import * as panelTokens from "../../panel/client/tokens";
 import * as settingsTokens from "../../settings/client/tokens";
 import * as sidebarTokens from "../../sidebar/client/tokens";
 import * as shellTokens from "../client/tokens";
+
+// Each test walks every story of the whole gallery in the test DOM: on a loaded macOS runner one walk took 9 s, past bun's 5 s
+// default, and the row failed as a timeout with every check in it passing. The walks are given the time a slow runner needs.
+setDefaultTimeout(60_000);
 
 const outdir = mkdtempSync(join(tmpdir(), "lane-f-gallery-"));
 const errors: string[] = [];
