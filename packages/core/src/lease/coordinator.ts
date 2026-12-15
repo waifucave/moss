@@ -181,6 +181,17 @@ export class LeaseCoordinator {
       if (v.up) this.#announceEpochTo(v.peer);
       this.#kick();
     }));
+    // A link already up when this is built (a restart of this part of the daemon, or a link that came up while the daemon was still starting)
+    // hears what a link coming up hears: the watch above only sees changes.
+    queueMicrotask(() => {
+      if (this.#closed) return;
+      for (const l of t.links()) {
+        if (!l.up) continue;
+        this.#announceTo(l.peer);
+        this.#announceRunnerTo(l.peer);
+        this.#announceEpochTo(l.peer);
+      }
+    });
     this.#offs.push(t.handle(LEASE_LINK.ready, async (p, from) => {
       if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired computer asks");
       // A computer on another lease record can't take the asker's: were it to say ready, the asker would release a

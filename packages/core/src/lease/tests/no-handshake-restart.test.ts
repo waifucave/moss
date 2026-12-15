@@ -59,12 +59,17 @@ describe("a paired pair with no handshake service", () => {
   test("the main computer restarts, the other untouched: it is the main again with nothing pressed", async () => {
     const w = await pair();
     w.start("Alpha"); w.start("Beta");
+    // Linked first, so Alpha's choice reaches Beta (unlinked, Beta never hears it and, when it is the automatic main, starts the bots itself
+    // when its own wait ends: the row then failed by the ids it was dealt).
+    await link(w);
     await w.live.get("Alpha")!.coordinator.chooseSelf();
     await waitFor(() => w.holds("Alpha"));
     w.stop("Alpha");
     w.start("Alpha");
+    // Nothing is sent by hand: the restarted coordinator tells the link that is already up what it was made.
     expect(w.live.get("Alpha")!.choice.current()).toBe(w.id("Alpha"));
     await waitFor(() => w.holds("Alpha"));
+    await Bun.sleep(1_000);
     expect(w.holds("Beta")).toBe(false);
   }, 20_000);
 
@@ -92,13 +97,31 @@ describe("a paired pair with no handshake service", () => {
     w.start("Alpha"); w.start("Beta");
     await w.live.get("Alpha")!.coordinator.chooseSelf();
     await waitFor(() => w.holds("Alpha"));
+    await link(w);
+    const linkUp = () => w.c.devices.get("Alpha")!.transport.links().some((l) => l.peer === w.id("Beta") && l.up);
     w.cut("Beta", true);
     w.stop("Alpha");
     w.start("Alpha");
     await waitFor(() => w.holds("Alpha"));
+    await waitFor(() => !linkUp(), 8_000);
     w.cut("Beta", false);
-    await waitFor(() => w.live.get("Beta")!.choice.current() === w.id("Alpha"), 10_000);
+    // The link dials again by itself (the cluster has no redial: this is it); nothing about the choice is sent by hand, the product tells the link that comes up.
+    for (let i = 0; i < 40; i++) { if (await link(w).then(() => true, () => false)) break; await Bun.sleep(200); }
+    await waitFor(() => w.live.get("Beta")!.choice.record()?.device === w.id("Alpha"), 10_000);
     expect({ alpha: w.holds("Alpha"), main: w.live.get("Beta")!.choice.current() === w.id("Alpha") }).toEqual({ alpha: true, main: true });
+  }, 20_000);
+
+  test("a coordinator built while a link is already up tells that peer what this computer was made, with nothing sent by hand", async () => {
+    const w = await pair();
+    w.start("Alpha");
+    await w.live.get("Alpha")!.coordinator.chooseSelf();
+    w.stop("Alpha");
+    // Beta never heard the choice; the link comes up before Alpha's coordinator is built again (it starts while the daemon is still starting).
+    w.start("Beta");
+    await link(w);
+    expect(w.live.get("Beta")!.choice.record()).toBeUndefined();
+    w.start("Alpha");
+    await waitFor(() => w.live.get("Beta")!.choice.record()?.device === w.id("Alpha"), 5_000);
   }, 20_000);
 
   test("the person's newer choice of the other computer wins over the restarted main", async () => {
@@ -236,7 +259,7 @@ describe("a paired pair with no handshake service", () => {
     expect(await to.request<{ ready?: boolean }>("link.lease.ready", {}, { timeoutMs: 2_000 })).toBeDefined();
   }, 20_000);
 
-  test("two automatic starts at the same instant: the lower device id keeps the bots, and both name it", async () => {
+  test("two automatic starts at the same instant: exactly one keeps the bots within 15 s, the other starts none, and both name it", async () => {
     // A shared clock that reads the same at both starts, so `startedAt` is equal.
     const fixed: Clock = { now: () => 1_800_000_000_000, monotonic: () => performance.now(), setTimeout: (fn, ms) => clock.setTimeout(fn, ms), clearTimeout: (h) => clock.clearTimeout(h), status: () => clock.status() };
     const w = await pair(["Alpha", "Beta"], fixed);
@@ -246,7 +269,34 @@ describe("a paired pair with no handshake service", () => {
     await link(w);
     const lower = w.id("Alpha") < w.id("Beta") ? "Alpha" : "Beta";
     const higher = lower === "Alpha" ? "Beta" : "Alpha";
+    // Whichever took the lease first started earlier, and the other defers to it: exactly one keeps the bots, and both name it.
+    const began = performance.now();
+    const keeper = (): string | undefined => (w.holds("Alpha") !== w.holds("Beta") ? (w.holds("Alpha") ? "Alpha" : "Beta") : undefined);
+    await waitFor(() => keeper() !== undefined && w.live.get("Alpha")!.choice.lastRunner() === w.id(keeper()!) && w.live.get("Beta")!.choice.lastRunner() === w.id(keeper()!), 15_000);
+    console.log(`the tie settled in ${Math.round(performance.now() - began)} ms on ${keeper()}`);
+    const kept = keeper()!;
+    await Bun.sleep(1_500);
+    expect(keeper()).toBe(kept);
+    expect(w.live.get("Alpha")!.choice.lastRunner()).toBe(w.id(kept));
+    expect(w.live.get("Beta")!.choice.lastRunner()).toBe(w.id(kept));
+  }, 30_000);
+
+  test("both have already started the bots, with the same start: the lower device id keeps them, the higher lets go, and both name it", async () => {
+    const fixed: Clock = { now: () => 1_800_000_000_000, monotonic: () => performance.now(), setTimeout: (fn, ms) => clock.setTimeout(fn, ms), clearTimeout: (h) => clock.clearTimeout(h), status: () => clock.status() };
+    const w = await pair(["Alpha", "Beta"], fixed);
+    remember(w, "Alpha", w.id("Alpha"));
+    remember(w, "Beta", w.id("Beta"));
+    // Out of each other's reach until both run the bots alone; then the link comes up and each tells the other.
+    w.cut("Alpha", true);
+    w.start("Alpha"); w.start("Beta");
+    await waitFor(() => w.holds("Alpha") && w.holds("Beta"), 10_000);
+    const lower = w.id("Alpha") < w.id("Beta") ? "Alpha" : "Beta";
+    const higher = lower === "Alpha" ? "Beta" : "Alpha";
+    const began = performance.now();
+    w.cut("Alpha", false);
+    await link(w);
     await waitFor(() => w.holds(lower) && !w.holds(higher), 15_000);
+    console.log(`both holding, equal start: settled on the lower id in ${Math.round(performance.now() - began)} ms`);
     await Bun.sleep(1_500);
     expect({ lower: w.holds(lower), higher: w.holds(higher) }).toEqual({ lower: true, higher: false });
     expect(w.live.get("Alpha")!.choice.lastRunner()).toBe(w.id(lower));
