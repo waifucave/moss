@@ -8,9 +8,9 @@ import ScreenCore
 final class Helper: @unchecked Sendable {
     private let outLock = NSLock()
     private let reader = WireReader()
-    private let ctrl = DispatchQueue(label: "moss-screen.ctrl")
+    private let ctrl = DispatchQueue(label: "moss-screen.ctrl", autoreleaseFrequency: .workItem)
     /// Encoder property changes and re-encodes run here, never inside the encoder's own output callback.
-    private let work = DispatchQueue(label: "moss-screen.work")
+    private let work = DispatchQueue(label: "moss-screen.work", autoreleaseFrequency: .workItem)
     private let injector = InputInjector()
     private let cursors = CursorTracker()
     private var cursorTimer: DispatchSourceTimer?
@@ -47,13 +47,17 @@ final class Helper: @unchecked Sendable {
         startCursorTimer()
         Thread.detachNewThread { [self] in
             var buf = [UInt8](repeating: 0, count: 65536)
-            while true {
-                let n = Darwin.read(0, &buf, buf.count)
-                if n <= 0 { break }
-                for m in reader.feed(Array(buf[0..<n])) where m.type == Wire.typeControl { handle(m.payload) }
-                if reader.failed {
-                    send(event: ["ev": "error", "message": "the control wire is broken"])
-                    break
+            var more = true
+            while more {
+                // This thread never returns, so its own autorelease pool is never drained: one pool per read.
+                autoreleasepool {
+                    let n = Darwin.read(0, &buf, buf.count)
+                    if n <= 0 { more = false; return }
+                    for m in reader.feed(Array(buf[0..<n])) where m.type == Wire.typeControl { handle(m.payload) }
+                    if reader.failed {
+                        send(event: ["ev": "error", "message": "the control wire is broken"])
+                        more = false
+                    }
                 }
             }
             shutdown()
@@ -376,12 +380,15 @@ final class Helper: @unchecked Sendable {
         t.schedule(deadline: .now(), repeating: .milliseconds(33), leeway: .milliseconds(5))
         t.setEventHandler { [weak self] in
             guard let self = self else { return }
-            let r = self.cursors.poll()
-            if let s = r.newShape {
-                self.send(event: ["ev": "cursorShape", "shapeId": s.id, "png": Data(s.png).base64EncodedString(),
-                                  "hotspot": ["x": s.hotspotX, "y": s.hotspotY]])
+            // The tick runs all session on the main queue (dispatchMain, no run loop pool): its CGEvent and NSCursor objects are freed per tick.
+            autoreleasepool {
+                let r = self.cursors.poll()
+                if let s = r.newShape {
+                    self.send(event: ["ev": "cursorShape", "shapeId": s.id, "png": Data(s.png).base64EncodedString(),
+                                      "hotspot": ["x": s.hotspotX, "y": s.hotspotY]])
+                }
+                if let m = r.move { self.send(event: ["ev": "cursor", "x": m.x, "y": m.y, "shapeId": m.shapeId]) }
             }
-            if let m = r.move { self.send(event: ["ev": "cursor", "x": m.x, "y": m.y, "shapeId": m.shapeId]) }
         }
         cursorTimer = t
         t.resume()

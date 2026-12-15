@@ -61,6 +61,8 @@ enum Harness {
         if mode == "app" { AppHarness.run(card: card, launch: Array(CommandLine.arguments.dropFirst(2))) }
         // `long`: the 30-minute stream and its measurements (LongRun.swift; the screen-long workflow).
         if mode == "long" { LongRun.run(card: card) }
+        // `idle`: the helper started as a child and left with no stream (LongRun.runIdle; the screen-long workflow).
+        if mode == "idle" { LongRun.runIdle(card: card) }
         row("done", "true")
     }
 
