@@ -156,6 +156,9 @@ for (const [id, label] of presses) {
 // A screen whose button's menu must show open names the button (`data-press-open`): pressed with a real click just before that
 // screen's own shot, in each theme (one open menu at a time: a press anywhere else closes it), and checked to show inside the frame.
 const opens = new Map(await page.$$eval("[data-story] [data-press-open]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-open")])));
+// A screen whose panel edge must show focused names it (`data-focus-edge`): the edge is focused with the keyboard's own focus just before that
+// screen's shot, in each theme (a page has one focus), so the focus line shows as a person's Tab would draw it.
+const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 
@@ -274,6 +277,19 @@ for (const theme of ["light", "dark"]) {
         } else console.log(`  ${theme}/${id}: the "${openName}" menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
       } catch (e) {
         problems.push(`${theme}/${id}: the "${openName}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
+    if (focusEdges.has(id)) {
+      try {
+        // A key press first, so the page is in keyboard modality and the focus ring shows (as it does after a person's Tab).
+        await page.keyboard.press("Shift");
+        const edge = page.locator(`[data-story="${id}"] [role="separator"]`).first();
+        await edge.focus({ timeout: 10_000 });
+        const lit = await edge.evaluate((e) => e.matches(":focus-visible") && getComputedStyle(e).backgroundImage.includes("gradient"));
+        if (!lit) problems.push(`${theme}/${id}: the focused edge draws no line`);
+        else console.log(`  ${theme}/${id}: the panel edge is focused and draws its line`);
+      } catch (e) {
+        problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
     const shot = await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
