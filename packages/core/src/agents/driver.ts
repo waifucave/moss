@@ -288,7 +288,8 @@ export class AgentDriver implements SessionDriver {
       if (e.type === "agent_tool_call_update" && (e.status === "completed" || e.status === "failed")) {
         const call = this.#calls.get(e.id);
         this.#calls.delete(e.id);
-        if (call === undefined || e.status !== "completed" || e.refused === true) return e;
+        if (call === undefined || e.refused === true) return e;
+        // A failed call keeps what the group showed beside it too (a plugin tool's display is put only on success, so none waits for it).
         const display = shows.take(call.title, call.rawInput);
         const app = shows.takeApp?.(call.title, call.rawInput, e.id);
         return display === undefined && app === undefined ? e : { ...e, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };

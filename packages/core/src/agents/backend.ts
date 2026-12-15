@@ -469,7 +469,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       command,
       args: [...prefix, ...cmd.acpArgs, ...(setup.args ?? [])],
       cwd: spec.root,
-      env: { ...this.#env(), ...usesEnv, ...harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) }) },
+      env: { ...this.#env(), ...usesEnv, ...harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) }) },
       ...(wire.stderr ? { onStderr: wire.stderr } : {}),
     }, { ...(this.#opts.table ? { table: this.#opts.table } : {}), ...(job ? { job } : {}) });
     if (!proc.contained) throw new ContractError("refused", `${this.id} wasn't started: it couldn't be put in its job object`);
@@ -504,7 +504,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
  *  only, handed in the process's own environment: nothing is written to the person's files. Codex: its `CODEX_CONFIG` carries our
  *  server's preload and approval settings and the instruction (`bridge/attached.ts`), merged with the writer's profile. Any
  *  other harness: what the writer set. */
-export function harnessSessionEnv(backend: string, setup: Record<string, string>, base: Record<string, string>, group: { server: string; instruction?: string }): Record<string, string> {
+export function harnessSessionEnv(backend: string, setup: Record<string, string>, base: Record<string, string>, group: { server: string; instruction?: string; bridge?: { command: string; args: readonly string[]; env: Readonly<Record<string, string>> } }): Record<string, string> {
   if (backend !== "codex") return setup;
   return { ...setup, CODEX_CONFIG: mergeCodexConfig(setup["CODEX_CONFIG"] ?? base["CODEX_CONFIG"], codexGroupConfig(group)) };
 }

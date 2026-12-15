@@ -153,7 +153,8 @@ export class HarnessGroup {
       const t = c as { type?: string; text?: string };
       return t.type === "text" && typeof t.text === "string" ? { ...t, text: await this.#bounded(t.text, ctx.callId) } : c;
     }));
-    const display = r.isError ? undefined : this.#display(tool, input);
+    // A failed attach names no computer (it changed nothing); any other failed call still says where it was meant to act.
+    const display = r.isError && tool === "attach_computer" ? undefined : this.#display(tool, input);
     return { content, isError: r.isError, ...(display === undefined ? {} : { display }) };
   }
 

@@ -23,15 +23,17 @@ import type { AgentQuirks } from "../../contracts/agent-backend";
 export const GROUP_SHELL_TOOLS: readonly string[] = ["exec_command", "Bash"];
 export const GROUP_EDIT_TOOLS: readonly string[] = ["apply_patch", "Edit", "Write"];
 /** The tools of the group that say how to work while attached: their descriptions carry the instruction where a harness has no door. */
-export const GROUP_ATTACH_TOOLS: readonly string[] = [...GROUP_SHELL_TOOLS, ...GROUP_EDIT_TOOLS, "attach_computer", "list_computers", "transfer_files"];
+export const GROUP_IMAGE_TOOLS: readonly string[] = ["view_image"];
+export const GROUP_ATTACH_TOOLS: readonly string[] = [...GROUP_SHELL_TOOLS, ...GROUP_EDIT_TOOLS, ...GROUP_IMAGE_TOOLS, "attach_computer", "list_computers", "transfer_files"];
 
 /** The instruction, with the names the group REALLY exposes (`tools`, the group's tool names, `server` its name); undefined when
- *  the group has no shell or edit tool, because then there is nothing to tell the harness to use. */
+ *  the group has no shell, edit or picture tool, because then there is nothing to tell the harness to use. */
 export function attachedInstruction(a: { server: string; tools: readonly string[] }): string | undefined {
   const shell = GROUP_SHELL_TOOLS.find((t) => a.tools.includes(t));
   const edits = GROUP_EDIT_TOOLS.filter((t) => a.tools.includes(t));
-  if (shell === undefined && edits.length === 0) return undefined;
-  const names = [...(shell === undefined ? [] : [shell]), ...edits].join(", ");
+  const pictures = GROUP_IMAGE_TOOLS.filter((t) => a.tools.includes(t));
+  if (shell === undefined && edits.length === 0 && pictures.length === 0) return undefined;
+  const names = [...(shell === undefined ? [] : [shell]), ...edits, ...pictures].join(", ");
   return [
     "You are running inside MOSS.",
     "This session can be attached to another of the computers the person owns.",
@@ -78,12 +80,14 @@ export const CODEX_OUTPUT_TOKEN_LIMIT = 40_000;
 /** Codex's session settings for our group, as `CODEX_CONFIG` takes them (JSON merged into the session's config: nothing is
  *  written to the person's `~/.codex`): our server's tools are not deferred and need no second card (MOSS's card is the one
  *  card), and the instruction goes in as `developer_instructions`. */
-export function codexGroupConfig(a: { server: string; instruction?: string }): Record<string, unknown> {
+export function codexGroupConfig(a: { server: string; instruction?: string; bridge?: { command: string; args: readonly string[]; env: Readonly<Record<string, string>> } }): Record<string, unknown> {
   return {
     // Our server already cuts a long result at `OUTPUT_LIMIT` characters (and saves the whole): Codex's own cut sits above that, so it
     // never cuts a second time. 100,000 characters is at most about 40,000 tokens (at 2.5 characters a token, the densest text).
     tool_output_token_limit: CODEX_OUTPUT_TOKEN_LIMIT,
-    mcp_servers: { [a.server]: { omit_tools_from: ["deferred"], default_tools_approval_mode: "approve" } },
+    // The entry names how to start the server too: Codex reads this config whole and takes an entry with settings and no way to start
+    // it as invalid (the session never opens). The same server also comes in at `session/new`; the two are one entry by its name.
+    mcp_servers: { [a.server]: { ...(a.bridge === undefined ? {} : { command: a.bridge.command, args: [...a.bridge.args], env: { ...a.bridge.env } }), omit_tools_from: ["deferred"], default_tools_approval_mode: "approve" } },
     ...(a.instruction === undefined ? {} : { developer_instructions: a.instruction }),
   };
 }
