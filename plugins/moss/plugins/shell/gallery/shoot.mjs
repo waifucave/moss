@@ -97,22 +97,21 @@ async function checkLayers(page, id) {
       if (!edge) failures.push(`a pinned card's edge is not a fade in the surface token (box-shadow: ${cs.boxShadow})`);
       const h = unit.getBoundingClientRect().height;
       if (h > room + 1) failures.push(`a pinned card is ${h.toFixed(1)} px tall for ${room.toFixed(1)} px of room under the bar`);
-      // Its buttons: inside its box, or reached by scrolling the card itself to its end.
-      const scrolls = unit.scrollHeight > unit.clientHeight + 1;
-      const before = unit.scrollTop;
+      // Its buttons are always inside the box the card shows and inside the view: the card's body scrolls, the button row stays at its foot. Read with
+      // the card's own scroll at its start (the worst case: the most body below the fold), the card brought into view.
+      unit.scrollTop = 0;
       unit.scrollIntoView({ block: "nearest" });
-      for (const at of scrolls ? [0, 1] : [0]) {
-        unit.scrollTop = at === 0 ? 0 : unit.scrollHeight;
-        await settle();
-        const box = unit.getBoundingClientRect();
-        if (at === 1 || !scrolls) {
-          for (const b of unit.querySelectorAll("[data-sealed-button]")) {
-            const r = b.getBoundingClientRect();
-            if (r.top < box.top - 1 || r.bottom > box.bottom + 1) failures.push(`a ${b.getAttribute("data-sealed-button")} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is outside its card's box (${box.top.toFixed(1)}-${box.bottom.toFixed(1)}) with the card scrolled to its end`);
-          }
-        }
+      await settle();
+      const box0 = unit.getBoundingClientRect();
+      const view = viewport.getBoundingClientRect();
+      const buttons = [...unit.querySelectorAll("[data-sealed-button]")];
+      if (buttons.length === 0) failures.push("a waiting card has no sealed button to check");
+      for (const b of buttons) {
+        const r = b.getBoundingClientRect();
+        const name = b.getAttribute("data-sealed-button");
+        if (r.top < box0.top - 1 || r.bottom > box0.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside its card's box (${box0.top.toFixed(1)}-${box0.bottom.toFixed(1)})`);
+        if (r.top < view.top - 1 || r.bottom > view.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)})`);
       }
-      unit.scrollTop = before;
       // The lines of the transcript that the card's bottom edge passes through.
       const box = unit.getBoundingClientRect();
       for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {

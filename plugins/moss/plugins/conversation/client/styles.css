@@ -90,22 +90,33 @@
      message in the flow starts past it. */
   box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
   margin-bottom: calc(var(--moss-space-xl) + var(--moss-space-xs));
-  /* When the card scrolls inside itself, its foot is a hairline until the end of its scroll (a scroll-linked change of the border's
-     colour: with nothing to scroll, the timeline is inactive and the line stays clear, so a whole card has no second line under it). */
-  border-bottom: 1px solid transparent;
-  animation: cl-conv-pending-foot linear both;
-  animation-timeline: scroll(self block);
 }
 
 @keyframes cl-conv-pending-foot {
   0%,
   98% {
-    border-bottom-color: var(--moss-color-hairline-raised);
+    border-top-color: var(--moss-color-hairline-raised);
   }
 
   100% {
-    border-bottom-color: transparent;
+    border-top-color: transparent;
   }
+}
+
+/* A capped card scrolls its body, and its buttons stay at its foot: the row sticks to the bottom of the box the card shows, on the card's own
+   face (a pending card only, where the cap applies), and a hairline marks its top until the body's scroll reaches its end (a scroll-linked
+   border colour; with nothing to scroll the timeline is inactive and the line stays clear). The row's padding takes the card's own foot
+   padding, so a whole card looks as it did. */
+.cl-conv__unit[data-pending] .cl-conv-approval__buttons {
+  position: sticky;
+  bottom: 0;
+  margin-top: 0;
+  margin-bottom: -14px;
+  padding: var(--moss-space-xs) 0 14px;
+  border-top: 1px solid transparent;
+  background: var(--moss-color-raised);
+  animation: cl-conv-pending-foot linear both;
+  animation-timeline: scroll(nearest block);
 }
 
 /* With more than one card waiting, only the first pins: the later ones stay in the flow under it (two stuck at the same place would
