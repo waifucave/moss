@@ -75,3 +75,22 @@
 .spm-address { min-width: 0; }
 .spm-address span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spm-drop { background: color-mix(in srgb, var(--moss-color-raised) 97%, transparent); }
+
+/* Round 3: the one row of panel tabs in the top bar. */
+.spm-top { display: flex; flex: none; align-items: center; height: 45px; border-bottom: 1px solid var(--moss-color-hairline-raised); }
+.spm-top__left { display: flex; flex: none; align-items: center; gap: 2px; min-width: 0; padding: 0 8px 0 16px; overflow: hidden; }
+.spm-top__left .spm-stab { flex: 0 1 auto; min-width: 44px; overflow: hidden; text-overflow: ellipsis; }
+.spm-top__right { position: relative; display: flex; flex: none; align-items: center; gap: 2px; min-width: 0; height: 100%; padding: 0 var(--moss-space-s) 0 6px; border-left: 1px solid var(--moss-color-hairline-raised); }
+.spm-btabs { display: flex; flex: 1 1 0; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.spm-btabs[data-crowded] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+.spm-btab { display: flex; flex: 0 1 120px; align-items: center; gap: 6px; min-width: 32px; height: 30px; padding: 0 6px 0 8px; overflow: hidden; border-radius: var(--moss-radius-medium); color: var(--moss-color-text-muted); font-size: var(--moss-font-size-label); }
+.spm-btab[data-active] { flex-shrink: 0; min-width: 84px; background: var(--moss-color-control); color: var(--moss-color-text); }
+.spm-btab[data-dragging] { opacity: 0.35; }
+.spm-btabs[data-crowded] .spm-btab:not([data-active]) .spm-tab__close { display: none; }
+.spm-btab .spm-tab__title { min-width: 0; }
+.spm-side { flex: none; color: var(--moss-color-text-secondary); }
+.spm-menu { position: absolute; z-index: 6; top: 42px; right: 56px; width: 190px; padding: 4px; border: 1px solid var(--moss-color-hairline-raised); border-radius: 10px; background: var(--moss-color-float); box-shadow: 0 10px 30px color-mix(in srgb, var(--moss-color-text) 20%, transparent); font-size: var(--moss-font-size-label); }
+.spm-menu__item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: var(--moss-radius-medium); color: var(--moss-color-text); }
+.spm-menu__on { margin-left: auto; color: var(--moss-color-text-muted); font-size: 12px; }
+.spm-menu__rule { height: 1px; margin: 4px 2px; background: var(--moss-color-hairline-raised); }
+.spm-area--full { top: 45px; }
