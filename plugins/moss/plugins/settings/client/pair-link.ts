@@ -1,9 +1,10 @@
 // The text of the pairing QR a phone's own Camera can open: an https link with the pairing code in its FRAGMENT, so the code
-// reaches no web server and no log (a browser never sends what follows the #). `https://moss.waifucave.com/pair/moss#<code>`
-// opens the MOSS app on the phone, `.../pair/code#<code>` MOSS Code. The code is what the engine's `device.pair.begin` gave,
-// untouched. The pairing page of the settings plugin keeps a byte-identical copy (`plugins/moss/plugins/settings/client/pair-link.ts`,
-// a test holds them together), because a plugin's own build takes only its own files. The phones read this link and also the
-// bare code an older computer shows (apps/ios, apps/android: `PairingLink`).
+// reaches no web server (a browser never sends what follows the #). `https://moss.waifucave.com/pair/moss#<code>` opens the MOSS
+// app on the phone, `.../pair/code#<code>` MOSS Code. Only the PICTURE drawn for a phone is wrapped: the engine's text
+// (`PairingView.qr`, the raw `clover-pair:1:` code) is not changed and is what `device.pair.join` takes and what the page shows as
+// text. The app's Settings page keeps a byte-identical copy (`apps/moss/src/window/settings/pair-link.ts`, a test holds them
+// together), because a plugin's own build takes only its own files; neither is in the plugin SDK (a published contract).
+// The phones read this link and also the bare code an older computer shows (apps/ios, apps/android: `PairingLink`).
 
 /** Which phone app a pairing is for: the code itself doesn't say (the phone says it in its hello). */
 export type PairApp = "moss" | "code";

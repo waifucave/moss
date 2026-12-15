@@ -69,8 +69,8 @@ public struct AppLaunch {
     /// Opens the new-session sheet, fills nothing, and starts with the preselected choices (for the picture of the result).
     public var startNew = false
     public var confirmUnpair = false
-    /// For pictures: with `-screen pairWords`, reach the words the way a pairing link does (the same call the system's open
-    /// makes), or, for `-pairLinkOther`, with the other app's link.
+    /// For pictures: with `-screen pairWords`, open the app the way a pairing link does (the same call the system's open makes: the
+    /// screen that asks first), or, for `-pairLinkOther`, with the other app's link (told to open there).
     public var pairLink = false
     public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).

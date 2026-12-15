@@ -27,6 +27,8 @@ export const HEADERS = `/*
   Content-Type: application/json
 /.well-known/assetlinks.json
   Content-Type: application/json
+/pair/*
+  Cache-Control: no-store
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /pictures/*

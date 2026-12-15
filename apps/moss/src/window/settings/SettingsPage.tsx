@@ -16,7 +16,7 @@ import { SandboxPanel } from "../setup/SandboxPanel";
 import { ScreenCard } from "./ScreenCard";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
-import { PAIR_APPS, pairingQrText, type PairApp } from "@waifucave/moss-plugin-sdk/pair-link";
+import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [

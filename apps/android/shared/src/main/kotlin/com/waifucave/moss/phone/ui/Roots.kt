@@ -167,7 +167,7 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
     LaunchedEffect(launch.screen) {
         when (launch.screen) {
             AppLaunch.Screen.pairWords -> sample?.pairCode?.let { pairing.scanned(it) }
-            // For pictures: the words reached the way a pairing link reaches them (the same call), for this app's link and for the other's.
+            // For pictures: the app opened by a link (the same call: the screen that asks first), for this app's link and for the other's.
             AppLaunch.Screen.pairLink -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.moss, it)) }
             AppLaunch.Screen.pairLinkOther -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.code, it)) }
             else -> {}

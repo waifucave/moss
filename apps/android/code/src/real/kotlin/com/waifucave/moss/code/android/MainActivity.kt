@@ -15,8 +15,8 @@ import com.waifucave.moss.phone.ui.PairingLinkInbox
  * The real build's activity: the shared core's client, one per process, and the app's root. It reads no screen, scenario,
  * draft, file or code from the Intent that started it (the launcher's, or any other app's). The one thing it takes from an
  * Intent is the address of an App Link (`https://moss.waifucave.com/pair/code#...`, the pairing QR opened from the phone's
- * own Camera), and only from a VIEW intent: it is read by the same parser as a scan ([PairingLink]), handed to the pairing
- * flow only while the phone is not paired, and leads to the same four-word check.
+ * own Camera), and only from a VIEW intent: it is read by the same parser as a scan ([PairingLink]) and handed to the pairing
+ * flow only while the phone is not paired, which first asks "Pair this phone with a computer?" and dials after the tap.
  */
 class MainActivity : ComponentActivity() {
     private val links = PairingLinkInbox()
@@ -35,5 +35,15 @@ class MainActivity : ComponentActivity() {
         offer(intent)
     }
 
-    private fun offer(intent: Intent?) = links.offer(PairingLink.fromIntent(intent?.action, intent?.dataString))
+    /**
+     * Takes the link out of the Intent and clears it there: the link is a secret like the QR's text, so it is not left in the
+     * Intent the task keeps (recents, a restart of the activity), and it is never logged or put in an error.
+     */
+    private fun offer(intent: Intent?) {
+        if (intent == null) return
+        links.offer(PairingLink.fromIntent(intent.action, intent.dataString))
+        intent.data = null
+        intent.action = null
+        setIntent(intent)
+    }
 }

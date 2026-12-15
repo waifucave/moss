@@ -8,7 +8,7 @@ import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
 import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
-import { PAIR_APPS, PAIR_LINK_BASE } from "../../../packages/plugin-sdk/src/pair-link";
+import { PAIR_APPS, PAIR_LINK_BASE } from "../../../apps/moss/src/window/settings/pair-link";
 import { serveSite } from "../src/serve";
 import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
 import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
@@ -396,6 +396,8 @@ describe("pairing links: the files a phone's Camera needs", () => {
         expect(() => JSON.parse(readFileSync(join(r.out, ...path.split("/").filter(Boolean)), "utf8"))).not.toThrow();
         expect(await res.json()).toBeTruthy();
       }
+      const shown = await fetch(`${s.url}/pair/moss/`);
+      expect([shown.headers.get("cache-control"), shown.headers.get("referrer-policy")]).toEqual(["no-store", "no-referrer"]);
       const bare = await fetch(`${s.url}/pair/moss`, { redirect: "manual" });
       expect([bare.status, bare.headers.get("location")]).toEqual([307, "/pair/moss/"]);
       const page = await fetch(`${s.url}/pair/code/`);
@@ -426,6 +428,7 @@ describe("pairing links: the files a phone's Camera needs", () => {
     expect(pairingProblems(dir).join("\n")).toContain("has a <script>");
     writeFileSync(join(dir, "_headers"), "/*\n  Referrer-Policy: no-referrer\n");
     expect(pairingProblems(dir).join("\n")).toContain("isn't served as application/json");
+    expect(pairingProblems(dir).join("\n")).toContain("no-store");
   }, 60_000);
 
   test("a released build is refused while a placeholder is left, and passes with the real values", async () => {

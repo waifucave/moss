@@ -66,7 +66,7 @@ val PICTURES = listOf(
     moss("23-file-chip", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     moss("24-files-row", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
     moss("26-new-bot-refused", FakeLaunch.of(Screen.newBot, scenario = Scenario.botLimit, newBotName = "Hazel"), press = "Create"),
-    // The words reached the way the phone's own Camera link reaches them, and the other app's link (told to open there).
+    // The app opened by the phone's own Camera link (the screen that asks first), and the other app's link (told to open there).
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),

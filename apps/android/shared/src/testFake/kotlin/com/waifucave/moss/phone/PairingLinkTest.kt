@@ -89,21 +89,42 @@ class PairingLinkTest {
 
     // ---- Through the same flow as a scan
 
-    @Test fun anOwnLinkOpensTheSameConfirmationAScanDoes() = runTest {
+    @Test fun aScannedLinkPairsLikeARawCode() = runTest {
+        val m = PairingModel(fake(), PhoneApp.code)
+        m.scanned("https://moss.waifucave.com/pair/code#moss-pair:abc")
+        val step = m.step as PairingModel.Step.Confirming
+        assertEquals(4, step.proposal.words.size)
+        m.confirm()
+        assertEquals(PairingModel.Step.Paired(PairedComputer("Studio", "Phone")), m.step)
+    }
+
+    @Test fun aRawCodeStillPairsFromTheScannerAndThePasteField() = runTest {
+        val m = PairingModel(fake(), PhoneApp.moss)
+        m.scanned("moss-pair:abc")
+        assertTrue(m.step is PairingModel.Step.Confirming)
+    }
+
+    @Test fun anOpenedLinkAsksFirstAndDialsNothingUntilTheTap() = runTest {
+        val c = fake()
+        val m = PairingModel(c, PhoneApp.moss)
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        assertEquals(PairingModel.Step.AskingLink, m.step)
+        assertEquals("opened by a link: nothing is dialled before the tap", 0, c.pairingDials)
+        // A second link still dials nothing; a no leaves the scanner and the code is gone.
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc2")
+        m.declineLink()
+        assertEquals(PairingModel.Step.Scanning, m.step)
+        m.goOn()
+        assertEquals("a no dials nothing, and goOn after it has nothing to dial", 0, c.pairingDials)
+        // A yes dials once, and the words are the same as a scan's.
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        m.goOn()
+        assertEquals(1, c.pairingDials)
         val scan = PairingModel(fake(), PhoneApp.moss)
         scan.scanned("moss-pair:abc")
-        val opened = PairingModel(fake(), PhoneApp.moss)
-        opened.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
-        val a = scan.step as PairingModel.Step.Confirming
-        val b = opened.step as PairingModel.Step.Confirming
-        assertEquals(a.proposal, b.proposal)
-        assertEquals(4, b.proposal.words.size)
-        // And the in-app scanner and the paste field read the link the same way (the new QR is the link).
-        val scanned = PairingModel(fake(), PhoneApp.code)
-        scanned.scanned("https://moss.waifucave.com/pair/code#moss-pair:abc")
-        assertTrue(scanned.step is PairingModel.Step.Confirming)
-        opened.confirm()
-        assertEquals(PairingModel.Step.Paired(PairedComputer("Studio", "Phone")), opened.step)
+        assertEquals((scan.step as PairingModel.Step.Confirming).proposal, (m.step as PairingModel.Step.Confirming).proposal)
+        m.confirm()
+        assertEquals(PairingModel.Step.Paired(PairedComputer("Studio", "Phone")), m.step)
     }
 
     @Test fun theOtherAppsLinkNeverPairsAndSaysWhereToOpenIt() = runTest {
@@ -116,36 +137,45 @@ class PairingLinkTest {
         code.scanned("https://moss.waifucave.com/pair/moss#moss-pair:abc")
         assertEquals(PairingModel.Step.Failed(PairingError.openInMoss), code.step)
         assertTrue(PairingError.openInMoss.message.contains("Open MOSS on this phone"))
+        assertEquals(0, c.pairingDials)
         assertNull(c.pairedComputer())
     }
 
-    @Test fun aBadLinkGivesTheExistingErrorAndNeverPairs() = runTest {
+    @Test fun aBadLinkGivesTheExistingErrorAndDialsNothing() = runTest {
         val c = fake()
-        for (text in listOf("https://example.com/pair/moss#moss-pair:abc", "https://moss.waifucave.com/pair/moss", "https://moss.waifucave.com/pair/moss#%00", "https://moss.waifucave.com/pair/moss#abc")) {
-            val m = PairingModel(c, PhoneApp.moss)
-            m.opened(text)
-            assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
+        for (text in listOf("https://example.com/pair/moss#moss-pair:abc", "http://moss.waifucave.com/pair/moss#moss-pair:abc", "https://moss.waifucave.com/pair/other#moss-pair:abc", "https://moss.waifucave.com/pair/moss", "https://moss.waifucave.com/pair/moss#%00")) {
+            val opened = PairingModel(c, PhoneApp.moss)
+            opened.opened(text)
+            assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), opened.step)
+            val scanned = PairingModel(c, PhoneApp.moss)
+            scanned.scanned(text)
+            assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), scanned.step)
         }
         assertEquals("That isn't a MOSS pairing code. Scan the code your computer shows.", PairingError.unreadableCode.message)
-        assertNull(c.pairedComputer())
+        assertEquals(0, c.pairingDials)
     }
 
-    @Test fun aRawCodeStillPairsFromTheScannerAndThePasteField() = runTest {
-        val m = PairingModel(fake(), PhoneApp.moss)
-        m.scanned("moss-pair:abc")
-        assertTrue(m.step is PairingModel.Step.Confirming)
+    @Test fun anExpiredCodeIsRefusedWhetherScannedOrOpened() = runTest {
+        val scanned = PairingModel(fake(), PhoneApp.moss)
+        scanned.scanned("moss-pair:expired")
+        assertEquals(PairingModel.Step.Failed(PairingError.expired), scanned.step)
+        val opened = PairingModel(fake(), PhoneApp.moss)
+        opened.opened("https://moss.waifucave.com/pair/moss#moss-pair:expired")
+        opened.goOn()
+        assertEquals(PairingModel.Step.Failed(PairingError.expired), opened.step)
+        assertEquals("That code has expired. Show a new one on your computer.", PairingError.expired.message)
     }
 
     @Test fun aLinkDoesNotInterruptWordsOnScreenButReplacesAFailedTry() = runTest {
         val m = PairingModel(fake(), PhoneApp.moss)
-        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:one")
+        m.scanned("moss-pair:one")
         val first = m.step as PairingModel.Step.Confirming
-        m.opened("https://moss.waifucave.com/pair/code#moss-pair:two")
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:two")
         assertEquals(first, m.step)
         m.cancel()
         m.opened("https://example.com")
         assertEquals(PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
         m.opened("https://moss.waifucave.com/pair/moss#moss-pair:three")
-        assertTrue(m.step is PairingModel.Step.Confirming)
+        assertEquals(PairingModel.Step.AskingLink, m.step)
     }
 }

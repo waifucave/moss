@@ -158,9 +158,14 @@ class FakeEngineClient(
 
     // Pairing
 
+    /** How many times a pairing was dialled (a code reached the engine): tests read it. */
+    var pairingDials = 0
     override suspend fun beginPairing(code: String): PairingProposal {
+        pairingDials += 1
         maybeFail()
         if (!code.startsWith(acceptedCodePrefix)) throw PairingException(PairingError.unreadableCode)
+        // A code whose time has run out, as the engine refuses one.
+        if (code == "moss-pair:expired") throw PairingException(PairingError.expired)
         return PairingProposal("pair_1", SampleData.computerName, listOf("maple", "orbit", "velvet", "canyon"))
     }
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {

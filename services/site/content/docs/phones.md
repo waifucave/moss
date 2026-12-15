@@ -16,7 +16,7 @@ The iPhone apps are built with Apple's own components and the Android apps with 
 
 ## Pairing
 
-Each phone app pairs with your computer on its own, so a phone with both apps counts as two devices. You pair the way you [pair two computers](/docs/pairing/): scan the code your computer shows, then check that the same four words show on both screens. The code is also a link: you can point the phone's own Camera at it and tap the banner, which opens the right app on that same four-word check. The computer's pairing screen asks which app the phone is for, MOSS or MOSS Code, and an app that is shown the other one's code tells you to open the other.
+Each phone app pairs with your computer on its own, so a phone with both apps counts as two devices. You pair the way you [pair two computers](/docs/pairing/): scan the code your computer shows, then check that the same four words show on both screens. The code is also a link: you can point the phone's own Camera at it and tap the banner, which opens the right app. The app asks first ("Pair this phone with a computer?") and starts nothing until you tap Go on, then shows the same four-word check. The computer's pairing screen asks which app the phone is for, MOSS or MOSS Code, and an app that is shown the other one's code tells you to open the other.
 
 The phone and the computer then talk over one encrypted link. When they can't connect directly, a relay carries the traffic, still encrypted end to end. [What leaves your computer](/docs/privacy/#paired-devices) says what a relay can see.
 

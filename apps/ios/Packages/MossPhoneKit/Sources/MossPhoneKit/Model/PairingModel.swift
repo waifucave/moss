@@ -6,6 +6,8 @@ import Observation
 public final class PairingModel {
     public enum Step: Equatable, Sendable {
         case scanning
+        /// A link opened the app: asking the person first. Nothing is dialled until they go on.
+        case askingLink
         case checking
         case confirming(PairingProposal)
         case paired(PairedComputer)
@@ -15,29 +17,58 @@ public final class PairingModel {
     @ObservationIgnored private let client: EngineClient
     /// The app this is: a link made for the other one is told to open there.
     public let app: PhoneApp
+    /// The code a link carried, held in memory while the person is asked. Never in `step`, so no description of the model, log or
+    /// test message can print it.
+    @ObservationIgnored private var heldCode: String?
 
     public init(client: EngineClient, app: PhoneApp, step: Step = .scanning) { self.client = client; self.app = app; self.step = step }
 
-    /// A scanned text: the raw code an older computer shows, or the link its QR is now (`PairingLink`). Both reach the
-    /// engine as the same code and go through the same steps from there.
+    /// A code the person scanned inside the app (or pasted): the raw code an older computer shows, or the link its QR is now
+    /// (`PairingLink`). Both reach the engine as the same code and go through the same steps from there.
     public func scanned(_ text: String) async {
         guard step == .scanning else { return }
         switch PairingLink.resolve(text, for: app) {
         case .unreadable: step = .failed(.unreadableCode)
         case .otherApp(let other): step = .failed(.openInOtherApp(other))
-        case .code(let code):
-            step = .checking
-            do { step = .confirming(try await client.beginPairing(code: code)) }
-            catch let e as PairingError { step = .failed(e) }
-            catch { step = .failed(.unreachable) }
+        case .code(let code): await dial(code)
         }
     }
 
-    /// A link the system opened (the phone's own Camera, a message): the same as a scan, once this screen is the one the
-    /// scanner would be on. A failed earlier try gives way to it; words being checked or shown are not interrupted.
+    /// A link the system opened (the phone's own Camera, a message). It starts nothing: it is read by the same reader as a
+    /// scan, and a good one for this app is held while the screen asks "Pair this phone with a computer?". Only `goOn()` dials.
+    /// A failed earlier try gives way to it; words being checked or shown are not interrupted.
     public func opened(_ link: String) async {
-        if case .failed = step { retry() }
-        await scanned(link)
+        switch step {
+        case .checking, .confirming, .paired: return
+        case .failed: retry()
+        case .scanning, .askingLink: break
+        }
+        switch PairingLink.resolve(link, for: app) {
+        case .unreadable: heldCode = nil; step = .failed(.unreadableCode)
+        case .otherApp(let other): heldCode = nil; step = .failed(.openInOtherApp(other))
+        case .code(let code): heldCode = code; step = .askingLink
+        }
+    }
+
+    /// The person said yes to "Pair this phone with a computer?": the same steps as a scan from here.
+    public func goOn() async {
+        guard step == .askingLink, let code = heldCode else { return }
+        heldCode = nil
+        await dial(code)
+    }
+
+    /// The person said no: the held code is dropped and the scanner is back.
+    public func declineLink() {
+        guard step == .askingLink else { return }
+        heldCode = nil
+        step = .scanning
+    }
+
+    private func dial(_ code: String) async {
+        step = .checking
+        do { step = .confirming(try await client.beginPairing(code: code)) }
+        catch let e as PairingError { step = .failed(e) }
+        catch { step = .failed(.unreachable) }
     }
 
     /// The person says the four words match what the computer shows.
@@ -53,7 +84,7 @@ public final class PairingModel {
         if case .confirming(let p) = step { await client.cancelPairing(p) }
         step = .scanning
     }
-    public func retry() { step = .scanning }
+    public func retry() { heldCode = nil; step = .scanning }
 }
 
 public extension PairingError {

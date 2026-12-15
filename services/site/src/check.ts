@@ -134,6 +134,9 @@ export function pairingProblems(dist: string): string[] {
     const i = headers.indexOf(`\n${p}\n`);
     if (i === -1 || !/^\s+Content-Type:\s*application\/json\s*$/m.test(headers.slice(i + p.length + 2).split(/\n(?=\S)/)[0]!)) problems.push(`_headers: ${p} isn't served as application/json`);
   }
+  const pairRule = headers.indexOf("\n/pair/*\n");
+  if (pairRule === -1 || !/^\s+Cache-Control:\s*no-store\s*$/m.test(headers.slice(pairRule + 9).split(/\n(?=\S)/)[0]!)) problems.push("_headers: /pair/* isn't served with Cache-Control: no-store");
+  if (!/^\s+Referrer-Policy:\s*no-referrer\s*$/m.test(headers)) problems.push("_headers: no Referrer-Policy: no-referrer");
   for (const app of PHONE_APPS) {
     const file = join(dist, "pair", app.key, "index.html");
     if (!existsSync(file)) problems.push(`${pairPath(app)}/ is missing`);
