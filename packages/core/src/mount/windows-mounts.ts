@@ -18,6 +18,7 @@ import { dirname, win32 } from "node:path";
 import { MOUNT_DEADLINE, type Caller, type Os } from "@waifucave/moss-protocol";
 import type { LiveMounts } from "../fence/live-mounts";
 import { AgentJob } from "../platform/win-job";
+import { helperReason } from "./refusal-line";
 import { MountError, MountLink, type MountRequests } from "./link";
 import type { MountHandle, MountStarter } from "./manager";
 import { mountTrace, mountTraceOn } from "./trace";
@@ -155,7 +156,7 @@ export interface WindowsMount extends MountHandle {
   lease(account: string): Promise<() => Promise<void>>;
 }
 
-const firstLine = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "")?.slice(0, 300);
+const firstLine = (s: string) => helperReason(s, 300);
 
 function runQuiet(argv: readonly string[]): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
