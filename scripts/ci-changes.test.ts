@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, PARKED, queueAreasFor, scopeOf, unmapped, type CiArea } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -129,8 +129,11 @@ describe("ci-changes", () => {
     type Event = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
     const can = (j: Job, event: Event): boolean => {
       const cond = j.if ?? "";
-      // The acceptance run and the lane gate: a push to an integration branch and a manual run only.
-      if (cond.includes("github.event_name == 'push' || github.event_name == 'workflow_dispatch'") && event !== "push" && event !== "workflow_dispatch") return false;
+      // The acceptance run and the lane gate: a push to an integration branch and a manual run only; with `|| merge_group`, a queue group too.
+      if (cond.includes("github.event_name == 'push' || github.event_name == 'workflow_dispatch'")) {
+        const queue = cond.includes("github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group'");
+        if (event !== "push" && event !== "workflow_dispatch" && !(queue && event === "merge_group")) return false;
+      }
       if (cond.includes("github.event_name == 'workflow_dispatch'") && !cond.includes("github.event_name == 'push'") && event !== "workflow_dispatch") return false;
       if (cond.includes("github.event_name == 'pull_request'") && event !== "pull_request") return false;
       if (cond.includes("github.event_name != 'pull_request'") && event === "pull_request") return false;
@@ -138,8 +141,10 @@ describe("ci-changes", () => {
     };
     const runners = (j: Job): string[] => [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...(j.strategy?.matrix?.include ?? []).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])];
     const on = (event: Event): string[] => Object.keys(jobs).filter((id) => id !== "gate" && can(jobs[id]!, event)).sort();
-    // What only a push to an integration branch and a manual run take, besides the dispatch-only jobs.
-    const LANE_ONLY = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "lane-gate", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe", "preview-device"];
+    // What the merge queue takes besides what a pull request does: the acceptance runs, the CLI's and the mount's suites and the computers unit on Windows (the queue is the full run).
+    const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
+    // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design).
+    const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
@@ -149,15 +154,11 @@ describe("ci-changes", () => {
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
     expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device"].includes(id)));
-    for (const id of LANE_ONLY.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && x !== "preview-device"))expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
-    // The Linux acceptance (lane LX) is on a push to an integration branch and a manual run: not on a pull request or in the merge queue, and neither gate waits for it.
-    for (const id of ["acceptance-linux", "acceptance-linux-packaged"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
-    // The Windows acceptance (lane WA) is a manual run's only (and the nightly dispatch's, nightly-lane-int.yml): 25 jobs of half an hour each are not for every push.
+    expect(["lane-gate", on("pull_request").includes("lane-gate"), on("merge_group").includes("lane-gate"), on("push").includes("lane-gate"), on("workflow_dispatch").includes("lane-gate")]).toEqual(["lane-gate", false, false, true, true]);
+    // The queue is the full run: every acceptance run, the CLI's and the mount's suites and the computers unit on Windows run in it, on a push's and a manual run's job types too, never on a pull request, and `gate` waits for each.
+    for (const id of QUEUE_FULL) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, true, true, true]);
+    // The Windows acceptance (lane WA) is a manual run's only (and the twice-a-day dispatch's, nightly-lane-int.yml): 25 jobs of half an hour each are not for every queue group.
     expect(["acceptance-windows", on("pull_request").includes("acceptance-windows"), on("merge_group").includes("acceptance-windows"), on("push").includes("acceptance-windows"), on("workflow_dispatch").includes("acceptance-windows")]).toEqual(["acceptance-windows", false, false, false, true]);
-    // And the computers unit on Windows (lane XC, owed item 7): two Windows jobs, on a push to an integration branch and a manual run, in neither gate.
-    for (const id of ["computers-windows", "computers-windows-packaged"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
-    // The CLI's whole suite on Linux and Windows, and the mount helper's unit tests: a push and a manual run, in no gate yet.
-    for (const id of ["cli-linux", "cli-windows", "mount-tests"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
     // And the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0).
     expect(["win-peer-probe", on("pull_request").includes("win-peer-probe"), on("merge_group").includes("win-peer-probe"), on("push").includes("win-peer-probe"), on("workflow_dispatch").includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false, false, true]);
     // The device preview against the real tool: a manual run's (and a scoped run that changes the plugin), never a push, a pull request or a queue group; in no gate.
@@ -170,8 +171,10 @@ describe("ci-changes", () => {
     const gate = jobs.gate!;
     expect(gate.if).toBe("always()");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
-    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", "cli-linux", "cli-windows", "mount-tests", ...LANE_ONLY].includes(id)));
+    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
     expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
+    // Everything the queue's full run adds is in `gate`, so a red one holds the landing.
+    for (const id of QUEUE_FULL) expect([id, needs.has(id)]).toEqual([id, true]);
     // The PR's workspaces job is the machine job's step, on linux-x64.
     expect(JSON.stringify(jobs["workspaces-pr"])).toContain("scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test");
   });
@@ -282,7 +285,7 @@ describe("ci-changes", () => {
     const gated = Object.values(jobs).flatMap((j) => [...(j.if ?? "").matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map((m) => m[1]!));
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES].sort());
     const gateNeeds = jobs.gate?.needs;
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe", "cli-linux", "cli-windows", "mount-tests", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -312,7 +315,8 @@ describe("CI on a merge-queue group", () => {
     const step = ci.jobs.changes?.steps?.find((s) => s.id === "areas");
     expect(step?.env?.GROUP_BASE).toBe("${{ github.event.merge_group.base_sha }}");
     expect(step?.run).toContain('merge_group)');
-    expect(step?.run).toContain('--base "$GROUP_BASE"');
+    // The group is the full run: every area, the parked ones only for their own sources changed since the group's base.
+    expect(step?.run).toContain('--all --queue --parked-base "$GROUP_BASE"');
   });
 });
 
@@ -348,11 +352,11 @@ describe("CI for the lanes", () => {
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
   });
 
-  test("a push run's lane gate names the merges it covers since the branch's last completed full run, read only, and never fails for it", () => {
+  test("a full run's lane gate names the merges it covers since the branch's last completed full run, read only, and never fails for it", () => {
     const lane = ci.jobs["lane-gate"] as Job & { permissions?: Record<string, string>; steps?: Array<{ name?: string; if?: string; "continue-on-error"?: boolean; env?: Record<string, string>; run?: string }> };
     expect(lane.permissions).toEqual({ contents: "read", actions: "read" });
     const step = lane.steps?.find((x) => x.name === "Merges this run covers");
-    expect(step?.if).toBe("${{ github.event_name == 'push' }}");
+    expect(step?.if).toBe("${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && github.event.inputs.scope == 'all' && startsWith(github.ref_name, 'lane-int/') }}");
     expect(step?.["continue-on-error"]).toBe(true);
     // The previous run is the newest completed one (success or failure, never cancelled) started before this one.
     expect(step?.run).toContain("status=completed");
@@ -406,16 +410,18 @@ describe("CI for the lanes", () => {
     const lane = needsOf("lane-gate");
     // The one Windows job in the lane gate (lane WS11): the fence's end-to-end guard, for a change to the fence, the approval
     // checks or the Windows launcher's sources, so one that weakens the fence can't reach an integration branch green.
-    expect(lane.sort()).toEqual([...gate.filter((id) => !windows.includes(id)), "acceptance", "windows-fence-guard"].sort());
+    // (the jobs the queue's full run adds to `gate` stay out of it: a lane reads its own scoped run through the lane gate as before; `acceptance` is in both)
+    const queueOnly = ["cli-linux", "cli-windows", "mount-tests", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
+    expect(lane.sort()).toEqual([...gate.filter((id) => !windows.includes(id) && !queueOnly.includes(id) && id !== "acceptance"), "acceptance", "windows-fence-guard"].sort());
     expect(ci.jobs["windows-fence-guard"]!.if).toContain("needs.changes.outputs.fenceguard == 'true'");
     expect((ci.jobs["windows-fence-guard"] as { with?: Record<string, unknown> }).with).toEqual({ only: "e2e" });
     // Every job the full gate needs is a Windows job or the lane gate's too: nothing weakens `gate`.
     // (`acceptance-windows` is the one Windows job in neither gate: the Windows acceptance run is evidence, not a requirement, until its rows are classed)
-    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "cli-windows" && x !== "computers-windows" && x !== "computers-windows-packaged" && x !== "win-peer-probe")) expect([id, gate.includes(id)]).toEqual([id, true]);
+    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe")) expect([id, gate.includes(id)]).toEqual([id, true]);
     expect(["acceptance-windows", gate.includes("acceptance-windows"), lane.includes("acceptance-windows")]).toEqual(["acceptance-windows", false, false]);
-    expect(["cli-windows", gate.includes("cli-windows"), lane.includes("cli-windows")]).toEqual(["cli-windows", false, false]);
-    expect(["computers-windows", gate.includes("computers-windows"), lane.includes("computers-windows")]).toEqual(["computers-windows", false, false]);
-    expect(["computers-windows-packaged", gate.includes("computers-windows-packaged"), lane.includes("computers-windows-packaged")]).toEqual(["computers-windows-packaged", false, false]);
+    expect(["cli-windows", gate.includes("cli-windows"), lane.includes("cli-windows")]).toEqual(["cli-windows", true, false]);
+    expect(["computers-windows", gate.includes("computers-windows"), lane.includes("computers-windows")]).toEqual(["computers-windows", true, false]);
+    expect(["computers-windows-packaged", gate.includes("computers-windows-packaged"), lane.includes("computers-windows-packaged")]).toEqual(["computers-windows-packaged", true, false]);
     expect(["win-peer-probe", gate.includes("win-peer-probe"), lane.includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false]);
     expect(ci.jobs["lane-gate"]!.if).toContain("always()");
     expect(ci.jobs.gate!.if).toBe("always()");
@@ -736,5 +742,74 @@ describe("the scope a run states", () => {
     const bad = run(["--base", "0000000000000000000000000000000000000000", "--why", "a manual scoped run"]);
     expect(bad).toContain("scope=FULL RUN: every area");
     expect(bad).toContain("could not be read here: fail closed");
+  });
+});
+
+// Where the full run happens: a push to an integration branch runs the tip checks, the merge queue runs everything, the twice-a-day workflow
+// starts the rest (owner's decision of 2026-12-15).
+describe("the shape of the full run", () => {
+  const root = join(import.meta.dir, "..");
+  const text = (f: string): string => readFileSync(join(root, ".github", "workflows", f), "utf8");
+  const ci = Bun.YAML.parse(text("ci.yml")) as { jobs: Record<string, { "timeout-minutes"?: number; steps?: Array<{ name?: string; uses?: string; env?: Record<string, string>; with?: Record<string, string> }> }> };
+  const cli = (args: string[]): string => Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), ...args], { stdout: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }).stdout.toString();
+
+  test("--tip: only the typecheck, the lockfiles and the protocol codegen, no acceptance unit, and a scope that says it is not a full run", () => {
+    const out = cli(["--tip", "--why", "a push"]);
+    for (const a of CI_AREA_NAMES) expect([a, out.includes(`\n${a}=true\n`)]).toEqual([a, TIP_AREAS.includes(a)]);
+    expect(TIP_AREAS).toEqual(["typecheck", "lockfiles", "codegen"]);
+    expect(out).toContain("acceptance_units=[]\n");
+    expect(out).toContain("scope=TIP CHECKS ONLY, NOT A FULL RUN");
+  });
+
+  test("the changes job: a push runs the tip checks, a merge group runs every area (the parked ones for their own sources), a manual run is as before", () => {
+    const steps = (Bun.YAML.parse(text("ci.yml")) as { jobs: Record<string, { steps: Array<{ id?: string; run?: string }> }> }).jobs.changes!.steps;
+    const run = steps.find((x) => x.id === "areas")!.run!;
+    expect(run).toContain('push) bun scripts/ci-changes.ts --tip ');
+    expect(run).toContain('bun scripts/ci-changes.ts --all --queue --parked-base "$GROUP_BASE"');
+    expect(run).not.toContain("a push to an integration branch runs everything");
+    // The queue's flags give every area and every unit, the parked ones apart.
+    const out = cli(["--all", "--queue", "--parked-base", "0000000000000000000000000000000000000000", "--why", "q"]);
+    for (const a of CI_AREA_NAMES) expect([a, out.includes(`\n${a}=true\n`)]).toEqual([a, true]);
+    expect(out).toContain(`acceptance_units=${JSON.stringify([...ON_GITHUB])}`);
+    expect(queueAreasFor(undefined).acceptance).toBe(true);
+  });
+
+  test("typecheck has time for a slow runner, and the pinned headless build's install is kept, keyed by the pin and its digests", () => {
+    expect(ci.jobs.typecheck!["timeout-minutes"]).toBeGreaterThanOrEqual(30);
+    const machine = ci.jobs.machine!.steps!;
+    const cache = machine.findIndex((x) => x.uses?.startsWith("actions/cache@"));
+    const test = machine.findIndex((x) => x.name === "Daemon · Headless browser test");
+    expect(cache).toBeGreaterThan(-1);
+    expect(cache).toBeLessThan(test);
+    expect(machine[cache]!.with!.key).toContain("headless-shell.pins.json");
+    expect(machine[cache]!.with!.key).toContain("integrity.json");
+    expect(machine[test]!.env!.MOSS_HEADLESS_DIR).toBe("${{ runner.temp }}/moss-headless");
+    expect(machine[cache]!.with!.path).toBe("${{ runner.temp }}/moss-headless/cft");
+  });
+
+  test("the twice-a-day workflow: two schedules, a force input, and every workflow that left the push trigger is dispatched on lane-int/moss and can be", () => {
+    const nightly = Bun.YAML.parse(text("nightly-lane-int.yml")) as { on: { schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, { default: unknown }> } } };
+    expect(nightly.on.schedule).toHaveLength(2);
+    const hours = nightly.on.schedule.map((c) => Number(c.cron.split(" ")[1]));
+    expect(Math.abs(hours[1]! - hours[0]!)).toBe(12);
+    for (const c of nightly.on.schedule) expect(c.cron.split(" ")[0]).not.toBe("0");
+    expect(nightly.on.workflow_dispatch.inputs.force!.default).toBe(false);
+    const body = text("nightly-lane-int.yml");
+    for (const cmd of ['start ci.yml "CI · all · all" -f only=all -f scope=all', 'start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows', 'start ios.yml ""', 'start ios-engine.yml ""', 'start phone-core.yml ""', 'start wm-win-mount-rows.yml ""']) expect(body).toContain(cmd);
+    for (const f of ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml"]) {
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; workflow_dispatch: unknown } };
+      expect([f, doc.on.push.branches.some((b) => b.startsWith("lane-int")), "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
+    }
+    // ci.yml names a manual run, so the skip check can tell a full run from a scoped one.
+    expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}', inputs.only, inputs.scope) || '' }}");
+  });
+
+  test("the workflows that stay on a push to lane-int are path-filtered Linux ones", () => {
+    const stays = ["android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml"];
+    for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml")) {
+      const doc = Bun.YAML.parse(text(f)) as { on?: { push?: { branches?: string[]; paths?: string[] } } };
+      const lane = (doc.on?.push?.branches ?? []).some((b) => b.startsWith("lane-int"));
+      if (lane) expect([f, stays.includes(f), (doc.on?.push?.paths ?? []).length > 0]).toEqual([f, true, true]);
+    }
   });
 });

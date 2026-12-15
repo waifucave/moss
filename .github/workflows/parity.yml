@@ -252,10 +252,19 @@ jobs:
         working-directory: packages/core
         run: bun test --timeout 120000 ./test/parity/linux/
 
+      # The pinned build's install is kept between runs (keyed by the pin and integrity files); the installer checks it against the
+      # pinned tree digest before use and downloads again when it does not match.
+      - name: Parity · the pinned headless build's kept install
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/moss-headless/cft
+          key: headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('plugins/moss/plugins/browser/headless-shell.pins.json', 'packages/core/src/browser/headless/integrity.json') }}
+
       - name: Parity · the bots' headless browser (restriction on, no MOSS profile)
         working-directory: packages/core
         env:
           MOSS_HEADLESS_TESTS: "1"
+          MOSS_HEADLESS_DIR: ${{ runner.temp }}/moss-headless
         run: bun test --timeout 300000 ./test/parity/linux/headless-userns-live.test.ts
 
   # The engine from source on a fresh throwaway home answers a hello within 2 s unless it is busy computing, and within 5 s always, while it starts and its plugin registry opens, with the

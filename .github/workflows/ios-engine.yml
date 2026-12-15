@@ -7,7 +7,8 @@ name: iOS apps on the real engine
 # unpairs. A gate: a failing step fails the job (later steps still run, so every result is read).
 on:
   push:
-    branches: ["lane/iw-**", "lane-int/**"]
+    # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
+    branches: ["lane/iw-**"]
     paths: ["apps/ios/**", "native/phone-core/**", "plugins/moss/plugins/conversation/openui-spec.json", ".github/workflows/ios-engine.yml"]
   workflow_dispatch:
 

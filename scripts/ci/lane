@@ -25,6 +25,10 @@
 # layout checks), to run them again after a fix. What a lane reads is `lane gate`: every job but the Windows ones, plus the acceptance
 # run (a red Windows job shows in the table and does not fail the lane gate). The gate prints its scope: which areas ran and which were
 # skipped as untouched, so a green over a scoped run is never read as a full run.
+# On an integration branch (lane-int/*) a push starts only the TIP checks (names and layout, typecheck, lockfiles, protocol codegen): the
+# FULL run is main's merge queue at a landing and the twice-a-day run on the tip of lane-int/moss (.github/workflows/nightly-lane-int.yml).
+# A try is cut only from a commit that has a green full run (the twice-a-day one, or one dispatched with `gh workflow run ci.yml --ref <branch>
+# -f only=all -f scope=all`; its title reads `CI · all · all`). A green over `TIP CHECKS ONLY` is never a full run.
 # It needs `gh`, signed in with access to this repository, and `jq`. It pushes only the branch you are on and starts only ci.yml.
 # LANE_BASE_REF names another integration branch to count your changes from (default origin/lane-int/moss).
 set -u
@@ -101,7 +105,7 @@ case "$cmd" in
     done
     [ -z "$(git status --porcelain --untracked-files=no)" ] || say "note: uncommitted changes are not in the run (it runs what is pushed)"
     case "$branch" in
-      lane-int/*) say "pushing $branch: a push to an integration branch starts CI by itself, and runs every area"
+      lane-int/*) say "pushing $branch: a push to an integration branch starts the tip checks only (names and layout, typecheck, lockfiles, protocol codegen), NOT a full run; the full run is the merge queue's and the twice-a-day one's (nightly-lane-int.yml); start one now with: gh workflow run ci.yml --ref $branch -f only=all -f scope=all"
         git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
         for i in $(seq 1 12); do run="$(find_run)"; [ -n "$run" ] && break; sleep "${LANE_TEST_POLL:-5}"; done ;;
       *) git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
