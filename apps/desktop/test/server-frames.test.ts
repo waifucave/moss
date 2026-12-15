@@ -5,7 +5,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { IMPORT_MAP, SERVER_FRAME_SOURCES, connectionAllowlist, layerCsp, layerHeaders } from "../src/main/ui/documents";
 import { readUiPlugins } from "../src/main/ui/model";
-import { isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "../src/main/ui/server-frames";
+import { AdmittedServerRequests, isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "../src/main/ui/server-frames";
 
 mock.module("electron", () => ({ app: {}, ipcMain: {}, protocol: {}, webFrameMain: {}, BrowserWindow: class {} }));
 
@@ -194,5 +194,30 @@ describe("a server page's responses opt in to being framed", () => {
     expect(await answer("http://127.0.0.1:41234/worker.js", "script", {})).toEqual({ responseHeaders: both });
     expect(await answer("https://example.com/", "subFrame", {})).toEqual({});
     expect(await answer("http://127.0.0.1:41234/", "subFrame", { "cross-origin-resource-policy": ["cross-origin"], "cross-origin-embedder-policy": ["credentialless"] })).toEqual({});
+  });
+});
+
+describe("a redirect of a server page the filter admitted", () => {
+  test("is followed on the same loopback address, and on no other address, for no other request", () => {
+    const r = new AdmittedServerRequests();
+    r.admit(7, "http://127.0.0.1:41991/?tkn=x&folder=%2Fa");
+    expect(r.follows(7, "http://127.0.0.1:41991/?folder=%2Fa")).toBe(true);
+    expect(r.follows(7, "http://127.0.0.1:41991/other/path")).toBe(true);
+    // Another port, another host, another scheme, a page that is not a server page, another request's id: never.
+    expect(r.follows(7, "http://127.0.0.1:41992/")).toBe(false);
+    expect(r.follows(7, "http://localhost:41991/")).toBe(false);
+    expect(r.follows(7, "https://127.0.0.1:41991/")).toBe(false);
+    expect(r.follows(7, "http://example.com:41991/")).toBe(false);
+    expect(r.follows(8, "http://127.0.0.1:41991/")).toBe(false);
+  });
+
+  test("is remembered for a bounded number of requests, the oldest forgotten first", () => {
+    const r = new AdmittedServerRequests(2);
+    r.admit(1, "http://127.0.0.1:1111/");
+    r.admit(2, "http://127.0.0.1:1111/");
+    r.admit(3, "http://127.0.0.1:1111/");
+    expect([1, 2, 3].map((id) => r.follows(id, "http://127.0.0.1:1111/"))).toEqual([false, true, true]);
+    r.admit(4, "not a url");
+    expect(r.follows(4, "http://127.0.0.1:1111/")).toBe(false);
   });
 });

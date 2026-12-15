@@ -12,7 +12,7 @@ import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@wa
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
-import { isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "./server-frames";
+import { AdmittedServerRequests, isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_PRESS_WORDS } from "../sealed-pages";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
@@ -324,8 +324,11 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       return w.detached ? undefined : runtime.layerOfFrame({ processId: w.processId, routingId: w.routingId });
     }, (layer) => runtime.layerServesPages(layer));
   serverFrameCheck = serverFrame;
+  const admittedServerRequests = new AdmittedServerRequests();
   ses.webRequest.onBeforeRequest((details, callback) => {
     if (isServerPageUrl(details.url)) {
+      // A redirect of a request this filter admitted, to the same loopback address: followed (the server sent the person on).
+      if (admittedServerRequests.follows(details.id, details.url)) return callback({});
       const f = details.frame;
       const frame = f === undefined || f === null || f.detached ? undefined : f;
       // Who holds the page. A window's own page has no holder; any other request is held by the frame that makes it. For a frame's
@@ -336,7 +339,11 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       // a layer frame, so it holds its own page and is refused, never judged by the layer above it.
       const bound = frame !== undefined && runtime.layerOfFrame({ processId: frame.processId, routingId: frame.routingId }) !== undefined;
       const holder = frame === undefined ? undefined : details.resourceType === "mainFrame" ? null : details.resourceType === "subFrame" && !bound ? frame.parent : frame;
-      if (serverFrame(holder as FrameLink | null | undefined, details.url)) return callback({});
+      if (serverFrame(holder as FrameLink | null | undefined, details.url)) {
+        admittedServerRequests.admit(details.id, details.url);
+        return callback({});
+      }
+      log(`layers: a server page request was not admitted (${details.resourceType}, ${frame === undefined ? "no frame" : bound ? "from a layer frame" : "from another frame"}, ${holder === undefined ? "no holder" : holder === null ? "a window's own" : "held by a frame"})`);
     }
     let protocolName = "";
     try {

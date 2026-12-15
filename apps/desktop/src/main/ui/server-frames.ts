@@ -65,3 +65,43 @@ export function serverOptInHeaders(url: string, headers: Record<string, string |
   if (missing.length === 0) return undefined;
   return { ...(headers ?? {}), ...Object.fromEntries(missing.map(([name, value]) => [name, [value]])) };
 }
+
+/** The server-page requests the filter admitted, by the request's id, so the redirects of an admitted request are let through.
+ *  A server sends a person from `/?tkn=…` to `/?folder=…` with its token cookie set (an editor's server does); Electron asks the
+ *  filter again for that redirect, where the frame the request belongs to is no longer told, and the redirect was cancelled
+ *  (`ERR_UNSAFE_REDIRECT`). Only the same origin as the admitted request is followed (the same loopback host and port), and only
+ *  for an id the filter admitted itself; a bounded memory, the oldest forgotten first. */
+export class AdmittedServerRequests {
+  readonly #origins = new Map<number, string>();
+  readonly #max: number;
+
+  constructor(max = 512) {
+    this.#max = max;
+  }
+
+  /** The filter admitted request `id` for `url` (a server page URL). */
+  admit(id: number | undefined, url: string): void {
+    if (typeof id !== "number") return;
+    let origin: string;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      return;
+    }
+    this.#origins.delete(id);
+    this.#origins.set(id, origin);
+    if (this.#origins.size > this.#max) this.#origins.delete(this.#origins.keys().next().value as number);
+  }
+
+  /** Whether `url` is a server page URL on the origin request `id` was admitted for (a redirect it follows). */
+  follows(id: number | undefined, url: string): boolean {
+    if (typeof id !== "number") return false;
+    const origin = this.#origins.get(id);
+    if (origin === undefined || !isServerPageUrl(url)) return false;
+    try {
+      return new URL(url).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+}
