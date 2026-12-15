@@ -319,10 +319,16 @@ button.cl-tab--start[data-selected] {
 /* A name whose start the row's other names share: the start fades, the part that tells it apart stays in view. */
 .cl-tab__title--split {
   display: flex;
+  padding-block: 0;
+  margin-block: 0;
 }
 
+/* Each part is trimmed to its capital letters as a whole name is, so a split name sits on the same line as its neighbours'. */
 .cl-tab__stem,
 .cl-tab__tail {
+  padding-block: 0.3em;
+  margin-block: -0.3em;
+  text-box: trim-both cap alphabetic;
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;

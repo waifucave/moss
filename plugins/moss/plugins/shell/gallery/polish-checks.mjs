@@ -38,6 +38,13 @@ export async function readStill(page, id) {
         if (el) { const cs = getComputedStyle(el, "::before"); lines.push({ name, color: cs.backgroundColor, width: cs.width }); }
       }
       const first = lines[0];
+      // The line is drawn: its width is the theme's line.width (a missing token draws nothing, which would match itself), in color.hairline.
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:absolute;visibility:hidden;width:var(--moss-line-width);background:var(--moss-color-hairline)";
+      win.appendChild(probe);
+      const want = { width: getComputedStyle(probe).width, color: getComputedStyle(probe).backgroundColor };
+      probe.remove();
+      if (first && (first.width !== want.width || first.color !== want.color || want.width === "0px" || want.width === "auto")) out.problems.push(`the separators are ${first.color} ${first.width}, not the theme's line (${want.color} ${want.width})`);
       for (const l of lines) if (first && (l.color !== first.color || l.width !== first.width)) out.problems.push(`the separator ${l.name} is ${l.color} ${l.width}, not ${first.name}'s ${first.color} ${first.width}`);
       if (lines.length > 0) out.notes.push(`${lines.length} separators, all ${first.color} ${first.width}`);
       // 4. Mac-shaped (the window's three buttons drawn at the top left): the first tab in the bar and the sidebar clear them.
