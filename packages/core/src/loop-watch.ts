@@ -234,13 +234,14 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     if (sync.length > 0) return `its longest named step ${sync[0]!.name} ${seconds(sync[0]!.to - sync[0]!.from)}`;
     const call = syncIn(from, to);
     if (call !== undefined && call !== "no sync call") return `no named step; ${call}`;
+    // The modules that loaded in it come after the points (a count of imports says where, not for how long).
     const mods = modulesIn(from, to);
-    if (mods !== undefined) return `no named step; ${mods}`;
+    const tail = mods === undefined ? "" : `; ${mods}`;
     const inIt = points.filter((p) => p.at > from && p.at <= to);
     const before = [...points].reverse().find((p) => p.at <= from);
-    if (inIt.length > 0) return `no named step; points passed in it: ${inIt.slice(-3).map((p) => p.name).join(", ")}`;
-    if (before !== undefined) return `no named step; the last point before it: ${before.name} (${seconds(from - before.at)} before it)`;
-    return "no named step, no point passed before it";
+    if (inIt.length > 0) return `no named step; points passed in it: ${inIt.slice(-3).map((p) => p.name).join(", ")}${tail}`;
+    if (before !== undefined) return `no named step; the last point before it: ${before.name} (${seconds(from - before.at)} before it)${tail}`;
+    return mods === undefined ? "no named step, no point passed before it" : `no named step; ${mods}`;
   };
   const recordsLine = (when: string): string =>
     `[loop] the longest block ${when}: ${longestBlock.ms === 0 ? "none" : `${seconds(longestBlock.ms)} (${used(longestBlock.cpu)}), ${longestBlock.what}`}; the most a block had with no named step: ${seconds(mostUnnamed)}; the longest named step: ${longestStep.ms === 0 ? "none" : `${seconds(longestStep.ms)} (${longestStep.name})`}`;

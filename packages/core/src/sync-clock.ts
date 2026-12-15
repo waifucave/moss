@@ -204,11 +204,13 @@ function journalOf(filename: unknown, header: HeaderReader | undefined): string 
 }
 
 const STATEMENT_CALLS = ["get", "all", "run", "values", "iterate"] as const;
-const DATABASE_CALLS = ["run", "exec", "query", "prepare"] as const;
+const DATABASE_CALLS = ["run", "exec", "query", "prepare", "close"] as const;
 const PRAGMA = /^\s*pragma\b/i;
 
-/** `bun:sqlite` timed: the database's calls on its prototype, each statement's calls (they are its own properties) as
- *  `query`/`prepare` hand it out, named `sqlite <kind> <call>`. */
+/** `bun:sqlite` timed: the database's calls on its prototype (`close` too: it can checkpoint), each statement's calls (they
+ *  are its own properties) as `query`/`prepare` hand it out, named `sqlite <kind> <call>`. A transaction (`transaction(fn)`
+ *  and its `deferred`/`immediate`/`exclusive`) is timed whole: its BEGIN and COMMIT are statements Bun prepares itself. Opening one (`new Database`) is not
+ *  timed: the class is not replaced, and SQLite reads nothing of the file until the first statement. */
 export function clockSqlite(sqlite: { Database?: { prototype: Record<string, unknown> } }, o: ClockOptions & { header?: HeaderReader; note?: NoteSink } = {}): void {
   const proto = sqlite.Database?.prototype;
   if (proto === undefined) return;
@@ -249,6 +251,9 @@ export function clockSqlite(sqlite: { Database?: { prototype: Record<string, unk
     note(line);
   };
   const clockStatement = (st: Record<string, unknown>, n: Named): void => {
+    // A cached statement (`query`) comes back on every call: one look, then nothing.
+    if ((st as Record<symbol, unknown>)[CLOCKED] === true) return;
+    try { Object.defineProperty(st, CLOCKED, { value: true }); } catch { /* frozen: its calls are checked one by one */ }
     for (const call of STATEMENT_CALLS) {
       const orig = st[call] as Fn | undefined;
       if (typeof orig !== "function" || (orig as unknown as Record<symbol, unknown>)[CLOCKED] === true) continue;
@@ -288,6 +293,21 @@ export function clockSqlite(sqlite: { Database?: { prototype: Record<string, unk
     Object.defineProperty(timed, CLOCKED, { value: true });
     Object.defineProperty(timed, "name", { value: orig.name });
     proto[call] = timed;
+  }
+  const transaction = proto.transaction as Fn | undefined;
+  if (typeof transaction === "function" && (transaction as unknown as Record<symbol, unknown>)[CLOCKED] !== true) {
+    const timed = function (this: object): unknown {
+      // eslint-disable-next-line prefer-rest-params
+      const holder: Record<string, unknown> = { tx: transaction.apply(this, arguments as unknown as unknown[]) };
+      const label = labelOf(nameOf(this), "transaction")[0];
+      clockFunction(holder, "tx", label, { sink, now, noPath: true });
+      const tx = holder.tx as Record<string, unknown>;
+      for (const k of ["deferred", "immediate", "exclusive"]) clockFunction(tx, k, `${label}.${k}`, { sink, now, noPath: true });
+      return tx;
+    };
+    Object.defineProperty(timed, CLOCKED, { value: true });
+    Object.defineProperty(timed, "name", { value: transaction.name });
+    proto.transaction = timed;
   }
 }
 

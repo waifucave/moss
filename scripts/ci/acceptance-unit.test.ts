@@ -188,6 +188,14 @@ describe("the acceptance unit's verdict", () => {
     expect(v.blocks).toEqual(b.lines);
   });
 
+  test("a records line with the block's CPU (loop-watch.ts since the clock covers the whole class) is read the same way", () => {
+    const line = "[loop] the longest block in this run: 8.3 s (0.4 s CPU), no named step; a sync call was under way in it: sqlite sessions Statement.get 8.1 s at packages/core/src/sessions/store.ts:300; the most a block had with no named step: 8.3 s; the longest named step: none";
+    const b = engineBlocks([{ file: "daemon-1.log", text: line }]);
+    expect(b.lines[0]).toBe("the longest main-thread block of the run's engines: 8.3 s (0.4 s CPU), no named step; a sync call was under way in it: sqlite sessions Statement.get 8.1 s at packages/core/src/sessions/store.ts:300 (daemon-1.log); the goal is 1 s");
+    expect(b.problems).toHaveLength(1);
+    expect(b.problems[0]).toStartWith("daemon-1.log: the engine's main thread was held 8.3 s with no named step");
+  });
+
   test("a named step over the ceiling fails; one under it and an unnamed 5 s pass", () => {
     const line = (step: number, unnamed: number) => `[loop] the longest block in this run: ${step.toFixed(1)} s, its longest named step walk ${step.toFixed(1)} s; the most a block had with no named step: ${unnamed.toFixed(1)} s; the longest named step: ${step.toFixed(1)} s (walk)`;
     expect(engineBlocks([{ file: "daemon-1.log", text: line(NAMED_BLOCK_CEILING_S, 5) }]).problems).toEqual([]);

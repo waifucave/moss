@@ -201,24 +201,30 @@ describe("the rest of the class: a native call that can wait on the main thread"
       expect(db.query("SELECT a FROM t").values()).toEqual([[1], [2]]);
       expect([...db.query("SELECT a FROM t").iterate()].length).toBe(2);
       db.query("SELECT a FROM t").run();
+      // A transaction, whole (its BEGIN and COMMIT are Bun's own statements), and each of its kinds.
+      const insert = db.transaction((v: number) => { db.run("INSERT INTO t VALUES (?)", [v]); });
+      insert(3);
+      insert.immediate(4);
+      expect(db.query("SELECT count(*) AS n FROM t").get()).toEqual({ n: 4 });
+      db.run("DELETE FROM t WHERE a > 2");
       // The same cached statement again: its calls are timed once each, not twice.
       db.query("SELECT a FROM t WHERE a > ?").get(0);
+      db.close();
       const names = got.map(([t]) => t);
-      for (const n of ["exec", "run", "query", "prepare", "Statement.get", "Statement.all", "Statement.values", "Statement.iterate", "Statement.iterate.next", "Statement.run"]) {
+      for (const n of ["exec", "run", "query", "prepare", "transaction", "transaction.immediate", "close", "Statement.get", "Statement.all", "Statement.values", "Statement.iterate", "Statement.iterate.next", "Statement.run"]) {
         expect(names).toContain(`sync sqlite sessions ${n}`);
       }
-      expect(names.filter((n) => n === "sync sqlite sessions Statement.get").length).toBe(2);
+      expect(names.filter((n) => n === "sync sqlite sessions Statement.get").length).toBe(3);
       // No path is handed to the watch, and none is in a name.
       expect(got.every(([, a]) => a === undefined)).toBe(true);
       expect(names.some((n) => n.includes(dir))).toBe(false);
       expect(notes).toEqual(["[loop] database sessions: busy_timeout 1234 ms, journal wal"]);
       // A second connection with the same settings says nothing more.
-      const again = new Db(join(dir, "sessions", "index.db"));
+      const again = new Db(join(dir, "sessions", "index.db"), { create: false });
       again.exec("PRAGMA busy_timeout = 1234");
       again.query("SELECT 1").get();
       expect(notes.length).toBe(1);
       again.close();
-      db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -319,6 +325,13 @@ describe("the rest of the class: a native call that can wait on the main thread"
     expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith("no named step ran in it; modules loaded in it: 6 imports resolved (core ×5, zod ×1)");
     w.sayRecords();
     expect(said.at(-1)).toStartWith("[loop] the longest block in this run: 2.0 s (1.9 s CPU), no named step; modules loaded in it: 6 imports resolved (core ×5, zod ×1);");
+    // With a point passed in it the record names the points first, the modules after.
+    k.c.t += 100;
+    w.point("asked");
+    w.moduleResolved("core");
+    k.c.t += 3_150;
+    w.tick();
+    expect(said.find((l) => l.startsWith("[loop] the longest block so far: 3.0 s"))).toContain("no named step; points passed in it: asked; modules loaded in it: 1 imports resolved (core ×1);");
   });
 
   test("a line said before a watch takes them is kept, and said when one does", () => {
@@ -340,13 +353,14 @@ describe("the rest of the class: a native call that can wait on the main thread"
     const fs = require("node:fs") as typeof import("node:fs");
     const bare = fs.existsSync;
     const owner: Record<string, unknown> = { existsSync: bare };
-    clockFunction(owner, "existsSync", "existsSync", { sink: () => {} });
+    // Into a real watch, as in the engine.
+    const w = createLoopWatch({ say: () => {} });
+    const sink = (t: string, n: string, a: unknown, ms: number, where?: string) => w.syncCall(t, n, a, ms, where);
+    clockFunction(owner, "existsSync", "existsSync", { sink });
     const timedExists = owner.existsSync as typeof bare;
     const db = new Database(":memory:");
-    const Db = timedSqlite(() => {}, () => {});
+    const Db = timedSqlite(sink, () => {});
     const tdb = new Db(":memory:");
-    const st = db.query("SELECT 1 AS a");
-    const tst = tdb.query("SELECT 1 AS a");
     const per = (f: () => unknown): number => {
       for (let i = 0; i < 2_000; i++) f();
       let best = Infinity;
@@ -358,8 +372,9 @@ describe("the rest of the class: a native call that can wait on the main thread"
       return best;
     };
     const fsBare = per(() => bare("/")), fsTimed = per(() => timedExists("/"));
-    const sqlBare = per(() => st.get()), sqlTimed = per(() => tst.get());
-    console.log(`sync clock cost: existsSync ${fsBare.toFixed(0)} ns bare, ${fsTimed.toFixed(0)} ns timed (+${(fsTimed - fsBare).toFixed(0)} ns/call); statement get ${sqlBare.toFixed(0)} ns bare, ${sqlTimed.toFixed(0)} ns timed (+${(sqlTimed - sqlBare).toFixed(0)} ns/call)`);
+    // The stores' idiom: `db.query(sql).get()`, the query's cache and the statement's call both timed.
+    const sqlBare = per(() => db.query("SELECT 1 AS a").get()), sqlTimed = per(() => tdb.query("SELECT 1 AS a").get());
+    console.log(`sync clock cost: existsSync ${fsBare.toFixed(0)} ns bare, ${fsTimed.toFixed(0)} ns timed (+${(fsTimed - fsBare).toFixed(0)} ns/call); db.query(sql).get() ${sqlBare.toFixed(0)} ns bare, ${sqlTimed.toFixed(0)} ns timed (+${(sqlTimed - sqlBare).toFixed(0)} ns/call, two timed calls)`);
     db.close();
     tdb.close();
     // A ceiling far above what it measures, so only a real regression (a stack read on every call) fails it.
