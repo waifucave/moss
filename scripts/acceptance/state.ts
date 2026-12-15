@@ -47,7 +47,7 @@ export interface KeptState {
   /** The second engine the run paired with (the old build's own engine, on its own home under the state dir): how to
    *  start it again (its daemon script and the tree it is in), each engine's loopback link port, and the file on its disk
    *  the bot read through the link, with its text. */
-  peer?: { user: string; home: string; daemon: string; cwd: string; alphaPort: string; betaPort: string; file: string; text: string };
+  peer?: { user: string; home: string; daemon: string; cwd: string; alphaPort: string; betaPort: string; file: string; text: string; self?: string };
   /** Why the run left no memory note, routine or pairing (the old half's row's own words). */
   memoryMissing?: string;
   routineMissing?: string;
@@ -176,6 +176,7 @@ export type KeptThing =
   | "deviceKey" // the device key the engine signs with, made at its first start
   | "key" // the run's dummy model key in the run's keychain file
   | "session" // the conversation the first turns ran in
+  | "botReply" // a reply in the default bot's own conversation
   | "plugin" // the folder-installed plugin, approved: its registry entry (signed) and its server
   | "always" // the "Always allow" rule saved on the plugin tool call's card
   | "setting" // notifications.needsYou as the Settings page flipped it
@@ -193,7 +194,9 @@ export const OLD_HALF_PLAN: readonly { step: string; makes: readonly KeptThing[]
   { step: "a bot turn gets the fake provider's reply", makes: ["session"], why: "the conversation the new build lists and opens, and the bot session the kept-state rows write through" },
   { step: "a plugin installs from a folder, its OK card approved; a plugin whose host.start says each starts at once with no call; a plugin trigger arms a routine and fires it", makes: ["plugin"], why: "the approved plugin the new build must keep with no new OK card, whose signed registry entry it must trust" },
   { step: "the bot calls the plugin's MCP tool", makes: ["always"], why: "its card answered \"Always allow\": the rule the new build is asked about" },
-  { step: "the daemon restarts on the same home and boots", makes: [], why: "the restarted engine the window's Settings row runs on (as in the full run)" },
+  { step: "the daemon restarts on the same home and boots", makes: [], why: "the restarted engine the window's rows run on (as in the full run)" },
+  { step: "window: a message typed in the composer is sent, and the bot's reply is shown", makes: ["botReply"], why: "a reply in the default bot's conversation, which the new build must draw" },
+  { step: "window: Settings opens with no part stopped", makes: [], why: "it opens the Settings page the next row's switch is on" },
   { step: "window: a setting changed in Settings is still there when it is opened again", makes: ["setting"], why: "the setting the new build must still hold" },
   // The old half's parts of the memory, schedule and pairing rows (upgrade-kept-step.ts).
   { step: KEEP_STEPS[0]!, makes: ["memory"], why: "the memory note the new build must keep byte for byte" },
@@ -206,7 +209,7 @@ export const OLD_HALF_PLAN: readonly { step: string; makes: readonly KeptThing[]
 export const UPGRADE_READS: Readonly<Record<string, readonly KeptThing[]>> = {
   "upgrade cold start: the app opens first on the old home, the daemon after, and the shell fills the window": ["home", "answerKey"],
   "the old run's model key works with no re-entry": ["key"],
-  "the old conversation is listed and opens in MOSS: the default bot's record is on the old conversation, the engine's page of it holds the old turns, and MOSS (the bots app, beside MOSS Code) draws them in her conversation; the old run's code sessions, if any, are listed for MOSS Code": ["session"],
+  "the old conversation is listed and opens in MOSS: the default bot's record is on the old conversation, the engine's page of it holds the old turns, and MOSS (the bots app, beside MOSS Code) draws them in her conversation; the old run's code sessions, if any, are listed for MOSS Code": ["session", "botReply"],
   "a new turn runs on the upgraded home": ["key", "session"],
   "the old run's plugin is still installed and its tool answers, with no new OK card": ["plugin", "session"],
   "a fenced write still raises an approval card, then lands": ["session"],

@@ -3376,7 +3376,7 @@ async function main(): Promise<void> {
   if (oldHalf) {
     c.close();
     const restarted = await restartStep(daemon, appProc.proc, session);
-    await uiPhase(app, restarted, session, pressing && pluginOk && turnsWork, new Set([UI_STEPS.indexOf(SETTINGS_UI_STEP)]), botSession);
+    await uiPhase(app, restarted, session, pressing && pluginOk && turnsWork, new Set(OLD_HALF_UI_STEPS.map((x) => (UI_STEPS as readonly string[]).indexOf(x))), botSession);
     await keepFacts(session, pluginOk ? pluginId : undefined);
     await keepForUpgrade(botSession, turnsWork);
     return;
@@ -9453,10 +9453,19 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
         await approve(cl, card);
       }
-      const both = [SELF_NAME, PEER_NAME].sort().join(",");
-      await until(`both engines listing ${both}`, 60_000, async () => ((await devicesOn(c!)) === both && (await devicesOn(peerApp)) === both ? true : undefined));
+      // This engine's own name is the one its first start gave it (the chain's engines ran with no link, and a name, once
+      // given, is kept): both engines list the same two computers, the peer one of them.
+      const seenLists = { self: "", peer: "" };
+      await until(`both engines listing ${PEER_NAME} and this computer`, 60_000, async () => {
+        seenLists.self = await devicesOn(c!);
+        seenLists.peer = await devicesOn(peerApp);
+        const names = seenLists.self.split(",");
+        return names.length === 2 && names.includes(PEER_NAME) && seenLists.peer === seenLists.self ? true : undefined;
+      }).catch((err: unknown) => fail(`${why(err)} (this engine lists ${seenLists.self || "none"}, the peer ${seenLists.peer || "none"})`));
+      const both = seenLists.self;
+      const selfName = both.split(",").find((n) => n !== PEER_NAME)!;
       // Both computers at fully automatic, each set on its own terminal (a call is judged at the strictest of them).
-      await ta.t.request("computer.setLevel", { name: SELF_NAME, level: "automatic" });
+      await ta.t.request("computer.setLevel", { name: selfName, level: "automatic" });
       await tb.t.request("computer.setLevel", { name: PEER_NAME, level: "automatic" });
       await until(`${PEER_NAME} online here`, 60_000, async () => {
         const got = await c!.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: PEER_NAME }).catch(() => undefined);
@@ -9468,7 +9477,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       writeFileSync(join(peer.user, PEER_FILE), text);
       const r = await botCall(c!, botSession, "Read", { file_path: `home/${PEER_NAME}/${PEER_FILE}` });
       if (r === undefined || r.isError || !r.text.includes(text.trim())) fail(`the bot wasn't given the peer's file through the link (${r?.text.slice(0, 300) ?? "no result"})`);
-      keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text };
+      keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName };
       put(KEEP_PAIR_STEP, "PASS", `paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
     } catch (err) {
       keptFacts.peerMissing = `the old half's pairing row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
@@ -9555,7 +9564,7 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
     peerEngine = await startPeer({ ...p, port: p.betaPort }, (link as { bin: string }).bin);
     await nodeUp(PEER_NAME, peerEngine);
     peerApp = await appOn(p.home);
-    const both = [SELF_NAME, PEER_NAME].sort().join(",");
+    const both = [p.self ?? SELF_NAME, PEER_NAME].sort().join(",");
     const seen = { self: "", peer: "" };
     await until(`both engines still listing ${both}`, 60_000, async () => {
       seen.self = await devicesOn(c);
@@ -9607,8 +9616,8 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
 /** When the upgrade's own engine started (step 1): a routine's run on this build starts after it. */
 let upgradeBootAt: number | undefined;
 
-/** The window's Settings row, the one window row the upgrade's old half runs (state.ts OLD_HALF_PLAN). */
-const SETTINGS_UI_STEP = "a setting changed in Settings is still there when it is opened again";
+/** The window rows the upgrade's old half runs: OLD_HALF_PLAN's (state.ts), by their names in UI_STEPS. */
+const OLD_HALF_UI_STEPS: readonly string[] = OLD_HALF_STATE_STEPS.filter((x) => x.startsWith("window: ")).map((x) => x.slice("window: ".length));
 /** The table rows of the upgrade's old half: OLD_HALF_PLAN's steps, by their place in the full run. */
 function oldHalfRowNumbers(): number[] {
   return OLD_HALF_STATE_STEPS.map((p) => FULL_STEPS.findIndex((s) => s.startsWith(p)) + 1).filter((n) => n > 0);

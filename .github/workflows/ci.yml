@@ -3122,9 +3122,9 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'acceptance-upgrade'
     runs-on: macos-latest
-    # The old half runs only the rows that make the state the new half reads (state.ts OLD_HALF_PLAN): about 25 minutes in all,
-    # the first measured run decides the limit (it was a full run of 123 minutes before, run 49640649976).
-    timeout-minutes: 50
+    # The old half runs only the rows that make the state the new half reads (state.ts OLD_HALF_PLAN): run 49667562428 took 9.5
+    # minutes for the job (it was 129 with a full old half, run 49640649976); 25 is that with room for a slow runner.
+    timeout-minutes: 25
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TICK_MIN: "10"
