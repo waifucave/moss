@@ -53,7 +53,9 @@ class SessionTopTest {
         for (tag in listOf("session-title", "session-subtitle")) {
             val results = mutableListOf<TextLayoutResult>()
             compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-            assertTrue("$tag has its own room (no vertical overflow)", results.isNotEmpty() && !results.first().didOverflowHeight)
+            val r = results.firstOrNull()
+            // The box it was given is as tall as its lines (a title cut to one line with an ellipsis is a line, not an overflow).
+            assertTrue("$tag has its own room: box ${r?.size?.height}px, lines ${r?.multiParagraph?.height}px", r != null && r.size.height >= r.multiParagraph.height - 1)
         }
     }
 }
