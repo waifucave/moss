@@ -28,7 +28,7 @@ const banner = document.getElementById("moss-banner")!;
 const pageHost = document.getElementById("moss-page")!;
 const noticesHost = document.getElementById("moss-notices")!;
 /** The engine's notices (notices.ts), in the main window only; none in a surface's root. */
-let notices: { refresh(): Promise<void> } | undefined;
+let notices: ReturnType<typeof mountNotices> | undefined;
 
 function cssName(token: string): string {
   return `--moss-${token.replace(/-/g, "_").replace(/\./g, "-")}`;
@@ -240,7 +240,7 @@ function syncDrag(): void {
 }
 
 function onMessage(m: LayerMessage): void {
-  if (m.type === "respot") { void render(); void drawRelease(); }
+  if (m.type === "respot") { void render(); void drawRelease(); void notices?.retry(); }
   if (m.type === "rect-query") {
     // The menu broker asks where the frame is in the window.
     const el = Array.from(stage.querySelectorAll("iframe")).find((f) => f.dataset.mossMount === m.child);

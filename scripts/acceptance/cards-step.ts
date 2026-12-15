@@ -296,7 +296,7 @@ interface PillRead { pill: boolean; x?: number; y?: number; onPill?: boolean; hi
 
 /** A real press on the Notices pill at its centre with a core page open over the window: the page is the setup guide (Settings' "Open the setup
  *  guide", the person's own way to it), the element the page has at the pill's centre is the pill, a trusted press there opens the notices list, and
- *  the list and the page are closed again (the pill, then the guide's "Skip for now"). Without a notice on this system the line says so and presses nothing. */
+ *  the list and the page are closed again (the pill, then the guide's "Skip for now"). Without a pill the row fails, naming what the engine holds. */
 async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
   const { cdp } = ctx;
   const read = async (): Promise<PillRead> => {
@@ -305,16 +305,9 @@ async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
     return JSON.parse(String(await cdp.evaluate(page, PILL_READ).catch(() => "{\"pill\":false,\"page\":false,\"panel\":false,\"why\":\"the page did not answer\"}"))) as PillRead;
   };
   await escape(cdp).catch(() => undefined);
-  let first = await until("the Notices pill (a notice this run's engine was given)", 20_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
-  // The window reads the engine's list once at its start and again when the engine says it changed. A Mac under load has been seen to draw no pill from the first read
-  // (run 49529525925: the engine held the notice, the strip stayed hidden). The engine is then told the person looked (`notices.seen`), which it announces to the window as a change;
-  // the line says so, so a window that never drew the notice by itself is not passed off as one that did.
-  let heardLate = false;
-  if (first === undefined) {
-    await ctx.rpc.request("notices.seen", {}).catch(() => undefined);
-    first = await until("the Notices pill after the engine's change", 15_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
-    heardLate = first !== undefined;
-  }
+  // The window reads the engine's list at its start and again on the engine's ready signal while no read has worked, and when the engine says it changed.
+  // No pill within the wait is a FAIL below: the engine is not told anything to make the window draw it.
+  const first = await until("the Notices pill (a notice this run's engine was given)", 20_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
   if (first === undefined) {
     // What the engine and the window each say, so the cause is in the line: the file the run seeded, the engine's own list, and the strip's element.
     const { readFileSync } = await import("node:fs");
@@ -322,7 +315,7 @@ async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
     const listed = await ctx.rpc.request<{ notices: { kind: string }[] }>("notices.list", {}).then((r) => `${r.notices.length} notice(s): ${r.notices.map((n) => n.kind).join(", ")}`, (e: unknown) => `refused: ${String((e as Error).message).slice(0, 100)}`);
     const main = cdp.mainPage();
     const strip = main === undefined ? "no main page" : String(await cdp.evaluate(main, "(() => { const e = document.getElementById('moss-notices'); return e ? 'hidden=' + e.hidden + ' children=' + e.children.length + ' url=' + location.href.slice(0, 60) : 'no #moss-notices in ' + location.href.slice(0, 60); })()").catch((e: unknown) => `unreadable: ${String(e).slice(0, 80)}`));
-    return `the Notices pill was NOT pressed: the main window showed no notice on this system (${JSON.stringify(await read())}; notices.json in the run's home: ${file}; the engine's list: ${listed}; the strip: ${strip}), so nothing was proved of it`;
+    throw new Error(`FAIL the Notices pill: the window drew no pill within 20 s while the engine held a notice (${JSON.stringify(await read())}; notices.json in the run's home: ${file}; the engine's list: ${listed}; the strip: ${strip})`);
   }
   const page = cdp.mainPage()!;
   const pageUp = async (up: boolean) => until(`the core's page ${up ? "over" : "gone from"} the window`, 20_000, async () => (((await read()).page === up) ? true : undefined), async () => JSON.stringify(await read()));
@@ -347,7 +340,7 @@ async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
     const skip = await until("the guide's Skip for now", 15_000, async () => cdp.centerOf(page, "[data-moss-welcome=skip]").catch(() => undefined));
     await cdp.click(page, skip.x, skip.y);
     await pageUp(false);
-    return `the Notices pill at its centre (${Math.round(withPage.x!)},${Math.round(withPage.y!)}) took a press with the core's page open (the setup guide): the element there was the pill (${withPage.hit}), the list opened (${items} notice(s)) and closed again, then the page closed with Skip for now${heardLate ? " (the window had drawn no pill from its first read of the engine's list; it drew it after the engine's notice_changed)" : ""}`;
+    return `the Notices pill at its centre (${Math.round(withPage.x!)},${Math.round(withPage.y!)}) took a press with the core's page open (the setup guide): the element there was the pill (${withPage.hit}), the list opened (${items} notice(s)) and closed again, then the page closed with Skip for now`;
   } finally {
     // Whatever failed above, the run's window is left as it was found: the list shut, the page closed.
     if (opened) { const r = await read(); if (r.pill && r.x !== undefined) await cdp.click(page, r.x, r.y!).catch(() => undefined); }
