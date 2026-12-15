@@ -224,7 +224,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingHappyPath() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("moss-pair:abc")
         guard case .confirming(let prop) = p.step else { return XCTFail("\(p.step)") }
         XCTAssertEqual(prop.words.count, 4)
@@ -236,7 +236,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingRejectsForeignCodeAndCanCancel() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("https://example.com")
         XCTAssertEqual(p.step, .failed(.unreadableCode))
         p.retry()

@@ -68,6 +68,9 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
+  # The confirmation reached the way the phone's own Camera link reaches it (the same call as the system's open), and the other app's link.
+  shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
+  shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
@@ -99,6 +102,8 @@ for AP in light dark; do
   shoot $AP code $CODE needs-you -screen cards
   shoot $AP code $CODE pair-scan -screen pairScan
   shoot $AP code $CODE pair-words -screen pairWords
+  shoot $AP code $CODE pair-link -screen pairWords -pairLink
+  shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
