@@ -192,8 +192,13 @@ test("W6: automatic renewal has at most two bounded retries, then succeeds on th
   };
   const originalTimer = globalThis.setTimeout, delays: number[] = [];
   globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
-    if ([20_000, 1000, 2000].includes(args[1] ?? 0)) { delays.push(args[1]!); return originalTimer(args[0], 5, ...args.slice(2)); }
-    return originalTimer(...args);
+    // The in-process daemon is still starting its parts in the background and files 1 s and 20 s timers of its own, so
+    // record only the timers the watch client files in its renewal map (as the authority-refusal row below does). Every
+    // timer of these lengths is still shortened, so the retries run at once.
+    if (![20_000, 1000, 2000].includes(args[1] ?? 0)) return originalTimer(...args);
+    const delay = args[1]!, timer = originalTimer(args[0], 5, ...args.slice(2));
+    queueMicrotask(() => { if ([...(client as any).watchRenewals.values()].includes(timer)) delays.push(delay); });
+    return timer;
   }) as typeof setTimeout;
   try {
     const lease = await client.watchWorkspaces(f.ids);
