@@ -42,15 +42,15 @@ describe("moss.json", () => {
 
   test("the pins are the published lock block's: the release, the commit, and each archive's address, SHA-256 and size", () => {
     expect(lock.repo).toBe("waifucave/moss-editor");
-    expect(lock.tag).toBe("v1.150.0-moss.1");
+    expect(lock.tag).toBe("v1.150.0-moss.2");
     expect(lock.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(lock.license).toBe("MIT");
     // The lock block's own figures (park/L8/moss-editor-lock-block.md, run 48852037872).
     const published = {
-      "darwin-arm64": { sha256: "99ae8de7f46757e86bd507dcec926fe123044e76f620cb8b26bee726814288f3", size: 88209892, asset: "moss-editor-server-darwin-arm64-web.tar.gz", unpack: "tar.gz" },
-      "linux-x64": { sha256: "0773d727a2f7a8a18c5e1077b9276cc33b869bc8bc9955d5e78f50a8f51297da", size: 94140930, asset: "moss-editor-server-linux-x64-web.tar.gz", unpack: "tar.gz" },
-      "linux-arm64": { sha256: "f5faa775c7dbea9962d3e66911fcef76d72d823df7164b941f1f60f8b332c009", size: 91903651, asset: "moss-editor-server-linux-arm64-web.tar.gz", unpack: "tar.gz" },
-      "windows-x64": { sha256: "94d20a2ed465f90c4f77100b138bbf666dcdb3492971ccd14b6b2419a31eb089", size: 86885293, asset: "moss-editor-server-win32-x64-web.zip", unpack: "zip" },
+      "darwin-arm64": { sha256: "757c4879c6f50fd2e3d0bcc85fb6316c80551f9ba88e145c2637abc2fbb289a6", size: 88215177, asset: "moss-editor-server-darwin-arm64-web.tar.gz", unpack: "tar.gz" },
+      "linux-x64": { sha256: "acac3b6aa06d3344268c11ac82baf20555009f7b80d9e3e55b84d389ae5f5e3e", size: 94149795, asset: "moss-editor-server-linux-x64-web.tar.gz", unpack: "tar.gz" },
+      "linux-arm64": { sha256: "d86f04c14fb2bfcb6731b005cde9d683942b38d45892b8b35fe23596246ac55b", size: 91906671, asset: "moss-editor-server-linux-arm64-web.tar.gz", unpack: "tar.gz" },
+      "windows-x64": { sha256: "6da4b6661e00a2bdbd7d23ccf672facf932314cc7c5a3a97149867d1dacfa19d", size: 86893907, asset: "moss-editor-server-win32-x64-web.zip", unpack: "zip" },
     } as const;
     expect(Object.keys(lock.platforms).sort()).toEqual(Object.keys(published).sort());
     const base = `https://github.com/${lock.repo}/releases/download/${lock.tag}/`;
