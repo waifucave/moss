@@ -385,7 +385,7 @@ describe("pairing links: the files a phone's Camera needs", () => {
         expect(page).toContain(`<h1>Pair this phone with ${app.name}</h1>`);
         expect(page).toContain('<meta name="robots" content="noindex">');
         // Nothing here reads the address's fragment: no code, no handler, no form.
-        expect(page).not.toMatch(/location|hash|\bon[a-z]+=|<form|clover-pair/i);
+        expect(page).not.toMatch(/location|hash|\bon[a-z]+=|<form|pair:1:/i);
       }
       expect(checkSite(r.out).problems).toEqual([]);
     }

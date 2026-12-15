@@ -67,7 +67,7 @@ class PairingLinkTest {
             "https://moss.waifucave.com/pair/moss",                    // no code at all
             "https://moss.waifucave.com/pair/moss#",                   // an empty one
             "https://moss.waifucave.com/pair/moss#%20$raw",            // an escape
-            "https://moss.waifucave.com/pair/moss#clover pair",        // a space
+            "https://moss.waifucave.com/pair/moss#two words",        // a space
             "https://moss.waifucave.com/pair/moss#<script>1</script>",
             "https://moss.waifucave.com/pair/moss#" + "A".repeat(9000), // longer than any code
         )
