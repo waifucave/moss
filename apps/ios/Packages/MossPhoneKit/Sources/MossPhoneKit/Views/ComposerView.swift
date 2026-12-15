@@ -20,12 +20,12 @@ extension EnvironmentValues {
 /// the row stays one control (the + , the microphone and the voice orb inside their own slots, the hint inside the field's room)
 /// and the pill grows only for what is typed.
 enum ComposerMetrics {
-    /// Icons (the plus, the microphone, the send, stop and voice glyphs) stop growing here.
-    static let iconCap: DynamicTypeSize = .accessibility5
-    static let iconCapCategory: UIContentSizeCategory = .accessibilityExtraExtraExtraLarge
-    /// The field's text (and its hint) stops growing here.
-    static let fieldCap: DynamicTypeSize = .accessibility5
-    static let fieldCapCategory: UIContentSizeCategory = .accessibilityExtraExtraExtraLarge
+    /// Icons (the plus, the microphone, the send, stop and voice glyphs) stop growing here: the default size, where they already fill their slots.
+    static let iconCap: DynamicTypeSize = .large
+    static let iconCapCategory: UIContentSizeCategory = .large
+    /// The field's text (and its hint) stops growing here (accessibility 2): its hint's longest word still fits the field on the narrowest phone.
+    static let fieldCap: DynamicTypeSize = .accessibility2
+    static let fieldCapCategory: UIContentSizeCategory = .accessibilityLarge
     /// The slot an icon sits in, and the send and stop slot.
     static let iconSlot: CGFloat = 36
     static let primarySlot: CGFloat = 44
@@ -122,7 +122,8 @@ struct ComposerView: View {
                 .padding(.bottom, 4)
             }
         }
-        .frame(height: isExpanded ? nil : Self.restingHeight)
+        // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
+        .frame(minHeight: isExpanded ? nil : Self.restingHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer-row")
         .modifier(ComposerChrome(horizontal: isExpanded ? 12 : 36, bottom: isExpanded ? 12 : 6, radius: isExpanded ? 28 : 999))

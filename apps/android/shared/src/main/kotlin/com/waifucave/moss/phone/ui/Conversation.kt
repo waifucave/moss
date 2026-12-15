@@ -159,7 +159,8 @@ fun ConversationScreen(
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize().testTag("conversation-list"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + 4.dp else 8.dp, bottom = composerH + 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                    // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
                     if (model.hasEarlier) item("earlier") {
                         TextButton(onClick = { scope.launch { model.loadEarlier() } }, modifier = Modifier.fillMaxWidth()) {

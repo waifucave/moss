@@ -26,17 +26,11 @@ import androidx.compose.ui.unit.dp
  * instead of ending in "…". A name that fits is drawn as it was. TalkBack still reads the whole name (the text is clipped, not cut).
  */
 object NameFade {
-    /** Whether a long name fades (off: it ends in an ellipsis, as before). */
-    const val ENABLED = false
     val WIDTH: Dp = 28.dp
 }
 
 @Composable
 fun NameText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    if (!NameFade.ENABLED) {
-        Text(text, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
-        return
-    }
     var overflows by remember(text) { mutableStateOf(false) }
     Text(
         text, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
