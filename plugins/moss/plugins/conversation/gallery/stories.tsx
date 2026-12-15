@@ -39,6 +39,7 @@ import {
   VISUAL,
   VISUAL_FALLBACK,
   VISUAL_STREAMING,
+  VISUAL_WIDE,
   at,
   longConversation,
   thinking,
@@ -249,6 +250,13 @@ export const stories: Story[] = [
     title: "A reply that carries interface",
     notes: "OpenUI Lang blocks drawn live: a card with a table, a bar chart and buttons, a booking form, and a tip calculator whose total follows the field and the slider, over a line chart. A press sends the button's label, or the form's 'Label: value' lines, as the person's next message.",
     render: () => <View items={VISUAL} onVisualPress={noop} />,
+  },
+  {
+    id: "conversation/visual-answer-wide",
+    title: "A wide table and a chart",
+    height: 1100,
+    notes: "An eight-column table over a line chart. In MOSS Code's reading column the card takes the column's width; in a MOSS bubble it keeps the bubble's 560 px and the table scrolls.",
+    render: () => <View items={VISUAL_WIDE} onVisualPress={noop} />,
   },
   {
     id: "conversation/visual-answer-streaming",

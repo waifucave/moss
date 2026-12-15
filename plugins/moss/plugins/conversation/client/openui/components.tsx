@@ -172,6 +172,8 @@ const ListItem: Renderer = ({ props }) => {
 const Table: Renderer = ({ props }) => {
   const headers = Array.isArray(props.headers) ? props.headers.map(words) : [];
   const rows = Array.isArray(props.rows) ? props.rows.filter(Array.isArray) : [];
+  // A column whose every body cell is a number has its header aligned like them; no rows, or any other cell, keeps it on the left.
+  const numeric = (i: number) => rows.length > 0 && rows.every((row: unknown[]) => typeof row[i] === "number");
   return (
     <div className="cl-conv-ui__table">
       <table>
@@ -179,7 +181,7 @@ const Table: Renderer = ({ props }) => {
           <thead>
             <tr>
               {headers.map((h: string, i: number) => (
-                <th key={i} scope="col">{h}</th>
+                <th key={i} scope="col" data-number={numeric(i) || undefined}>{h}</th>
               ))}
             </tr>
           </thead>

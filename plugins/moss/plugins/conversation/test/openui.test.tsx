@@ -14,7 +14,7 @@ import { TurnLiveContext } from "../client/openui/press";
 import { catalog, COMPONENTS, FENCE_TAG, visualAnswersPrompt } from "../client/openui/catalog";
 import { library } from "../client/openui/library";
 import { DEVTOOLS_OFF } from "../client/openui/no-devtools";
-import { BOT, DEVICE, FORMAT, NOW, VISUAL_PROGRAM_FORM, VISUAL_PROGRAM_TIP, VISUAL_PROGRAM_TRIP, bot, openuiBlock } from "../gallery/fixtures";
+import { BOT, DEVICE, FORMAT, NOW, VISUAL_PROGRAM_FORM, VISUAL_PROGRAM_TIP, VISUAL_PROGRAM_TRIP, VISUAL_PROGRAM_WIDE, bot, openuiBlock } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
 import { COLOR_LITERAL, parseCss } from "./css";
 
@@ -705,5 +705,36 @@ describe("light and dark", () => {
       cleanup();
     }
     delete document.documentElement.dataset.theme;
+  });
+});
+
+describe("the card's width", () => {
+  const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+  const rules = parseCss(css);
+  const decls = (prelude: string) => Object.fromEntries(rules.find((r) => r.prelude.replace(/\s+/g, " ").trim() === prelude)!.declarations.map((d) => [d.property, d.value]));
+
+  test("a MOSS bubble keeps the 560 px cap; MOSS Code's reading column has none", () => {
+    expect(decls(".cl-conv-ui__card")["max-width"]).toBe("560px");
+    expect(decls(".cl-conv__column .cl-conv-ui__card")["max-width"]).toBe("100%");
+  });
+
+  test("in the reading column a table or a chart takes the column, a form a readable width, the rest their content", () => {
+    expect(decls(".cl-conv__column .cl-conv-ui__card")["width"]).toBe("fit-content");
+    expect(decls(".cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__table, .cl-conv-ui__chart)")["width"]).toBe("100%");
+    expect(decls(".cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__form, .cl-conv-ui__fields)")["width"]).toBe("min(100%, 560px)");
+  });
+
+  test("a wide table and a chart draw: eight columns, two lines", () => {
+    draw(VISUAL_PROGRAM_WIDE, { onAction: () => undefined });
+    expect(ui()!.querySelectorAll("th").length).toBe(8);
+    expect(ui()!.querySelectorAll("polyline.cl-conv-ui__line").length).toBe(2);
+  });
+
+  test("a column of numbers has its header aligned like them; a column with any other cell does not", () => {
+    draw(VISUAL_PROGRAM_WIDE, { onAction: () => undefined });
+    const th = (name: string) => [...ui()!.querySelectorAll("th")].find((h) => h.textContent === name)!;
+    expect(th("Wind (km/h)").hasAttribute("data-number")).toBe(true);
+    expect(th("Weekend").hasAttribute("data-number")).toBe(false);
+    expect(th("Rain").hasAttribute("data-number")).toBe(false);
   });
 });
