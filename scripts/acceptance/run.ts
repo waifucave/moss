@@ -31,6 +31,9 @@
 //                       other --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units
 //   --stage-history N   with --only-stage: N turns in her conversation first (replies, reads and writes, no card), so
 //                       her tab opens on a transcript as long as a full run's
+//   --craft-pictures <dir> [--craft-editors a,b]   not a row: the Craft editors' picture job (craft-pictures.ts, picture-craft.yml): the window
+//                       pictured with each editor panel beside the Files panel, light and dark, at two widths, into <dir>; the daemon, the dummy
+//                       key, then the app over it; no table row, the exit code is the job's verdict; takes no other --only-*, --units or --shards
 //   --only-manifest     only the main chain's first rows (first start, the key, a turn, the folder install), then the
 //                       manifest fields row and the moss plugin CLI row; the run ends there
 //   --only-install      only the main chain's first rows: first start, the key, a turn, the folder install (step 4) and
@@ -114,6 +117,8 @@ import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
 import { FIGURE_PACK_STEP, seedOldFigure } from "./figure-steps";
+import { craftPictures } from "./craft-pictures";
+import { parseEditors } from "./craft-pictures-lib";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, pluginListingLines, waitToolListed, type ExampleCtx } from "./example-steps";
 import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
 import { TOOL_SETTING_STEP, toolSettingStep } from "./tool-setting-step";
@@ -303,6 +308,11 @@ const appRowsOnly: readonly string[] | undefined = (() => {
   return picked.length === 0 ? undefined : picked.flat();
 })();
 if (appRowsOnly !== undefined && ([kidsOnly, listenOnly, webOnly, dragOnly, reviewOnly, surfaceCopyOnly, conversationCopyOnly, stageCopyOnly].filter(Boolean).length > 1 || onlyUi !== undefined || browserOnly || routineOnly || oauthOnly || codeAdapterOnly || thirdPartyOnly || tabFlashOnly || workshopOnly || stageOnly || coldOnly || upgrade || keepState !== undefined || coldHome !== undefined || shards > 1 || shardUnits !== undefined)) { console.error("acceptance: --only-kids, --only-listen, --only-web, --only-drag and --only-review each run their row(s) alone; they take no other --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units"); process.exit(2); }
+// --craft-pictures <dir>: the Craft editors' picture job (see the header); --craft-editors: which (a comma list of craft-pictures-lib.ts keys, default all).
+const craftOut = flag("--craft-pictures");
+const craftEditors = flag("--craft-editors");
+if (argv.includes("--craft-pictures") && (craftOut === undefined || craftOut.startsWith("--"))) { console.error("acceptance: --craft-pictures takes a folder"); process.exit(2); }
+if (craftOut !== undefined && (appRowsOnly !== undefined || onlyUi !== undefined || browserOnly || routineOnly || oauthOnly || codeAdapterOnly || thirdPartyOnly || tabFlashOnly || workshopOnly || stageOnly || coldOnly || upgrade || keepState !== undefined || coldHome !== undefined || shards > 1 || shardUnits !== undefined)) { console.error("acceptance: --craft-pictures runs alone; it takes no --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units"); process.exit(2); }
 const stageHistory = Number(flag("--stage-history") ?? 0);
 if (!Number.isInteger(stageHistory) || stageHistory < 0 || stageHistory > 200) { console.error("acceptance: --stage-history takes a number of turns, 0 to 200"); process.exit(2); }
 if (stageHistory > 0 && !stageOnly) { console.error("acceptance: --stage-history goes with --only-stage"); process.exit(2); }
@@ -2645,6 +2655,7 @@ async function main(): Promise<void> {
   if (routineOnly) { await routineOnlyRun(); return; }
   if (botRecordsOnly) { await botRecordsStep(true); return; }
   if (appRowsOnly !== undefined) { await appRowsOnlyRun(app, appRowsOnly); return; }
+  if (craftOut !== undefined) { await craftPicturesRun(app, craftOut); return; }
   // A shard with no part of the main chain: its units on a keyed daemon of its own.
   if (shardUnits !== undefined && !shardUnits.includes("chain")) { await unitsRun(app, shardUnits); return; }
   if (onlyUi !== undefined) { await onlyUiRun(app); return; }
@@ -6547,10 +6558,41 @@ async function appRowsOnlyRun(app: { exe: string; args: string[] }, names: reado
   await unitWindow(app, ["plugin-app"], session, names);
 }
 
+/** The Craft editors' picture job (`--craft-pictures`, craft-pictures.ts): a daemon of its own, the dummy key, a code session, then the app over it and
+ *  the pictures. It records no row: a problem sets the exit code. */
+async function craftPicturesRun(app: { exe: string; args: string[] }, out: string): Promise<void> {
+  let c: MossClient | undefined;
+  let session: string;
+  let bot: string;
+  try {
+    await startDaemonProc();
+    c = (await appDriver()).client;
+    await signInKey(c);
+    bot = await keyedSession(c);
+    session = await keyedCodeSession(c);
+  } catch (err) {
+    console.error(`acceptance: craft pictures: setup: ${why(err)}`);
+    process.exitCode = 1;
+    return;
+  } finally {
+    c?.close();
+  }
+  const editors = parseEditors(craftEditors);
+  const ref = process.env.GITHUB_REF_NAME ?? process.env.GITHUB_REF ?? "a local checkout";
+  await unitWindow(app, ["office"], session, undefined, bot, async (ctx, seams) => {
+    try {
+      say(await craftPictures(ctx, seams, { out: resolve(out), editors, ref }));
+    } catch (err) {
+      console.error(`acceptance: craft pictures: FAIL: ${why(err)}`);
+      process.exitCode = 1;
+    }
+  });
+}
+
 /** An app over the shard's daemon (headless, its DevTools port, cards pressed in its window, main's picker), as the full
  *  run's UI phase gives one, and the units' rows in it. The tab flash, when it is this app's first unit, samples the
  *  window's start as its own run does. */
-async function unitWindow(app: { exe: string; args: string[] }, ids: readonly UnitId[], session: string, only?: readonly string[], bot: string = session): Promise<void> {
+async function unitWindow(app: { exe: string; args: string[] }, ids: readonly UnitId[], session: string, only?: readonly string[], bot: string = session, custom?: (ctx: ExampleCtx, seams: { setWindowSize(width: number, height: number): void }) => Promise<void>): Promise<void> {
   const names = only ?? allUnits().filter((u) => ids.includes(u.id)).flatMap((u) => u.rows);
   let proc = undefined as { proc: ChildProcess; log: string } | undefined;
   let cdp = undefined as Cdp | undefined;
@@ -6569,10 +6611,12 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const unitAppearance = join(root, "unit-appearance");
     // A key held in the window (the listen row's Ctrl+Shift+Space): main's own sendInputEvent from this file, as the full run's.
     const unitKeys = join(root, "unit-press-key");
+    // The window's size from a file (MOSS_TEST_WINDOW_SIZE_FILE, "<width>x<height>"): only the picture job sets it.
+    const unitSize = join(root, "unit-window-size");
     // The file pickers' answers (MOSS_TEST_PICK_FILES, `open=`/`save=` lines read at each pick; none = cancel): the office rows write it.
     const unitFilePicks = join(root, UNIT_FILE_PICKS);
     writeFileSync(unitFilePicks, "");
-    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     let launches = 0;
     const openApp = async (): Promise<void> => {
       const port = freePort();
@@ -6607,6 +6651,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
       Object.assign(ctx, ctxOver(), { restartApp });
     };
     ctx.restartApp = restartApp;
+    if (custom !== undefined) {
+      await custom(ctx, { setWindowSize: (width, height) => writeFileSync(unitSize, `${width}x${height}`) });
+      return;
+    }
     for (const [name, run] of uiRowRunners(ctx, session, launch, bot)) {
       if (!names.includes(name)) continue;
       const n = FULL_STEPS.indexOf(name) + 1;
@@ -6617,6 +6665,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
       }
     }
   } catch (err) {
+    if (custom !== undefined) { console.error(`acceptance: craft pictures: the window couldn't be driven: ${why(err)}`); process.exitCode = 1; return; }
     for (const name of names) if (!rows.some((r) => r.name === name)) record(stepNumber(FULL_STEPS, name), statusOf(err), `the shard's window couldn't be driven: ${why(err)}`);
   } finally {
     rpc?.close();
@@ -9515,7 +9564,7 @@ try {
   }
 }
 // One row per step (a --cold-start run: the cold-start row alone); a step recorded twice reads FAIL (steps.ts).
-rows.splice(0, rows.length, ...finishTable(rows, STEPS, coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
+rows.splice(0, rows.length, ...finishTable(rows, STEPS, craftOut !== undefined ? [] : coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
 // A shard's table: its own units' rows alone (the sharded run merges them, and the others are another shard's).
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
 // The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.
@@ -9524,7 +9573,7 @@ if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // The old half leaves state behind; what it can't do of the new build's is not a failure of the upgrade.
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.
 if (oldHalf) rows.splice(0, rows.length, ...rows.map(oldHalfRow));
-const w = Math.max(...rows.map((r) => r.name.length));
+const w = Math.max(4, ...rows.map((r) => r.name.length));
 // The table is written as one piece and the run waits for it to leave before it exits: on Windows a pipe's output still pending at
 // process.exit was dropped, and a unit whose rows had all passed was judged "the run printed no table rows".
 const tableLines: string[] = [];

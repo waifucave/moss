@@ -277,6 +277,8 @@ export interface WorldOptions {
   /** The engine's sentence for a refused send: every send of the user's words is then refused as the app hands it to a part
    *  (the app's mark, then the sentence; the desktop's engine-send.ts makes it). Without it the gallery gives no send. */
   sendRefusedBecause?: string;
+  /** The shell's own kept settings (the side panel's width), by key: what a plugin's `settings.get` answers. */
+  settings?: Record<string, unknown>;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -403,7 +405,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     const base = fakeApi({ pluginId, computer: "Studio" });
     return {
       ...base,
-      settings: { get: () => later(undefined), set: () => later(undefined), watch: () => () => undefined },
+      settings: { get: <T,>(key: string) => later(options.settings?.[key] as T | undefined), set: () => later(undefined), watch: () => () => undefined },
       points: { ...base.points, entries: <T,>(point: string) => later((points[point] ?? []) as PointEntry<T>[]) },
       ...(has("bots.read") ? { bots: { list: () => later(BOTS), get: (id: string) => (BOTS.find((b) => b.id === id) ? later(BOTS.find((b) => b.id === id)!) : fail("no bot")), watch: () => () => undefined } } : {}),
       ...(has("conversation.read")
