@@ -108,8 +108,8 @@ describe("a guide opened while the engine's plugins are not served yet", () => {
     const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", onClose: () => {}, onDone: () => {}, reaskMs: () => 5 }));
     await flush();
     expect(counted(r)).toBeNull();
-    await act(async () => { await new Promise((res) => setTimeout(res, 400)); });
-    await flush();
+    // Each ask is one render of the guide: the waits are many short `act`s (one long one holds the renders back until it ends).
+    for (let i = 0; i < 40 && counted(r) === null; i++) await flush();
     expect(asked).toBeGreaterThan(asks + 3);
     expect(counted(r)).toBe("0");
     // Once the rows are there it asks no more.
