@@ -3,7 +3,8 @@
 //
 // The point: while the session is attached to another of the person's computers, the harness can work on both at once: MOSS's own
 // tools (the group the bridge serves) act on the attached computer, and its built-in shell, patch and image tools always act on
-// the computer it runs on. Work meant for the attached computer goes through the MOSS tools. Nothing of the harness's is hidden,
+// the computer it runs on. Work meant for the attached computer goes through the MOSS tools. The wording is the one checked on a
+// real Codex (3 of 3 attached tasks, 2 of 2 with work on both computers at once), with the server's real name and tool names. Nothing of the harness's is hidden,
 // disabled or rerouted: it is told, and the one note (`ownCallNote`) names the computer a built-in call ran on, as information.
 //
 // THE DOORS (what each harness reads, from its quirks file `systemPromptChannel` and what MOSS builds for it):
@@ -33,8 +34,10 @@ export function attachedInstruction(a: { server: string; tools: readonly string[
   const names = [...(shell === undefined ? [] : [shell]), ...edits].join(", ");
   return [
     "You are running inside MOSS.",
-    `The MOSS tools (${names} of the "${a.server}" server) act on the computer this session is attached to; your built-in tools always act on the computer you run on.`,
-    "Work meant for the attached computer goes through the MOSS tools.",
+    "This session can be attached to another of the computers the person owns.",
+    `The MOSS tools (${names} of the "${a.server}" server) act on the attached computer.`,
+    "Your built-in tools always act on the computer you run on.",
+    "Work meant for the attached computer goes through the MOSS tools; use your built-in tools for work meant for the computer you run on.",
   ].join(" ");
 }
 
