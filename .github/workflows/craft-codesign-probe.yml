@@ -1,0 +1,47 @@
+name: craft-codesign-probe
+
+# TEMPORARY (lane CE4): what upstream's macOS program zips carry for a signature, read on a runner (never on a person's Mac), so each
+# program's `sign` declaration in moss.build.json is chosen from facts. Prints `codesign -dv --verbose=4`, `lipo -archs` and the
+# hardened-runtime and timestamp flags of every Mach-O in each pinned zip. Removed with the lane's other temporary triggers.
+on:
+  push:
+    branches: [lane/g6-ce4-editors-in-box]
+    paths:
+      - .github/workflows/craft-codesign-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: codesign of upstream's macOS programs
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Read each pinned zip's signatures
+        shell: bash
+        run: |
+          set -u
+          probe() {
+            name="$1"; url="$2"; sha="$3"
+            d="$RUNNER_TEMP/$name"; mkdir -p "$d"
+            curl -sSL --fail -o "$d.zip" "$url"
+            got="$(shasum -a 256 "$d.zip" | cut -d' ' -f1)"
+            echo "== $name sha256 pinned=$sha got=$got match=$([ "$got" = "$sha" ] && echo yes || echo NO)"
+            unzip -q "$d.zip" -d "$d"
+            find "$d" -type f \( -perm +111 -o -name '*.dylib' -o -name '*.so' \) | while read -r f; do
+              if file "$f" | grep -q "Mach-O"; then
+                echo "-- ${f#$d/}"
+                lipo -archs "$f" 2>&1 | sed 's/^/   archs: /'
+                codesign -dv --verbose=4 "$f" 2>&1 | grep -E "Identifier=|Format=|CodeDirectory|flags=|Authority=|TeamIdentifier=|Timestamp=|Signature=|not signed" | sed 's/^/   /'
+                codesign --verify --strict "$f" 2>&1 | sed 's/^/   verify: /'
+              fi
+            done | head -400
+            du -sh "$d" | sed 's/^/   size on disk: /'
+            rm -rf "$d" "$d.zip"
+          }
+          probe "wordcraft-cli-darwin-arm64" "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-cli-0.21.0-macos-universal.zip" "10affbdc798ba17bd5d136422ac94d460fe006fa738412f2d0fcc76b387dcfd0"
+          probe "gridcraft-cli-darwin-arm64" "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-cli-0.20.0-macos-universal.zip" "bc35bdc767ee4e058688d4c96b70946163bfb2ed5aea009af6d9521d2b14f9cd"
+          probe "deckcraft-cli-darwin-arm64" "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-cli-0.20.0-macos-universal.zip" "bf4bbf5e44cc6f764c6ef8b6c1aad1479e7ea10871177b0aee752aeeec567dc0"
+          probe "photocraft-cli-darwin-arm64" "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-cli-0.24.6-macos-universal.zip" "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a"
