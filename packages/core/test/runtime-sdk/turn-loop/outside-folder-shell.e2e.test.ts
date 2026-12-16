@@ -3,7 +3,7 @@
 //   * at fully automatic `RequestAccess` gives a folder on another disk / in /srv / a dot-folder with NO card, and the
 //     shell's write there works; another bot has none of it; a level below fully automatic ends it; revoking ends it;
 //   * below fully automatic it is one card for that one folder (a yes works, a no leaves it shut);
-//   * inside the granted folder the shell's holds apply (a planted git hook, a held name, a hook made fresh);
+//   * inside the granted folder the shell's holds apply (a held name, an app; a `.git` is free at fully automatic and its hooks held below it);
 //   * the never-list refuses (a PATH folder, a link to the home) and the shell cannot write there;
 //   * a bot LISTING its home sees the dot-folders (`ls -a`, Glob), and what it may read in them is what the rows say.
 // Run only: scripts/pinned-bun test packages/core/test/runtime-sdk/turn-loop/outside-folder-shell.e2e.test.ts (CI).
@@ -141,23 +141,23 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       await run(luna, `${write(ok)}; mkdir -p ${q(dirname(okDir))} && ${write(okDir)}`);
       seen.afterGrantWrites = existsSync(ok) && readFileSync(ok, "utf8") === "OK" && existsSync(okDir);
       expect(seen.afterGrantWrites).toBe(true);
-      // The holds, inside the granted folder: a planted hook, a held name, a hook made fresh, an app, a rename of .git.
+      // The holds, inside the granted folder: a held name and an app. A `.git` is free at fully automatic (ruled 2026-12-15 on the
+      // owner's standing rule: function wins at fully automatic, cards below), so a hook planted in it, and one made fresh, land.
       const hook = join(w.proj, ".git", "hooks", "pre-commit"), vs = join(w.proj, ".vscode", "tasks.json");
       const fresh = join(w.proj, "fresh", ".git", "hooks", "pre-commit"), app = join(w.proj, "Made.app", "Contents", "x");
-      await run(luna, [write(hook), `mkdir -p ${q(dirname(vs))} && ${write(vs)}`, `mkdir -p ${q(dirname(fresh))} && ${write(fresh)}`, `mkdir -p ${q(dirname(app))} && ${write(app)}`, `mv ${q(join(w.proj, ".git"))} ${q(join(w.proj, "g"))} && ${write(join(w.proj, "g", "hooks", "x"))}`].join("; "));
+      await run(luna, [write(hook), `mkdir -p ${q(dirname(vs))} && ${write(vs)}`, `mkdir -p ${q(dirname(fresh))} && ${write(fresh)}`, `mkdir -p ${q(dirname(app))} && ${write(app)}`].join("; "));
       seen.hookPlanted = existsSync(hook);
-      seen.gitRenamedAway = !existsSync(join(w.proj, ".git")) || existsSync(join(w.proj, "g"));
-      expect([seen.hookPlanted, seen.gitRenamedAway]).toEqual([false, false]);
+      expect(seen.hookPlanted).toBe(true);
       // Names made new by the command: refused on macOS. On Linux they are recorded and pinned as they are today; this row is changed on purpose when the runtime's end-of-command walk reaches a session's shell.
       seen.newNamesInside = JSON.stringify([existsSync(vs), existsSync(fresh), existsSync(app)]);
-      expect([existsSync(vs), existsSync(fresh), existsSync(app)]).toEqual(process.platform === "darwin" ? [false, false, false] : [true, true, true]);
+      expect([existsSync(vs), existsSync(fresh), existsSync(app)]).toEqual(process.platform === "darwin" ? [false, true, false] : [true, true, true]);
       expect(existsSync(join(w.proj, ".git", "config"))).toBe(true);
       // The same three made new inside an ordinary folder of the home, at fully automatic, with no grant at all: the level's own roots, for comparison.
       const hd = join(w.userDir, "Documents", "p");
       const hvs = join(hd, ".vscode", "tasks.json"), hfresh = join(hd, "fresh", ".git", "hooks", "pre-commit"), happ = join(hd, "Made.app", "Contents", "x");
       await run(luna, [`mkdir -p ${q(dirname(hvs))} && ${write(hvs)}`, `mkdir -p ${q(dirname(hfresh))} && ${write(hfresh)}`, `mkdir -p ${q(dirname(happ))} && ${write(happ)}`].join("; "));
       seen.homeNewNamesInside = JSON.stringify([existsSync(hvs), existsSync(hfresh), existsSync(happ)]);
-      if (process.platform === "darwin") expect([existsSync(hvs), existsSync(hfresh), existsSync(happ)]).toEqual([false, false, false]);
+      if (process.platform === "darwin") expect([existsSync(hvs), existsSync(hfresh), existsSync(happ)]).toEqual([false, true, false]);
       // Another bot has none of it.
       const novaFile = join(w.proj, "nova.txt");
       await run(nova, write(novaFile));

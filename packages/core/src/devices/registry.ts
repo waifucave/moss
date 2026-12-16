@@ -84,6 +84,11 @@ export interface RotationRecord {
   items: { owner: string; name: string; rotatedAt?: number }[];
 }
 
+/** A setup date: a positive whole number of milliseconds, not in the future (a minute's skew allowed). */
+export function validSince(at: unknown, now: number): at is number {
+  return typeof at === "number" && Number.isSafeInteger(at) && at > 0 && at <= now + 60_000;
+}
+
 interface FileShape {
   v: 1;
   self: string;
@@ -105,6 +110,9 @@ interface FileShape {
   /** Groups this device left: moved out of in a merge, or was removed from by another member. It never goes back to one
    *  on its own. */
   groupsLeft: Record<string, { at: number; how: GroupLeaving }>;
+  /** When each computer's MOSS home was first set up (ms epoch): the computer's own word (`own`: it said so itself over its link) or a
+   *  third computer's report of it (kept only until the own word comes). Beside `updates`; an older engine ignores it. */
+  since?: Record<string, { at: number; own?: true }>;
   /** The `at` of the last program-keys message each peer sent (`applyPeerProgramKeys`), so an old one can't be replayed. */
   programUpdates?: Record<string, number>;
   /** When this holder took each peer program key it holds (its own clock): a hand-over chain's first step must come
@@ -281,6 +289,8 @@ export interface FileDeviceRegistryOptions {
      *  existing registry keeps the app it has, whatever is passed here. Only a phone has one. */
     app?: PhoneApp };
   clock: Pick<Clock, "now">;
+  /** For tests: the setup date this computer says for itself (otherwise its own record's `addedAt`). */
+  setupDate?: number;
   /** For a revocation's rotation list: the synced items this computer holds, by owner and name only, never values
    *  (key sync's `rotationItems`, sync/key-items.ts). `setRotationItems` replaces it while running. */
   rotationItems?: () => Promise<RotationRecord["items"]>;
@@ -291,6 +301,7 @@ export interface FileDeviceRegistryOptions {
 export class FileDeviceRegistry implements DeviceRegistry {
   readonly #path: string;
   readonly #clock: Pick<Clock, "now">;
+  readonly #setupDate: number | undefined;
   readonly #listeners = new Listeners<DeviceChange>();
   readonly #programListeners = new Listeners<ProgramKeyChange>();
   #rotationItems: FileDeviceRegistryOptions["rotationItems"];
@@ -300,6 +311,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     this.#path = path;
     this.#state = state;
     this.#clock = opts.clock;
+    this.#setupDate = opts.setupDate;
     const synced = opts.syncedSecrets;
     this.#rotationItems = opts.rotationItems ?? (synced === undefined ? undefined : async () => (await synced()).filter((m) => m.synced)
       .map((m) => ({ owner: m.ref.owner.kind === "plugin" ? `plugin:${m.ref.owner.pluginId}` : m.ref.owner.kind, name: m.ref.name })));
@@ -510,6 +522,55 @@ export class FileDeviceRegistry implements DeviceRegistry {
   ownAnswerKeyProof(): AnswerKeyProof | undefined {
     const p = this.#state.answerKeyProof;
     return p ? { registration: p.registration, rotations: p.rotations.map((r) => ({ ...r })) } : undefined;
+  }
+
+  /** When `id`'s home was first set up, as far as this computer knows: its own record's `addedAt` for this computer (the registry file is
+   *  made once, so an existing home keeps its original date), and what it said itself or another computer reported for a peer. A value
+   *  that isn't a positive whole number, or lies in the future, counts as none. */
+  since(id: string): number | undefined {
+    const at = id === this.#state.self ? (this.#setupDate ?? this.self().addedAt) : this.#state.since?.[id]?.at;
+    return validSince(at, this.#clock.now()) ? at : undefined;
+  }
+
+  /** Every date this computer knows (its own and each peer's), for the `link.device.since` message. */
+  sinceAll(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const d of this.#state.devices) {
+      if (d.revokedAt !== undefined || !d.runsCore) continue;
+      const at = this.since(d.id);
+      if (at !== undefined) out[d.id] = at;
+    }
+    return out;
+  }
+
+  /** Takes the dates a paired computer sent over its link: `from` is the device the link authenticated. Its own entry is its own word and
+   *  wins over any report of it; an entry for a third computer is a report, kept (the earlier of two) only while that computer's own
+   *  word hasn't come; one for this computer is ignored. Returns whether anything changed. */
+  applySince(from: string, dates: unknown): boolean {
+    const d = this.#find(from);
+    if (!d || d.revokedAt !== undefined || from === this.#state.self || dates === null || typeof dates !== "object" || Array.isArray(dates)) return false;
+    const now = this.#clock.now();
+    const map = (this.#state.since ??= {});
+    let changed = false;
+    for (const [id, at] of Object.entries(dates as Record<string, unknown>)) {
+      if (id === this.#state.self || !validSince(at, now)) continue;
+      const known = this.#find(id);
+      if (!known || known.revokedAt !== undefined) continue;
+      const cur = map[id];
+      if (id === from) {
+        if (cur?.own === true && cur.at === at) continue;
+        map[id] = { at: at as number, own: true };
+        changed = true;
+      } else if (cur === undefined || (cur.own !== true && (at as number) < cur.at)) {
+        map[id] = { at: at as number };
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#save();
+      this.#listeners.emit({ type: "changed", device: { ...d } });
+    }
+    return changed;
   }
 
   /** Takes a peer's new answer key or name from what it sent, signed with its link key (`peerUpdateStatement`). A new

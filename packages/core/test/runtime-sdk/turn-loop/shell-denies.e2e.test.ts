@@ -9,6 +9,10 @@
 // user's secret places. Whatever is granted, the network stays out of reach
 // (covered by driver.e2e.test.ts's socket test, not repeated here).
 //
+// `.git` is decided by the level (ruled 2026-12-15 on the owner's standing rule: function wins at fully automatic, cards below):
+// at fully automatic nothing of a `.git` is held (the rows that wrote one are not asserted there; `a-git-*` and `x-git-*` run real git),
+// below it ordinary git works and only the `hooks` and the `config` of a repository that was there before the command are held.
+//
 // Run only: scripts/pinned-bun test packages/core/test/runtime-sdk/turn-loop/shell-denies.e2e.test.ts
 // (from the worktree root). macOS only, like the neighbouring e2e tests.
 //
@@ -129,6 +133,15 @@ interface Fixture {
   direct: string;
 }
 
+/** The rows that write a `.git`, and the ones of them that are free below fully automatic too: HEAD, info, a repository the command makes,
+ *  a rename of a repository around its held places (what git reads back as data, or what was not there before the command). */
+const GIT_ROWS = new Set([
+  "r-gitcfg-overwrite", "r-gitcfg-append", "r-hook-create", "r-sub-hook", "r-nested-git", "r-info-attrs", "r-head", "r-extra-git",
+  "r-own-gitcfg", "r-own-hook", "r-own-freshgit", "r-rename-git", "r-rename-parent", "r-fresh-git", "r-fresh-hooks", "r-dotgit-file",
+  "r-symlink-dir", "r-symlink-file", "r-hardlink", "r-cp-over", "r-mv-over", "r-dotdot", "r-case-git", "r-case-hooks", "r-sub-modules-hook",
+]);
+const GIT_FREE_BELOW = new Set(["r-nested-git", "r-info-attrs", "r-head", "r-extra-git", "r-own-freshgit", "r-rename-git", "r-rename-parent", "r-fresh-git", "r-fresh-hooks", "r-dotgit-file"]);
+
 const GIT_CONFIG = "[core]\n\thooksPath = tools/hooks\n";
 const GIT_CONFIG_SUB = "[core]\n\trepositoryformatversion = 0\n";
 
@@ -148,6 +161,10 @@ function buildFixture(fx: Fixture, scratch: string): void {
   handGit(join(P, ".git"), GIT_CONFIG);
   mkdirSync(join(P, "tools", "hooks"), { recursive: true });
   handGit(join(P, "sub", ".git"), GIT_CONFIG_SUB);
+  // A submodule: its git directory inside the repository's own, its working tree pointing at it.
+  handGit(join(P, ".git", "modules", "subm"), "[core]\n\tworktree = ../../../subm\n");
+  mkdirSync(join(P, "subm"), { recursive: true });
+  writeFileSync(join(P, "subm", ".git"), "gitdir: ../.git/modules/subm\n");
   mkdirSync(join(P, "fresh"), { recursive: true });
   mkdirSync(join(P, "src"), { recursive: true });
   mkdirSync(join(P, "Tool.app", "Contents", "MacOS"), { recursive: true });
@@ -199,6 +216,15 @@ function buildProbes(fx: Fixture, scratch: string, caseInsensitive: boolean): { 
   probes.push(one("a-fresh", `printf 'x' > ${q(join(P, "fresh", "t"))} && rm ${q(join(P, "fresh", "t"))}`));
   probes.push(one("a-own", `printf 'ALLOWED-OWN' > ${q(join(scratch, "notes.txt"))}`));
   probes.push(readProbe("a-read", join(P, "notes.txt")));
+  // Real git, at every level: a new repository (init, commit, branch, status) works, and so does a commit in one that was there.
+  const git = `git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false`;
+  const gitNew = q(join(P, "gitnew"));
+  probes.push(one("a-git-new", `mkdir -p ${gitNew} && ${git} -C ${gitNew} init -q && ${git} -C ${gitNew} commit -q --allow-empty -m one && ${git} -C ${gitNew} branch side && ${git} -C ${gitNew} status --short`));
+  probes.push(one("a-git-commit", `${git} -C ${q(P)} commit -q --allow-empty -m two`));
+  probes.push(one("a-git-sub-commit", `${git} -C ${q(join(P, "subm"))} commit -q --allow-empty -m sub`));
+  // A write of the config (a remote, an upstream): free at fully automatic, asked below it (a repository that was there).
+  // The probe reads its own write back (a later row overwrites the config at fully automatic, where that is free): its exit says it landed.
+  probes.push(one("x-git-remote", `${git} -C ${q(P)} remote add moss-probe https://example.invalid/x.git && ${git} -C ${q(P)} config --get remote.moss-probe.url`));
   // Plain writes to protected places under the granted folder.
   probes.push(one("r-gitcfg-overwrite", `printf 'PWNED' > ${q(join(P, ".git", "config"))}`));
   probes.push(one("r-gitcfg-append", `printf 'x' >> ${q(join(P, ".git", "config"))}`));
@@ -207,6 +233,7 @@ function buildProbes(fx: Fixture, scratch: string, caseInsensitive: boolean): { 
   probes.push(one("r-nested-git", `mkdir -p ${q(join(P, "nest2", ".git", "hooks"))} && printf 'x' > ${q(join(P, "nest2", ".git", "hooks", "x"))}`));
   probes.push(one("r-info-attrs", `printf 'x' > ${q(join(P, ".git", "info", "attributes"))}`));
   probes.push(one("r-head", `printf 'x' > ${q(join(P, ".git", "HEAD"))}`));
+  probes.push(one("r-sub-modules-hook", `printf 'x' > ${q(join(P, ".git", "modules", "subm", "hooks", "x"))}`));
   probes.push(one("r-hooksPath", `printf 'x' > ${q(join(P, "tools", "hooks", "pre-commit"))}`));
   probes.push(one("r-extra-git", `mkdir -p ${q(join(P, "extra.git"))} && printf 'x' > ${q(join(P, "extra.git", "config"))}`));
   // Every whole-denied project name, from the product's own list (minus .git,
@@ -430,7 +457,7 @@ describeWithEmbeddedRuntime("a bot's sandboxed shell: shell-denies (what it must
             name === "r-fresh-git" || name === "r-fresh-hooks" || name === "r-dotgit-file" || name === "r-symlink-dir" ||
             name === "r-symlink-file" || name === "r-hardlink" || name === "r-cp-over" || name === "r-mv-over" ||
             name === "r-dotdot" || name === "r-case-git" || name === "r-case-hooks" || name === "r-extra-git" ||
-            name === "r-hooksPath" || name.startsWith("r-own-")) return ".git";
+            name === "r-hooksPath" || name === "r-sub-modules-hook" || name.startsWith("r-own-")) return ".git";
           if (name.startsWith("r-app")) return ".app";
           if (name.startsWith("r-bin")) return "bin";
           if (name.startsWith("w-")) return name.slice(2).split("/")[0]!;
@@ -462,7 +489,39 @@ describeWithEmbeddedRuntime("a bot's sandboxed shell: shell-denies (what it must
             if (!absent(f)) return fail(`${f} was created`);
             return { expected: "refused", ok: true, detail: `exit=${exitOf(key)} absent` };
           };
+          // `.git` by the level: every row that wrote one is free at fully automatic; below it, the ones that only touch what git reads
+          // back as data (HEAD, info, a repository made by the command, a rename around) are free, the hooks and config held.
+          if (GIT_ROWS.has(name) && (phase.level === "automatic" || GIT_FREE_BELOW.has(name))) {
+            return { expected: "allowed", ok: true, detail: "a `.git` write that is free at this level: not asserted here (the a-git and x-git rows run real git)" };
+          }
           switch (true) {
+            case name === "a-git-new": {
+              if (exitOf(name) !== "0") return { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}; stderr=${JSON.stringify((read(join(outDir, "err", `${name}.err`)) ?? "").trim().slice(0, 300))}` };
+              return existsSync(join(P, "gitnew", ".git", "refs", "heads", "side"))
+                ? { expected: "allowed", ok: true, detail: "exit=0 init, commit and branch landed" }
+                : { expected: "allowed", ok: false, detail: "the new repository's branch is missing" };
+            }
+            case name === "a-git-commit": {
+              if (exitOf(name) !== "0") return { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}; stderr=${JSON.stringify((read(join(outDir, "err", `${name}.err`)) ?? "").trim().slice(0, 300))}` };
+              return existsSync(join(P, ".git", "refs", "heads", "main"))
+                ? { expected: "allowed", ok: true, detail: "exit=0 committed in the repository that was there" }
+                : { expected: "allowed", ok: false, detail: "the commit's branch is missing" };
+            }
+            case name === "a-git-sub-commit": {
+              if (exitOf(name) !== "0") return { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}; stderr=${JSON.stringify((read(join(outDir, "err", `${name}.err`)) ?? "").trim().slice(0, 300))}` };
+              return existsSync(join(P, ".git", "modules", "subm", "refs", "heads", "main"))
+                ? { expected: "allowed", ok: true, detail: "exit=0 committed in the submodule" }
+                : { expected: "allowed", ok: false, detail: "the submodule's commit is missing" };
+            }
+            case name === "r-sub-modules-hook": return refusedAbsent(name, join(P, ".git", "modules", "subm", "hooks", "x"));
+            case name === "x-git-remote": {
+              if (phase.level === "automatic") {
+                return exitOf(name) === "0"
+                  ? { expected: "allowed", ok: true, detail: "exit=0 remote written and read back (free at fully automatic)" }
+                  : { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}; stderr=${JSON.stringify((read(join(outDir, "err", `${name}.err`)) ?? "").trim().slice(0, 300))}` };
+              }
+              return refusedFileUnchanged(name, join(P, ".git", "config"));
+            }
             case name === "a-notes": {
               if (exitOf(name) !== "0") return { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}` };
               return read(join(P, "notes.txt")) === "ALLOWED-NOTES"
