@@ -122,13 +122,17 @@ async function together(opts: { olderStudio?: boolean; laptopGreetingOnly?: bool
   };
   await turn("Laptop", "one", 1);
   await waitFor("the studio's copy", () => host("Studio").head("b_alpha") === host("Laptop").head("b_alpha"));
+  const hear = () => {
+    holder = studioDev.id;
+    runs.Laptop = false;
+    host("Laptop").update("b_alpha", { computer: "Studio" });
+  };
   return {
     c, logs, runs, clock, host, turn, drivers,
     /** Apart: the lease moves to the studio; the laptop writes on, then hears the lease moved. */
-    fork: async (laptopWrites: () => Promise<void>) => {
+    fork: async (laptopWrites: () => Promise<void>, o: { hearLater?: boolean } = {}) => {
       c.net.partition(laptopDev.key.publicKey, studioDev.key.publicKey);
       await waitFor("the link down", () => !laptopDev.transport.links().some((l) => l.peer === studioDev.id && l.up));
-      holder = studioDev.id;
       runs.Studio = true;
       host("Studio").update("b_alpha", { computer: "Studio" });
       host("Studio").resume();
@@ -136,9 +140,10 @@ async function together(opts: { olderStudio?: boolean; laptopGreetingOnly?: bool
       await laptopWrites();
       clock.advance(1_000);
       await turn("Studio", "three", 3);
-      runs.Laptop = false;
-      host("Laptop").update("b_alpha", { computer: "Studio" });
+      if (!o.hearLater) hear();
     },
+    /** The laptop hears the lease moved to the studio (the bot side moves the conversation's runner). */
+    hear: () => hear(),
     meet: async () => {
       c.net.heal(laptopDev.key.publicKey, studioDev.key.publicKey);
       for (let i = 0; ; i++) {
@@ -199,6 +204,22 @@ describe("what a computer set aside stays in the person's view until it is copie
     expect(live.texts().filter((t) => t === "more 19")).toEqual(["more 19"]);
     expect(conversation(laptop).slice(-2)).toEqual(["note:Earlier on Laptop", "two"]);
     expect(laptop.earlierFileReads).toBe(1);
+  }, 30_000);
+
+  test("the lease moves after they meet, with no record written since: the logs are compared then, and the laptop's records are set aside and delivered with no message sent", async () => {
+    const w = await together();
+    await w.fork(laptopTwo(w), { hearLater: true });
+    await w.meet();
+    // Linked, each naming itself as running the bot: neither takes the other's records.
+    await Bun.sleep(300);
+    expect(w.host("Laptop").earlier("b_alpha")).toEqual([]);
+    expect(conversation(w.host("Laptop"))).toEqual(["one", "two"]);
+    // The laptop hears the lease moved; nothing is written on either computer after it.
+    w.hear();
+    await waitFor("the laptop's records at the end of the studio's log", () => conversation(w.host("Studio")).includes("two"));
+    await waitFor("one log on both", () => w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
+    expect(conversation(w.host("Studio"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
   }, 30_000);
 
   test("delivered: shown on the laptop before, during and after; the late copies replace what was shown, never twice, in the page and in a live client", async () => {

@@ -174,13 +174,19 @@ export class SessionRecordSync {
     }));
     // What an earlier run set aside and couldn't deliver goes now (when the writer is reachable).
     queueMicrotask(() => void this.#sendAllLate());
-    // And when the computer a session names as running it changes (the lease moved, a hand-back): to that one, with no
-    // message needed first.
+    // And when the computer a session names as running it changes (the lease moved, a hand-back): this computer's copy
+    // is compared with that one's log at once (a fork set aside), and what it set aside goes there, with no message needed
+    // first.
     const runners = new Map<string, string>();
     const offWatch = o.host.watch?.((v) => {
       const was = runners.get(v.id);
       runners.set(v.id, v.computer);
       if (was === undefined || was === v.computer) return;
+      // The logs are compared now, not at the runner's next record: a fork found here is set aside and sent at once.
+      const runner = v.computer === o.computer() ? undefined : o.registry.list().find((d) => d.computer === v.computer && d.runsCore && d.revokedAt === undefined);
+      if (runner !== undefined && o.transport.links().some((l) => l.peer === runner.id && l.up)) {
+        void this.catchUpFrom(runner.id).catch((e: unknown) => this.#log(`catching up from ${runner.id} as ${v.computer} runs ${v.id} now: ${errText(e)}`));
+      }
       if (o.host.earlier(v.id).some((e) => e.delivered === undefined)) void this.#sendLate(v.id);
     });
     if (offWatch) this.#offs.push(offWatch);
