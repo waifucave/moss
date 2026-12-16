@@ -9,6 +9,7 @@ public struct ConversationScreen: View {
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.conversationStartsAtTop) private var startsAtTop
     @Environment(\.conversationScrollTo) private var scrollTarget
+    @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.dismiss) private var dismiss
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
@@ -76,9 +77,11 @@ public struct ConversationScreen: View {
                     if let line = model.statusLine {
                         StatusLineView(line).padding(.horizontal, 4).padding(.top, 2).id("status")
                     }
-                    Color.clear.frame(height: 1).id("end")
+                    // The composer has a soft fade above it: the newest row ends above that.
+                    Color.clear.frame(height: ComposerFade.height).id("end")
                 }
-                .padding(.horizontal, 16).padding(.top, 8)
+                // A bot's top has a soft fade below it: the first row starts below that (at rest nothing of it is faded).
+                .padding(.horizontal, 16).padding(.top, topBot == nil ? 8 : 8 + BotTopBar.fade)
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -86,6 +89,7 @@ public struct ConversationScreen: View {
             }
             }
           }
+            .modifier(ScrollByHook(by: scrollBy))
             .scrollDismissesKeyboard(.interactively)
             // Stays at its end when the room it has changes (the tab bar appearing after the list was laid out, the keyboard
             // hiding it, a larger text size): the last answer is never left under the composer or the bar. It reads the end only
@@ -148,6 +152,17 @@ public struct ConversationScreen: View {
                 } else {
                     ComposerView(model: model, placeholder: model.placeholder)
                 }
+            }
+            // The page's colour behind the composer, with a soft fade above it: no message shows through as a smear under the pill.
+            .background(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    LinearGradient(stops: [.init(color: Color(uiColor: .systemBackground).opacity(0), location: 0), .init(color: Color(uiColor: .systemBackground), location: 0.8),
+                                           .init(color: Color(uiColor: .systemBackground), location: 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: ComposerFade.height)
+                    Color(uiColor: .systemBackground)
+                }
+                .padding(.top, -ComposerFade.height)
+                .ignoresSafeArea(edges: .bottom)
             }
             // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
             // design (its own elements are audited like any other).
@@ -396,6 +411,33 @@ extension EnvironmentValues {
     /// For pictures: open a conversation with this message at the top edge, so later bubbles sit under the composer.
     var conversationScrollTo: String? { get { self[ScrollToKey.self] } set { self[ScrollToKey.self] = newValue } }
 }
+
+private struct ScrollByKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues {
+    /// For pictures and tests: after the opening scroll, move the content up by this many points (negative: down).
+    var conversationScrollBy: CGFloat? { get { self[ScrollByKey.self] } set { self[ScrollByKey.self] = newValue } }
+}
+
+/// For pictures and tests (`-scrollBy`, a Debug launch argument; nil in every real run, which then adds nothing to the scroll view): after the
+/// opening scroll, the content moves up by `by` points (negative: down).
+private struct ScrollByHook: ViewModifier {
+    let by: CGFloat?
+    @State private var position = ScrollPosition()
+    @State private var offsetY: CGFloat = 0
+    func body(content: Content) -> some View {
+        if let by, by != 0 {
+            content
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offsetY = y }
+                .task { try? await Task.sleep(for: .seconds(2.5)); position.scrollTo(y: offsetY + by) }
+        } else {
+            content
+        }
+    }
+}
+
+/// The soft fade above a conversation's composer, in points.
+enum ComposerFade { static let height: CGFloat = 28 }
 
 private struct StartsAtTopKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
