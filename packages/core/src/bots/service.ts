@@ -630,6 +630,11 @@ export class BotService {
       // `detail.runHere` marks the refusal for an app that offers the same takeover as a button, so it never reads the words.
       throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
     }
+    // Never the host's own refusal ("the message goes to the computer that does"): where no computer is known to run the bots and this one doesn't,
+    // the person is told so in plain words and the message is not taken.
+    if (runner === undefined && !this.#o.gate.main.runsHere()) {
+      throw new ContractError("not_main", `No computer is running ${id} right now: this computer is waiting for the one that runs your bots to say so. Send the message again in a moment.`);
+    }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });

@@ -766,7 +766,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
   const secs = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
   /** Two engines, paired into a group over the service, the bot on exactly one of them. */
-  async function rig(tag: string, o: { service?: boolean; separateStarts?: boolean } = {}) {
+  async function rig(tag: string, o: { service?: boolean; separateStarts?: boolean; newerLowerId?: boolean; newShowsCode?: boolean; freshBeta?: boolean } = {}) {
     const withService = o.service !== false;
     const root = realpathSync(mkdtempSync(join(tmpdir(), `moss-svc-${tag}-`)));
     let service: HandshakeHarness | undefined = await startHandshake();
@@ -777,10 +777,20 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     type Name = (typeof names)[number];
     const ports: Record<Name, number> = { Alpha: await freePort(), Beta: await freePort() };
     const keys: Record<Name, MossSecretStore> = { Alpha: keptSecrets(join(root, "Alpha")), Beta: keptSecrets(join(root, "Beta")) };
+    // The ids' order is the row's: Beta, the computer that joins, has the lower id or the higher.
+    if (o.newerLowerId !== undefined) {
+      for (let i = 0; i < 200; i++) {
+        const [ida, idb] = [(await DeviceKey.loadOrCreate(keys.Alpha)).id, (await DeviceKey.loadOrCreate(keys.Beta)).id];
+        if ((idb < ida) === o.newerLowerId) break;
+        keys.Alpha = keptSecrets(join(root, "Alpha"));
+        keys.Beta = keptSecrets(join(root, "Beta"));
+      }
+    }
     const drivers: Record<Name, Drivers> = { Alpha: new Drivers(), Beta: new Drivers() };
     const engines = new Map<Name, Engine>();
     const start = async (n: Name) => {
-      const e = await withPluginBots(() => engine(root, n, ports[n], keys[n], drivers[n], undefined, {
+      // A fresh computer (`freshBeta`) has no bots of its own: it has run nothing.
+      const e = await withPluginBots(() => engine(root, n, ports[n], keys[n], o.freshBeta === true && n === "Beta" ? undefined : drivers[n], undefined, {
         timings: LEASE_TIMINGS, ...(withService ? { handshakeClient: new HandshakeClient({ baseUrl: service!.url, clock: { now: () => Date.now() } }) } : {}),
       }));
       engines.set(n, e);
@@ -807,12 +817,28 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
       aloneSince = Date.now();
       await Bun.sleep(3_000);
       await start("Beta");
-      await wait("Beta running the bot alone", () => (runs("Beta") ? true : undefined), 120_000);
+      if (o.freshBeta !== true) await wait("Beta running the bot alone", () => (runs("Beta") ? true : undefined), 120_000);
     } else {
       await start("Alpha");
       await start("Beta");
     }
-    await pairEngines(engines.get("Alpha")!, engines.get("Beta")!);
+    // From before the pairing: Alpha (the older) must never stop running the bots for longer than a hand-over, and Beta must never run them alone.
+    const seen = { samples: 0, bothRunning: 0, oldGapMs: 0, newAlone: 0 };
+    let sampling = o.separateStarts === true;
+    let gapFrom: number | undefined;
+    const sampler = (async () => {
+      while (sampling) {
+        seen.samples++;
+        const old = runs("Alpha"), fresh = runs("Beta");
+        if (old && fresh) seen.bothRunning++;
+        if (fresh && !old) seen.newAlone++;
+        if (!old) { gapFrom ??= Date.now(); seen.oldGapMs = Math.max(seen.oldGapMs, Date.now() - gapFrom); } else gapFrom = undefined;
+        await Bun.sleep(100);
+      }
+    })();
+    const stopSampling = async () => { sampling = false; await sampler; };
+    if (o.newShowsCode === true) await pairEngines(engines.get("Beta")!, engines.get("Alpha")!);
+    else await pairEngines(engines.get("Alpha")!, engines.get("Beta")!);
     if (withService) await wait("both engines holding the bot and the group's lease scope", () => (names.every((n) => { const e = engines.get(n)!; const l = e.daemon.mossParts.links(); return e.daemon.mossParts.bots()?.bots.has("alpha") === true && l?.registry.group() !== undefined && l.main?.lease.hasScope() === true; }) ? true : undefined), 90_000);
     await wait("exactly one engine running the bot", () => (names.filter(runs).length === 1 ? true : undefined), 120_000);
     const holder = names.find(runs)!;
@@ -828,7 +854,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
       return secs(at);
     };
     const turnsOf = (n: Name, text: string) => turnsWith(drivers[n], text).length;
-    return { root, names, holder, aloneSince, other, start, stop, stopService, side, runs, look, wait, answered, turnsOf, drivers, engines, secs };
+    return { root, names, holder, aloneSince, seen, stopSampling, other, start, stop, stopService, side, runs, look, wait, answered, turnsOf, drivers, engines, secs };
   }
 
   test("row 1: the peer is off and the main restarts: a bot answers on the main", async () => {
@@ -934,20 +960,60 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     expect(status).toBe("paused");
   }, 400_000);
 
+  test("a fresh computer with the lower id that has run nothing is paired with the one that ran the bot (no service): the bots stay on the first and answer", async () => {
+    const w = await rig("fresh", { service: false, separateStarts: true, newerLowerId: true, newShowsCode: false, freshBeta: true });
+    const at = Date.now();
+    while (Date.now() - at < 30_000) await Bun.sleep(500);
+    await w.stopSampling();
+    console.log(`[service pairing, fresh] bots on ${w.holder}; of ${w.seen.samples} samples the new one ran alone ${w.seen.newAlone}, the old one's longest gap ${w.seen.oldGapMs} ms`);
+    expect(w.holder).toBe("Alpha");
+    expect({ alpha: w.runs("Alpha"), beta: w.runs("Beta") }).toEqual({ alpha: true, beta: false });
+    expect(w.seen.oldGapMs).toBeLessThan(3_000);
+    console.log(`[service pairing, fresh] a bot answered on the first computer in ${await w.answered("Alpha", "after pairing a fresh computer", "svc-f1")}`);
+  }, 600_000);
+
   for (const withService of [true, false]) {
-    test(`after pairing, the bots stay on the computer that already ran them (${withService ? "with" : "without"} the handshake service)`, async () => {
-      const w = await rig(`pair${withService ? "S" : "N"}`, { service: withService, separateStarts: true });
+    test(`the bots run on the other computer, which is up and linked: a message sent on this one is passed there and answered, once (${withService ? "with" : "without"} the service)`, async () => {
+      const w = await rig(`relay${withService ? "S" : "N"}`, { service: withService });
+      const runner = w.holder;
+      const here = w.other(runner);
+      const s = await w.answered(here, "sent on the other computer", "svc-r1");
+      console.log(`[service relay ${withService ? "with" : "without"}] a message sent on ${here} was answered by the bot on ${runner} in ${s}`);
+      // Passed there once, answered there, and no turn on the computer the person typed on.
+      expect({ onRunner: w.turnsOf(runner, "sent on the other computer"), onHere: w.turnsOf(here, "sent on the other computer") }).toEqual({ onRunner: 1, onHere: 0 });
+      // The pause sentence is for when no computer runs the bots: never with a linked peer that does.
+      expect(w.side(here).bots.get("alpha")?.state).not.toBe("paused");
+    }, 400_000);
+  }
+
+  // The computer that joins is the newer one: whichever shows the code, whichever id is lower, the bots stay where they ran and answer.
+  const pairingRows: { service: boolean; newerLowerId: boolean; newShowsCode: boolean }[] = [
+    { service: true, newerLowerId: true, newShowsCode: true },
+    { service: true, newerLowerId: true, newShowsCode: false },
+    { service: true, newerLowerId: false, newShowsCode: true },
+    { service: true, newerLowerId: false, newShowsCode: false },
+    { service: false, newerLowerId: true, newShowsCode: false },
+    { service: false, newerLowerId: false, newShowsCode: true },
+  ];
+  for (const r of pairingRows) {
+    test(`after pairing the bots stay on the computer that already ran them and answer, then Make main on the new one moves them (${r.service ? "with" : "without"} the service; the new one's id is the ${r.newerLowerId ? "lower" : "higher"}; the new one ${r.newShowsCode ? "shows" : "types"} the code)`, async () => {
+      const w = await rig(`pair${r.service ? "S" : "N"}${r.newerLowerId ? "L" : "H"}${r.newShowsCode ? "C" : "T"}`, { service: r.service, separateStarts: true, newerLowerId: r.newerLowerId, newShowsCode: r.newShowsCode });
       const at = Date.now();
-      // Settled, and then watched: the first computer keeps the bots and the one that joined runs none.
-      let seen = 0;
-      while (Date.now() - at < 30_000) {
-        const n = w.names.filter(w.runs).length;
-        if (n === 2) seen++;
-        await Bun.sleep(500);
-      }
-      console.log(`[service pairing ${withService ? "with" : "without"}] after pairing the bots run on ${w.holder}; both ran at ${seen} of 60 samples`);
+      // Settled, then watched.
+      while (Date.now() - at < 30_000) await Bun.sleep(500);
+      await w.stopSampling();
+      console.log(`[service pairing ${r.service ? "with" : "without"}, new id ${r.newerLowerId ? "lower" : "higher"}, new ${r.newShowsCode ? "shows" : "types"} the code] bots on ${w.holder}; of ${w.seen.samples} samples: both ran ${w.seen.bothRunning}, the new one alone ${w.seen.newAlone}, the old one's longest gap ${w.seen.oldGapMs} ms`);
       expect(w.holder).toBe("Alpha");
       expect({ alpha: w.runs("Alpha"), beta: w.runs("Beta") }).toEqual({ alpha: true, beta: false });
-    }, 400_000);
+      expect(w.seen.newAlone).toBe(0);
+      expect(w.seen.oldGapMs).toBeLessThan(3_000);
+      // A bot answers there, with no help.
+      console.log(`[service pairing] a bot answered on the old computer in ${await w.answered("Alpha", "after pairing", "svc-p1")}`);
+      // The person's Make main on the new computer moves them, and a bot answers there.
+      for (const m of w.drivers.Alpha.made) if (m.driver.running) m.driver.end();
+      await w.engines.get("Beta")!.daemon.mossParts.links()!.main!.coordinator.chooseSelf();
+      await w.wait("the bots on the new computer", () => (w.runs("Beta") && !w.runs("Alpha") ? true : undefined), 120_000);
+      console.log(`[service pairing] after Make main a bot answered on the new computer in ${await w.answered("Beta", "after Make main", "svc-p2")}`);
+    }, 600_000);
   }
 });

@@ -17,7 +17,7 @@ import type { LeaseScope } from "./scope";
 export interface MainComputerOptions {
   home: string;
   self: string;
-  registry: { list(): DeviceRecord[]; get(id: string): DeviceRecord | undefined };
+  registry: { list(): DeviceRecord[]; get(id: string): DeviceRecord | undefined; since?(id: string): number | undefined; watch?(fn: () => void): () => void };
   transport: LeaseCoordinatorOptions["transport"];
   clock: Clock;
   /** Where the lease is held now (the account's, or the group's); undefined with neither. */
@@ -46,6 +46,8 @@ export interface MainComputerHandle {
   power: PowerKeeper;
   /** Lane D's `BotService.handBack`, once the bot service exists. */
   setHandBack(fn: ((o?: { to?: string }) => Promise<void>) | undefined): void;
+  /** Whether this computer's bot side can run the bots now: what a peer's "ready" asks. */
+  setCanRun(fn: (() => boolean) | undefined): void;
   /** The scope changed (signed in or out, a group made or merged). */
   scopeChanged(): void;
   /** Just before an update's restart (lane M's `UpdateGate.beforeRestart`): a holder renews now, so the restart runs
@@ -61,7 +63,12 @@ export interface UpdateRestartGate {
 }
 
 export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
-  const choice = new MainChoice({ home: o.home, self: o.self, devices: () => o.registry.list() });
+  const choice = new MainChoice({
+    home: o.home, self: o.self, devices: () => o.registry.list(),
+    ...(o.registry.since ? { since: (id: string) => o.registry.since!(id) } : {}), now: () => o.clock.now(),
+  });
+  // A date that comes (or changes) re-reads who the automatic main is.
+  const offDates = o.registry.watch?.(() => choice.datesChanged());
   let coordinator: LeaseCoordinator | undefined;
   const monotonic = o.monotonic ?? (() => machineClocks().boot());
   const lease = new MainLease({
@@ -98,6 +105,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
     },
     otherComputers: () => o.registry.list().filter((d) => d.id !== o.self && d.runsCore && d.revokedAt === undefined && d.computer !== undefined).map((d) => d.computer!),
     setHandBack: (fn) => c.setHandBack(fn),
+    setCanRun: (fn) => c.setCanRun(fn),
     scopeChanged: () => {
       lease.scopeChanged();
       c.wake();
@@ -109,6 +117,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
       o.log?.(`[lease] renewed before an update's restart (epoch ${lease.state().epoch})`);
     },
     close() {
+      offDates?.();
       for (const off of offs.splice(0)) off();
       c.close();
     },

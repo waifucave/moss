@@ -420,6 +420,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     if (links?.main && computer !== undefined) {
       const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d), otherComputers: () => links.main!.otherComputers(), expected: () => links.main!.choice.expected() });
       closers.push(() => m.close());
+      // Until the bot side exists (below) this computer can't run the bots, so a peer isn't handed them ("ready" says no).
+      links.main.setCanRun(() => false);
       main = m;
     }
     // This computer's name, one for the node's broker, the bot side and the agents.
@@ -785,6 +787,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const handle = links.main;
         handle.setHandBack((o) => s.bots.handBack(o));
         closers.push(() => handle.setHandBack(undefined));
+        // "Ready": the bot side exists here and can start the bots (a peer asks before it lets them go to this computer).
+        handle.setCanRun(() => true);
+        closers.push(() => handle.setCanRun(undefined));
       }
       if (links) {
         const lease = links.main?.lease;

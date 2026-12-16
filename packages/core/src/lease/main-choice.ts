@@ -37,15 +37,42 @@ export interface MainChoiceOptions {
   self: string;
   /** The paired devices (the registry's `list`). */
   devices(): DeviceRecord[];
+  /** When a computer's home was first set up, as this computer knows it (`FileDeviceRegistry.since`); none for an older MOSS. */
+  since?(id: string): number | undefined;
+  /** The clock, for the wait on a date that hasn't come (`SINCE_WAIT_MS`). */
+  now?(): number;
+}
+
+/** How long a computer's date is waited for after it was paired before the lowest device id decides as it
+ *  did before dates: an older MOSS never sends one. In that time no computer is the automatic main, so the one that runs the bots keeps them. */
+export const SINCE_WAIT_MS = 15_000;
+
+/** What `automaticMain` reads besides the devices. */
+export interface RankOptions {
+  since?(id: string): number | undefined;
+  now?(): number;
 }
 
 /** The automatic main: a headless server, then a desktop, by device id; never a cloud computer or a device with no
  *  core. Undefined when there is no such computer. */
-export function automaticMain(devices: readonly DeviceRecord[]): string | undefined {
+export function automaticMain(devices: readonly DeviceRecord[], o: RankOptions = {}): string | undefined {
   const rank = (d: DeviceRecord) => (d.kind === "server" ? 0 : d.kind === "desktop" ? 1 : 9);
+  const byId = (a: DeviceRecord, b: DeviceRecord) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const candidates = devices.filter((d) => d.runsCore && d.revokedAt === undefined && rank(d) < 9);
-  candidates.sort((a, b) => rank(a) - rank(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return candidates[0]?.id;
+  candidates.sort((a, b) => rank(a) - rank(b) || byId(a, b));
+  if (candidates.length === 0) return undefined;
+  const best = rank(candidates[0]!);
+  const group = candidates.filter((d) => rank(d) === best);
+  if (group.length === 1 || o.since === undefined) return group[0]!.id;
+  const dates = group.map((d) => o.since!(d.id));
+  // Among computers of one rank the one set up first is the one already in use; the lower id breaks a tie.
+  if (dates.every((x) => x !== undefined)) return [...group].sort((a, b) => o.since!(a.id)! - o.since!(b.id)! || byId(a, b))[0]!.id;
+  // A date still on its way: nobody is the automatic main yet, so the computer that runs the bots keeps them.
+  const now = o.now?.() ?? Date.now();
+  const waiting = group.some((d, i) => dates[i] === undefined && now - d.addedAt < SINCE_WAIT_MS);
+  if (waiting) return undefined;
+  // An older MOSS sent none: today's rule.
+  return group[0]!.id;
 }
 
 export class MainChoice {
@@ -62,6 +89,24 @@ export class MainChoice {
     if (saved && typeof saved.device === "string" && typeof saved.at === "number" && (saved.via === "user" || saved.via === "claim")) this.#record = { device: saved.device, at: saved.at, via: saved.via };
     // A missing or unreadable field is today's behaviour.
     if (saved && typeof saved.lastRunner === "string" && saved.lastRunner !== "") this.#lastRunner = saved.lastRunner;
+  }
+
+  #automatic(devices: readonly DeviceRecord[]): string | undefined {
+    return automaticMain(devices, { ...(this.#o.since ? { since: (id: string) => this.#o.since!(id) } : {}), ...(this.#o.now ? { now: () => this.#o.now!() } : {}) });
+  }
+
+  /** Whether `a` is the better main than `b` among computers of one rank: the earlier setup date, then the lower id; with a date missing, the
+   *  lower id (today's rule). Used where two computers start the bots at the same instant. */
+  ranksBefore(a: string, b: string): boolean {
+    const x = this.#o.since?.(a);
+    const y = this.#o.since?.(b);
+    if (x !== undefined && y !== undefined && x !== y) return x < y;
+    return a < b;
+  }
+
+  /** The dates this computer knows changed: the ranking is read again. */
+  datesChanged(): void {
+    this.#listeners.emit(this.current());
   }
 
   /** The computer that last ran the bots, while it is still a paired computer (or this one); undefined when none is known. */
@@ -85,7 +130,7 @@ export class MainChoice {
     const devices = this.#o.devices();
     const r = this.#record;
     if (r && devices.some((d) => d.id === r.device && d.runsCore && d.revokedAt === undefined)) return r.device;
-    return this.lastRunner() ?? automaticMain(devices) ?? null;
+    return this.lastRunner() ?? this.#automatic(devices) ?? null;
   }
 
   /** The record, if a choice was made (here or by a peer's claim). */
@@ -98,7 +143,7 @@ export class MainChoice {
     const devices = this.#o.devices();
     const r = this.#record;
     if (r && devices.some((d) => d.id === r.device && d.runsCore && d.revokedAt === undefined)) return r.device;
-    return automaticMain(devices) ?? null;
+    return this.#automatic(devices) ?? null;
   }
 
   /** Whether this computer is the main one now. */
