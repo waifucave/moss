@@ -13,6 +13,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -592,12 +593,60 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
-    // A story whose panel edge is focused is shot as a clip of the page (the focus stays where it was put), and says whether the edge still held it.
-    const frameBox = focusEdges.has(id) ? await frame.boundingBox() : null;
+    // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
+    const still = await readStill(page, id);
+    for (const p of still.problems) problems.push(`${theme}/${id}: ${p}`);
+    if (theme === "light") for (const n of still.notes) console.log(`  ${theme}/${id}: ${n}`);
+    // The frame series (light only): the pointer down the panel's edge, then a drag, as twelve numbered pictures under frames/.
+    if (id === "screen/polish-frames-1440" && theme === "light") for (const p of await frames(page, id, frame, out)) problems.push(p);
+    // What the story asks the pointer or the keyboard to do just before its picture (`data-act`); such a story is shot as a clip of the page.
+    const act = await actOf(page, id);
+    let done;
+    if (act) {
+      try {
+        const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
+        done = await perform(page, id, act);
+        if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
+        if (act.kind === "focus") {
+          const [r, g, b] = (done.selection.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          const hue = max === min ? -1 : max === r ? (60 * ((g - b) / (max - min)) + 360) % 360 : max === g ? 60 * ((b - r) / (max - min)) + 120 : 60 * ((r - g) / (max - min)) + 240;
+          if (r === undefined || done.selection === "rgba(0, 0, 0, 0)") problems.push(`${theme}/${id}: ${act.target}'s selection colour is the system's (${done.selection})`);
+          else if (hue >= 190 && hue <= 250 && max - min > 24) problems.push(`${theme}/${id}: ${act.target}'s selection is blue (${done.selection})`);
+          else console.log(`  ${theme}/${id}: selected text is drawn on ${done.selection}`);
+        }
+        if (/resizer/.test(act.target)) {
+          const p = await checkHandle(page, id, act.target, done);
+          for (const x of p) problems.push(`${theme}/${id}: ${x}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the circle sits at the pointer's height and the line is highlighted from the window's top to its bottom`);
+        }
+        if (before !== undefined) {
+          const after = await pillBoxes(page, id);
+          if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`${theme}/${id}: a hover moved the tabs (${before.join(" ")} -> ${after.join(" ")})`);
+          const p = await checkFloat(page, id);
+          for (const x of p) problems.push(`${theme}/${id}: ${x}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the hovered tab floats over its neighbours, which kept their boxes`);
+        }
+        if (act.target === ".cl-panel-tabs__new") {
+          const menu = page.locator(`[data-story="${id}"] [data-new-tab-menu]`).first();
+          const [m, f] = [await menu.boundingBox().catch(() => null), await frame.boundingBox()];
+          if (!m || !f || m.x < f.x || m.y < f.y || m.x + m.width > f.x + f.width || m.y + m.height > f.y + f.height) problems.push(`${theme}/${id}: the + menu is not open inside the frame (${JSON.stringify(m)})`);
+          else console.log(`  ${theme}/${id}: the + menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
+        }
+      } catch (e) {
+        problems.push(`${theme}/${id}: could not ${act.kind} ${act.target} (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
+    // A story whose panel edge is focused, or that something was done to, is shot as a clip of the page (the focus and the pointer stay where they
+    // were put), and says whether the edge still held it.
+    const frameBox = focusEdges.has(id) || act ? await frame.boundingBox() : null;
+    // The fades drawn now are kept for the picture (the screenshot's "animations disabled" would cancel them: they run on scroll timelines).
+    await keepFades(page, id);
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
-    if (frameBox) {
+    await done?.release();
+    if (frameBox && focusEdges.has(id)) {
       // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground
       // a few pixels further in. (Read from the PNG, not from computed style.)
       const rect = await page.locator(`[data-story="${id}"] .cl-panel-resizer`).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, h: r.height }; });
@@ -661,20 +710,17 @@ for (const theme of ["light", "dark"]) {
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           return { label: b.getAttribute("aria-label") ?? b.textContent, ok: r.width > 0 && !!hit && (hit === b || b.contains(hit)) };
         });
-        return { panelWidth: panel.getBoundingClientRect().width, nameWidth: n.width, nameRight: n.right, whereLeft: w.left, whereRight: w.right, titleRight: t.right, headRight: h.right, clipped: where.hasAttribute("data-clipped"), mask: getComputedStyle(where).maskImage, ellipsis: getComputedStyle(where).textOverflow, buttons, text: where.textContent };
+        return { panelWidth: panel.getBoundingClientRect().width, nameWidth: n.width, nameRight: n.right, whereLeft: w.left, whereWidth: w.width, titleRight: t.right, headRight: h.right, dropped: title.getAttribute("data-drop") === "1", whereShown: getComputedStyle(where).display !== "none", buttons, text: where.textContent };
       }, id);
       if (g.missing) problems.push(`${theme}/${id}: the header is not drawn (${g.missing})`);
       else {
         if (Math.abs(g.panelWidth - 460) > 3) problems.push(`${theme}/${id}: the panel is ${g.panelWidth.toFixed(1)} px wide, not 460`);
         if (g.nameWidth < 40) problems.push(`${theme}/${id}: the folder's name has ${g.nameWidth.toFixed(1)} px drawn (at least 40)`);
-        if (g.nameRight > g.whereLeft + 0.5) problems.push(`${theme}/${id}: the computer's name starts (${g.whereLeft.toFixed(1)}) before the folder's name ends (${g.nameRight.toFixed(1)})`);
+        if (g.whereShown && g.nameRight > g.whereLeft + 0.5) problems.push(`${theme}/${id}: the computer's name starts (${g.whereLeft.toFixed(1)}) before the folder's name ends (${g.nameRight.toFixed(1)})`);
         if (g.titleRight > g.headRight + 0.5) problems.push(`${theme}/${id}: the title (${g.titleRight.toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
-        // A name that fits is not cut and carries no fade; one that is cut fades out at its end.
-        if (g.clipped && (!g.mask || g.mask === "none")) problems.push(`${theme}/${id}: the cut computer name does not fade out`);
-        if (!g.clipped && g.mask && g.mask !== "none") problems.push(`${theme}/${id}: a computer name that fits is faded`);
-        if (g.ellipsis !== "clip") problems.push(`${theme}/${id}: the computer name's text-overflow is ${g.ellipsis}, not clip (no "...")`);
+        if (g.whereShown && g.whereLeft + g.whereWidth > g.headRight + 0.5) problems.push(`${theme}/${id}: the computer's name (${(g.whereLeft + g.whereWidth).toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
         for (const b of g.buttons) if (!b.ok) problems.push(`${theme}/${id}: the header's ${b.label} button is covered or has no box`);
-        console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer ${g.clipped ? "cut and faded" : "whole"}, ${g.buttons.length} header button(s) uncovered`);
+        console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer ${g.dropped ? "dropped whole" : "whole"}, ${g.buttons.length} header button(s) uncovered`);
       }
     }
     if (id.startsWith("screen/cards-three-")) {

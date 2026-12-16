@@ -32,7 +32,7 @@
   min-height: 0;
   padding: var(--moss-space-m) var(--moss-space-s);
   overflow-y: auto;
-  border-right: 1px solid var(--moss-color-hairline);
+  border-right: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-archive__head {
@@ -126,7 +126,9 @@
 
 .cl-archive__session-title {
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -162,7 +164,7 @@
 .cl-archive__reader-head {
   flex: none;
   padding: var(--moss-space-m) var(--moss-space-xl) var(--moss-space-s);
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-archive__reader-title {
@@ -203,5 +205,16 @@
 @media (prefers-reduced-motion: reduce) {
   .cl-archive * {
     transition: none;
+  }
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }
