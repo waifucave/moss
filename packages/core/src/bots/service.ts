@@ -633,7 +633,7 @@ export class BotService {
     // Never the host's own refusal ("the message goes to the computer that does"): where no computer is known to run the bots and this one doesn't,
     // the person is told so in plain words and the message is not taken.
     if (runner === undefined && !this.#o.gate.main.runsHere()) {
-      throw new ContractError("not_main", `No computer is running ${id} right now: this computer is waiting for the one that runs your bots to say so. Send the message again in a moment.`);
+      throw new ContractError("not_main", `${plainText(this.#effective(live).name)} isn't running on any of your computers this moment: they're settling which one runs your bots. Send it again in a few seconds.`);
     }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);

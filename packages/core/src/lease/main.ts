@@ -66,6 +66,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
   const choice = new MainChoice({
     home: o.home, self: o.self, devices: () => o.registry.list(),
     ...(o.registry.since ? { since: (id: string) => o.registry.since!(id) } : {}), now: () => o.clock.now(),
+    linkAgeMs: (id: string) => coordinator?.linkAgeMs(id),
   });
   // A date that comes (or changes) re-reads who the automatic main is.
   const offDates = o.registry.watch?.(() => choice.datesChanged());

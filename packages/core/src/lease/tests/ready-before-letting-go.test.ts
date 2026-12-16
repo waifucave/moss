@@ -30,7 +30,7 @@ async function waitFor(cond: () => boolean, ms = 8_000): Promise<void> {
 }
 
 /** Alpha runs the real coordinator and holds the bots; Beta is only a transport on the same wire. */
-async function rig(o: { service: boolean; ready: "no" | "no-handler"; choose?: boolean }) {
+async function rig(o: { service: boolean; ready: "no" | "no-handler" | "error"; choose?: boolean }) {
   const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
   stops.push(() => c.close());
   const alpha = c.devices.get("Alpha")!;
@@ -43,6 +43,7 @@ async function rig(o: { service: boolean; ready: "no" | "no-handler"; choose?: b
   const scope = o.service ? service.scope(alpha.id) : undefined;
   const asked: string[] = [];
   if (o.ready === "no") beta.transport.handle(LEASE_LINK.ready, () => { asked.push("ready"); return { ready: false }; });
+  if (o.ready === "error") beta.transport.handle(LEASE_LINK.ready, () => { asked.push("ready"); throw new Error("busy"); });
   const mc: MainComputerHandle = startMainComputer({
     home, self: alpha.id, registry: alpha.registry, transport: alpha.transport, clock, scope: () => scope,
     monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS,
@@ -65,29 +66,73 @@ async function holdsThroughout(mc: MainComputerHandle, ms: number): Promise<void
   }
 }
 
-describe("a peer that is chosen, or has run longer, but doesn't say it can run the bots", () => {
+describe("a peer that is chosen, or has run longer, but doesn't say it can run the bots (unit stand-ins: the peer's claim and announcement are sent by hand)", () => {
   for (const service of [false, true]) {
-    for (const ready of ["no", "no-handler"] as const) {
-      test(`${service ? "with" : "without"} the service, the peer answers ${ready === "no" ? "not ready" : "nothing (no handler)"} to its own choice: the bots keep answering on the first computer`, async () => {
+    for (const ready of ["no", "error"] as const) {
+      test(`${service ? "with" : "without"} the service, the peer answers ${ready === "no" ? "not ready" : "with an error"} to its own choice: the bots keep answering on the first computer`, async () => {
         const w = await rig({ service, ready, choose: true });
         const at = Date.now() + 1_000;
-        // The person pressed Make main on Beta (an older MOSS that never takes them): its claim reaches Alpha over the link.
         (await w.toAlpha()).notify(LEASE_LINK.main, { at });
         await waitFor(() => w.mc.choice.current() === w.beta.id, 5_000);
         await holdsThroughout(w.mc, 3_000);
         expect(w.mc.lease.canAct()).toBe(true);
         expect(w.mc.coordinator.choice.lastRunner()).not.toBe(w.beta.id);
-        if (ready === "no") expect(w.asked.length).toBeGreaterThan(0);
+        expect(w.asked.length).toBeGreaterThan(0);
       }, 40_000);
     }
   }
 
-  for (const ready of ["no", "no-handler"] as const) {
-    test(`without the service, a peer that says it started the bots earlier but answers ${ready === "no" ? "not ready" : "nothing"}: the bots keep answering on the first computer`, async () => {
+  test("without the service, an older peer (no `ready` method at all) that claims the main is given the bots, as before; they stop answering on the first computer", async () => {
+    const w = await rig({ service: false, ready: "no-handler", choose: true });
+    (await w.toAlpha()).notify(LEASE_LINK.main, { at: Date.now() + 1_000 });
+    await waitFor(() => !w.mc.lease.canAct(), 8_000);
+    expect(w.mc.lease.canAct()).toBe(false);
+  }, 40_000);
+
+  for (const ready of ["no", "error"] as const) {
+    test(`without the service, a peer that says it started the bots earlier but answers ${ready === "no" ? "not ready" : "with an error"}: the bots keep answering on the first computer`, async () => {
       const w = await rig({ service: false, ready });
       (await w.toAlpha()).notify(LEASE_LINK.runner, { startedAt: 1_000 });
       await holdsThroughout(w.mc, 3_000);
       expect(w.mc.lease.canAct()).toBe(true);
     }, 40_000);
   }
+});
+
+describe("the chosen peer's bot side comes up late (two real coordinators, no service)", () => {
+  test("the first computer keeps the bots until the peer can run them, then hands them over: the two never run them at once", async () => {
+    const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
+    stops.push(() => c.close());
+    const [alpha, beta] = [c.devices.get("Alpha")!, c.devices.get("Beta")!];
+    const start = (d: typeof alpha) => {
+      const home = mkdtempSync(join(tmpdir(), "moss-late-"));
+      mkdirSync(join(home, "lease"), { recursive: true });
+      writeFileSync(join(home, "lease", "main.json"), JSON.stringify({ lastRunner: d.id }));
+      const mc = startMainComputer({ home, self: d.id, registry: d.registry, transport: d.transport, clock, scope: () => undefined, monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS });
+      stops.push(() => mc.close());
+      return mc;
+    };
+    let betaUp = false;
+    const a = start(alpha);
+    await alpha.transport.connect(beta.id);
+    await waitFor(() => a.lease.canAct(), 15_000);
+    const b = start(beta);
+    b.setCanRun(() => betaUp);
+    a.setCanRun(() => true);
+    await waitFor(() => b.choice.expected() !== undefined, 2_000);
+    // The person presses Make main on Beta; its bot side comes up 4 s later.
+    await b.coordinator.chooseSelf();
+    const both: number[] = [];
+    const t0 = Date.now();
+    let came = false;
+    while (Date.now() - t0 < 15_000) {
+      if (!came && Date.now() - t0 > 4_000) { betaUp = true; came = true; }
+      if (a.lease.canAct() && b.lease.canAct()) both.push(Date.now() - t0);
+      if (!a.lease.canAct() && b.lease.canAct()) break;
+      await Bun.sleep(25);
+    }
+    console.log(`[late bot side] both ran at ${both.length} looks; the hand-over came ${Date.now() - t0} ms after the choice`);
+    expect(both).toEqual([]);
+    expect({ alpha: a.lease.canAct(), beta: b.lease.canAct() }).toEqual({ alpha: false, beta: true });
+  }, 60_000);
 });

@@ -27,30 +27,44 @@ describe("the automatic main among computers of one rank", () => {
     expect(automaticMain(devices, { since })).toBe("s");
   });
 
-  test("a date still on its way for a computer just paired: nobody is the automatic main yet, so the one running the bots keeps them", () => {
+  test("a date still on its way for a link just up: nobody is the automatic main yet, so the one running the bots keeps them", () => {
     const since = (id: string) => (id === "b" ? T0 : undefined);
     const pair = [desk("a", T0 + 1_000), desk("b", T0 - 100_000)];
-    expect(automaticMain(pair, { since, now: () => T0 + 2_000 })).toBeUndefined();
+    expect(automaticMain(pair, { since, linkAgeMs: () => 2_000 })).toBeUndefined();
   });
 
-  test("a date that never came (an older MOSS) falls to the lower id after the wait, the same on both sides", () => {
+  test("a date that never came (an older MOSS) falls to the lower id once the link has been up for the wait, the same on both sides", () => {
     const pair = [desk("a", T0), desk("b", T0)];
     const since = (id: string) => (id === "b" ? T0 + 1 : undefined);
-    const late = { since, now: () => T0 + SINCE_WAIT_MS + 1 };
+    const late = { since, linkAgeMs: () => SINCE_WAIT_MS + 1 };
     expect(automaticMain(pair, late)).toBe("a");
     // The other computer reads the same two records the same way, with the missing date missing there too.
     expect(automaticMain([...pair].reverse(), late)).toBe("a");
   });
 
-  test("a computer paired long ago ranks at once by the lower id when its date is unknown", () => {
+  test("a computer paired long ago whose link is down waits for its date as long as this engine is young, then ranks by the lower id", () => {
     const since = (id: string) => (id === "b" ? T0 : undefined);
     const pair = [desk("a", T0 - 10 * SINCE_WAIT_MS), desk("b", T0 - 10 * SINCE_WAIT_MS)];
-    expect(automaticMain(pair, { since, now: () => T0 + 1_000 })).toBe("a");
+    expect(automaticMain(pair, { since, uptimeMs: () => 1_000 })).toBeUndefined();
+    expect(automaticMain(pair, { since, uptimeMs: () => SINCE_WAIT_MS + 1 })).toBe("a");
+    // The wait restarts with each link coming up.
+    expect(automaticMain(pair, { since, uptimeMs: () => 10 * SINCE_WAIT_MS, linkAgeMs: () => 500 })).toBeUndefined();
   });
 
   test("without dates at all it is today's rule: a server, then a desktop, then the lowest id", () => {
     expect(automaticMain(devices)).toBe("s");
     expect(automaticMain(devices.filter((d) => d.kind === "desktop"))).toBe("a");
+  });
+
+  test("two starts at the same instant are settled on what each computer says about itself, so both sides pick the same one", () => {
+    const x = { id: "x", since: T0 + 5 };
+    const y = { id: "y", since: T0 };
+    expect(MainChoice.ranksBeforeAnnounced(y, x)).toBe(true);
+    expect(MainChoice.ranksBeforeAnnounced(x, y)).toBe(false);
+    // A date missing on either: the id alone, and the same answer from both sides.
+    expect(MainChoice.ranksBeforeAnnounced({ id: "x" }, y)).toBe(true);
+    expect(MainChoice.ranksBeforeAnnounced(y, { id: "x" })).toBe(false);
+    expect(MainChoice.ranksBeforeAnnounced({ id: "x" }, { id: "y" })).toBe(true);
   });
 
   test("ranksBefore (two starts at the same instant): the earlier date, then the lower id; with a date missing, the lower id", () => {

@@ -39,8 +39,10 @@ export interface MainChoiceOptions {
   devices(): DeviceRecord[];
   /** When a computer's home was first set up, as this computer knows it (`FileDeviceRegistry.since`); none for an older MOSS. */
   since?(id: string): number | undefined;
-  /** The clock, for the wait on a date that hasn't come (`SINCE_WAIT_MS`). */
+  /** The clock, for how long this engine has been running (`SINCE_WAIT_MS`). */
   now?(): number;
+  /** How long the link to a computer has been up (ms). */
+  linkAgeMs?(id: string): number | undefined;
 }
 
 /** How long a computer's date is waited for after it was paired before the lowest device id decides as it
@@ -50,7 +52,10 @@ export const SINCE_WAIT_MS = 15_000;
 /** What `automaticMain` reads besides the devices. */
 export interface RankOptions {
   since?(id: string): number | undefined;
-  now?(): number;
+  /** How long the link to a computer has been up (ms), undefined while it is down. */
+  linkAgeMs?(id: string): number | undefined;
+  /** How long this engine has been running (ms). */
+  uptimeMs?(): number;
 }
 
 /** The automatic main: a headless server, then a desktop, by device id; never a cloud computer or a device with no
@@ -68,8 +73,13 @@ export function automaticMain(devices: readonly DeviceRecord[], o: RankOptions =
   // Among computers of one rank the one set up first is the one already in use; the lower id breaks a tie.
   if (dates.every((x) => x !== undefined)) return [...group].sort((a, b) => o.since!(a.id)! - o.since!(b.id)! || byId(a, b))[0]!.id;
   // A date still on its way: nobody is the automatic main yet, so the computer that runs the bots keeps them.
-  const now = o.now?.() ?? Date.now();
-  const waiting = group.some((d, i) => dates[i] === undefined && now - d.addedAt < SINCE_WAIT_MS);
+  // Counted from the link coming up (each time), or, while it is down, from this engine's start: a computer paired long ago whose date never
+  // arrives still keeps the runner for this long after a restart.
+  const waiting = group.some((d, i) => {
+    if (dates[i] !== undefined) return false;
+    const age = o.linkAgeMs?.(d.id);
+    return age !== undefined ? age < SINCE_WAIT_MS : (o.uptimeMs?.() ?? SINCE_WAIT_MS) < SINCE_WAIT_MS;
+  });
   if (waiting) return undefined;
   // An older MOSS sent none: today's rule.
   return group[0]!.id;
@@ -81,9 +91,11 @@ export class MainChoice {
   readonly #listeners = new Listeners<string | null>();
   #record: MainChoiceRecord | undefined;
   #lastRunner: string | undefined;
+  readonly #born: number;
 
   constructor(o: MainChoiceOptions) {
     this.#o = o;
+    this.#born = o.now?.() ?? Date.now();
     this.#path = join(o.home, "lease", "main.json");
     const saved = readJsonFile<MainFile>(this.#path);
     if (saved && typeof saved.device === "string" && typeof saved.at === "number" && (saved.via === "user" || saved.via === "claim")) this.#record = { device: saved.device, at: saved.at, via: saved.via };
@@ -92,7 +104,11 @@ export class MainChoice {
   }
 
   #automatic(devices: readonly DeviceRecord[]): string | undefined {
-    return automaticMain(devices, { ...(this.#o.since ? { since: (id: string) => this.#o.since!(id) } : {}), ...(this.#o.now ? { now: () => this.#o.now!() } : {}) });
+    return automaticMain(devices, {
+      ...(this.#o.since ? { since: (id: string) => this.#o.since!(id) } : {}),
+      ...(this.#o.linkAgeMs ? { linkAgeMs: (id: string) => this.#o.linkAgeMs!(id) } : {}),
+      uptimeMs: () => (this.#o.now?.() ?? Date.now()) - this.#born,
+    });
   }
 
   /** Whether `a` is the better main than `b` among computers of one rank: the earlier setup date, then the lower id; with a date missing, the
@@ -102,6 +118,20 @@ export class MainChoice {
     const y = this.#o.since?.(b);
     if (x !== undefined && y !== undefined && x !== y) return x < y;
     return a < b;
+  }
+
+  /** This computer's own setup date, as it announces it. */
+  ownSince(): number | undefined {
+    return this.#o.since?.(this.#o.self);
+  }
+
+  /** Whether `a` is the better keeper than `b` on what each says about ITSELF: the earlier announced date, then the lower id (with either date
+   *  missing, the lower id alone). Both computers read the same two pairs, so they always agree. */
+  static ranksBeforeAnnounced(a: { id: string; since?: unknown }, b: { id: string; since?: unknown }): boolean {
+    const x = typeof a.since === "number" ? a.since : undefined;
+    const y = typeof b.since === "number" ? b.since : undefined;
+    if (x !== undefined && y !== undefined && x !== y) return x < y;
+    return a.id < b.id;
   }
 
   /** The dates this computer knows changed: the ranking is read again. */
