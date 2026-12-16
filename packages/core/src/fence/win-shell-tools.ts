@@ -287,12 +287,12 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (typeof i.command !== "string" || i.command.trim() === "") return { text: `${name}: no command`, isError: true };
       const escape = i.dangerouslyDisableSandbox === true;
       const inBackground = i.run_in_background === true;
+      if (inBackground && escape) return { text: `${name}: a command outside the sandbox runs in the foreground; run it without run_in_background`, isError: true };
+      if (inBackground && o.wake === undefined) return { text: `${name}: this session can't be told when a background command ends; run it in the foreground`, isError: true };
       // The draw's look made ready off the loop first, before the checks below: from them to the command's start (its
       // background slot taken, its account asked) nothing waits, so two commands can't both pass a check meanwhile.
       // With nothing to make ready, nothing is awaited at all.
       if (o.sandboxReady !== undefined) await o.sandboxReady();
-      if (inBackground && escape) return { text: `${name}: a command outside the sandbox runs in the foreground; run it without run_in_background`, isError: true };
-      if (inBackground && o.wake === undefined) return { text: `${name}: this session can't be told when a background command ends; run it in the foreground`, isError: true };
       if (inBackground && background.size >= WIN_SHELL_BACKGROUND_ENGINE) {
         return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start: each one takes one of the sandbox's ${SANDBOX_POOL_SIZE} accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
       }

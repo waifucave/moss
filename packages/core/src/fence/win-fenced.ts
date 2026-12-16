@@ -2147,7 +2147,7 @@ export function winFencedSpawner(o: {
       for (const r of releases) { try { r(); } catch { /* each one alone */ } }
     };
     // The generation is read off the event loop (a second's poll for up to the watch's time, on a disk that can stall).
-    const readGen = (): Promise<string | null> => deps.readFileLater !== undefined ? deps.readFileLater(files.gen) : Promise.resolve(deps.readFile(files.gen));
+    const readGen = (): Promise<string | null> => deps.readFileLater !== undefined ? deps.readFileLater(files.gen).catch(() => null) : Promise.resolve(deps.readFile(files.gen));
     const look = async (): Promise<void> => {
       // Remade: a generation is there and it is another (an unreadable one, or the one used, is not remade).
       const remade = isFreshGeneration(await readGen(), usedGen);
