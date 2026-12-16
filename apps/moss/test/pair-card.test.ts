@@ -23,8 +23,7 @@ describe("a device's add card", () => {
   test("the words are numbered, one to a line, under the question; the device's name and kind show; no Tool label, no control to open", () => {
     const p = ownCardPage({ ...base, fields: addCard("Ana iPhone") });
     for (const [i, w] of ["apple", "river", "lantern", "cobalt"].entries()) expect(p).toContain(`<span class="pair-n" aria-hidden="true">${i + 1}</span><span class="pair-w">${w}</span>`);
-    expect(p).toContain("Do these four words match the ones on the other device?");
-    expect(p).toContain(`<span class="pair-name"><bdi>Ana iPhone</bdi></span>`);
+    expect(p).toContain(`Do these four words match the ones on <span class="pair-name"><bdi>Ana iPhone</bdi></span>?`);
     expect(p).toContain(`<span class="pair-kind">phone</span>`);
     expect(p).not.toContain(">Tool<");
     expect(p).not.toContain("Show everything this approves");

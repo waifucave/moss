@@ -102,6 +102,8 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */
+  cards?: import("react").ReactNode;
   /** A change that didn't take, said at the top of the page (the control has gone back to what is real). */
   failure?: string;
   /** The controls whose change is being saved (each takes no second press until it is done), and those whose last

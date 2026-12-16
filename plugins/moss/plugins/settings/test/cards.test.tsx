@@ -1,0 +1,37 @@
+// The cards Settings' own changes raise are placed over the page's body, and only those: a `change` of origin `user` with its subject.
+// An agent's request, a bot's, a routine's and a change with no subject are the window's or the island's, never this page's.
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, render } from "@testing-library/react";
+import { card, fakeApi, fakeApprovals, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { SettingsCards, isOwnChange } from "../client/SettingsCards";
+
+afterEach(cleanup);
+
+async function mount() {
+  const approvals = fakeApprovals();
+  const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
+  const view = render(<TestLayer runtime={runtime}><SettingsCards /></TestLayer>);
+  await act(() => settle(10));
+  return { approvals, view };
+}
+
+describe("the cards Settings places", () => {
+  test("which cards are its own", () => {
+    expect(isOwnChange(card("a", { subject: "device-add" }))).toBe(true);
+    expect(isOwnChange(card("b"))).toBe(false); // a change with no subject: nothing is read from it
+    expect(isOwnChange(card("c", { subject: "device-add", origin: "bot" }))).toBe(false);
+    expect(isOwnChange(card("d", { kind: "tool", subject: "device-add" }))).toBe(false);
+  });
+
+  test("a device's add card is placed over the page with one frame for its title, one for its words and one button per answer; nothing for any other card", async () => {
+    const { approvals, view } = await mount();
+    expect(view.container.querySelector("[data-settings-cards]")).toBeNull();
+    act(() => approvals.set([card("card-add", { subject: "device-add" }), card("card-tool", { kind: "tool", origin: "bot" }), card("card-plain")]));
+    await act(() => settle(10));
+    const section = view.container.querySelector("[data-settings-cards]")!;
+    expect(section).toBeTruthy();
+    expect(section.querySelectorAll("[data-moss-card]")).toHaveLength(1);
+    const frames = [...section.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-sealed"));
+    expect(frames).toEqual(["field:title", "field:what", "button:approve", "button:deny"]);
+  });
+});

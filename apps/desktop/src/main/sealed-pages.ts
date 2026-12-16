@@ -146,6 +146,15 @@ export function fieldPage(input: { cardId: string; token: string; field: string;
 }
 
 
+/** A device's add card's `what` frame (a part that places the card's fields, Settings': `field:what`): the words block, with the other device's name and
+ *  kind from the card's own rows, so the one frame says what the person compares and with which device. `undefined` for any other card. */
+export function pairFieldPage(input: { cardId: string; token: string; fields: Readonly<Record<string, unknown>>; tokens?: Readonly<Record<string, TokenValue>> }): string | undefined {
+  const pair = pairCardOf(input.fields);
+  if (pair === undefined) return undefined;
+  const body = `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
+  return page(input, body, "seal-what", true, SIZE_SCRIPT);
+}
+
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
 export function summaryFieldPage(input: { cardId: string; token: string; field: "summary" | "preview" | "always"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {

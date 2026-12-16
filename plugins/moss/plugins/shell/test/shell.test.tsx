@@ -976,6 +976,16 @@ describe("the shell", () => {
   });
 
 
+  test("a change the person made themselves (a card with its subject) never holds Settings shut: Settings places it", async () => {
+    const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    act(() => approvals.set([card("card-add", { subject: "device-add" })]));
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "go settings" }));
+    await act(() => settle());
+    expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
   test("a card in a session this window doesn't show holds nothing", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} }, under: { route: "agent", params: { session: "code-1" } } });
     act(() => approvals.set([card("c-other", { session: "code-0" })]));

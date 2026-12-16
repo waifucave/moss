@@ -21,7 +21,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -1449,7 +1449,30 @@ function bringForwardForOwnChange(cardId: string): void {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     log(`card: ${cardId} (a change the person made) brought the window forward`);
+    // The system may not let it come forward (another app has the focus): one notification says who wants to join, with no words; its click brings the window.
+    const notice = pairJoinNotice(card.fields);
+    if (notice !== undefined && Notification.isSupported()) {
+      const win = mainWindow;
+      setTimeout(() => {
+        if (win.isDestroyed() || win.isFocused() || !sealed.isPending(cardId)) return;
+        try {
+          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+          n.on("click", () => { if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+          n.show();
+          log(`card: ${cardId} the window did not come forward: a notification says a device wants to join`);
+        } catch { /* the desktop has no notifications */ }
+      }, 1_500).unref?.();
+    }
   } catch { /* the system may not let it come forward: the card still waits in the window's strip */ }
+}
+/** A device added from another computer while no window of this program is open: the window opens for it (the router then places the card in its
+ *  strip), so the person who has to compare the four words finds them here. */
+function openWindowForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || headless || program !== "code") return;
+  log(`card: ${cardId} (a change the person made) opens the window`);
+  // A window that is shut to the tray or minimised is as good as none: it comes back (or opens), and the router then places the card in its strip.
+  void openMainWindow();
 }
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
@@ -1499,6 +1522,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
+  openWindowForOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {

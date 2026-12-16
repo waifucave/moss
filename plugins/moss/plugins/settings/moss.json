@@ -21,7 +21,9 @@
     "tools.permissions",
     "plugins.manage",
     "account.read",
-    "data.delete"
+    "data.delete",
+    "approvals",
+    "approvals.all"
   ],
   "settings": {
     "appearance.textSize": {

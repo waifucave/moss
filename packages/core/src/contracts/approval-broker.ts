@@ -400,6 +400,7 @@ export function cardMetaOf(card: Card): CardMeta {
     ...(card.pluginId === undefined ? {} : { pluginId: card.pluginId }),
     ...(card.ownedBy === undefined ? {} : { ownedBy: [...card.ownedBy] }),
     origin: card.origin,
+    ...(card.kind === "change" && card.change !== undefined ? { subject: card.change } : {}),
     issuedAt: card.issuedAt,
     expiresAt: card.expiresAt,
     options: card.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember === undefined ? {} : { remember: o.remember }) })),

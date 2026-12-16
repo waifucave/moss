@@ -9,6 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
+import { pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
@@ -455,11 +456,11 @@ export class MossEngine {
   /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
   /** A change the person made themselves (a device added from another computer, say) was placed in MOSS's window: the window comes
    *  forward for it, so the words on it are found; the island never draws it. */
-  onOwnChange(fn: (id: string) => void): () => void {
+  onOwnChange(fn: (id: string, notice?: { title: string; body: string }) => void): () => void {
     this.ownChangeListeners.add(fn);
     return () => this.ownChangeListeners.delete(fn);
   }
-  private ownChangeListeners = new Set<(id: string) => void>();
+  private ownChangeListeners = new Set<(id: string, notice?: { title: string; body: string }) => void>();
   onElsewhere(fn: (card: { id: string; bot?: string; botName?: string }) => void): () => void {
     this.elsewhereListeners.add(fn);
     return () => this.elsewhereListeners.delete(fn);
@@ -469,8 +470,20 @@ export class MossEngine {
   private placedAt(id: string, place: CardPlacement): void {
     if (place.kind === "strip" && place.program === "moss") {
       const own = this.cards.get(id);
-      if (own?.kind === "change" && own.origin === "user" && this.sealed.isPending(id)) for (const l of this.ownChangeListeners) l(id);
+      if (own?.kind === "change" && own.origin === "user" && this.sealed.isPending(id)) {
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        for (const l of this.ownChangeListeners) l(id, notice);
+      }
       return;
+    }
+    if (place.kind === "elsewhere") {
+      // A change the person made themselves (a device added from another computer) waits for a window: MOSS opens one, and the router places the card in its strip.
+      const own = this.cards.get(id);
+      if (own?.kind === "change" && own.origin === "user" && this.sealed.isPending(id)) {
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        for (const l of this.ownChangeListeners) l(id, notice);
+        return;
+      }
     }
     if (place.kind !== "elsewhere") return;
     if (this.elsewhereSaid.has(id) || !this.sealed.isPending(id)) return;

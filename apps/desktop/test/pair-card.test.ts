@@ -2,7 +2,7 @@
 // device's name and kind in view and nothing behind a control; no "Tool" label. Every other card keeps its page.
 import { describe, expect, test } from "bun:test";
 import { ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD } from "@waifucave/moss-protocol";
-import { ownCardPage } from "../src/main/sealed-pages";
+import { ownCardPage, pairFieldPage } from "../src/main/sealed-pages";
 
 const options = [
   { id: "deny", kind: "deny" as const, label: "Don't add" },
@@ -23,8 +23,7 @@ describe("a device's add card", () => {
   test("the words are numbered, one to a line, under the question; the device's name and kind show; no Tool label, no control to open", () => {
     const p = ownCardPage({ ...base, fields: addCard("Ana iPhone") });
     for (const [i, w] of ["apple", "river", "lantern", "cobalt"].entries()) expect(p).toContain(`<span class="pair-n" aria-hidden="true">${i + 1}</span><span class="pair-w">${w}</span>`);
-    expect(p).toContain("Do these four words match the ones on the other device?");
-    expect(p).toContain(`<span class="pair-name"><bdi>Ana iPhone</bdi></span>`);
+    expect(p).toContain(`Do these four words match the ones on <span class="pair-name"><bdi>Ana iPhone</bdi></span>?`);
     expect(p).toContain(`<span class="pair-kind">phone</span>`);
     expect(p).not.toContain(">Tool<");
     expect(p).not.toContain("Show everything this approves");
@@ -50,5 +49,16 @@ describe("a device's add card", () => {
     expect(noRows).not.toContain('class="pair"');
     const other = ownCardPage({ ...base, fields: { title: { type: "text", text: "Run a command?" }, command: { type: "code", code: "ls" } } });
     expect(other).not.toContain('class="pair"');
+  });
+});
+
+describe("the `what` frame of a device's add card (the one Settings places)", () => {
+  test("draws the words block with the device's name and kind; any other card has none", () => {
+    const p = pairFieldPage({ cardId: "card_pair", token: "se_1", fields: addCard("Ana iPhone") });
+    expect(p).toBeDefined();
+    expect(p!).toContain(`<span class="pair-n" aria-hidden="true">3</span><span class="pair-w">lantern</span>`);
+    expect(p!).toContain(`<bdi>Ana iPhone</bdi>`);
+    expect(p!).not.toContain("<button");
+    expect(pairFieldPage({ cardId: "card_x", token: "se_1", fields: { what: { type: "text", text: "Edit" } } })).toBeUndefined();
   });
 });

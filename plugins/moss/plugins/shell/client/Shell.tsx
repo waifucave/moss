@@ -276,7 +276,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // from a dialog (a level change, removing a device), which has no session.
   const { cards } = useApprovals();
   const showing = new Set([tabSession, agent].filter((s): s is string => s !== undefined));
-  const cardPending = cards.some((c) => c.session === undefined || showing.has(c.session));
+  // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
+  // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
+  const cardPending = cards.some((c) => !(c.kind === "change" && c.origin === "user" && c.subject !== undefined) && (c.session === undefined || showing.has(c.session)));
 
   const appButtons = useSpotEntries("sidebar.app").entries;
   // A page's own line and controls on the bar (`page.bar`, keyed by route as `main` is): only from the plugin whose `main`
