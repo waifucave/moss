@@ -273,7 +273,14 @@ describe("own: a lane's own checks", () => {
   test("own: builds, packages and acceptance only for their own sources; the window's own code starts the units that press on it", () => {
     // The shell plugin's code (MOSS Code's window): the window units and the cards unit, on macOS and Linux; its test or gallery alone: none.
     const shell = own(["plugins/moss/plugins/shell/client/own-bar.ts"]);
-    expect(shell.units).toEqual(["window-1", "window-2", "window-3", "cards"]);
+    expect(shell.units).toEqual(["window-1", "window-2", "window-3", "cards", "moss"]);
+    // The base theme's colours and the shell's bar start the `moss` unit, on macOS and on Linux (`acceptance` and `acceptance-linux` take one list); a test or the gallery of either alone: none
+    for (const f of ["plugins/moss/plugins/base-theme/theme.css", "plugins/moss/plugins/base-theme/theme.json"]) {
+      const theme = own([f]);
+      expect([f, theme.units]).toEqual([f, ["moss"]]);
+      expect(jobIds(theme)).toEqual(expect.arrayContaining(["acceptance", "acceptance-linux"]));
+    }
+    expect(own(["plugins/moss/plugins/base-theme/test/theme.test.ts"]).units).toEqual([]);
     expect(jobIds(shell)).toEqual(expect.arrayContaining(["workspaces-pr", "gallery", "acceptance", "acceptance-linux"]));
     for (const id of ["machine", "machine-windows", "packages", "installers", "parity", "macos", "computers-windows"]) expect([id, jobIds(shell).includes(id)]).toEqual([id, false]);
     expect(own(["plugins/moss/plugins/shell/gallery/screens.tsx"]).units).toEqual([]);
