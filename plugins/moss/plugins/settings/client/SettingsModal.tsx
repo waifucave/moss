@@ -3,6 +3,7 @@
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
@@ -41,18 +42,29 @@ const marks = (item: string | undefined, id: string) =>
   ({ "data-item": id, ...(item === id ? { "data-marked": true, "aria-current": true } : {}) }) as const;
 
 /** `stacked`: the control goes on its own line under the label and detail, the row's full width (a list of options too long to sit beside them). */
-function Row({ label, detail, mark, stacked, children }: { label: string; detail?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; children: ReactNode }) {
+function Row({ label, detail, help, mark, stacked, children }: { label: string; detail?: string; /** What is useful but not needed to choose: behind the question mark beside the label. */ help?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; children: ReactNode }) {
   const id = useId();
   return (
     <div className={stacked ? "cl-settings__row cl-settings__row--stacked" : "cl-settings__row"} role="group" aria-labelledby={id} {...mark}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>
           {label}
+          {help && <HelpMark text={help} />}
         </span>
         {detail && <span className="cl-settings__detail">{detail}</span>}
       </div>
       <div className="cl-settings__control">{children}</div>
     </div>
+  );
+}
+
+/** A page's subheading, with the question mark for what is useful but not needed. */
+function Subhead({ title, help }: { title: string; help?: string }) {
+  return (
+    <h3 className="cl-settings__subhead">
+      {title}
+      {help && <HelpMark text={help} />}
+    </h3>
   );
 }
 
@@ -72,7 +84,7 @@ function AccountRow({ account }: { account: AccountControls }) {
   }
   return (
     <>
-      <Row label={S.section.account} detail={S.accountSignedOut}>
+      <Row label={S.section.account} detail={S.accountSignedOut} help={S.accountSignedOutHelp}>
         <button type="button" className="cl-settings__button" data-account-sign-in="discord" disabled={account.busy} onClick={() => account.onSignIn("discord")}>
           {S.signInWithDiscord}
         </button>
@@ -134,7 +146,7 @@ function ActivePickers({ points, onPick }: { points: OneAtATimeView[] | undefine
         const standIn = p.chosen !== undefined && !p.fillers.some((f) => sameRef(p.chosen, f)) ? p.fillers.find((f) => sameRef(p.active, f)) : undefined;
         return (
           <section key={p.point} className="cl-settings__one" aria-label={p.title} data-point={p.point}>
-            <Row label={p.title} detail={standIn !== undefined ? S.oneStandIn(standIn.name) : S.oneDetail}>
+            <Row label={p.title} {...(standIn !== undefined ? { detail: S.oneStandIn(standIn.name) } : { help: S.oneDetail })}>
               <div className="cl-settings__three cl-settings__one-options" role="radiogroup" aria-label={p.title}>
                 {p.fillers.map((f) => (
                   <button key={`${f.pluginId}/${f.entryId}`} type="button" role="radio" aria-checked={sameRef(p.active, f)} data-plugin={f.pluginId} data-entry={f.entryId}
@@ -155,11 +167,8 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
   if (tools === undefined) return <p className="cl-settings__note">{S.toolsLoading}</p>;
   return (
     <>
-      <h3 className="cl-settings__subhead">{S.toolsTitle}</h3>
-      {tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) && <p className="cl-settings__note">{S.toolsOfferedDetail}</p>}
-      <p className="cl-settings__note">{S.toolsDetail}</p>
-      <p className="cl-settings__note">{S.toolsReadsDetail}</p>
-      <p className="cl-settings__note">{S.toolsAlwaysDetail}</p>
+      <Subhead title={S.toolsTitle} help={[S.toolsDetail, S.toolsReadsDetail, S.toolsAlwaysDetail, tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) ? S.toolsOfferedDetail : ""].filter(Boolean).join(" ")} />
+      <p className="cl-settings__note">{S.toolsWarn}</p>
       {tools.plugins.length === 0 && <p className="cl-settings__note">{S.toolsNone}</p>}
       {tools.plugins.map((p) => {
         const every = p.tools.every((t) => t.permission === p.tools[0]!.permission) ? p.tools[0]!.permission : undefined;
@@ -176,7 +185,7 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
               </Row>
             )}
             {p.tools.map((t) => (
-              <Row key={t.name} label={t.title ?? t.name} detail={t.isNew ? S.toolsNew : t.availability === "on-demand" ? S.toolOnDemandRunning : undefined}>
+              <Row key={t.name} label={t.title ?? t.name} detail={t.isNew ? S.toolsNew : undefined} {...(t.availability === "on-demand" ? { help: S.toolOnDemandRunning } : {})}>
                 {t.availability !== undefined && (
                   <Availability label={S.toolOfferedFor(t.name)} value={t.availability} fallback={declaredAvailability(t.declared)} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, t.name, v) } : {})} />
                 )}
@@ -459,14 +468,14 @@ function Page({ props }: { props: SettingsModalProps }) {
       return (
         <>
           {props.account ? <AccountRow account={props.account} /> : null}
-          <Row label={S.name} detail={S.nameDetail}>
+          <Row label={S.name} help={S.nameDetail}>
             <input className="cl-settings__input" aria-label={S.name} value={values.account.name} onChange={(e) => onChange("account.name", e.target.value)} />
           </Row>
-          <Row label={S.main} detail={S.mainDetail}>
+          <Row label={S.main} help={S.mainDetail}>
             <span className="cl-settings__value">{values.account.main}</span>
           </Row>
           {props.onOpenSetup ? (
-            <Row label={S.setupGuide} detail={S.setupGuideDetail}>
+            <Row label={S.setupGuide} help={S.setupGuideDetail}>
               <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
                 {S.setupGuideOpen}
               </button>
@@ -474,14 +483,14 @@ function Page({ props }: { props: SettingsModalProps }) {
           ) : null}
           <SandboxRow />
           {props.onDeleteAccount ? (
-            <Row label={S.deleteAccount} detail={S.deleteAccountDetail}>
+            <Row label={S.deleteAccount} detail={S.deleteAccountDetail} help={S.deleteAccountHelp}>
               <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>
                 {S.deleteAccountButton}
               </button>
             </Row>
           ) : null}
           {props.onEraseEverything ? (
-            <Row label={S.eraseEverything} detail={S.eraseEverythingDetail}>
+            <Row label={S.eraseEverything} detail={S.eraseEverythingDetail} help={S.eraseEverythingHelp}>
               <button type="button" className="cl-settings__button" data-erase-everything onClick={props.onEraseEverything}>
                 {S.eraseEverythingButton}
               </button>
@@ -493,16 +502,16 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "appearance":
       return (
         <>
-          <Row label={S.theme} detail={S.themeDetail}>
+          <Row label={S.theme}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
-          <Row stacked label={S.themePlugin} detail={S.themePluginDetail}>
+          <Row stacked label={S.themePlugin} help={S.themePluginDetail}>
             <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
           </Row>
           <Row label={S.textSize}>
             <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
           </Row>
-          <Row label={S.language} detail={S.languageDetail}>
+          <Row label={S.language} help={S.languageDetail}>
             <span className="cl-settings__value">{values.language.name}</span>
             <button type="button" className="cl-settings__button" onClick={props.onOpenLanguage}>
               {S.change}
@@ -513,7 +522,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "notifications":
       return (
         <>
-          <Row label={S.notifyNeedsYou} detail={S.notifyNeedsYouDetail}>
+          <Row label={S.notifyNeedsYou} help={S.notifyNeedsYouDetail}>
             <Toggle label={S.notifyNeedsYou} on={values.notifications.needsYou} onChange={(v) => onChange("notifications.needsYou", v)} path="notifications.needsYou" />
           </Row>
           <Row label={S.notifyAgentDone}>
@@ -530,8 +539,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "plugins":
       return (
         <>
-          <h3 className="cl-settings__subhead">{S.plugins}</h3>
-          <p className="cl-settings__note">{S.pluginsDetail}</p>
+          <Subhead title={S.plugins} help={S.pluginsDetail} />
           <ActivePickers points={props.oneAtATime} onPick={props.onPickActive} />
           {values.plugins.map((p) => (
             <div key={p.id} className="cl-settings__row cl-settings__plugin" role="group" aria-label={p.name} data-state={p.state} {...marks(props.item, p.id)}>
@@ -574,8 +582,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "levels":
       return (
         <>
-          <h3 className="cl-settings__subhead">{S.levels}</h3>
-          <p className="cl-settings__note">{props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed}</p>
+          <Subhead title={S.levels} help={props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed} />
           {values.levels.map((l) => {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
@@ -617,7 +624,6 @@ function Page({ props }: { props: SettingsModalProps }) {
       return (
         <div className="cl-settings__later">
           <p className="cl-settings__later-title">{S.later}</p>
-          <p className="cl-settings__note">{S.laterDetail}</p>
         </div>
       );
   }

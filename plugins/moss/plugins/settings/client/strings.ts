@@ -16,7 +16,6 @@ export const S = {
     levels: "Approval level",
   } satisfies Record<SettingsSection, string>,
   later: "Nothing to set here yet.",
-  laterDetail: "This page fills in with a later milestone.",
   noMatch: "No setting matches",
   // Account.
   name: "Your name",
@@ -46,7 +45,8 @@ export const S = {
   setupGuideOpen: "Open the setup guide",
   setupGuideFailed: "The setup guide didn't open. Try again.",
   // The waifucave account's sign-in and sign-out (the same words as MOSS's Account card).
-  accountSignedOut: "Not signed in. Signing in links your computers and phone.",
+  accountSignedOut: "Not signed in",
+  accountSignedOutHelp: "Signing in links your computers and phone.",
   signInWithDiscord: "Sign in with Discord",
   signInWithGoogle: "Sign in with Google",
   signOut: "Sign out",
@@ -56,10 +56,12 @@ export const S = {
   accountSignOutFailed: "The engine didn't take it.",
   // The deletion lane: each asks, and MOSS's own card names what goes and what stays before anything is deleted.
   deleteAccount: "Delete account",
-  deleteAccountDetail: "Deletes your account at waifucave for good, and this computer's sign-in. Your conversations and files stay. MOSS asks you on its own card first.",
+  deleteAccountDetail: "Deletes your waifucave account for good.",
+  deleteAccountHelp: "This computer's sign-in goes too. Your conversations and files stay. MOSS asks you on its own card first.",
   deleteAccountButton: "Delete account…",
   eraseEverything: "Erase everything",
-  eraseEverythingDetail: "Deletes every conversation, bot, memory, setting, plugin and log MOSS keeps on this computer, and its saved keys. The apps and your projects stay. MOSS asks you on its own card first, then quits and erases.",
+  eraseEverythingDetail: "Deletes everything MOSS keeps on this computer, keys too.",
+  eraseEverythingHelp: "Every conversation, bot, memory, setting, plugin and log. The apps and your projects stay. MOSS asks you on its own card first, then quits and erases.",
   eraseEverythingButton: "Erase everything…",
   deletionFailed: "MOSS didn't take the ask. Try again.",
   // Devices.
@@ -109,7 +111,6 @@ export const S = {
   relaySaved: "Saved. The links use it now.",
   relayInvalid: "A relay server's address is an https:// address.",
   relayPlugins: "Relay plugins",
-  relayPluginNote: "Relay plugins: coming in a later version.",
   // Appearance.
   theme: "Light or dark",
   themeDetail: "Or follow the system.",
@@ -156,7 +157,8 @@ export const S = {
   // Levels.
   // Tools.
   toolsTitle: "What each tool may do",
-  toolsDetail: "Always allow runs a tool without asking; Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.",
+  toolsWarn: "Always allow runs a tool without asking, for every bot here.",
+  toolsDetail: "Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.",
   toolsReadsDetail: "A tool that only reads may run without a card at Ask.",
   toolsAlwaysDetail: "An always-allowed tool also runs in routines, and after its plugin is updated or edited.",
   toolsNone: "No plugin gives your bots tools yet.",
@@ -186,7 +188,7 @@ export const S = {
   levelsDetail: "What its bots may do without asking you first. A change raises a card for you to answer.",
   levelsDetailFixed: "What its bots may do without asking you first.",
   /** Under the levels when this window cannot change one: where it can be changed today. */
-  levelsElsewhere: "To change a level, open MOSS and go to Settings, then Approval level.",
+  levelsElsewhere: "Change a level in MOSS, under Approval level.",
   levelFor: (computer: string) => `${computer}'s level`,
   levelAsked: (label: string) => `Asked for: ${label}`,
   // The language chooser.

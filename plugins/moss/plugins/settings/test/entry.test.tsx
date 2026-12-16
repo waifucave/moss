@@ -564,7 +564,7 @@ describe("settings on the runtime", () => {
   test("Account, signed out: the sentence, Sign in with Discord and with Google (no email); a press asks the engine once and the line says to finish in the browser", async () => {
     const { core } = await mount({ section: "account" }, { account: { signedIn: false } });
     expect([...document.querySelectorAll("[data-account-sign-in]")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
-    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(document.body.textContent).toContain("Not signed in");
     expect(document.querySelector("[data-account-sign-in=email]")).toBeNull();
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
@@ -638,7 +638,7 @@ describe("settings on the runtime", () => {
     expect(document.querySelectorAll("[data-account-sign-in]")).toHaveLength(2);
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
-    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(document.body.textContent).toContain("Not signed in");
   });
 
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {

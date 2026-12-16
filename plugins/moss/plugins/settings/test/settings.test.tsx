@@ -244,19 +244,23 @@ describe("the Tools tab", () => {
     expect(screen.getAllByText(/Always allow runs a tool without asking/)).toHaveLength(1);
   });
 
-  test("the page explains its controls in two short plain lines, and the second shows only when a tool has the offered control", () => {
-    const PERMISSION = "Always allow runs a tool without asking; Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.";
-    const OFFERED = "Off hides a tool and refuses calls to it; On demand lets bots look it up when they need it; Always on gives it to them from the start. The plugin's own choice is marked default.";
+  test("the page keeps one warning line visible; the rest is behind the question mark, and the offered words only when a tool has that control", () => {
+    const OFFERED = "Off hides a tool and refuses calls to it";
     setup({ section: "tools", tools });
-    expect(screen.getByText(PERMISSION)).toBeTruthy();
-    expect(screen.queryByText(OFFERED)).toBeNull();
+    expect(screen.getByText("Always allow runs a tool without asking, for every bot here.")).toBeTruthy();
+    const mark = screen.getByRole("button", { name: "More about this" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(mark);
+    expect(screen.getByRole("tooltip").textContent).toContain("Always block refuses every use");
+    expect(screen.getByRole("tooltip").textContent).not.toContain(OFFERED);
+    expect(mark.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
     cleanup();
     const withSetting = { plugins: [{ pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
       { name: "Export", permission: "ask" as const, availability: "on-demand" as const, declared: "on-demand" as const, cardRules: [] },
     ] }] };
     setup({ section: "tools", tools: withSetting, onSetAvailability: mock(() => undefined) });
-    expect(screen.getByText(PERMISSION)).toBeTruthy();
-    expect(screen.getByText(OFFERED)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    expect(screen.getAllByRole("tooltip")[0]!.textContent).toContain(OFFERED);
     const page = document.body.textContent ?? "";
     for (const word of ["Glossary", "tool search", "still offered", "whatever it is given"]) expect(page).not.toContain(word);
   });
@@ -294,6 +298,7 @@ describe("the Tools tab", () => {
       { name: "Cut", permission: "ask" as const, availability: "always" as const, declared: "preload" as const, cardRules: [] },
     ] }] };
     setup({ section: "tools", tools: withSetting, onSetAvailability: mock(() => undefined) });
+    fireEvent.click(screen.getAllByRole("button", { name: "More about this" }).at(-1)!);
     expect(screen.getAllByText("A conversation already running may keep it loaded until it starts over.")).toHaveLength(1);
   });
 
