@@ -62,8 +62,6 @@ struct ComposerView: View {
     @State private var showModelSheet = false
     @State private var showPermissionSheet = false
     @State private var showConfirmMock = false
-    /// Pictures only: the level sheet drawn as it will be once the phone may set the level (the production switch is `ComposerControls`).
-    @State private var pictureWorkingSheet = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var focused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -107,7 +105,6 @@ struct ComposerView: View {
                 case "slider": sliderOpen = true
                 case "model": showModelSheet = true
                 case "permission": showPermissionSheet = true
-                case "permission-edit": pictureWorkingSheet = true; showPermissionSheet = true
                 case "confirm": showConfirmMock = true
                 default: break
                 }
@@ -143,7 +140,7 @@ struct ComposerView: View {
         .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model, onDone: { showModelSheet = false }) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission, canChange: ComposerControls.phoneMaySetPermission || pictureWorkingSheet,
+            PermissionSheet(current: permission, canChange: ComposerControls.phoneMaySetPermission,
                             onPick: { level in Task { await model.setPermission(level) } }, note: model.permissionNote,
                             onDone: { showPermissionSheet = false })
         }

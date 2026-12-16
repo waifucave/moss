@@ -14,8 +14,8 @@ final class ComposerControlsTests: XCTestCase {
         XCTAssertNil(PermissionLevel.of(policy: "something-newer"))
     }
 
-    func testThePhoneCannotSetTheApprovalLevelYet() {
-        XCTAssertFalse(ComposerControls.phoneMaySetPermission, "one flag, off until the controller rules on session.setPolicy for phones")
+    func testThePhoneMaySetTheApprovalLevel() {
+        XCTAssertTrue(ComposerControls.phoneMaySetPermission, "one flag: the controller ruled the phone may set the level")
         XCTAssertFalse(ComposerControls.permissionReadOnlyLine.isEmpty)
     }
 

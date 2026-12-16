@@ -63,9 +63,9 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 }
 
 enum ComposerControls {
-    /// Whether the phone may set the approval level. Off until the controller rules on `session.setPolicy` for phones: the sheet
-    /// is then read only and says so. The one switch: the rows, ticks and explanations are the same either way.
-    static let phoneMaySetPermission = false
+    /// Whether the phone may set the approval level (the controller ruled on 2026-12-16 that it may). With an engine that does not offer the call the sheet
+    /// says so plainly; off, the sheet is read only. The one switch: the rows, ticks and explanations are the same either way.
+    static let phoneMaySetPermission = true
     static let permissionReadOnlyLine = "You can't change this from the phone yet. Change it on your computer."
 }
 

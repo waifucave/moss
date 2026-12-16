@@ -282,6 +282,21 @@ fn the_kind_of_computer_in_a_display_list_is_one_of_three_or_nothing() {
 }
 
 #[test]
+fn a_sessions_stored_policy_is_read_as_a_bare_string() {
+    let base = fixture("session_changed")["session"].clone();
+    assert_eq!(engine::session_row(&base).expect("the session").policy, None);
+    let with = |p: Value| {
+        let mut v = base.clone();
+        v["policy"] = p;
+        engine::session_row(&v).expect("the session").policy
+    };
+    assert_eq!(with(json!("auto")).as_deref(), Some("auto"));
+    assert_eq!(with(json!("chat")).as_deref(), Some("chat"), "the internal value is read as it is; the app never shows it as a level");
+    assert_eq!(with(json!(5)), None);
+    assert!(engine::APPROVAL_POLICIES.contains(&"bypass") && !engine::APPROVAL_POLICIES.contains(&"chat"));
+}
+
+#[test]
 fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit() {
     let base = fixture("session_changed")["session"].clone();
     // No icon on the wire: none on the row.

@@ -263,6 +263,10 @@ pub struct SessionRow {
     /// other). `None`: none chosen. Kept last, with a default, so a constructor written before it still compiles.
     #[uniffi(default = None)]
     pub icon: Option<String>,
+    /// The session's stored approval policy as `session.list` serves it (a bare bounded string; a chat session's is the internal
+    /// "chat"). `None`: not given. Read only here; `set_session_policy` sets it.
+    #[uniffi(default = None)]
+    pub policy: Option<String>,
 }
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
@@ -310,6 +314,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
         archived: boolean(v, "archived").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
+        policy: value(v, "policy", 32),
         id,
     })
 }
@@ -1095,6 +1100,25 @@ pub async fn set_session_icon(c: &impl Caller, session: &str, icon: Option<Strin
     c.call_json("session.setIcon", json!({ "id": session, "icon": icon })).await.map(|_| ())
 }
 
+/// What `session.setPolicy` answered: a running turn that crossed the fully automatic boundary keeps its old level until it ends.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PolicyOutcome {
+    pub applies_when_turn_ends: bool,
+}
+
+/// The approval policies `session.setPolicy` takes (`ApprovalPolicy`).
+pub const APPROVAL_POLICIES: [&str; 6] = ["plan", "dont-ask", "ask", "accept-edits", "auto", "bypass"];
+
+/// `session.setPolicy`: the session's approval level, the call the computer's own app makes.
+pub async fn set_session_policy(c: &impl Caller, session: &str, policy: &str) -> Result<PolicyOutcome, CoreError> {
+    need_session(session)?;
+    if !APPROVAL_POLICIES.contains(&policy) {
+        return Err(CoreError::invalid("not an approval policy"));
+    }
+    let v = c.call_json("session.setPolicy", json!({ "id": session, "policy": policy })).await?;
+    Ok(PolicyOutcome { applies_when_turn_ends: raw_str(&v, "replaced") == Some("at-idle") })
+}
+
 pub async fn composer(c: &impl Caller, session: &str) -> Result<ComposerOffers, CoreError> {
     need_session(session)?;
     composer_offers(&c.call_json("session.composerOffers", json!({ "id": session })).await?)
@@ -1577,6 +1601,7 @@ impl SessionRow {
             + opt(&self.root)
             + opt(&self.branch)
             + opt(&self.icon)
+            + opt(&self.policy)
             + 64
     }
 }

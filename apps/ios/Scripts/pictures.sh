@@ -142,8 +142,7 @@ for AP in light dark; do
   shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
   shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
   shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
-  shoot $AP code $CODE controls-permission-readonly -screen session -open c2 -scenario composerControls -controls permission
-  shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission-edit
+  shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
   shoot $AP code $CODE controls-confirm -screen session -open c2 -scenario composerControls -controls confirm
   shoot $AP code $CODE controls-largest -screen session -open c2 -scenario composerControls -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.

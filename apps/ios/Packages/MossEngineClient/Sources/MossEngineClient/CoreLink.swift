@@ -163,6 +163,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func setModel(session: String, model: String, effort: String?) async throws
     /// `session.setIcon`: the person's icon for a session (an id of the icon set); `nil` clears it.
     func setSessionIcon(session: String, icon: String?) async throws
+    /// `session.setPolicy`: the session's approval level; true when a running turn keeps the old level until it ends.
+    func setSessionPolicy(session: String, policy: String) async throws -> Bool
     func composerOffers(session: String) async throws -> ComposerOffers
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
@@ -201,6 +203,8 @@ public extension ConnectionLink {
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
     /// A link that doesn't know icons can't keep one.
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    /// A link that doesn't know the call can't set a level.
+    func setSessionPolicy(session: String, policy: String) async throws -> Bool { throw PolicyNotOffered() }
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     /// A link that doesn't know the notices has none.
     func notices() async throws -> [EngineNotice] { [] }
