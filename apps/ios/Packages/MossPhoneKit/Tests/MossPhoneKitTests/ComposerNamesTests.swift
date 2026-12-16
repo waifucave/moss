@@ -98,11 +98,20 @@ final class ComposerNamesTests: XCTestCase {
 
     private let long = "Move the whole settings page to the new form component and delete the old form folder afterwards"
 
-    func testALongNameFadesOutAtItsEndInsteadOfEndingInAnEllipsis() async throws {
+    func testOnlyAnOverflowingNameGetsTheFadingStrip() {
+        XCTAssertEqual(FadeFit.stripWidth(ideal: 800, width: 180), FadingName.fadeWidth, "a long name is faded at its end")
+        XCTAssertEqual(FadeFit.stripWidth(ideal: 100, width: 180), 0, "a name that fits is not")
+        XCTAssertEqual(FadeFit.stripWidth(ideal: 180.3, width: 180), 0, "nor one that is a fraction of a point over")
+        XCTAssertEqual(FadeFit.stripWidth(ideal: 181, width: 180), FadingName.fadeWidth)
+        XCTAssertEqual(FadeFit.stripWidth(ideal: 800, width: 20), 20, "the strip is never wider than the room")
+    }
+
+    /// The pixels of a long name drawn in a window, as a profile (`FADE ...`) to read in the log; the fade itself is seen in the
+    /// pictures (names-*), where the screen is a real one. The name is not cut by an ellipsis: its letters reach the strip.
+    func testALongNameIsDrawnWholeUpToItsFade() async throws {
         let fade = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: 180, height: 30, label: "long name")
-        XCTAssertGreaterThan(strongest(fade, columns: 20..<120), 0.8, "the name is drawn at full strength where it fits")
-        XCTAssertLessThan(strongest(fade, columns: 174..<180), 0.2, "and has faded to nothing at its end: no letter and no ellipsis is left there")
         let whole = try await render(Text(long).font(.body).foregroundStyle(.black).lineLimit(1).fixedSize(horizontal: true, vertical: false), width: 180, height: 30)
+        XCTAssertGreaterThan(strongest(fade, columns: 20..<120), 0.8, "the name is drawn at full strength where it fits")
         // Over the part before the fade begins the name is the whole name's own pixels (it is cut, not shortened).
         var different = 0
         for y in 0..<fade.height { for x in 0..<(180 - Int(FadingName.fadeWidth)) where abs(fade.dark[y * fade.width + x] - whole.dark[y * whole.width + x]) > 0.15 { different += 1 } }

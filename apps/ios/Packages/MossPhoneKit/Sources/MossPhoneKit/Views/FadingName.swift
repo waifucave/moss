@@ -31,6 +31,11 @@ struct FadingName: ViewModifier {
 /// The name at the width it has (never wider than it is offered), and, only when it is longer than that, a strip over its last
 /// `FadingName.fadeWidth` points. Decided in layout: nothing is measured after the fact.
 struct FadeFit: Layout {
+    /// The width of the fading strip: none when the name fits (a half point of slack), else the fade's width (never more than the room).
+    static func stripWidth(ideal: CGFloat, width: CGFloat) -> CGFloat {
+        ideal > width + 0.5 ? min(FadingName.fadeWidth, max(width, 0)) : 0
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let name = subviews.first else { return .zero }
         let ideal = name.sizeThatFits(.unspecified)
@@ -41,8 +46,7 @@ struct FadeFit: Layout {
         guard subviews.count == 2 else { return }
         let ideal = subviews[0].sizeThatFits(.unspecified)
         subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: ideal.width, height: ideal.height))
-        let overflows = ideal.width > bounds.width + 0.5
-        let strip = overflows ? min(FadingName.fadeWidth, bounds.width) : 0
+        let strip = Self.stripWidth(ideal: ideal.width, width: bounds.width)
         subviews[1].place(at: CGPoint(x: bounds.maxX - strip, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: strip, height: bounds.height))
     }
 }
