@@ -84,6 +84,27 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(transcript).toContain("moss-code");
   });
 
+  test("a MOSS coding session records how it picks its computer when it is first made, and, attached, where it starts: its delegating bot's computer", async () => {
+    const attached = make(spawn, { durableHost: true, shellMode: () => "attached", attachedOf: (session) => (session === "s_alpha" ? "dev_beta_0000" : undefined) });
+    const r = await attached.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "A", prompt: "hello", model: MODEL });
+    expect(attached.host.get(r.sessionId)).toMatchObject({ shellMode: "attached", attachedComputer: "dev_beta_0000" });
+    await attached.close();
+    // The product's default (by-folder) when the person's setting says nothing or something this version doesn't know; no start computer for a session nobody delegated from.
+    for (const stored of [undefined, "any-command", "by-folder"]) {
+      const w = make(spawn, { durableHost: true, shellMode: () => stored, attachedOf: () => "dev_beta_0000" });
+      world = w;
+      const s = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "B", prompt: "hello", model: MODEL });
+      expect(w.host.get(s.sessionId)).toMatchObject({ shellMode: "by-folder" });
+      expect(w.host.get(s.sessionId)?.attachedComputer).toBeUndefined();
+      await w.close();
+    }
+    // Another backend's session records nothing.
+    const other = new World({ durableHost: true, shellMode: () => "attached" });
+    world = other;
+    const o = await other.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: "fake", root: "home/Studio/project1", title: "C", prompt: "hello" });
+    expect(other.host.get(o.sessionId)?.shellMode).toBeUndefined();
+  });
+
   test("its bridge is in-process: SendMessage reaches the bot with no bridge process and no socket hello", async () => {
     const w = make(spawn);
     const r = await w.manager.start({

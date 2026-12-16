@@ -50,6 +50,7 @@ import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { visualAnswersOn, withVisualAnswers } from "./visual-answers";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
+import { DEFAULT_SHELL_MODE, shellModeOf, type ShellMode } from "../tree/route";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -108,6 +109,16 @@ export interface BotSessionContext {
   readonly paths: BotPaths;
   /** A side thread's level (its routine's, once its card was answered, §7); undefined: the computer's. */
   readonly level?: Level;
+  /** How this session's calls pick their computer, as recorded for it (`shellMode` of its meta): `attached` or `by-folder`.
+   *  Absent, or any value this version doesn't know, is `by-folder`. */
+  readonly shellMode?: string;
+  /** The session this one was started from (a side thread's bot conversation): an attached session starts on its parent's
+   *  current computer. */
+  readonly parentSession?: string;
+  /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
+  readonly attachedComputer?: string;
+  /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
+  attachedChanged?(device: string): void;
   /** Who the session is when it calls anything, its bot named (§5.4; the controller's L-M1 answer): the runtime binds
    *  each tool call's caller from this, never from what a plugin says (R7). */
   readonly caller: Extract<Caller, { kind: "session" }>;
@@ -119,8 +130,9 @@ export interface BotSessionContext {
   /** Whether an agent this session starts may run on `model` (#311 S1): the bot's own user-chosen provider, one granted
    *  for the bot, or the user's yes on the card now. Absent: no check. */
   providerCheck?(model: string, origin?: TurnOrigin): Promise<ProviderConsent>;
-  /** The memory block of the system prompt (§6.5), read fresh each time the driver builds or rebuilds its prompt. */
-  memoryBlock(): string;
+  /** The memory block of the system prompt (§6.5), read fresh each time the driver builds or rebuilds its prompt. `shell`:
+   *  how the session's calls pick their computer, for what the block teaches of the other computers (by-folder when left out). */
+  memoryBlock(o?: { shell?: "attached" | "by-folder" }): string;
   /** Whether the session may start a tool call or a memory write now (§6.4 "Fencing the old main", §9.2): false once
    *  this computer stops running the bots or the pause switch goes on. The driver checks it before each call. */
   mayAct(): boolean;
@@ -207,6 +219,10 @@ export interface BotServiceOptions {
   /** Whether this computer gives a bot's shell the other computers' files as a live folder (lane XC's mount,
    *  `MountManager.canMount`): the memory block then says where. */
   canMount?: () => boolean;
+  /** The person's `computers.mode` as stored, read live (`settings.ts` `computersModeFrom`): a session that starts now records
+   *  the mode it names (an unknown or missing value: the product's default, `DEFAULT_SHELL_MODE`). A session already
+   *  recorded keeps its own whatever this says. */
+  shellMode?: () => string | undefined;
   registry: PluginRegistry;
   /** Where the bots come from (`bots/source.ts`, THE switch): `plugins` (today's) unless `records` is given. */
   source?: BotSource;
@@ -718,10 +734,11 @@ export class BotService {
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
     const startedAt = this.#o.clock.now();
+    const shellMode = this.#newShellMode();
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
-      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level)));
+      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }), shellMode,
+    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode)));
     run.onSession?.(session);
     const ended = new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
@@ -1257,10 +1274,14 @@ export class BotService {
     const eff = this.#effective(live);
     const runner = this.#runner();
     try {
+      // A conversation made before the field has no recorded mode: it stays by-folder. A new one records the person's now.
+      const known = host.get(live.mainSession);
+      const shellMode = known === undefined ? this.#newShellMode() : known.shellMode;
+      const attachedComputer = known?.attachedComputer;
       host.open({
         id: live.mainSession, kind: "bot", bot: bot.id, computer: runner, title: plainText(eff.name).slice(0, 200), model: eff.model,
-        ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-      }, this.#driver(live, this.#context(live, live.mainSession, "bot", runner)));
+        ...(eff.effort === undefined ? {} : { effort: eff.effort }), ...(shellMode === undefined ? {} : { shellMode }),
+      }, this.#driver(live, this.#context(live, live.mainSession, "bot", runner, undefined, shellMode, attachedComputer)));
     } catch (err) {
       this.#warn(`the bot ${bot.id}'s conversation didn't open: ${err instanceof Error ? err.message : String(err)}`);
       return;
@@ -1484,11 +1505,23 @@ export class BotService {
     return { ...bot, instructions: withVisualAnswers(bot.instructions, true) };
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level): BotSessionContext {
+  /** The mode a session made now records: the person's setting (an unknown value reads as by-folder), else the default. */
+  #newShellMode(): ShellMode {
+    const stored = this.#o.shellMode?.();
+    return stored === undefined ? DEFAULT_SHELL_MODE : shellModeOf(stored);
+  }
+
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     return {
       ...(level === undefined ? {} : { level }),
+      ...(shellMode === undefined ? {} : { shellMode }),
+      ...(attachedComputer === undefined ? {} : { attachedComputer }),
+      attachedChanged: (device: string) => {
+        try { this.#o.host.update(sessionId, { attachedComputer: device }); } catch { /* a session that has ended records nothing */ }
+      },
+      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}),
       botId: live.id,
       sessionId,
       kind,
@@ -1502,7 +1535,7 @@ export class BotService {
         ),
       }),
       // A live folder is read-only on macOS until a write there can be opened for one command (lane XC, condition 25).
-      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(this.#o.canMount?.() ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
+      memoryBlock: (o) => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),

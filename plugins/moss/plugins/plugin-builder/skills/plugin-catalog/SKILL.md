@@ -192,6 +192,7 @@ Each token is the CSS variable `--moss-color-accent` for `color.accent`: its dot
 - **control**: `control.button.height` (dimension), `control.button.padding` (dimension), `control.button.radius` (dimension), `control.input.height` (dimension), `control.input.padding` (dimension), `control.input.radius` (dimension), `control.tab.height` (dimension), `control.tab.padding` (dimension), `control.tab.radius` (dimension), `control.toolbar.height` (dimension), `control.toolbar.padding` (dimension), `control.toolbar.radius` (dimension)
 - **state**: `state.hover.background` (color), `state.hover.text` (color), `state.pressed.background` (color), `state.pressed.text` (color), `state.selected.background` (color), `state.selected.text` (color)
 - **focus**: `focus.ring.color` (color), `focus.ring.width` (dimension), `focus.ring.offset` (dimension)
+- **line**: `line.width` (dimension)
 - **icon**: `icon.size` (dimension), `icon.stroke` (number), `icon.size.bar` (dimension), `icon.stroke.bar` (number), `icon.size.small` (dimension)
 - **appearance**: `appearance` (keyword)
 - **motion**: `motion.fast` (duration), `motion.medium` (duration), `motion.slow` (duration), `motion.easing` (easing), `motion.spring.response` (number), `motion.spring.damping` (number)

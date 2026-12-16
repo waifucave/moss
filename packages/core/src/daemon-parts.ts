@@ -63,6 +63,8 @@ import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
+import { AttachmentBook } from "./tree/computer-tools";
+import { agentRouting } from "./agents/moss-code/routing";
 import { mountSupportHere } from "./mount/engine-wiring";
 import { fileRuleStore } from "./approvals/rule-store";
 import { deviceProofVerifier, type ProgramAnswerVerifier } from "./contracts/approval-broker";
@@ -114,11 +116,13 @@ export interface DaemonBotsInput {
   /** Each session's driver, given the bot side (for its core tools, read at each build) and the computer node. */
   /** The bots' drivers, given the daemon's one approval broker (when the node runs): a bot's calls that ask raise a card
    *  on it (lane C's `botApprovalCheck`). */
-  drivers(parts: { side(): BotSide | undefined; node: ComputerNode | undefined; main: MainComputer; broker: MossApprovalBroker | undefined; fence: MossFence; agents(): DaemonAgents | undefined }): DriverFactory;
+  drivers(parts: { side(): BotSide | undefined; node: ComputerNode | undefined; main: MainComputer; broker: MossApprovalBroker | undefined; fence: MossFence; agents(): DaemonAgents | undefined; attachments: AttachmentBook }): DriverFactory;
   /** The bot side is up: what the drivers keep per bot or session hears the bots' removals and the sessions' ends (lane
    *  C's shell grants). Its result is called when the side closes. */
   sideUp?(side: BotSide): () => void;
   defaultModel: BotSideOptions["defaultModel"];
+  /** The person's stored `computers.mode`, read live (settings.ts `computersModeFrom`). */
+  shellMode?: BotSideOptions["shellMode"];
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
   modelOffer?: BotSideOptions["modelOffer"];
@@ -385,6 +389,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   setPluginFenceReadDenies(() => { try { return hostOs() === "macos" ? personReads()?.denyRead : undefined; } catch { return undefined; } });
   const links = input.links;
   const closers: Array<() => void | Promise<void>> = [];
+  // The attached computer of each session, shared by the bots' drivers and the agents (a session started from another begins on its parent's).
+  const attachments = new AttachmentBook();
   closers.push(() => setPluginFenceReadDenies(undefined));
   const close = async () => {
     for (const c of closers.splice(0).reverse()) {
@@ -667,7 +673,23 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.hooks ? { hooks: a.hooks } : {}),
             // A computer's level changing (the user lowers it, or it goes off) reaches every running agent's mode floor.
             watchLevels: (fn) => n.registry.watch(() => fn()),
+            // The person's `computers.mode`, and the device a delegating bot is attached to now: a MOSS coding session made now
+            // records the mode, and begins on that computer.
+            ...(b.shellMode === undefined ? {} : { shellMode: b.shellMode }),
+            attachedOf: (session: string) => { const name = attachments.get(session); return name === undefined ? undefined : n.registry.get(name)?.device; },
             mossCode: {
+              // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
+              routing: agentRouting({
+                tree: {
+                  directory: n.peers.directory(), resolve: (p: string, as: Caller) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
+                  tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c) },
+                  deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
+                  toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
+                  attachments,
+                },
+                home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
+                log: (line) => console.error(`[agents] ${line}`),
+              }),
               baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
               readRules: () => readRules(),
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
@@ -707,12 +729,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (outbox) closers.push(() => outbox.close());
       const s = createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
-        drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents }),
+        drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments }),
         // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
         // devices block, from the same reading).
         // The same reading as the manager's (the switch first; with it on, Linux's launcher pair).
         ...(node ? { canMount: ((support) => () => "scope" in support())(mountSupportHere(hostOs(), { log: (line) => console.error(`[mounts] ${line}`) })) } : {}),
         defaultModel: b.defaultModel,
+        ...(b.shellMode ? { shellMode: b.shellMode } : {}),
         // Lane C's broker (#267): the bot side's one SessionGrants asks through it (the browser's person's partition).
         ...(broker ? { approvals: broker } : {}),
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
