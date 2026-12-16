@@ -189,8 +189,11 @@ export function verifyFeed(name: string, bytes: Uint8Array, signature: string | 
 export interface TarballFile { path: string; bytes: Uint8Array; executable: boolean }
 
 const BLOCK = 512;
-/** The most a tarball may unpack to (and the most files it may hold): far above the bundled plugins today. */
-export const MAX_TARBALL_BYTES = 512 * 1024 * 1024;
+/** The most a tarball may unpack to (and the most files it may hold). Every caller checks the tarball's signature, SHA-512
+ *  and signed size before it unpacks (packages/cli/src/plugins-install.ts, steps 1 and 2), so this bound is only a memory
+ *  guard for the whole tar held in memory, not a trust check. 1 GiB: the bundled plugins with the editors' builds staged
+ *  in passed 512 MiB; a streaming unpack replaces holding it whole before the first release. */
+export const MAX_TARBALL_BYTES = 1024 * 1024 * 1024;
 export const MAX_TARBALL_FILES = 100_000;
 
 /** Whether `path` is a plain relative path every OS can hold: `/`-separated, no empty, `.` or `..` segment, no
