@@ -60,7 +60,7 @@ export function readWorkflow(file = "ci.yml", root = ROOT): { jobs: Record<strin
 export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string>; units?: readonly string[] }): boolean {
   if (cond === undefined) return true;
   const text = cond.trim().replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
-  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
+  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|!cancelled\(\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
   if (tokens.join("").replace(/\s/g, "") !== text.replace(/\s/g, "")) throw new Error(`plan: cannot read the condition ${JSON.stringify(cond)}`);
   let at = 0;
   const atom = (t: string): boolean => {
@@ -68,11 +68,14 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
     // A job of one acceptance unit (the computers unit's packaged form): it runs when the run's units name it.
     const unit = /^contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'([^']*)'\)$/.exec(t);
     if (unit !== null) return (ctx.units ?? []).includes(unit[1]!);
+    // The Mac jobs ask `!cancelled()` (so a skipped typecheck does not skip them) and `needs.typecheck.result != 'failure'`: a plan models a run in which every job passed.
+    if (t === "!cancelled()") return true;
     const m = /^([A-Za-z_.]+)\s*(==|!=)\s*'([^']*)'$/.exec(t)!;
     const left = m[1]!;
     let value: string;
     if (left === "github.event_name") value = ctx.event;
     else if (left === "github.event.inputs.only") value = ctx.event === "workflow_dispatch" ? ctx.only : "";
+    else if (/^needs\.[a-z-]+\.result$/.test(left)) value = "success";
     else if (left.startsWith("needs.changes.outputs.")) value = String(ctx.areas[left.slice("needs.changes.outputs.".length)] ?? "");
     else throw new Error(`plan: cannot read ${left} in ${JSON.stringify(cond)}`);
     return m[2] === "==" ? value === m[3] : value !== m[3];

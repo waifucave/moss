@@ -74,6 +74,12 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** How the window's pictures were taken in a row, when the window is one that is never shown (Windows: cdp.ts `nudgeCaptures`): said in the PASS detail. */
+export function captureNote(cdp: Pick<Cdp, "captures" | "nudged" | "nudgeCaptures"> | undefined, shots0: number, nudged0: number): string {
+  if (cdp === undefined || !cdp.nudgeCaptures || cdp.captures === shots0) return "";
+  return `; pictures: MOSS Code's window is never shown in this run, so each of its ${cdp.captures - shots0} window capture(s) was asked for with the DevTools capture, ${cdp.nudged - nudged0} of them nudged with a small capture every 1.5 s until the window made its frame; every picture was taken and none skipped`;
+}
+
 export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
   const renders = process.env.MOSS_ACCEPT_RENDERS === undefined || process.env.MOSS_ACCEPT_RENDERS === "" ? undefined : process.env.MOSS_ACCEPT_RENDERS;
   const done = new Set<string>();
@@ -83,8 +89,10 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
   let code: Doc | undefined;
   const row = async (name: string, run: () => Promise<string>): Promise<void> => {
     done.add(name);
+    const shots0 = cdps[0]?.captures ?? 0, nudged0 = cdps[0]?.nudged ?? 0;
     try {
-      x.record(name, "PASS", await run());
+      const detail = await run();
+      x.record(name, "PASS", `${detail}${captureNote(cdps[0], shots0, nudged0)}`);
     } catch (err) {
       const n = CANVAS_APP_STEPS.indexOf(name) + 1;
       let shot = "";
@@ -472,6 +480,13 @@ async function lineRow(s: Ctx, cp: CpState): Promise<string> {
 }
 
 /** Row 8: a block's composer sends as the user; a bot's block opens "Open in MOSS". */
+/** One plain line about the element a click is about to aim at: where its box is, and what is at its centre (the element itself, or
+ *  what covers it). Printed before each press of the block row, so a run that cannot press says what stood in the way. */
+async function aimNote(canvas: Doc, selector: string, label: string): Promise<void> {
+  const note = await canvas.eval<string>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return 'no such element'; const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const t = document.elementFromPoint(x, y); const mine = !!t && !!t.closest(${JSON.stringify(selector)}); const over = t ? ((t.closest('[data-block]')?.getAttribute('data-block') ?? t.tagName.toLowerCase()) + (t.className && typeof t.className === 'string' ? '.' + t.className.split(' ')[0] : '')) : 'nothing'; return 'its box is ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top) + '; at its centre is ' + (mine ? 'itself' : 'something else: ' + over); })()`).catch((e: unknown) => `could not be read (${String(e).slice(0, 80)})`);
+  console.error(`canvas-app: before the press on ${label}: ${note}`);
+}
+
 async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   const { x, c } = s;
   if (cp.other === undefined) x.fail("row 7 made no second session");
@@ -489,6 +504,7 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   await sleep(300);
   // The other block brought into view by the wheel (no press in between), then one press opens it.
   await bringIntoView(s, canvas, cp.other!);
+  await aimNote(canvas, `[data-block="${cp.other}"] .cv-head`, `${cp.other}'s head`);
   await canvas.click(`[data-block="${cp.other}"] .cv-head`);
   await canvas.waitFor("one press after a drag opening another block", `document.querySelector('[data-block="${cp.other}"]')?.hasAttribute('data-open') || null`, 5_000);
   const closeAll = () => canvas.eval("document.querySelector('section.cv').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
@@ -512,6 +528,7 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   const bot = await canvas.waitFor<string>("a bot's block", "document.querySelector('.cv-node[data-type=bot]')?.getAttribute('data-block') ?? null", 30_000);
   // The bot's block brought into view the person's way: the wheel pans the canvas.
   await bringIntoView(s, canvas, bot);
+  await aimNote(canvas, `[data-block="${bot}"] .cv-head`, `${bot}'s head`);
   await canvas.click(`[data-block="${bot}"] .cv-head`);
   await canvas.click(`[data-block="${bot}"] .cv-button`, "Open in MOSS");
   const mossDoc = new Doc(x, s.mossCdp!, (u) => u.startsWith("moss-app://app/"), "MOSS's window");

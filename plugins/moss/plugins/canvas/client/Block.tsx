@@ -6,8 +6,8 @@
 // Pressed (a click, Enter or Space), it grows a little and shows the session's last line, a composer that sends as the
 // person, and "Open tab". A bot's block offers "Open in MOSS" instead. A subagent's has no composer (no one can message
 // it) and opens its session's tab.
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type SyntheticEvent } from "react";
-import type { Rect } from "./layout";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type SyntheticEvent } from "react";
+import { fitOpenCard, OPEN_GROW, type OpenRoom, type Rect } from "./layout";
 import type { BackendLook } from "./look";
 import type { Reaction } from "./message";
 import { AgentMark, BotFace } from "@waifucave/moss-plugin-sdk/ui";
@@ -32,6 +32,8 @@ export interface BlockViewProps {
   rect: Rect;
   look?: BackendLook;
   open: boolean;
+  /** The free room around it while open (layout.ts `openRoom`): its card never covers another block's head. */
+  room?: OpenRoom;
   joined: ReadonlySet<Port>;
   dragging?: boolean;
   /** A message arriving at a running block: its running light starts at that point (a turn of `start` degrees on the
@@ -60,7 +62,7 @@ function metaWithAgent(b: Block): string {
 export function BlockView(p: BlockViewProps) {
   const { block: b, rect, open } = p;
   // Open, it grows a little to the right; its points stay where its lines meet it (`--bw`, `--bh`: its closed size).
-  const grow = open ? (b.type === "bot" ? 40 : 70) : 0;
+  const grow = open ? Math.min(OPEN_GROW[b.type], p.room?.grow ?? Infinity) : 0;
   // The agent's colour(s) at full hue: `--brand` (and `--brand2` for a two-colour mark); none for a black-and-white brand,
   // whose mark and motion then wear the theme's text colour (styles.css).
   const style = {
@@ -71,6 +73,23 @@ export function BlockView(p: BlockViewProps) {
   const label = S.state(b.title, b.type === "bot" ? S.bot : metaWithAgent(b), b.status);
   const markLook = p.look ?? { id: b.backend ?? b.title, name: b.agent ?? b.title, ...(b.brand !== undefined ? { color: b.brand } : {}), ...(b.brand2 !== undefined ? { color2: b.brand2 } : {}) };
   const head = useRef<HTMLButtonElement>(null);
+  // Open, the card takes the room that is free around it and no more: down first, then up over its own gap, else its height is capped
+  // and its last line scrolls inside it (the composer stays). No block moves for it. `natural` is read with the cap off, before paint.
+  const card = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<{ shift: number; maxH: number } | undefined>(undefined);
+  const roomDown = p.room?.down;
+  const roomUp = p.room?.up;
+  const roomGrow = p.room?.grow;
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!open || el === null || p.room === undefined) { setFit(undefined); return; }
+    const prev = el.style.maxHeight;
+    el.style.maxHeight = "none";
+    const natural = el.offsetHeight;
+    el.style.maxHeight = prev;
+    const next = fitOpenCard(natural, rect.h, p.room);
+    setFit((cur) => (cur !== undefined && cur.shift === next.shift && cur.maxH === next.maxH ? cur : next));
+  }, [open, roomDown, roomUp, roomGrow, rect.h, p.line]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => {
     p.onClose();
     head.current?.focus();
@@ -117,7 +136,11 @@ export function BlockView(p: BlockViewProps) {
           <rect className="cv-march__rect" />
         </svg>
       )}
-      <div className="cv-card">
+      <div
+        ref={card}
+        className="cv-card"
+        {...(open && fit !== undefined ? { "data-fit": fit.shift > 0 ? "up" : "down", style: { maxHeight: fit.maxH, top: -fit.shift } as CSSProperties } : {})}
+      >
         <button
           ref={head}
           type="button"
