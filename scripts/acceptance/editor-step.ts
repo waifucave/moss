@@ -20,7 +20,8 @@ export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the pane
 /** The person's editor state over an app restart (editor-state-step.ts runs them; the names live here so the unit lists them). */
 export const EDITOR_STATE_SET_STEP = "editor: before a restart, as a person does it in the editor itself: the session's folder shows Restricted Mode and is trusted with the editor's own Trust button; a setting and a keybinding are added in the editor's own settings and keybindings files and saved; a file is left open and the side bar widened; a second folder is opened in the editor and left untrusted";
 export const EDITOR_STATE_BACK_STEP = "editor: after the app and its engine are quit and started again (the window's browser storage empty, the editor's server on a new port), all of it is back with nothing done by the person: the folder is trusted (no Restricted Mode, the editor's trust page says so), the setting and the keybinding work, the file is open again and the side bar keeps its width; the second folder is still in Restricted Mode";
-export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_STATE_SET_STEP, EDITOR_STATE_BACK_STEP] as const;
+export const EDITOR_STATE_BACKUP_STEP = "editor: text typed in the open file and never saved before the restart is back after it, in the editor, still marked unsaved, with nothing done by the person (the editor's own backup, kept in its server's user data); the file on disk never got it";
+export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_STATE_SET_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP] as const;
 
 export const PLUGIN_ID = "vscode";
 export const TITLE = "MOSS Editor";

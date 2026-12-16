@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
-import { portOf, STATE_KEY, STATE_SETTING, trustPageSays, widthKept } from "./editor-state-step";
-import { EDITOR_STATE_BACK_STEP, EDITOR_STATE_SET_STEP, EDITOR_STEPS } from "./editor-step";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKUP_MARK, filesHolding, portOf, STATE_KEY, STATE_SETTING, trustPageSays, widthKept } from "./editor-state-step";
+import { EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, EDITOR_STEPS } from "./editor-step";
 
-test("the two state rows are the editor unit's last two, set before back", () => {
-  expect(EDITOR_STEPS.slice(-2)).toEqual([EDITOR_STATE_SET_STEP, EDITOR_STATE_BACK_STEP]);
+test("the state rows are the editor unit's last three: set, back, then the backup read after the same restart", () => {
+  expect(EDITOR_STEPS.slice(-3)).toEqual([EDITOR_STATE_SET_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP]);
 });
 
 test("a panel frame's port is read from its loopback address only", () => {
@@ -30,4 +33,15 @@ test("a side bar width is kept within two pixels, not more", () => {
 test("the person's setting and keybinding are not keys MOSS's look writes, and the chord has no default binding's shape", () => {
   expect(STATE_SETTING.key).not.toBe("editor.minimap.enabled");
   expect(STATE_KEY.key).toBe("ctrl+alt+shift+j");
+});
+
+test("a backup is found by its text under a folder, nested, and nothing else is", () => {
+  const root = mkdtempSync(join(tmpdir(), "backups-"));
+  try {
+    mkdirSync(join(root, "ws1", "file"), { recursive: true });
+    writeFileSync(join(root, "ws1", "file", "abc"), `meta\nfirst line ${BACKUP_MARK}`);
+    writeFileSync(join(root, "ws1", "other"), "first line");
+    expect(filesHolding(root, BACKUP_MARK)).toEqual([join(root, "ws1", "file", "abc")]);
+    expect(filesHolding(join(root, "none"), BACKUP_MARK)).toEqual([]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
