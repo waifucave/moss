@@ -151,6 +151,8 @@ export interface AgentsOptions {
   readRulesGap?: AgentManagerOptions["readRulesGap"];
   /** Each agent or coding session's turn as it starts (the manager's `turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
+  /** The device line due before a user's message (the manager's `deviceLine`). */
+  deviceLine?: AgentManagerOptions["deviceLine"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -230,6 +232,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.botWriteRoots ? { childCommandsHeld: (c: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => grantsCover(o.botWriteRoots!(c.parent, c.bot, c.level), c.rootPath, botChildHomes.os) } : {}),
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
+    ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {

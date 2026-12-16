@@ -26,6 +26,7 @@ import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledMa
 import { SERVER_STOP_GRACE_MS } from "./plugin-host/api/outside-process";
 import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stageEvidence, placedViewOf, stagedBotChoice, stagedBundledDir, stagedManifest, type StageResult } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
+import { DeviceLineTold } from "./sessions/device-line";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
@@ -5166,6 +5167,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // An agent or coding session's turn starting: what its conversation saw, kept as a bot's turn keeps it (the addresses
   // the user gave, the fetch budget); nothing kept before the bot side is up.
   let agentTurnSeen: ((sessionId: string, input: TurnInput, origin: TurnOrigin | undefined) => void) | undefined;
+  // Which device a user's message came from, said to the model on the first message, a switch (or a rename) and after a
+  // compaction (`sessions/device-line.ts`); bots and coding agents share one note of it. None before the bot side is up.
+  let deviceLineTold: DeviceLineTold | undefined;
   const workshopFor = (opened: OpenedRegistry): PluginWorkshop => {
     const leftovers = opened.leftovers;
     return new PluginWorkshop({
@@ -5312,6 +5316,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       drivers: ({ side, node, main, broker, fence, agents, attachments }) => {
         sessionsOf = () => side()?.host;
+        deviceLineTold = new DeviceLineTold({
+          history: (id) => side()?.host.history(id) ?? [],
+          device: (d) => { const r = ownDevices?.get(d); return r === undefined || r.revokedAt !== undefined ? undefined : { name: r.name, kind: r.kind }; },
+        });
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
         // "Always allow" below it, refused at read-only; a side thread's only the former), at most AGENT_STARTS_PER_TURN a turn. A plugin's definition brings its words only.
@@ -5703,6 +5711,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // What the conversation saw, for a fetch of an address already seen (the user's messages and the web search's
         // hits only: never a fetched page), and each turn's start, for its fetch budget.
+        deviceLine: (ctx, input) => deviceLineTold?.lineFor(ctx.sessionId, input),
         observe: {
           turn: (ctx, origin) => { seenUrls.turnStarted(ctx.sessionId, origin); agentStarts.turnStarted(ctx.sessionId, origin, ctx.kind === "side-thread"); },
           input: (ctx, input) => seenUrls.input(ctx.sessionId, input),
@@ -6200,6 +6209,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // every other command of a bot's agent asks on a card.
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
+          deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's
           // permission requests meet them too; none to wait for when plugins are off or their registry gave up.
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),

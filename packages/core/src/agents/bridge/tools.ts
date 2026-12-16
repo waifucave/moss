@@ -189,6 +189,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string }): str
   if (a.bot === undefined) {
     return [
       "You are working with the user in MOSS, in a coding session they drive.",
+      "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
     ].join(" ");
   }

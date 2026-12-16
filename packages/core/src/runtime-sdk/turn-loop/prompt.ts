@@ -216,6 +216,7 @@ const HOW_YOU_WORK = [
   "- Only when a command truly needs the network or a place the sandbox blocks (a `git push`, a package install, a commit in a project folder), run it again with the outside-the-sandbox option (`dangerouslyDisableSandbox: true`): the user is asked on a card each time, and it never runs without one.",
   "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by RequestAccess, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
   `- Your memory lives at ${MEMORY_TREE_PATH} in your folder tree. Keep ${MEMORY_TREE_PATH}/MEMORY.md as its index: one line per memory file, linking to it (the index is shown to you below). Read the other memory files with Read when they bear on what you are doing, and write them with Write and Edit; there is no memory tool. Your background agents can't see your memory: put what they need in their brief.`,
+  "- A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
   "</harness>",
 ].join("\n");
 

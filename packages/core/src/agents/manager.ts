@@ -161,6 +161,8 @@ export interface AgentManagerOptions {
   /** A turn of an agent or coding session starts from `input` (what the conversation saw, as a bot's turn reports it:
    *  the addresses the user's own message gave, a turn of the user's resetting the fetch budget). */
   turnStarted?: (sessionId: string, input: TurnInput, origin: TurnOrigin | undefined) => void;
+  /** The device line due before a user's message to this session (`sessions/device-line.ts`), or none. */
+  deviceLine?: (sessionId: string, input: TurnInput) => string | undefined;
   /** The host's exchange depths (`DurableSessionHost.depths`), shared with the bots' `SendMessage`; else the manager keeps its own. */
   depths?: ExchangeDepths;
   /** Counts each session's `SendMessage`s (spec §9.5: at most 20 a minute per sending session, refused sends counting); the
@@ -1062,7 +1064,7 @@ export class AgentManager {
       toolShows: entry.shows,
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
-      promptOf: async (input) => peerPromptOf(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path)),
+      promptOf: async (input) => peerPromptOf(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
       beforeTurn: async (session) => {
@@ -2216,7 +2218,7 @@ const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "imag
 
 /** What a session input says to the agent: a message from its bot is its next prompt as written (§9.3); another session's is
  *  framed as that session's (`titleOf` gives its title), never as the user's words (§9.5). */
-export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p): Promise<{ text: string; images?: { mimeType: string; data: string }[] }> {
+export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: { mimeType: string; data: string }[] }> {
   switch (input.from) {
     case "user": {
       const images = (input.images ?? []).flatMap((img) => {
@@ -2230,7 +2232,8 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
       });
       // The agent is told where each file really is (a message names it by its folder-tree path).
       const files = (input.files ?? []).map((f) => `[File #${f.n}: ${filePath(f.path)}]`).join("\n");
-      return { text: files ? `${input.text}\n\n${files}` : input.text, ...(images.length ? { images } : {}) };
+      const text = files ? `${input.text}\n\n${files}` : input.text;
+      return { text: deviceLine === undefined ? text : `${deviceLine}\n${text}`, ...(images.length ? { images } : {}) };
     }
     case "bot":
       return { text: input.text };
@@ -2250,6 +2253,11 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
     case "task":
       return { text: input.status === "event" ? `Background task ${input.task} reported an event:\n\n${input.text}` : `Background task ${input.task} ${input.status}:\n\n${input.text}` };
   }
+}
+
+/** The device line due before this input, or none; a failing lookup says nothing. */
+function deviceLineOf(o: { deviceLine?: (sessionId: string, input: TurnInput) => string | undefined }, id: string, input: TurnInput): string | undefined {
+  try { return o.deviceLine?.(id, input); } catch { return undefined; }
 }
 
 /** The record and session fields naming a request's plugin agent definition (`<plugin>:<id>`), or none. */

@@ -311,6 +311,7 @@ export interface DaemonAgentsInput {
   botWriteRoots?: AgentsOptions["botWriteRoots"];
   /** Each agent or coding session's turn as it starts (what the conversation saw, as a bot's turn reports it). */
   turnStarted?: AgentsOptions["turnStarted"];
+  deviceLine?: AgentsOptions["deviceLine"];
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
    *  agent definitions placed where a backend reads its own, and `Glossary` on the bridge. */
   plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary">;
@@ -721,6 +722,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.adapterDownload ? { adapterDownload: a.adapterDownload } : {}),
             ...(a.botWriteRoots ? { botWriteRoots: a.botWriteRoots } : {}),
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
+            ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
             ...(a.plugins?.pluginParts ? { pluginParts: a.plugins.pluginParts } : {}),
