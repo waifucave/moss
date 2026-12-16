@@ -36,6 +36,7 @@ import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
 import { forgetWindowsRoots, expectStartDuties, forgetWindowsRootsAtStart, stopStandingStamps, windowsDeps } from "./fence/win-fenced";
 import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
+import { personReadDeniedForGrant } from "./fence/person-reads";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
 import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read-rules";
@@ -489,7 +490,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
-          peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome) },
+          peerFloor: {
+            userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome),
+            // A folder outside the ordinary ones is judged as a bot's RequestAccess judges it here: the never-list, the person's read rules, shares and large folders.
+            outside: {
+              pathClass: (paths) => pathsClassOnDisk(paths, { home: realOrSelf(input.userHome), os: hostOs(), mossHome: realOrSelf(input.mossHome), pathFolders: hostShellHeldFolders(hostOs(), input.userHome) }),
+              personRule: (f) => { try { return personReadDeniedForGrant(f, personReads(), { userHome: input.userHome }); } catch { return "its read rules could not be checked"; } },
+            },
+          },
           // The calling computer's name for the holder's notice (the peer caller carries only its device).
           computerName: (device: string) => node?.registry.byDevice(device)?.name,
         } }),

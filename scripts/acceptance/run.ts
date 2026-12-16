@@ -175,7 +175,7 @@ import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SI
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -4881,20 +4881,23 @@ async function computersRun(): Promise<void> {
     const mossInFrontReport = () => mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
     /** Reported again every `PRESENCE_REFRESH_MS` like the app's main process does: a report is dropped after
      *  `PRESENCE_TTL_MS`, and a card raised after a slow stretch on a loaded runner was placed on the island, where the
-     *  step's press from MOSS's window was refused ("this card is on the island now"). Cleared in the unit's `finally`, and when a report is refused. */
+     *  step's press from MOSS's window was refused ("this card is on the island now"). One refresh that fails (a slow or dropped
+     *  call on a loaded runner) is no reason to stop: the next tick sends it again, as the app's main process does; before, the
+     *  first failure cleared the timer and `??=` kept the dead handle, so every later step ran with no refresh and its card
+     *  went to the island once the last report was 20 s old. Cleared in the unit's `finally`. */
     const mossInFront = async () => {
       await mossInFrontReport();
-      mossInFrontTimer ??= setInterval(() => {
-        mossInFrontReport().catch(() => {
-          clearInterval(mossInFrontTimer);
-        });
-      }, PRESENCE_REFRESH_MS);
+      if (mossInFrontTimer !== undefined) return;
+      mossInFrontTimer = setInterval(() => { mossInFrontReport().catch(() => undefined); }, PRESENCE_REFRESH_MS);
       mossInFrontTimer.unref();
     };
     const carded = (kind: "approve" | "deny") => {
       const shown: Card[] = [];
       const answer = async (card: Card) => {
         shown.push(card);
+        // MOSS's window reports itself in front right before its press (a new report places every pending card again), as the
+        // app's main process does on focus; a report that fails leaves the press to say what the router did.
+        if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         const names = namesBeta(card);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
@@ -6078,6 +6081,38 @@ async function computersRun(): Promise<void> {
       return `a command started with run_in_background (${cards} card naming Beta answered yes) returned naming its task${returnedAbsent ? ", the file not yet on Beta's disk" : ""}; seconds later the bytes were on Beta's disk; the bot got ${gave(r)}`;
     });
     let dropPoint: string | undefined;
+    await mstep(MOUNT_GIT_ROUTED_STEP, async () => {
+      await toOwnFolder();
+      const id = "-c user.email=rows@example.invalid -c user.name=rows";
+      // At fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
+      // reviewer (the engine says so): the command runs with no access to the folder and the result carries Beta's own reason, after
+      // the command's own error. Nothing lands on Beta's disk. (The floor's rule, fence/peer-floor.ts `peerFolderFor`: not changed.)
+      await bothAt("automatic");
+      const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no reviewer and no card" }, 180_000);
+      if (plain === undefined) fail("git with no reviewer and no card was given no result");
+      if (existsSync(join(betaUser, "project", "gitplain", ".git"))) fail("git init landed on Beta's disk at fully automatic with no reviewer to judge it");
+      const reason = "Beta's reviewer couldn't judge this command";
+      if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
+      // As a person's own setup asks: at the default level Beta asks (the "answer" path, a one-call grant), the card naming Beta answered
+      // yes as MOSS signs it, for each command.
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      await toOwnFolder();
+      // By folder: one command, `cd` first, so it runs on Beta in its real folder.
+      const one = await callOn("Bash", { command: `cd home/Beta/project && git init -q gitrows && echo a > gitrows/a.txt && git -C gitrows add a.txt && git -C gitrows ${id} commit -q -m one && git -C gitrows status --short && git -C gitrows log --oneline && git clone -q gitrows gitclone && ls gitclone && echo GIT-ROUTED-OK`, description: "git on Beta by folder" }, 180_000, a.answer);
+      if (one === undefined || one.isError || !one.text.includes("GIT-ROUTED-OK") || !/\bone\b/.test(one.text)) fail(`git by folder through cd home/Beta/… didn't work (${a.beta().length} card(s) naming Beta answered yes): ${one?.text.slice(0, 900)}`);
+      if (a.beta().length < 1) fail("no card naming Beta was asked for the git command's folder at the default level");
+      const there = join(betaUser, "project");
+      for (const f of [join(there, "gitrows", ".git"), join(there, "gitclone", "a.txt")]) if (!existsSync(f)) fail(`${f} isn't on Beta's disk after git ran there: ${one?.text.slice(0, 500)}`);
+      // The shell is on Beta now: the next commands carry no cd.
+      const two = await callOn("Bash", { command: `echo b > gitrows/b.txt && git -C gitrows add b.txt && git -C gitrows ${id} commit -q -m two && git -C gitrows status --short && git -C gitrows log --oneline && echo GIT-ATTACHED-OK`, description: "git on Beta, shell already there" }, 180_000, a.answer);
+      if (two === undefined || two.isError || !two.text.includes("GIT-ATTACHED-OK") || !/\btwo\b/.test(two.text)) fail(`git with the shell already on Beta didn't work: ${two?.text.slice(0, 900)}`);
+      if (!existsSync(join(there, "gitrows", "b.txt"))) fail(`b.txt isn't on Beta's disk after the second commit: ${two?.text.slice(0, 500)}`);
+      await bothAt("automatic");
+      await toOwnFolder();
+      return `at fully automatic with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
+    });
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
       await bothAt("automatic");
