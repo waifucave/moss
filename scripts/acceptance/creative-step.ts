@@ -682,6 +682,17 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     out("dirty_after_edit=true");
     const live = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
     out(`layer_names_before_save=${[...live.text.matchAll(/"name":\s*"([^"]*)"/g)].map((m) => m[1]).join(" | ").slice(0, 300)}`);
+    // The last edit named the shape. Read the actual outline after each press, including the restored name before saving.
+    const hasBox = (text: string) => /"name":\s*"Added box"/.test(text);
+    if (!hasBox(live.text)) fail("the added shape was missing before Undo");
+    for (const action of ["undo", "redo"]) {
+      await pressInLayer(ctx, `Design ${action}`, `${DESIGN.root} [data-creative-command="${action}"]:enabled`);
+      await until(`the shape's name ${action === "undo" ? "removed" : "restored"} by Design ${action}`, 30_000, async () => {
+        const outline = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
+        return /"name":/.test(outline.text) && hasBox(outline.text) === (action === "redo") ? true : undefined;
+      });
+      out(`design_${action} added_box_name=${action === "redo"}`);
+    }
     const saved = await tool(ctx, "CreativeSave", { app: "design" });
     if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
     const after = bytesOf(at);

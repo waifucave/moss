@@ -447,9 +447,9 @@ const MOSS_FILLS = (() => {
   return { light: of("light"), dark: of("dark") };
 })();
 
-/** What the Sheets panel's body (below its header) is drawn in, in a picture: its commonest colours, its blue share, and the share
+/** What the editor panel's body (below its header) is drawn in, in a picture: its commonest colours, its blue share, and the share
  *  of MOSS's own fills of this appearance and of the other one (a theme that reached the editor shows its appearance's fills). */
-async function sheetsColours(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, innerWidth: number, scheme: Scheme): Promise<{ line: string; own: number; other: number; blue: number; barsOwn: number }> {
+async function editorColours(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, innerWidth: number, scheme: Scheme): Promise<{ line: string; own: number; other: number; blue: number; barsOwn: number }> {
   const v = await inTree<string>(ctx, `(() => { const p = document.querySelector('.cl-window__panel'); if (!p) return ''; const r = p.getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); })()`);
   if (v === undefined || v === "") return { line: "no panel box", own: 0, other: 1, blue: 0, barsOwn: 0 };
   const [left, top, w, h] = JSON.parse(v) as [number, number, number, number];
@@ -567,6 +567,25 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
     try {
       await setScheme(ctx, scheme, panel?.plugin);
       const plugin = panel?.plugin;
+      if (panel?.key === "design" && plugin !== undefined) {
+        const bar = await until("Design commands and canvas in " + scheme, 20_000, async () => {
+          const result = await inLayer<string>(ctx, plugin, `(() => {
+            const p = document.querySelector('[data-creative-panel=figcraft]');
+            const t = p?.querySelector('[data-creative-toolbar]');
+            const c = p?.querySelector('canvas');
+            if (!t || !c || c.dataset.mossAppearance !== '${scheme}') return '';
+            const buttons = [...t.querySelectorAll('button')];
+            const mod = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? 'Cmd' : 'Ctrl';
+            return JSON.stringify({ headers: p.querySelectorAll('header').length, chrome: c.dataset.chrome,
+              count: buttons.length, fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => b.offsetTop)).size === 1,
+              shortcuts: ['S', 'Z', 'Shift+Z'].every(key => buttons.some(b => b.title.endsWith('(' + mod + '+' + key + ')'))) });
+          })()`);
+          return result || undefined;
+        });
+        say(`${name} Design toolbar ${bar}`);
+        const b = JSON.parse(bar);
+        if (b.headers !== 1 || b.chrome !== "none" || b.count !== 6 || !b.fits || !b.shortcuts) into.problems.push(`${name}: Design toolbar ${bar}`);
+      }
       // Sheets' editor is told MOSS's look with each change (its theme message): the appearance it was last sent follows the switch.
       if (panel?.key === "sheets" && plugin !== undefined) {
         const sent = await until(`Sheets' editor told the ${scheme} appearance`, 20_000, async () => {
@@ -619,8 +638,15 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
       }
+      if (panel?.key === "design" && size !== undefined) {
+        const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
+        say(`${name} drawn: ${drawn.line}`);
+        // The fixture is neutral with a red rectangle. It contains no blue artwork.
+        if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of Design is blue`);
+        if (drawn.barsOwn < 0.6 || drawn.own < 0.25) into.problems.push(`${name}: Design lacks MOSS ${scheme} fills (bars ${drawn.barsOwn}, body ${drawn.own})`);
+      }
       if (panel?.key === "sheets" && size !== undefined) {
-        const drawn = await sheetsColours(ctx, png, size.width, l.inner[0], scheme);
+        const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
         say(`${name} drawn: ${drawn.line}`);
         // MOSS's look reached the editor: its body is drawn in MOSS's fills, mostly this appearance's. In dark the grid of cells stays
         // white (it is the document's, rule 3), which counts as the light fill; with no ribbon it is a larger share (measured 0.21 to 0.24

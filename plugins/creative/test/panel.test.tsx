@@ -217,3 +217,22 @@ describe("the Files preview", () => {
     expect(screen.getByText(/No Creative editor opens A\.svg/)).toBeTruthy();
   });
 });
+
+describe("Design commands", () => {
+  test("one bar with the file, the managed save and editor history", async () => {
+    const app = appById("figcraft")!;
+    const editor = new StubEditor(app);
+    const calls: unknown[] = [];
+    Object.assign(editor, { call: async (...args: unknown[]) => { calls.push(args); } });
+    const a = api(app, { state: "ready", size: app.size, base: "/_x/creative/figcraft/" });
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+    await act(() => settle());
+    await act(async () => { editor.status = "ready"; editor.name = "Board.figcraft"; editor.dirty = true; editor.tell(); await settle(); });
+    expect(container.querySelectorAll("header")).toHaveLength(1);
+    expect(container.querySelector("[data-creative-toolbar] .creative__name")?.textContent).toBe("Board.figcraft");
+    expect(container.querySelector("[data-creative-toolbar] [data-creative-dirty]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save" }).title).toMatch(/^Save \((Cmd|Ctrl)\+S\)$/);
+    for (const name of ["Undo", "Redo"]) await act(async () => { fireEvent.click(screen.getByRole("button", { name })); await settle(); });
+    expect(calls).toEqual([["execute", ["edit.undo", {}]], ["execute", ["edit.redo", {}]]]);
+  });
+});

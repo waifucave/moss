@@ -3,6 +3,7 @@
 // its canvas). A module starts once per document, so each editor and its canvas are kept for the document's life and moved
 // into whichever element shows them. Opens, saves and copies run one at a time; an open is known from the editor's own
 // report of its documents (identity.ts), never from the call that handed the file over.
+import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { nameKey, withExt, type CreativeApp } from "../shared/apps";
 import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
@@ -20,6 +21,7 @@ export interface EditorLike {
   /** The shown document's own unsaved report, as last read. */
   readonly dirty: boolean;
   readonly name?: string;
+  setTheme?(theme: EditorTheme): void;
   start(base: string, load?: GlueLoader): Promise<void>;
   attach(el: HTMLElement): void;
   call(method: CallMethod, args: unknown[]): Promise<unknown>;
@@ -790,6 +792,12 @@ export function figDocsOf(raw: unknown): DocRef[] {
 }
 
 export class FigEditor extends BaseEditor {
+  #theme?: EditorTheme;
+  setTheme(value: EditorTheme): void {
+    this.#theme = value;
+    if (this.status === "ready") sendTheme(this.canvas, this.app.id, value);
+  }
+
   #eventDirty = false;
   #readySeen = false;
   /** Our own file requests in flight: an editor event meanwhile is never the person's save. */
@@ -804,6 +812,8 @@ export class FigEditor extends BaseEditor {
     c.setAttribute("data-control", "");
     // A save of the document stays unsaved in the editor until the host answers `figcraft:saved` (the person's own Ctrl/Cmd+S).
     c.setAttribute("data-save", "managed");
+    c.setAttribute("data-chrome", "none");
+    c.setAttribute("data-command-key", commandKey());
     c.addEventListener(`${id}:ready`, () => {
       this.#readySeen = true;
     });
@@ -881,6 +891,7 @@ export class FigEditor extends BaseEditor {
         while (this.status === "loading" && !(this.#readySeen && this.#raw() !== undefined) && Date.now() < deadline) await sleep(100);
         if (this.status === "loading") {
           if (this.#readySeen && this.#raw() !== undefined) {
+            if (this.#theme) sendTheme(this.canvas, this.app.id, this.#theme);
             this.#notes?.[0]?.remove();
             this.set("ready");
           } else {

@@ -8,7 +8,7 @@ import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { nameKey, withExt, type OfficeApp } from "../shared/apps";
 import { bind, closeCalls, DIFFERENT_DOCUMENT, describeSnapshot, isBound, isGone, judgeOpen, readSnapshot, switchCall, type Bound, type DocRef, type Snapshot } from "./identity";
-import type { EditorTheme } from "./craft-theme";
+import { sendTheme, type EditorTheme } from "./craft-theme";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 
@@ -173,9 +173,7 @@ export class Editor implements EditorLike {
   #sendTheme(): void {
     const t = this.#theme;
     if (t === undefined) return;
-    this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:theme`, { detail: { theme: JSON.stringify(t.theme), appearance: t.appearance } }));
-    // What was last sent, for a check from outside (the picture run reads it after a light↔dark switch).
-    this.canvas.setAttribute("data-moss-appearance", t.appearance);
+    sendTheme(this.canvas, this.app.id, t);
   }
 
   setChrome(chrome: EditorChrome): void {

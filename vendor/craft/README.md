@@ -33,6 +33,11 @@ look at run time, and changes it live when the person's theme or appearance chan
 is "Suite". Why: inside MOSS no picker or dialog shows another product's name (its id is unchanged, so nothing that
 selects it changes).
 
+`libs/patches/0003-embedded-chrome.patch`, in `crates/web-host/src/web.rs`: adds a shared reader for a page
+canvas's `data-host`, `data-chrome` and `data-command-key`. It distinguishes a host-owned bar from standalone
+chrome and supplies the host's Cmd or Ctrl label. Each editor must opt in and use the result when drawing its UI.
+The reader alone changes no editor's output.
+
 ### GridCraft
 
 `gridcraft/patches/0001-host-theme-and-canvas-chrome.patch`:

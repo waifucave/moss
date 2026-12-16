@@ -260,6 +260,21 @@ export class PanelController {
     return { opened: true };
   }
 
+  history(action: "undo" | "redo"): Promise<void> {
+    return this.#serial(async () => {
+      this.#update({ busy: action === "undo" ? "Undoing…" : "Redoing…", note: undefined });
+      try {
+        await this.#o.editor.call("execute", [`edit.${action}`, {}]);
+        await this.#o.editor.refresh();
+        this.#fromEditor();
+      } catch (e) {
+        this.#update({ note: { text: message(e), error: true } });
+      } finally {
+        this.#update({ busy: undefined });
+      }
+    });
+  }
+
   /** Open…: the person picks a file (the pick first, inside their press), read through its media URL. */
   async open(): Promise<void> {
     const files = this.#o.api.files;
