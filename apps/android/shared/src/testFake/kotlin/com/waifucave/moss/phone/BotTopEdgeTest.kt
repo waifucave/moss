@@ -64,7 +64,7 @@ class BotTopEdgeTest(private val where: String, private val at: String, private 
         val top = where.startsWith("top")
         // The rows (in dp) the band covers, and the columns: right of the capsule at the top, the middle of the width at the composer's edge.
         val (y0, y1) = if (top) 40f to 92f else {
-            val c = compose.onNodeWithTag("conversation-composer").getBoundsInRoot().top.value
+            val c = compose.onNodeWithTag("composer-area").getBoundsInRoot().top.value
             (c - 5f) to (c - 1.5f)
         }
         val (x0, x1) = if (top) 0.66f to 0.95f else 0.30f to 0.90f

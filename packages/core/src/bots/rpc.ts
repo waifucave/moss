@@ -27,6 +27,8 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { mountUserMessageRelay } from "../links/relay";
 import type { DurableSessionHost } from "../sessions/durable-host";
+import { isShownEarlierSeq } from "../sessions/earlier-shown";
+import { conversationPage } from "../sessions/conversation-page";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
@@ -80,6 +82,8 @@ const sideThreadWords = "a side thread takes no messages from the user";
 const STAGED_KEEP_RECORDS = 2_000;
 
 const HISTORY_SCAN_STEP = 200;
+/** At most how many of the log's records `session.attach` replays to a client whose last event was a shown set-aside one. */
+const SHOWN_REPLAY_MAX = 500;
 /** How many records `session.attach` reads at a time while it replays. */
 const REPLAY_PAGE = 500;
 
@@ -273,28 +277,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
       const v = view(id);
       const opts = { kind: v.kind, sealed: sealed(ctx) };
-      const eventsIn = (start: number, end: number) => projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), opts);
-      // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count.
-      let end = Math.min(before ?? host.length(id), host.length(id));
-      const page: WireEvent[] = [];
-      let hasMore = false;
-      while (end > 0) {
-        const start = Math.max(0, end - HISTORY_SCAN_STEP);
-        const events = eventsIn(start, end);
-        const need = limit - page.length;
-        if (events.length > need) {
-          page.unshift(...events.slice(events.length - need));
-          hasMore = true;
-          break;
-        }
-        page.unshift(...events);
-        end = start;
-        if (page.length === limit) {
-          for (let e = end; e > 0 && !hasMore; e = Math.max(0, e - HISTORY_SCAN_STEP)) hasMore = eventsIn(Math.max(0, e - HISTORY_SCAN_STEP), e).length > 0;
-          break;
-        }
-      }
-      return { events: page, hasMore };
+      // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count; what
+      // this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
+      return conversationPage(host, id, { ...(before === undefined ? {} : { before }), limit }, opts, HISTORY_SCAN_STEP);
     }),
 
     // With `since`, the events after it are replayed a page of records at a time; without it, the stream starts now and
@@ -303,13 +288,20 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
         const opts = { kind: v.kind, sealed: sealed(ctx) };
-        if (from !== undefined) {
-          for (let after = from; after < host.length(id) - 1; after += REPLAY_PAGE) {
+        // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) doesn't say how far
+        // into the log it read (a reconnect, an app that keeps the highest seq): the log's records since the run was set
+        // aside are replayed, at most the newest SHOWN_REPLAY_MAX, and the client keeps each message once by its seq.
+        const replayFrom = from !== undefined && isShownEarlierSeq(from)
+          ? Math.max(Math.min(...host.earlier(id).map((e) => e.fromSeq)) - 1, host.length(id) - 1 - SHOWN_REPLAY_MAX, -1)
+          : from;
+        if (replayFrom !== undefined) {
+          for (let after = replayFrom; after < host.length(id) - 1; after += REPLAY_PAGE) {
             for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream!.send(event);
           }
         }
         const offRecords = host.subscribe(id, (record) => {
-          const event = projectRecord(record, opts);
+          // A late copy of what this computer set aside keeps the seq it was shown under while it waited (`shownAs`).
+          const event = projectRecord(host.shownAs(id, record), opts);
           if (event) stream!.send(event);
         });
         const offTransient = host.onTransient(id, (event) => {

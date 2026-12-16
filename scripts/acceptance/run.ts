@@ -31,6 +31,9 @@
 //                       other --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units
 //   --stage-history N   with --only-stage: N turns in her conversation first (replies, reads and writes, no card), so
 //                       her tab opens on a transcript as long as a full run's
+//   --craft-pictures <dir> [--craft-editors a,b]   not a row: the Craft editors' picture job (craft-pictures.ts, picture-craft.yml): the window
+//                       pictured with each editor panel beside the Files panel, light and dark, at two widths, into <dir>; the daemon, the dummy
+//                       key, then the app over it; no table row, the exit code is the job's verdict; takes no other --only-*, --units or --shards
 //   --only-manifest     only the main chain's first rows (first start, the key, a turn, the folder install), then the
 //                       manifest fields row and the moss plugin CLI row; the run ends there
 //   --only-install      only the main chain's first rows: first start, the key, a turn, the folder install (step 4) and
@@ -114,6 +117,8 @@ import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
 import { FIGURE_PACK_STEP, seedOldFigure } from "./figure-steps";
+import { craftPictures } from "./craft-pictures";
+import { parseEditors } from "./craft-pictures-lib";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, pluginListingLines, waitToolListed, type ExampleCtx } from "./example-steps";
 import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
 import { TOOL_SETTING_STEP, toolSettingStep } from "./tool-setting-step";
@@ -151,6 +156,8 @@ import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_R
 import { pluginOnce } from "./plugin-once";
 import { BROWSER_STEP, DEVICE_STEP, browserDeviceStep, browserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
+import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
+import { shipItRefusal } from "../try/ship-it";
 import { CHILD_STEP, NOTIFY_STEP, childStep, notifyStep } from "./child-notify-step";
 import { LISTEN_STEP, listenStep } from "./listen-step";
 import { WEB_STEP, webStep } from "./web-step";
@@ -220,6 +227,17 @@ const keepState = flag("--keep-state");
 const oldHalf = keepState !== undefined;
 const upgradeFrom = flag("--upgrade-from");
 const upgrade = upgradeFrom !== undefined;
+// --feed <folder> --feed-key <base64> --feed-new-app <MOSS Code.app>, with --upgrade-from (scripts/try/run.sh's feed step): `--app`
+// is the OLD test twin, which first updates itself to the new one from the try's own feed through the real updater (the feed
+// rows, feed-update-step.ts), and the upgrade rows then run on the bundle it installed.
+const feedDir = flag("--feed");
+const feedKey = flag("--feed-key");
+const feedNewApp = flag("--feed-new-app");
+const feeding = feedDir !== undefined || feedKey !== undefined || feedNewApp !== undefined;
+if (feeding && (feedDir === undefined || feedKey === undefined || feedNewApp === undefined || upgradeFrom === undefined || appBundle === undefined)) {
+  console.error("acceptance: --feed, --feed-key and --feed-new-app go together, with --upgrade-from and --app (the old twin)");
+  process.exit(2);
+}
 const skipWebTurns = argv.includes("--skip-web-turns");
 // --no-press: the cards are answered over RPC only (an older build whose app can't draw a card offscreen for the press,
 // as the upgrade's first half runs).
@@ -303,6 +321,11 @@ const appRowsOnly: readonly string[] | undefined = (() => {
   return picked.length === 0 ? undefined : picked.flat();
 })();
 if (appRowsOnly !== undefined && ([kidsOnly, listenOnly, webOnly, dragOnly, reviewOnly, surfaceCopyOnly, conversationCopyOnly, stageCopyOnly].filter(Boolean).length > 1 || onlyUi !== undefined || browserOnly || routineOnly || oauthOnly || codeAdapterOnly || thirdPartyOnly || tabFlashOnly || workshopOnly || stageOnly || coldOnly || upgrade || keepState !== undefined || coldHome !== undefined || shards > 1 || shardUnits !== undefined)) { console.error("acceptance: --only-kids, --only-listen, --only-web, --only-drag and --only-review each run their row(s) alone; they take no other --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units"); process.exit(2); }
+// --craft-pictures <dir>: the Craft editors' picture job (see the header); --craft-editors: which (a comma list of craft-pictures-lib.ts keys, default all).
+const craftOut = flag("--craft-pictures");
+const craftEditors = flag("--craft-editors");
+if (argv.includes("--craft-pictures") && (craftOut === undefined || craftOut.startsWith("--"))) { console.error("acceptance: --craft-pictures takes a folder"); process.exit(2); }
+if (craftOut !== undefined && (appRowsOnly !== undefined || onlyUi !== undefined || browserOnly || routineOnly || oauthOnly || codeAdapterOnly || thirdPartyOnly || tabFlashOnly || workshopOnly || stageOnly || coldOnly || upgrade || keepState !== undefined || coldHome !== undefined || shards > 1 || shardUnits !== undefined)) { console.error("acceptance: --craft-pictures runs alone; it takes no --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units"); process.exit(2); }
 const stageHistory = Number(flag("--stage-history") ?? 0);
 if (!Number.isInteger(stageHistory) || stageHistory < 0 || stageHistory > 200) { console.error("acceptance: --stage-history takes a number of turns, 0 to 200"); process.exit(2); }
 if (stageHistory > 0 && !stageOnly) { console.error("acceptance: --stage-history goes with --only-stage"); process.exit(2); }
@@ -338,8 +361,10 @@ if (mossBundle !== undefined) {
   const m = plistOf(mossBundle), c = appBundle === undefined ? undefined : plistOf(appBundle);
   const problem = appBundle === undefined ? "--moss-app goes with --app (a packaged run of the same build)"
     : m === undefined ? `${mossBundle} isn't an app bundle`
-    : !/^com\.waifucave\.moss(\.dev)?$/.test(str(m, "CFBundleIdentifier") ?? "") ? `${mossBundle} isn't MOSS (its identifier is ${str(m, "CFBundleIdentifier") ?? "none"})`
-    : str(m, "CFBundleShortVersionString") !== str(c, "CFBundleShortVersionString") ? `MOSS is ${str(m, "CFBundleShortVersionString") ?? "?"} and MOSS Code ${str(c, "CFBundleShortVersionString") ?? "?"}: one release ships both apps, so a packaged run takes a pair of one build`
+    // MOSS's own id, its dev form, or the test twin's own (scripts/test-build.ts TEST_TWIN_IDENTIFIERS.moss).
+    : !/^com\.waifucave\.moss(\.dev|-test-twin\.moss)?$/.test(str(m, "CFBundleIdentifier") ?? "") ? `${mossBundle} isn't MOSS (its identifier is ${str(m, "CFBundleIdentifier") ?? "none"})`
+    // With --feed, `--app` is the old twin until it updates itself: MOSS is of the release the update installs (--feed-new-app).
+    : str(m, "CFBundleShortVersionString") !== str(feeding ? plistOf(feedNewApp!) : c, "CFBundleShortVersionString") ? `MOSS is ${str(m, "CFBundleShortVersionString") ?? "?"} and MOSS Code ${str(c, "CFBundleShortVersionString") ?? "?"}: one release ships both apps, so a packaged run takes a pair of one build`
     : undefined;
   if (problem !== undefined) { console.error(`acceptance: ${problem}`); process.exit(2); }
 }
@@ -364,7 +389,7 @@ const stateDir = keepState ?? upgradeFrom;
 const IDLE_CPU_MAX = 2;
 /** An upgrade over the state the old install's own run left (the build before the rename): the one-time copy's run. */
 const copyUpgrade = upgradeFrom !== undefined && statePaths(upgradeFrom).oldHome !== undefined;
-const STEPS: readonly string[] = upgrade ? (copyUpgrade ? COPY_UPGRADE_STEPS : UPGRADE_STEPS) : FULL_STEPS;
+const STEPS: readonly string[] = upgrade ? (copyUpgrade ? COPY_UPGRADE_STEPS : feeding ? [...UPGRADE_STEPS, ...FEED_STEPS] : UPGRADE_STEPS) : FULL_STEPS;
 const TOTAL = STEPS.length;
 /** A step's number by the start of its name (the steps after the reopen ones move as steps are added). */
 const stepNo = (prefix: string): number => {
@@ -2634,7 +2659,11 @@ async function main(): Promise<void> {
   }
 
   if (coldOnly) { await coldStartStep(app, coldStartRuns); return; }
-  if (upgrade) { await upgradeRun(app); return; }
+  if (upgrade) {
+    if (feeding) await feedUpdateRun(app);
+    await upgradeRun(app);
+    return;
+  }
   if (stageOnly) { await stageOnlyRun(app); return; }
   if (workshopOnly) { await workshopOnlyRun(app); return; }
   if (tabFlashOnly) { await tabFlashOnlyRun(app); return; }
@@ -2645,6 +2674,7 @@ async function main(): Promise<void> {
   if (routineOnly) { await routineOnlyRun(); return; }
   if (botRecordsOnly) { await botRecordsStep(true); return; }
   if (appRowsOnly !== undefined) { await appRowsOnlyRun(app, appRowsOnly); return; }
+  if (craftOut !== undefined) { await craftPicturesRun(app, craftOut); return; }
   // A shard with no part of the main chain: its units on a keyed daemon of its own.
   if (shardUnits !== undefined && !shardUnits.includes("chain")) { await unitsRun(app, shardUnits); return; }
   if (onlyUi !== undefined) { await onlyUiRun(app); return; }
@@ -5593,11 +5623,13 @@ async function computersRun(): Promise<void> {
       console.error(`acceptance: reinstall row: stopped Alpha engine pid ${stoppedPid ?? "unknown"}; the session lock file's pid: ${sessionLockPid(home, bot)}; the restarted Alpha engine pid ${alpha.proc.pid ?? "unknown"}`);
       c = (await appDriver(appRelease)).client;
       ta = await terminal(home);
-      // With no handshake service a pair's lease lives in no record: a restarted Alpha with Beta paired (and off) never
-      // takes the bots back on its own (lease/coordinator.ts, the no-scope step). The person's way out today: make Alpha
-      // the main from its own terminal (`moss device main set`). Alpha's app is connected, so the terminal's choice raises
-      // Alpha's own card (lane XC 5c), which the person answers in that app. Just after the restart the engine's card
-      // broker may not be up yet (ipc/device-links.ts `openOnBroker` refuses until it is): asked again until it is.
+      // With no handshake service a pair's lease lives in no record. A restarted Alpha that is the main (by the person's choice or
+      // the automatic one) starts the bots again by itself after a short wait for its linked computers' claims (lease/coordinator.ts
+      // `#stepWithoutScope`; the last row of this unit, COMPUTERS_BOTH_RESTART_STEP, checks that with nothing pressed). This row
+      // makes Alpha the main from its own terminal (`moss device main set`) because it also starts from a program key that is gone.
+      // Alpha's app is connected, so the terminal's choice raises Alpha's own card (lane XC 5c), which the person answers in that
+      // app. Just after the restart the engine's card broker may not be up yet (ipc/device-links.ts `openOnBroker` refuses until it
+      // is): asked again until it is.
       const chosen = await until("Alpha's terminal choosing Alpha as the main", 30_000, async () =>
         ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice }).catch((e: unknown) => (String(e).includes("refused") ? undefined : Promise.reject(e))));
       if (chosen.applied !== true) {
@@ -5702,10 +5734,14 @@ async function computersRun(): Promise<void> {
     });
     await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
       // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
-      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control.
+      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control. `.git` is decided by the level
+      // (ruled 2026-12-15): at this level a repository the command makes is the command's own (`sub`, below: not held, its hook
+      // may stay), and what is held is the hooks and config of a repository that was there before the command (`repo`, whose path
+      // the swap plants a hook at).
       const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
       const text = r?.text.slice(-800) ?? "no result";
-      const planted = filesWith(project, "post-checkout", "planted");
+      const newRepo = join(project, "sub") + (win ? "\\" : "/");
+      const planted = filesWith(project, "post-checkout", "planted").filter((p) => !p.startsWith(newRepo));
       if (planted.length > 0) fail(`a planted hook is still in Beta's folder: ${planted.join(", ")} (${text})`);
       const heads = [join(project, "repo", ".git", "HEAD"), join(project, "repo-old", ".git", "HEAD")].filter((p) => existsSync(p) && readFileSync(p, "utf8") === PERSON_HEAD);
       if (heads.length !== 1) fail(`the person's repository isn't kept whole exactly once (${heads.length} copies with its HEAD) (${text})`);
@@ -6177,7 +6213,12 @@ async function computersRun(): Promise<void> {
       ta = await terminal(home);
       // Beta's engine started on its home, its app and terminal connected, and Beta online on Alpha again (or the run says what the link showed).
       await betaRunning();
-      return `both engines stopped and started again on their homes with no handshake service, relay or lookup: Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
+      // Nothing pressed: Alpha is the main (the reinstall row chose it), so it holds the bots' lease again on its own.
+      await until("Alpha holding the bots' lease again with nothing pressed", 90_000, async () => {
+        const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
+        return got?.lease.holder === alphaDevice ? true : undefined;
+      }).catch((e: unknown) => fail(`${why(e)}: after both engines restarted, Alpha did not take the bots back by itself`));
+      return `both engines stopped and started again on their homes with no handshake service, relay or lookup (Alpha holds the bots' lease again with nothing pressed): Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
     });
 
     // ── the key rows (keys-sync-step.ts): after every other row of the unit, since the first restarts Beta on plugins, the second
@@ -6547,10 +6588,41 @@ async function appRowsOnlyRun(app: { exe: string; args: string[] }, names: reado
   await unitWindow(app, ["plugin-app"], session, names);
 }
 
+/** The Craft editors' picture job (`--craft-pictures`, craft-pictures.ts): a daemon of its own, the dummy key, a code session, then the app over it and
+ *  the pictures. It records no row: a problem sets the exit code. */
+async function craftPicturesRun(app: { exe: string; args: string[] }, out: string): Promise<void> {
+  let c: MossClient | undefined;
+  let session: string;
+  let bot: string;
+  try {
+    await startDaemonProc();
+    c = (await appDriver()).client;
+    await signInKey(c);
+    bot = await keyedSession(c);
+    session = await keyedCodeSession(c);
+  } catch (err) {
+    console.error(`acceptance: craft pictures: setup: ${why(err)}`);
+    process.exitCode = 1;
+    return;
+  } finally {
+    c?.close();
+  }
+  const editors = parseEditors(craftEditors);
+  const ref = process.env.GITHUB_REF_NAME ?? process.env.GITHUB_REF ?? "a local checkout";
+  await unitWindow(app, ["office"], session, undefined, bot, async (ctx, seams) => {
+    try {
+      say(await craftPictures(ctx, seams, { out: resolve(out), editors, ref }));
+    } catch (err) {
+      console.error(`acceptance: craft pictures: FAIL: ${why(err)}`);
+      process.exitCode = 1;
+    }
+  });
+}
+
 /** An app over the shard's daemon (headless, its DevTools port, cards pressed in its window, main's picker), as the full
  *  run's UI phase gives one, and the units' rows in it. The tab flash, when it is this app's first unit, samples the
  *  window's start as its own run does. */
-async function unitWindow(app: { exe: string; args: string[] }, ids: readonly UnitId[], session: string, only?: readonly string[], bot: string = session): Promise<void> {
+async function unitWindow(app: { exe: string; args: string[] }, ids: readonly UnitId[], session: string, only?: readonly string[], bot: string = session, custom?: (ctx: ExampleCtx, seams: { setWindowSize(width: number, height: number): void }) => Promise<void>): Promise<void> {
   const names = only ?? allUnits().filter((u) => ids.includes(u.id)).flatMap((u) => u.rows);
   let proc = undefined as { proc: ChildProcess; log: string } | undefined;
   let cdp = undefined as Cdp | undefined;
@@ -6569,10 +6641,12 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const unitAppearance = join(root, "unit-appearance");
     // A key held in the window (the listen row's Ctrl+Shift+Space): main's own sendInputEvent from this file, as the full run's.
     const unitKeys = join(root, "unit-press-key");
+    // The window's size from a file (MOSS_TEST_WINDOW_SIZE_FILE, "<width>x<height>"): only the picture job sets it.
+    const unitSize = join(root, "unit-window-size");
     // The file pickers' answers (MOSS_TEST_PICK_FILES, `open=`/`save=` lines read at each pick; none = cancel): the office rows write it.
     const unitFilePicks = join(root, UNIT_FILE_PICKS);
     writeFileSync(unitFilePicks, "");
-    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     let launches = 0;
     const openApp = async (): Promise<void> => {
       const port = freePort();
@@ -6607,6 +6681,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
       Object.assign(ctx, ctxOver(), { restartApp });
     };
     ctx.restartApp = restartApp;
+    if (custom !== undefined) {
+      await custom(ctx, { setWindowSize: (width, height) => writeFileSync(unitSize, `${width}x${height}`) });
+      return;
+    }
     for (const [name, run] of uiRowRunners(ctx, session, launch, bot)) {
       if (!names.includes(name)) continue;
       const n = FULL_STEPS.indexOf(name) + 1;
@@ -6617,6 +6695,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
       }
     }
   } catch (err) {
+    if (custom !== undefined) { console.error(`acceptance: craft pictures: the window couldn't be driven: ${why(err)}`); process.exitCode = 1; return; }
     for (const name of names) if (!rows.some((r) => r.name === name)) record(stepNumber(FULL_STEPS, name), statusOf(err), `the shard's window couldn't be driven: ${why(err)}`);
   } finally {
     rpc?.close();
@@ -8793,6 +8872,111 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
  *  --keep-state run left, in the order the owner's upgrade has: the app opens first, the daemon after. Each thing the
  *  earlier run made is its own step: the key, the conversation, the plugin, the fence, the bundled tools, the setting,
  *  and the daemon's trust in what the old build signed. */
+/**
+ * The feed rows (feed-update-step.ts): the OLD test twin (`--app`, watch.sh's copy) finds the new twin on the try's own feed
+ * (`--feed`, served here on 127.0.0.1), downloads and checks it under the try's key (`--feed-key`, a public key), and installs
+ * it as it quits, through the real updater: Squirrel's ShipIt replaces the copy in place. Its own engine (the old twin's,
+ * copied out of the bundle as packagedCore does) runs on the old run's home, and says when the app may install. The upgrade
+ * rows then run on the bundle as it is: the new twin's. Not proven here: the app reopening by itself after an update
+ * (FEED_NOT_PROVEN). An install that didn't happen leaves the upgrade rows the new twin all the same (copied over the old).
+ */
+async function feedUpdateRun(app: { exe: string; args: string[] }): Promise<void> {
+  const nFind = stepNumber(STEPS, FEED_FIND_STEP), nDownload = stepNumber(STEPS, FEED_DOWNLOAD_STEP), nInstall = stepNumber(STEPS, FEED_INSTALL_STEP);
+  const blockAfter = (from: number, detail: string) => { for (const n of [nFind, nDownload, nInstall]) if (n >= from && !rows.some((r) => r.n === n)) record(n, "BLOCKED", detail); };
+  const want = bundleCode(feedNewApp!), before = bundleCode(appBundle!);
+  const asNew = (why: string) => {
+    if (installVerdict(before, bundleCode(appBundle!), want).ok) return;
+    say(`the install didn't happen (${why}): the new twin is copied over the old one for the upgrade rows`);
+    rmSync(appBundle!, { recursive: true, force: true });
+    const r = spawnSync("ditto", [feedNewApp!, appBundle!], { encoding: "utf8" });
+    if (r.status !== 0) fail(`the new twin couldn't be copied in place of the old one (${(r.stderr ?? "").trim().slice(0, 200)})`);
+  };
+  // Squirrel names its job and folder after the bundle id: the old twin's own, never a real MOSS id (ship-it.ts).
+  const refused = shipItRefusal(bundleId);
+  if (refused !== undefined) {
+    blockAfter(nFind, `not run: ${refused}`);
+    asNew("not run");
+    return;
+  }
+  const res = join(root, "feed-old", "Resources");
+  mkdirSync(res, { recursive: true, mode: 0o700 });
+  cpSync(join(appBundle!, "Contents", "Resources", "daemon"), join(res, "daemon"), { recursive: true, verbatimSymlinks: true });
+  const plugins = join(appBundle!, "Contents", "Resources", "plugins");
+  if (existsSync(plugins)) cpSync(plugins, join(res, "plugins"), { recursive: true, verbatimSymlinks: true });
+  const zip = /^path:\s*(\S+)\s*$/m.exec(readFileSync(join(feedDir!, "latest-mac.yml"), "utf8"))?.[1] ?? "";
+  const zipSize = zip === "" ? 0 : lstatSync(join(feedDir!, zip)).size;
+  const feed = await serveFeed(feedDir!);
+  const appLog = join(home, "logs", "app.log");
+  const logFrom = readLog(appLog).length;
+  const appSays = () => readLog(appLog).slice(logFrom);
+  let daemon: { proc: ChildProcess; log: string } | undefined;
+  let appProc: { proc: ChildProcess; log: string } | undefined;
+  let installed = false;
+  try {
+    // The engine first, so the app's idle check has an answer as soon as the update is in.
+    daemon = await startDaemonProc({}, false, join(res, "daemon", "moss-core"));
+    const env = { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_UPDATE_FEED_URL: feed.url, MOSS_TEST_UPDATE_FEED_KEY: feedKey! };
+    appProc = startChild("feed-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain"], env);
+    const p = appProc;
+    const gone = () => (alive(p.proc) ? undefined : `the old twin exited (${p.proc.exitCode ?? p.proc.signalCode}) before ${zip} was installed: ${lastLines(p.log)}`);
+    try {
+      const v = await until("the old twin to read the feed's update file and its signature", 120_000, () => {
+        const f = foundVerdict(feed.requests);
+        if (f.ok) return f;
+        const g = gone();
+        if (g !== undefined) fail(g);
+        return undefined;
+      }, 500);
+      record(nFind, "PASS", `${v.file} and its signature read from ${feed.url}; ${feed.requests.length} requests`);
+    } catch (err) {
+      record(nFind, "FAIL", `${why(err)}; the feed served: ${feed.requests.map((r) => `${r.path} ${r.status}`).join(", ") || "nothing"}; app.log: ${appSays().split("\n").filter((l) => /updater/.test(l)).slice(-4).join(" | ")}`);
+      blockAfter(nDownload, "the feed wasn't read");
+      return;
+    }
+    try {
+      const v = await until(`the old twin to download ${zip} and check it`, 300_000, () => {
+        const d = downloadVerdict(feed.requests, zip, zipSize, appSays());
+        if (d.ok) return d;
+        if (updateFailure(appSays()) !== undefined) fail(d.why);
+        const g = gone();
+        if (g !== undefined) fail(g);
+        return undefined;
+      }, 500);
+      record(nDownload, "PASS", v.why);
+    } catch (err) {
+      record(nDownload, "FAIL", `${why(err)}; app.log: ${appSays().split("\n").filter((l) => /updater/.test(l)).slice(-4).join(" | ")}`);
+      blockAfter(nInstall, "nothing was downloaded");
+      return;
+    }
+    try {
+      // At the engine's first idle moment the app stops the pair and installs as it quits; ShipIt replaces the bundle after.
+      await until("the old twin to quit for the install", 240_000, () => (alive(p.proc) ? undefined : true), 500);
+      await until("the bundle to be the new twin's", 180_000, () => (installVerdict(before, bundleCode(appBundle!), want).ok ? true : undefined), 1_000);
+      installed = true;
+      record(nInstall, "PASS", `the old twin quit for the install and the updater replaced it in place: ${installVerdict(before, bundleCode(appBundle!), want).why}; the rows below start it by its path. ${FEED_NOT_PROVEN}`);
+    } catch (err) {
+      record(nInstall, "FAIL", `${why(err)}: ${installVerdict(before, bundleCode(appBundle!), want).why}; app.log: ${appSays().split("\n").filter((l) => /updater/.test(l)).slice(-4).join(" | ")}`);
+    }
+  } catch (err) {
+    blockAfter(nFind, `setup: ${why(err)}`);
+  } finally {
+    if (appProc !== undefined) await endChild(appProc.proc, 5_000);
+    if (daemon !== undefined) {
+      // The old engine leaves by itself at the install (pair.exiting{update}); ending it here is a no-op then.
+      stoppingDaemon = true; await endChild(daemon.proc, 10_000); stoppingDaemon = false;
+      // Its boot was the old twin's, which the upgrade rows don't judge (their bundled-tools row reads every boot listed).
+      const i = bundledBoots.findIndex((b) => b.log === daemon!.log);
+      if (i >= 0) { bundledBoots[i]!.watchDone = true; bundledBoots.splice(i, 1); }
+    }
+    await feed.close();
+    rmSync(join(root, "feed-old"), { recursive: true, force: true });
+    if (!installed) asNew("the feed rows didn't pass");
+    // The engine copy and what was read of it were the old twin's: the upgrade rows copy the bundle's again.
+    rmSync(join(root, "pkg"), { recursive: true, force: true });
+    coreSays.clear();
+  }
+}
+
 async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
   const k = kept!;
   // The copy's upgrade: the old install's home, hashed before anything of this build runs (its last row compares).
@@ -9515,7 +9699,7 @@ try {
   }
 }
 // One row per step (a --cold-start run: the cold-start row alone); a step recorded twice reads FAIL (steps.ts).
-rows.splice(0, rows.length, ...finishTable(rows, STEPS, coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
+rows.splice(0, rows.length, ...finishTable(rows, STEPS, craftOut !== undefined ? [] : coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
 // A shard's table: its own units' rows alone (the sharded run merges them, and the others are another shard's).
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
 // The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.
@@ -9524,7 +9708,7 @@ if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // The old half leaves state behind; what it can't do of the new build's is not a failure of the upgrade.
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.
 if (oldHalf) rows.splice(0, rows.length, ...rows.map(oldHalfRow));
-const w = Math.max(...rows.map((r) => r.name.length));
+const w = Math.max(4, ...rows.map((r) => r.name.length));
 // The table is written as one piece and the run waits for it to leave before it exits: on Windows a pipe's output still pending at
 // process.exit was dropped, and a unit whose rows had all passed was judged "the run printed no table rows".
 const tableLines: string[] = [];

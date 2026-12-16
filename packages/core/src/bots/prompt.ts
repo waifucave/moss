@@ -51,7 +51,14 @@ export function escapeTags(text: string): string {
  *  (`mount`, the engine's mount of every other computer at `<scratch>/home/<Computer>/`), a command reaches them as
  *  local files without `cd`, and `cd` into one still runs there; without one (`mount` undefined: no mount can be had
  *  on this computer, or it failed), only `cp` and `mv` carry files between computers, as before. */
-export function otherComputersLine(o: { computer: string; scratch: string; mount?: { writeNote?: string; readOnly?: boolean; macPrivacy?: boolean } }): string {
+export function otherComputersLine(o: { computer: string; scratch: string; shell?: "attached" | "by-folder"; mount?: { writeNote?: string; readOnly?: boolean; macPrivacy?: boolean } }): string {
+  // Attached to one computer (`tree/route.ts` `ShellMode`): the tools to attach, list and transfer are taught, `cd` into
+  // another computer is not; the other computers' files are reached through the tools.
+  if (o.shell === "attached") {
+    const head = `- Your computers: you are attached to one computer at a time, and your shell commands and file tools (Read, Write, Edit, Glob, Grep) act on it; you start attached to ${o.computer}, the computer you run on. list_computers shows the user's computers and which one you are attached to; attach_computer {computer} moves you to another (an offline one can't be attached; if the computer you are attached to goes off, calls answer "computer offline" and you stay attached to it). A path you give (/…, ~, C:\\… or a relative one) is the attached computer's; every computer's files are also home/<Computer>/… (home/${o.computer}/… for this one), which names that computer whichever one you are attached to. The places MOSS named to you on ${o.computer} (your scratch folder, your memory, saved tool output, what the person sent) still open there. A \`cd home/<Computer>/…\` in a command does not move you: it is only the command's own text. To carry files between computers use transfer_files {from, to, move?}: it copies (or moves) straight from one computer to the other, never replaces a file that's there (remove it there first), and takes a folder whole.`;
+    // Attached mode never speaks of a live folder: nothing is mounted for it.
+    return head;
+  }
   const head = `- Each of the user's computers' files: home/ and the computer's name (home/${o.computer}/… for this one) in Read, Write, Edit, Glob and Grep, always as the full path. A shell command that starts with \`cd home/…\` into another computer runs on that computer, and the commands after it stay there; your file tools' relative paths stay in your scratch folder.`;
   if (o.mount === undefined) {
     return `${head} A shell command runs on one computer: of shell commands only \`cp\` and \`mv\` move files between computers (\`cp home/A/… home/B/…\`; they never replace a file that's there, \`-f\` included: remove it there first); to use another computer's files in any other command, run it there or copy them here first.`;
@@ -62,7 +69,7 @@ export function otherComputersLine(o: { computer: string; scratch: string; mount
     : `The folder under \`home/\` is for this computer's own tools reading or editing those files. It may change them only in the folder that command was let write on that computer${o.mount.writeNote ? ` (${o.mount.writeNote})` : ""}; anywhere else a change fails as \`Permission denied\` or \`Read-only file system\`, and the result says so. A job that goes on writing there after its command has returned (a plain \`&\` job ends with its command on Linux and Windows) is started with \`run_in_background\`: its write access then lasts as long as the job. The other computer judges every change, as it does a command run there.`} Places that run code later (a .git and its hooks, a shell's start files, an editor's or agent's settings) and secret files are never made or changed through the live folder; to make a repository on another computer, run it there: \`cd home/<Computer>/x && git init\`. A command run outside the sandbox doesn't get the live folder (it may see an empty folder there, and never changes files through it). Only MOSS makes the folders in your scratch folder's home/: nothing you run can create, rename or remove anything directly there (each computer's folder appears by itself).${o.mount.macPrivacy ? " If a command gets `Operation not permitted` on a folder under home/<Computer>/, this Mac hasn't let MOSS read network volumes: tell the person to turn on Network Volumes for MOSS (it may be listed as moss-core) in System Settings, Privacy & Security, Files & Folders; until then use your file tools or `cd home/<Computer>/…`." : ""}`;
 }
 
-export function memoryBlock(o: { paths: BotPaths; computer: string; mount?: { writeNote?: string; readOnly?: boolean; macPrivacy?: boolean } }): string {
+export function memoryBlock(o: { paths: BotPaths; computer: string; shell?: "attached" | "by-folder"; mount?: { writeNote?: string; readOnly?: boolean; macPrivacy?: boolean } }): string {
   const { paths } = o;
   const index = readMemoryIndex(paths);
   const lines = [
@@ -73,7 +80,7 @@ export function memoryBlock(o: { paths: BotPaths; computer: string; mount?: { wr
     `- Your background agents' transcripts: ${paths.agents}/ (each task notification names its file).`,
     `- Scratch, for working files: ${paths.scratch}/ on ${o.computer}. It is never synced and isn't memory.`,
     // Lane XC (the controller's ruling: file tools never follow the shell's tree folder).
-    otherComputersLine({ computer: o.computer, scratch: paths.scratch, ...(o.mount ? { mount: o.mount } : {}) }),
+    otherComputersLine({ computer: o.computer, scratch: paths.scratch, ...(o.shell === undefined ? {} : { shell: o.shell }), ...(o.mount ? { mount: o.mount } : {}) }),
   ];
   if (index === undefined || index.text.trim() === "") lines.push(`${MEMORY_INDEX} is empty so far.`);
   else {

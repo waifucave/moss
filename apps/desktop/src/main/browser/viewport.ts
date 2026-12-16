@@ -43,8 +43,11 @@ export class Viewport {
   private touchChain: Promise<unknown> = Promise.resolve();
   private readonly onInput = (e: IpcMainEvent, ev: ViewportInput): void => { if (e.sender === this.view.webContents) this.input(ev); };
   private readonly onAck = (e: IpcMainEvent, seq: number): void => { if (e.sender === this.view.webContents) this.inFlight.delete(seq); };
+  private readonly onChord = (e: IpcMainEvent, chord: unknown): void => {
+    if (e.sender === this.view.webContents && (chord === "new" || chord === "close" || chord === "next" || chord === "prev")) this.hooks.chord?.(chord);
+  };
 
-  constructor(assets: ViewportAssets, private readonly hooks: { took(tab: OffscreenTab): void }) {
+  constructor(assets: ViewportAssets, private readonly hooks: { took(tab: OffscreenTab): void; chord?(chord: "new" | "close" | "next" | "prev"): void }) {
     // Its own in-memory partition, locked down first (no network, only its page's file), so `isBrowserContents` holds
     // from `web-contents-created` on and lane E's window guards leave it to this module.
     prepareViewportSession(assets.html);
@@ -62,6 +65,7 @@ export class Viewport {
     void this.view.webContents.loadFile(assets.html);
     ipcMain.on(`${VIEWPORT_CHANNEL}:input`, this.onInput);
     ipcMain.on(`${VIEWPORT_CHANNEL}:ack`, this.onAck);
+    ipcMain.on(`${VIEWPORT_CHANNEL}:chord`, this.onChord);
   }
 
   get attached(): OffscreenTab | undefined {
@@ -110,6 +114,7 @@ export class Viewport {
     this.detach();
     ipcMain.removeListener(`${VIEWPORT_CHANNEL}:input`, this.onInput);
     ipcMain.removeListener(`${VIEWPORT_CHANNEL}:ack`, this.onAck);
+    ipcMain.removeListener(`${VIEWPORT_CHANNEL}:chord`, this.onChord);
     if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
   }
 

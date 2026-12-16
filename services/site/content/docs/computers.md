@@ -34,6 +34,8 @@ A computer's name is unique whatever its case, and uses only letters, digits and
 
 On Windows, the other computers' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
 
+On Windows, git and some build tools can't yet work inside another computer's folder from your own programs; run them there instead (MOSS does that for bots and agents).
+
 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence: [github.com/winfsp/winfsp](https://github.com/winfsp/winfsp).
 
 ## When two computers can't connect directly
@@ -51,6 +53,8 @@ Every action is judged by the [approval level](/docs/approvals/) of the computer
 One computer runs your bots' conversations: the **main computer**. MOSS picks it for you: an always-on computer, a server first, then a desktop. You can choose another in Settings, under **Paired devices**, with **Make main**; that asks you on a card first.
 
 The other devices show everything live, and lend the bots their files and commands. When the main computer is off or can't be reached, another of your computers that runs MOSS takes over. When the main comes back, it takes each bot back between turns, never in the middle of one. A phone never runs your bots.
+
+Your bots run on one computer at a time. When you press **Make main** while a bot is busy on another computer, MOSS keeps your choice and moves your bots as soon as that computer lets them go. If both computers start at the same moment, the one you set up first keeps your bots. If the main computer can reach neither your other computers nor the MOSS service that says which computer runs them, your bots pause, and MOSS tells you why. They start again as soon as it reaches either.
 
 ## A computer with no app
 

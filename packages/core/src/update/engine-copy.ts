@@ -292,7 +292,9 @@ export function sidecarCopyRequirement(profile: MossProfile, developerId: boolea
 
 /** The requirement an app bundle must meet on macOS before the host is launched from it: either app's identifier. */
 export function appBundleRequirement(profile: MossProfile, developerId: boolean): string {
-  const ids = profile === "dist" ? ["com.waifucave.moss", "com.waifucave.moss.code"] : ["com.waifucave.moss.dev", "com.waifucave.moss.code.dev"];
+  const real = profile === "dist" ? ["com.waifucave.moss", "com.waifucave.moss.code"] : ["com.waifucave.moss.dev", "com.waifucave.moss.code.dev"];
+  // A test-marked build (compiled out of a real one, the ids with it): the test twin's own ids too, spelled out in the folded branch (scripts/test-build.ts TEST_TWIN_IDENTIFIERS).
+  const ids = typeof __MOSS_TEST_BUILD__ === "string" ? [...real, "com.waifucave.moss-test-twin.moss", "com.waifucave.moss-test-twin.code"] : real;
   return `(${ids.map((i) => `identifier "${i}"`).join(" or ")}) and anchor apple generic${developerId ? ` and ${DEVELOPER_ID_CLAUSES}` : ""} and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`;
 }
 
