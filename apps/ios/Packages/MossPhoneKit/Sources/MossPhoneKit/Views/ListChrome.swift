@@ -60,12 +60,10 @@ struct TopBar: View {
     }
 }
 
-/// A first screen's fixed top: the top row, and the search field while searching, on the same header a bot's conversation has
-/// (`BotTopBar`): an opaque band in the page colour, then a soft fade. It is a `safeAreaBar`, so the list scrolls under it and
-/// its first row starts below it; the list is cleared of the fade at rest (`ListTopChrome`). Read first by VoiceOver.
+/// A first screen's fixed top: the top row, and the search field while searching. It is a `safeAreaBar`, so the list scrolls
+/// under it and its first row starts below it; what passes under it is softened by the system's own scroll edge effect, as in
+/// Messages (no band or fade of our own, so text stays fully readable right up to the bar). Read first by VoiceOver.
 struct ListTop<Content: View>: View {
-    /// The soft fade below the band; the list's first row starts below it.
-    static var fade: CGFloat { 28 }
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(spacing: 0) { content() }
@@ -73,25 +71,16 @@ struct ListTop<Content: View>: View {
             .padding(.bottom, 4)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("list-top")
-            .background(alignment: .top) {
-                VStack(spacing: 0) {
-                    Color(uiColor: .systemBackground)
-                    LinearGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .systemBackground).opacity(0)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.fade)
-                }
-                .padding(.bottom, -Self.fade)
-                .ignoresSafeArea(edges: .top)
-            }
     }
 }
 
-/// A first screen's list under its fixed top (`ListTop`): the top as a `safeAreaBar`, the list's content kept clear of its fade.
+/// A first screen's list under its fixed top (`ListTop`), as a `safeAreaBar` with the system's soft edge effect.
 struct ListTopChrome<Top: View>: ViewModifier {
     @ViewBuilder let top: () -> Top
     @Environment(\.conversationScrollBy) private var scrollBy
     func body(content: Content) -> some View {
         content
-            .contentMargins(.top, ListTop<EmptyView>.fade, for: .scrollContent)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .modifier(ListScrollByHook(by: scrollBy))
             .safeAreaBar(edge: .top, spacing: 0) { ListTop(content: top) }
     }
