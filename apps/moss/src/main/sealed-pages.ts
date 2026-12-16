@@ -540,7 +540,7 @@ export function ownCardPage(input: {
   document.addEventListener("pointerover", () => { pointerEntered = true; }, { passive: true });
   document.addEventListener("mouseover", () => { pointerEntered = true; }, { passive: true });
   // The page's own height, for the window that holds it (numbers only).
-  const size = () => { try { b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
+  const size = () => { try { b.size?.(Math.ceil(document.documentElement.scrollHeight), window.innerWidth); } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
