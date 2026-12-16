@@ -157,6 +157,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
   let pairedName: string | undefined;
+  let pairCardId: string | undefined;
+  let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
@@ -250,7 +252,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   /** The renders' pairing (`pairCard`): the other device is in and the engine's add card is raised, or (`done`) the device is already paired. */
   const pairSteps = (pairingId: string, name: string, done = false): void => {
     // The last pairing's card and device are put away, so each scene starts from the same Settings.
-    if (cards.has("card_pair")) { cards.delete("card_pair"); router.resolved("card_pair"); event("approvals", { type: "card_resolved", id: "card_pair", outcome: "denied", option: "deny" }); }
+    if (pairCardId !== undefined && cards.has(pairCardId)) { cards.delete(pairCardId); router.resolved(pairCardId); event("approvals", { type: "card_resolved", id: pairCardId, outcome: "denied", option: "deny" }); }
+    pairCardId = `card_pair_${++pairCount}`;
+    const cardId = pairCardId;
     pairedName = undefined;
     setTimeout(() => {
       if (done) {
@@ -261,7 +265,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       event("devices", { type: "pairing_changed", pairingId, step: "words", peerName: name });
       raiseCard(sealedCard({
-        id: "card_pair", kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
+        id: cardId, kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
         fields: {
           title: { type: "text", text: "Add this device?" },
           what: { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` },
