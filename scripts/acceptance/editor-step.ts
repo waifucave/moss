@@ -61,7 +61,14 @@ export function firstDifference(before: readonly string[], after: readonly strin
   return `${gone !== undefined ? `changed or gone: ${gone.slice(0, 160)}` : ""}${gone !== undefined && added !== undefined ? "; " : ""}${added !== undefined ? `new or changed: ${added.slice(0, 160)}` : ""} (${before.length} entries before, ${after.length} after)`;
 }
 
-const serverFolder = (ctx: ExampleCtx): string => join(ctx.home, "run", "bundled-plugins", PLUGIN_ID, "server");
+/** The server's folder where MOSS's build keeps it: the plugin places `server/` (its moss.placed.json), so it is used there and never
+ *  copied into the run's staged copy (`run/bundled-plugins`). A source run's build is the dev stage; an installed one's is `bin/plugins`. */
+const serverFolder = (ctx: ExampleCtx): string => {
+  const at = [join(ctx.home, "run", "dev-bundled", "plugins", PLUGIN_ID, "server"), join(ctx.home, "bin", "plugins", PLUGIN_ID, "server")];
+  return at.find((p) => existsSync(p)) ?? at[0]!;
+};
+/** The run's staged copy of the plugin's server folder, which a placed folder never has. */
+const stagedCopyOfServer = (ctx: ExampleCtx): string => join(ctx.home, "run", "bundled-plugins", PLUGIN_ID, "server");
 
 const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
   for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(sel)})`).catch(() => false)) === true) return true;
@@ -294,6 +301,9 @@ export async function editorOpenStep(ctx: ExampleCtx): Promise<string> {
     const server = serverFolder(ctx);
     if (!existsSync(join(server, process.platform === "win32" ? "node.exe" : "node"))) fail(`the release's server isn't in the build (${server} has no node): the run's build staged nothing for MOSS Editor`);
     run.before = JSON.stringify(listing(server));
+    // Placed: the server runs where the build keeps it, and the start copied none of it (its bytes are in the home once).
+    out(`placed_server=${server.replace(/\\/g, "/")} staged_copy_has_server=${existsSync(stagedCopyOfServer(ctx))}`);
+    if (existsSync(stagedCopyOfServer(ctx))) fail(`the engine's start copied the editor's server into its staged copy (${stagedCopyOfServer(ctx)}): a placed folder is used where the build keeps it`);
     await noFetch(ctx);
 
     const code = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("this run could not start a coding session");

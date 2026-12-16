@@ -894,3 +894,39 @@ describe("a step before the renames (placeEngineAsync)", () => {
     expect(readEngineMarker(home)?.release).toBe("1.0.0");
   });
 });
+
+describe("an update while a program runs from the installed tree (a placed folder's server)", () => {
+  test("on Windows the renames alone fail and leave the old set in use; with the step that stops the program first, the new set lands", async () => {
+    const { spawn } = await import("node:child_process");
+    const { copyFileSync } = await import("node:fs");
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const win = process.platform === "win32";
+    const folder = join(home, "bin", "plugins", "x", "server");
+    mkdirSync(folder, { recursive: true });
+    // A small program of the system's own, copied into the tree and run from there, as an editor's server runs from its placed folder.
+    const prog = join(folder, win ? "ping.exe" : "sleep");
+    copyFileSync(win ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE") : "/bin/sleep", prog);
+    chmodSync(prog, 0o755);
+    const child = spawn(prog, win ? ["-n", "120", "127.0.0.1"] : ["120"], { stdio: "ignore", windowsHide: true });
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    await new Promise<void>((resolve, reject) => { child.once("spawn", () => resolve()); child.once("error", reject); });
+    try {
+      if (win) {
+        expect(() => place(home, bundle("2.0.0", "w"), { release: "2.0.0" })).toThrow();
+        expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+        expect(readEngineMarker(home)?.release).toBe("1.0.0");
+      }
+      const dir = bundle("2.0.0", "b");
+      const src = locateEngineIn(dir, "linux")!;
+      await placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+        child.kill();
+        await exited;
+      });
+      expect(new Set(tagsOf(home))).toEqual(new Set(["b"]));
+      expect(readEngineMarker(home)?.release).toBe("2.0.0");
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
+});
