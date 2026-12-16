@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A name on one line that is drawn whole and, when it does not fit, fades out at its trailing end (as the Mac's does) instead
-/// of ending in "…". Only an overflowing name is masked: a name that fits is drawn as it was. At the accessibility text sizes a
-/// name keeps its wrap (`wrapLines` lines) and is not faded. VoiceOver still reads the whole name (the text is not cut, only masked).
+/// of ending in "…". Only an overflowing name is faded: a name that fits is drawn as it was. At the accessibility text sizes a
+/// name keeps its wrap (`wrapLines` lines) and is not faded. VoiceOver still reads the whole name (the text is not cut, only clipped).
 struct FadingName: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// How many lines the name may take at the accessibility sizes.
@@ -15,25 +15,35 @@ struct FadingName: ViewModifier {
         if typeSize.isAccessibilitySize {
             content.lineLimit(wrapLines)
         } else {
-            // The first child is chosen when the name fits at its own width; otherwise the second, which takes the room there
-            // is, clips and fades the end of the name.
-            ViewThatFits(in: .horizontal) {
+            FadeFit {
                 content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .clipped()
-                    .mask(FadingName.endFade)
+                // Erases what is under it (this strip only has any width when the name overflows).
+                LinearGradient(colors: [.black.opacity(0), .black], startPoint: .leading, endPoint: .trailing)
+                    .blendMode(.destinationOut)
+                    .accessibilityHidden(true)
             }
+            .compositingGroup()
+            .clipped()
         }
     }
+}
 
-    /// Opaque, then clear over the last `fadeWidth` points.
-    static var endFade: some View {
-        GeometryReader { geo in
-            let stop = max(0, 1 - fadeWidth / max(geo.size.width, 1))
-            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: stop), .init(color: .clear, location: 1)],
-                           startPoint: .leading, endPoint: .trailing)
-        }
+/// The name at the width it has (never wider than it is offered), and, only when it is longer than that, a strip over its last
+/// `FadingName.fadeWidth` points. Decided in layout: nothing is measured after the fact.
+struct FadeFit: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let name = subviews.first else { return .zero }
+        let ideal = name.sizeThatFits(.unspecified)
+        return CGSize(width: min(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let ideal = subviews[0].sizeThatFits(.unspecified)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: ideal.width, height: ideal.height))
+        let overflows = ideal.width > bounds.width + 0.5
+        let strip = overflows ? min(FadingName.fadeWidth, bounds.width) : 0
+        subviews[1].place(at: CGPoint(x: bounds.maxX - strip, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: strip, height: bounds.height))
     }
 }
 

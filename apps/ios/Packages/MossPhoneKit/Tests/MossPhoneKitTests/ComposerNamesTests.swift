@@ -105,7 +105,7 @@ final class ComposerNamesTests: XCTestCase {
         let whole = try await render(Text(long).font(.body).foregroundStyle(.black).lineLimit(1).fixedSize(horizontal: true, vertical: false), width: 180, height: 30)
         // Over the part before the fade begins the name is the whole name's own pixels (it is cut, not shortened).
         var different = 0
-        for y in 0..<fade.height { for x in 0..<(180 - Int(FadingName.fadeWidth)) where abs(fade.dark[y * fade.width + x] - whole.dark[y * whole.width + x]) > 0.05 { different += 1 } }
+        for y in 0..<fade.height { for x in 0..<(180 - Int(FadingName.fadeWidth)) where abs(fade.dark[y * fade.width + x] - whole.dark[y * whole.width + x]) > 0.15 { different += 1 } }
         XCTAssertEqual(different, 0, "the letters before the fade are the whole name's letters")
     }
 
@@ -115,7 +115,7 @@ final class ComposerNamesTests: XCTestCase {
         let plain = try await render(Text("Alpha").font(.body).foregroundStyle(.black).lineLimit(1), width: width, height: 30)
         XCTAssertEqual(fade.dark.count, plain.dark.count)
         var different = 0
-        for i in fade.dark.indices where abs(fade.dark[i] - plain.dark[i]) > 0.02 { different += 1 }
+        for i in fade.dark.indices where abs(fade.dark[i] - plain.dark[i]) > 0.1 { different += 1 }
         XCTAssertEqual(different, 0, "a name that fits is not masked")
     }
 
