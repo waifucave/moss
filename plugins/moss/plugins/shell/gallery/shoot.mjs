@@ -13,6 +13,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { ownsPosition, parseShard } from "./shard.mjs";
 import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
@@ -469,7 +470,14 @@ const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 
-for (const theme of ["light", "dark"]) {
+// CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
+const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+const themes = ["light", "dark"];
+let shotCount = 0;
+const startedAt = Date.now();
+console.log(`gallery shard ${shard.index}/${shard.count}: ${themes.length * ids.length} (theme, story) pairs in all`);
+
+for (const [themeAt, theme] of themes.entries()) {
   // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
   // (the conversation story's speak icon is one).
   await page.emulateMedia({ colorScheme: theme });
@@ -477,7 +485,9 @@ for (const theme of ["light", "dark"]) {
     document.documentElement.dataset.theme = t;
   }, theme);
   mkdirSync(join(out, theme), { recursive: true });
-  for (const id of ids) {
+  for (const [idAt, id] of ids.entries()) {
+    if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
+    shotCount++;
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
     // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
@@ -711,4 +721,5 @@ if (problems.length > 0) {
   for (const p of problems) console.error(p);
   process.exit(1);
 }
-console.log(`wrote ${ids.length * 2} PNGs to ${out}`);
+console.log(`gallery shard ${shard.index}/${shard.count}: shot ${shotCount} of ${themes.length * ids.length} (theme, story) pairs in ${((Date.now() - startedAt) / 60000).toFixed(1)} minutes`);
+console.log(`wrote ${shotCount} PNGs to ${out}`);

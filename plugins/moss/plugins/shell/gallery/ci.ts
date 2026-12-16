@@ -1,10 +1,11 @@
 // The shell's `gallery` script, run by CI's gallery job (docs/moss-layout.md, "A gallery"): builds the gallery,
-// installs Playwright's Chromium and renders every story to PNG, light and dark, under $MOSS_GALLERY_OUT/shell/
+// installs Playwright's Chromium and renders every story to PNG, light and dark, under $MOSS_GALLERY_OUT/shell/ (MOSS_GALLERY_SHARD=i/n shoots one share of the (theme, story) pairs: shard.mjs)
 // (`site/`, the page, and `png/<theme>/<part>--<state>.png`). CI only: it downloads and runs a browser.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseShard } from "./shard.mjs";
 
 const root = process.env.MOSS_GALLERY_OUT;
 if (root === undefined || root === "") {
@@ -48,6 +49,7 @@ shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--
 for (const theme of ["light", "dark"]) {
   const f = { name: `${theme}_07-choice-plugin-setting.png`, path: join(out, "png", theme, "plugin-index--detail-choice.png") };
   if (existsSync(f.path)) shown.push(f);
+  else if (parseShard(process.env.MOSS_GALLERY_SHARD).count > 1) console.log(`not in this shard: 07-choice-plugin-setting (${theme}) is shot by the shard that owns plugin-index/detail-choice`);
   else console.log(`MISSING 07-choice-plugin-setting (${theme}): the gallery did not render plugin-index/detail-choice (${f.path})`);
 }
 console.log(`@@MANIFEST ${label} ${shown.length}`);
