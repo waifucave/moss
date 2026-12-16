@@ -459,7 +459,14 @@ page.on("console", (m) => {
 });
 
 await page.goto(pathToFileURL(join(site, "index.html")).href);
-await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
+try {
+  await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
+} catch (e) {
+  // Never quiet: name the world calls still in flight, so the hang names itself.
+  const busy = await page.evaluate(() => (globalThis.__galleryInFlight ? globalThis.__galleryInFlight() : ["(no in-flight list)"])).catch(() => ["(page gone)"]);
+  console.error(`the gallery never went quiet; the world's calls: ${busy.join(", ")}`);
+  throw e;
+}
 await page.evaluate(async () => {
   await document.fonts.ready;
 });
