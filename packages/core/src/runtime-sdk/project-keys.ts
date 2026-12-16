@@ -16,15 +16,15 @@
 // question is asked through the mount, and its keys come from its path alone, spelled the same however the cwd was
 // written: the live folder's own path (its mount point and the rest), never resolved through the mount.
 import { compatibilityKeys, transcriptProjectKey } from "@waifucave/clover-agent-sdk";
-import { realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { knowRepoRoot, repoRootFor, setLiveFolderRoot } from "../agent/memory-dir";
+import { knowRepoRoot, repoRootFor, repoRootKnown, setLiveFolderRoot } from "../agent/memory-dir";
 import { inCompiledBinary } from "../fence/linux-fence-args";
 import { liveMounts, type LiveMounts } from "../fence/live-mounts";
 import { during } from "../loop-watch";
 import { askGitTop } from "./git-top";
-import { knowGitRoot } from "./run-home-input";
+import { gitRootKnown, knowGitRoot } from "./run-home-input";
 import { windowsMountTreePath } from "../mount/windows-mounts";
 import { hostOs } from "../tree/names";
 import type { ProjectKeysAnswer } from "./project-keys-worker";
@@ -264,4 +264,19 @@ export async function projectKeysOffLoop(cwds: Iterable<string>, said: (line: st
     out.set(cwd, keys);
   }
   return out;
+}
+
+/** Before a caller reads a folder's project roots on the engine's thread (`repoRootFor`, `gitRootFor`): a folder no start
+ *  has seen yet (an RPC that names it, a coding agent's start) has them worked out off the loop first and seeded. A live
+ *  folder, one already known, or anything that isn't an existing absolute folder: nothing to do. A folder its thread failed
+ *  twice for is said, and the caller works it out itself. */
+export async function projectRootsOffLoop(cwd: unknown): Promise<void> {
+  if (typeof cwd !== "string" || !isAbsolute(cwd)) return;
+  if (repoRootKnown(cwd) && gitRootKnown(cwd)) return;
+  if (!existsSync(cwd)) return;
+  try {
+    await projectKeysOffLoop([cwd], () => {});
+  } catch (err) {
+    console.error(`[project keys] ${cwd}: its project roots weren't worked out off the loop (${err instanceof Error ? err.message : String(err)}); read on the engine's thread`);
+  }
 }

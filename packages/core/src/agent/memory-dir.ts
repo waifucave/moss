@@ -54,6 +54,11 @@ export function liveFolderRootOf(cwd: string): string | undefined {
   return liveFolderRoot(cwd);
 }
 
+/** Whether `repoRootFor(cwd)` answers from memory (a live folder's, or one worked out before). */
+export function repoRootKnown(cwd: string): boolean {
+  return liveFolderRoot(cwd) !== undefined || repoRootCache.has(canon(cwd));
+}
+
 /** What a session start worked out off the loop (`runtime-sdk/project-keys.ts`) for `cwd`, kept as `repoRootFor`'s answer
  *  unless it already has one, so a later `repoRootFor(cwd)` on the engine's thread asks git nothing. */
 export function knowRepoRoot(cwd: string, root: string): void {

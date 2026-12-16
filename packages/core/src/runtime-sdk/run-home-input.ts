@@ -93,6 +93,11 @@ export function gitRootFor(cwd: string): string | null {
   return root;
 }
 
+/** Whether `gitRootFor(cwd)` answers from memory (a live folder's, or one worked out before). */
+export function gitRootKnown(cwd: string): boolean {
+  return liveFolderRootOf(cwd) !== undefined || gitRoots.has(gitTopKey(cwd));
+}
+
 /** What a session start worked out off the loop (`project-keys.ts`) for `cwd`, kept as `gitRootFor`'s answer unless it
  *  already has one, so a later `gitRootFor(cwd)` on the engine's thread asks git nothing. */
 export function knowGitRoot(cwd: string, root: string | null): void {
