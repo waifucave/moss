@@ -217,6 +217,9 @@ export interface WindowsShellToolsOptions {
   readonly cwd: () => string;
   /** The sandbox settings the runtime is given for this session now (the driver's `botSandbox(…)` of the host's). */
   readonly sandbox: () => SandboxSettingsConfig;
+  /** Made before each draw, off the event loop: what the draw would look up on the disk (its look for repositories), so
+   *  `sandbox()` finds it and holds the loop for none of it. */
+  readonly sandboxReady?: () => Promise<void>;
   /** For a command the user let out (rule E): the user's home and temp folder, and the MOSS home, which stays denied. */
   readonly userHome: string;
   readonly temp: string;
@@ -297,6 +300,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (escape && o.kind !== "bot") return { text: `${name}: this session's commands never leave the sandbox`, isError: true };
       const asked = typeof i.timeout === "number" && Number.isFinite(i.timeout) && i.timeout > 0 ? Math.floor(i.timeout) : WIN_SHELL_DEFAULT_TIMEOUT_MS;
       count("bot command started (Windows)"); // draws per command = "bot sandbox: drawn for a Windows command" over this
+      await o.sandboxReady?.();
       const base = blocking("bot sandbox: drawn for a Windows command", () => o.sandbox());
       const sandbox = escape ? escapedSandbox(base, o) : base;
       const cwd = o.cwd();

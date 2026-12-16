@@ -24,7 +24,8 @@ import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledMa
 import { closeFileWritesUnder, fileWritesSettled, openFileWritesUnder } from "./file-writes";
 import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
-import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
+import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
+import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
@@ -5363,17 +5364,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
         // The folders given to a shell with no card at fully automatic: one notice per turn, and a lapse before the next command when the level goes down mid-turn.
         const shellGrantsWatch = shellGrantWatch({ grants, levelOf: levelOfSession, notice: (n) => void engineNotices.add(n) });
-        const sandboxOf = (ctx: BotSessionContext) => {
+        // What a session's sandbox is drawn from: the draw and its look made ahead off the loop take the same.
+        const drawArgsOf = (ctx: BotSessionContext): [SandboxPolicy, BotSandboxOptions] => {
           const grantedWrite = blocking("bot sandbox: outside-folder rechecks", () => grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)));
           const pathFolders = blocking("bot sandbox: PATH and tool homes", () => hostShellHeldFolders(hostOs(), fence.home));
-          return blocking("bot sandbox: draw", () => botSandboxSettings(blocking("bot sandbox: fence policy", () => fence.forCaller(ctx.caller).policy()), {
+          return [blocking("bot sandbox: fence policy", () => fence.forCaller(ctx.caller).policy()), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
             grantedWrite, ownFolders: [ctx.paths.scratch, ctx.paths.root],
             // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH. macOS and
             // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
             pathFolders,
-          }));
+          }];
+        };
+        const sandboxOf = (ctx: BotSessionContext) => {
+          const [policy, o] = drawArgsOf(ctx);
+          return blocking("bot sandbox: draw", () => botSandboxSettings(policy, o));
+        };
+        // The draw's look for repositories made ahead off the event loop (`botSandboxLookOffLoop`): an async caller awaits it,
+        // and the synchronous draw right after finds it and walks nothing. A failure leaves the draw to look itself.
+        const sandboxLookOf = (ctx: BotSessionContext): Promise<void> => {
+          const [policy, o] = drawArgsOf(ctx);
+          return botSandboxLookOffLoop(policy, o).catch(() => undefined);
         };
         // Windows (lane WS): a bot's Bash and PowerShell are the core's (fence/win-shell-tools.ts), run through the fence's
         // Windows leg and held to the same settings the runtime gets (`sandboxOf`, under the driver's floors), since the
@@ -5382,6 +5394,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const winFileFence = botFileFence(fence, mossHome, hostOs(), fence.home);
         const winShellTools = (ctx: BotSessionContext) => winSpawner === undefined ? [] : windowsShellTools({
           spawner: winSpawner, caller: ctx.caller, kind: ctx.kind, cwd: () => ctx.paths.scratch,
+          sandboxReady: () => sandboxLookOf(ctx),
           sandbox: () => {
             const ff = winFileFence(ctx);
             const floored = botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
