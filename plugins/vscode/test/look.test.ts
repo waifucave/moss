@@ -1,5 +1,7 @@
 // MOSS Editor's look: the layer tokens (light, dark) become colour customizations and a few settings; neutral, MOSS's focus and fonts.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { COLOR_KEYS, lookOf, schemeOf, type Tokens } from "../shared/look";
 
 const light: Tokens = { appearance: "light", "state.hover.background": "#EFEFEF", "state.selected.background": "#DFDFDF", "focus.ring.color": "#0A0A0A", "color.canvas": "#F5F5F5", "color.surface": "#FFFFFF", "color.text": "#1F1F1F", "color.focus": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.accent.contrast": "#FFFFFF", "font.mono": "ui-monospace, Menlo, monospace" };
@@ -41,6 +43,25 @@ describe("the editor's look", () => {
   test("the editor's own welcome, tips, command centre, menu bar and telemetry are off", () => {
     const s = lookOf(light).settings;
     expect(s).toMatchObject({ "workbench.startupEditor": "none", "workbench.tips.enabled": false, "window.commandCenter": false, "window.menuBarVisibility": "hidden", "telemetry.telemetryLevel": "off" });
+  });
+
+  test("with MOSS's own tokens, light and dark, no colour the editor gets is bluish, and the theme's blue marks are all covered", () => {
+    const resolved = JSON.parse(readFileSync(join(import.meta.dir, "../../moss/plugins/base-theme/tokens.resolved.json"), "utf8")) as Record<"light" | "dark", Tokens>;
+    const bluish = (v: string): boolean => {
+      const h = v.slice(1);
+      const full = h.length <= 4 ? [...h.slice(0, 3)].map((ch) => ch + ch).join("") : h.slice(0, 6);
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];
+      return b > r + 4 && b > g + 4;
+    };
+    for (const scheme of ["light", "dark"] as const) {
+      const c = lookOf({ ...resolved[scheme], appearance: scheme }).settings["workbench.colorCustomizations"] as Record<string, string>;
+      expect(Object.entries(c).filter(([, v]) => bluish(v))).toEqual([]);
+      // The selected bar icon and the Restricted Mode badge, blue in the built-in themes, are drawn from MOSS's tokens.
+      for (const key of ["activityBar.activeBackground", "statusBarItem.prominentBackground", "inputOption.activeBackground", "button.hoverBackground", "list.highlightForeground"]) expect(c[key]).toBeDefined();
+    }
+    expect(bluish("#E4E6F1")).toBe(true);
+    expect(bluish("#C1C4C9")).toBe(true);
+    expect(bluish("#3D3D3D")).toBe(false);
   });
 
   test("the editor's second side bar starts hidden and its chat is off", () => {
