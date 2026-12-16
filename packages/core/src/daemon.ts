@@ -6,7 +6,7 @@ import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-
 import { combineCommandSandboxes, type CommandSandboxHook } from "./mount/command-sandbox";
 import { HelperStarter } from "./mount/helper-starter";
 import { MountError, type MountRequests } from "./mount/link";
-import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter, winfspInstalled } from "./mount/windows-mounts";
+import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter, winfspInstalledAsync } from "./mount/windows-mounts";
 import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
 import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
@@ -5641,12 +5641,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         if (mounts !== undefined) {
           const tracker = new MountStatusTracker({
             os: hostOs(), mode: () => computersModeFrom(settings), byFolderSessions: () => mounts.sessionCount(), support: mountSupport,
-            winfspInstalled: () => winfspInstalled({ exists: existsSync }),
-            ...(hostOs() === "windows" ? { installWinFsp: (onApproved: () => void) => installWinFspWithPrompt({ runLines: runLinesOf }, onApproved) } : {}),
+            // Read fresh and off the main thread (the registry through an awaited child process): a pick of by-folder never makes the engine wait on `reg query`.
+            winfspInstalled: () => winfspInstalledAsync(),
+            // The other computers paired now (the registry, in memory): the prompt waits for the first one.
+            others: () => { const r = node?.registry; return r === undefined ? 0 : r.list().filter((c) => c.name !== r.self().name).length; },
+            ...(hostOs() === "windows" ? {
+              installWinFsp: (onApproved: () => void) => installWinFspWithPrompt({ runLines: runLinesOf }, onApproved),
+            } : {}),
             emit: (s) => void mossServer?.coreEvent({ type: "computers_mount_changed", ...s }), log: mountLog,
           });
           mountStatusSource.current = tracker;
           settingsChangeListeners.add(() => tracker.settingsChanged());
+          node?.registry.watch(() => tracker.computersChanged());
+          // Windows with by-folder in effect (the default included) and WinFsp missing: asked once, at this first moment it is needed.
+          void tracker.start().catch((e: unknown) => mountLog(`WinFsp start check: ${e instanceof Error ? e.message : String(e)}`));
         }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
           canMount: () => mounts.canMount(), before: async (s, scratch, o) => { await mounts.before(s, scratch, o); mountStatusSource.current?.refresh(); }, notes: (s) => mounts.notes(s),

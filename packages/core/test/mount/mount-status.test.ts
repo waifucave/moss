@@ -5,14 +5,14 @@ import { MountStatusTracker, type MountStatus, type MountStatusDeps } from "../.
 import { installWinFspWithPrompt, type WinFspSetup } from "../../src/mount/winfsp-setup";
 
 /** The tracker's own deps but `mode`: here `mode` is the stored value to start from (the deps' is a function reading it live), and `sessions` the by-folder sessions. */
-type Made = Omit<Partial<MountStatusDeps>, "mode"> & { mode?: string | undefined; sessions?: number };
+type Made = Omit<Partial<MountStatusDeps>, "mode" | "others"> & { mode?: string | undefined; sessions?: number; /** The other computers paired at the start (default one). */ peers?: number };
 
 function make(o: Made = {}) {
   const emitted: MountStatus[] = [];
-  const state = { mode: o.mode, sessions: o.sessions ?? 0, installed: false };
-  const { mode: _mode, sessions: _sessions, ...deps } = o;
+  const state = { mode: o.mode, sessions: o.sessions ?? 0, installed: false, others: o.peers ?? 1 };
+  const { mode: _mode, sessions: _sessions, peers: _peers, ...deps } = o;
   const t = new MountStatusTracker({
-    os: "macos", mode: () => state.mode, byFolderSessions: () => state.sessions,
+    os: "macos", mode: () => state.mode, byFolderSessions: () => state.sessions, others: () => state.others,
     // Windows: a live folder can be had once WinFsp is there.
     support: () => (o.os === "windows" && !state.installed ? { none: "WinFsp isn't installed" } : { scope: "session" }),
     winfspInstalled: () => state.installed, emit: (s) => emitted.push(s), ...deps,
@@ -28,7 +28,7 @@ describe("computers.mountStatus", () => {
     expect(t.get().detail).not.toMatch(/live folder/i);
   });
 
-  test("ready: by-folder (stored or default) where the front end can run; an attached default with a by-folder session still using it is ready", () => {
+  test("ready: by-folder (stored, or the default until the switch to attached) where the front end can run; an attached pick with a by-folder session still using it is ready", () => {
     expect(make({ mode: "by-folder" }).t.get().status).toBe("ready");
     expect(make({ mode: undefined }).t.get().status).toBe("ready");
     expect(make({ mode: "attached", sessions: 1 }).t.get().status).toBe("ready");
@@ -59,6 +59,7 @@ describe("Windows: WinFsp is asked for when by-folder is picked", () => {
     const { t, state, emitted } = win((ok) => new Promise<WinFspSetup>((res) => { approve = ok; finish = res; }));
     state.mode = "by-folder";
     t.settingsChanged();
+    await Bun.sleep(5); // WinFsp's presence is read first (async, off the main thread), then the prompt
     seen.push(t.get().status);
     approve();
     seen.push(t.get().status);
@@ -189,5 +190,145 @@ describe("installWinFspWithPrompt", () => {
   test("the installer exits with an error: failed with the code", async () => {
     const r = await installWinFspWithPrompt({ ...base, runLines: async (_a, onLine) => { onLine("STARTED"); return { code: 0, out: "STARTED\nEXIT:1603\n" }; } }, () => {});
     expect(r).toEqual({ kind: "not-installed", why: "the installer exited 1603" });
+  });
+});
+
+describe("Windows: by-folder in effect when the engine starts asks once", () => {
+  const install = (log: string[], kind: "declined" | "installed" = "declined") => async (): Promise<WinFspSetup> => { log.push("asked"); return kind === "declined" ? { kind: "declined" } : { kind: "installed", version: "2.0", restart: false }; };
+
+  test("an install with no stored mode (by-folder by default) is asked once at the start; after a no it is not asked again in the engine's life", async () => {
+    const asked: string[] = [];
+    const first = make({ os: "windows", mode: undefined, installWinFsp: install(asked) });
+    await first.t.start();
+    expect(asked).toEqual(["asked"]);
+    expect(first.t.get().status).toBe("declined");
+    await first.t.start(); // asked again for nothing
+    first.t.refresh();
+    expect(asked).toEqual(["asked"]);
+  });
+
+  test("a no kept from an earlier run (the seam: `declinedBefore` and `rememberDecline`, not given by the daemon yet) is honoured at the start and kept at a no", async () => {
+    const asked: string[] = [];
+    const kept = { declined: false };
+    const deps = { declinedBefore: () => kept.declined, rememberDecline: (d: boolean) => { kept.declined = d; } };
+    const first = make({ os: "windows", mode: undefined, installWinFsp: install(asked), ...deps });
+    await first.t.start();
+    expect(kept.declined).toBe(true);
+    const next = make({ os: "windows", mode: undefined, installWinFsp: install(asked), ...deps }); // the next start of the engine
+    await next.t.start();
+    expect(asked).toEqual(["asked"]);
+  });
+
+  test("a stored by-folder asks the same; WinFsp already there asks nothing; attached never asks, at the start or after", async () => {
+    const asked: string[] = [];
+    const stored = make({ os: "windows", mode: "by-folder", installWinFsp: install(asked) });
+    await stored.t.start();
+    expect(asked).toEqual(["asked"]);
+    const there = make({ os: "windows", mode: undefined, installWinFsp: install(asked) });
+    there.state.installed = true;
+    await there.t.start();
+    expect(asked).toEqual(["asked"]);
+    const attached = make({ os: "windows", mode: "attached", installWinFsp: install(asked) });
+    await attached.t.start();
+    attached.t.refresh();
+    attached.t.settingsChanged();
+    await Bun.sleep(5);
+    expect(asked).toEqual(["asked"]);
+    expect(attached.t.get().status).toBe("off");
+  });
+
+  test("the person's own pick of by-folder asks again after an earlier no, and clears the kept no", async () => {
+    const asked: string[] = [];
+    const kept = { declined: true };
+    const { t, state } = make({ os: "windows", mode: "attached", installWinFsp: install(asked), declinedBefore: () => kept.declined, rememberDecline: (d: boolean) => { kept.declined = d; } });
+    await t.start();
+    expect(asked).toEqual([]);
+    state.mode = "by-folder";
+    t.settingsChanged();
+    await Bun.sleep(5);
+    expect(asked).toEqual(["asked"]);
+    expect(kept.declined).toBe(true); // asked, said no again: kept again
+  });
+
+  test("a lone Windows computer with by-folder in effect is never asked; pairing the first other computer asks once, a second pairing doesn't ask again", async () => {
+    const asked: string[] = [];
+    const { t, state } = make({ os: "windows", mode: undefined, peers: 0, installWinFsp: install(asked, "installed") });
+    await t.start();
+    t.computersChanged();
+    await Bun.sleep(5);
+    expect(asked).toEqual([]);
+    expect(t.get().status).not.toBe("waiting-for-approval");
+    state.others = 1; // the first computer is paired while the engine runs
+    t.computersChanged();
+    await Bun.sleep(5);
+    expect(asked).toEqual(["asked"]);
+    state.others = 2; // a second one
+    t.computersChanged();
+    await Bun.sleep(5);
+    expect(asked).toEqual(["asked"]);
+  });
+
+  test("with another computer paired the start asks once; after a no nothing asks (not the start, not a pairing) until the person picks by-folder", async () => {
+    const asked: string[] = [];
+    const { t, state } = make({ os: "windows", mode: undefined, peers: 1, installWinFsp: install(asked) });
+    await t.start();
+    expect(asked).toEqual(["asked"]);
+    expect(t.get().status).toBe("declined");
+    state.others = 0;
+    t.computersChanged();
+    state.others = 1; // paired again after a no
+    t.computersChanged();
+    await t.start();
+    await Bun.sleep(5);
+    expect(asked).toEqual(["asked"]);
+    state.mode = "attached";
+    t.settingsChanged();
+    state.mode = "by-folder"; // the person's own pick
+    t.settingsChanged();
+    await Bun.sleep(5);
+    expect(asked).toEqual(["asked", "asked"]);
+  });
+
+  test("macOS and Linux are never asked", async () => {
+    const asked: string[] = [];
+    for (const os of ["macos", "linux"] as const) await make({ os, mode: undefined, installWinFsp: install(asked) }).t.start();
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("Windows: the row follows the mode", () => {
+  test("a no (or a failure) after a pick of by-folder is gone from the row once the mode is attached again", async () => {
+    for (const result of [{ kind: "declined" } as WinFspSetup, { kind: "not-installed", why: "the installer exited 1603" } as WinFspSetup]) {
+      const { t, state } = make({ os: "windows", mode: "attached", installWinFsp: async () => result });
+      state.mode = "by-folder";
+      t.settingsChanged();
+      await Bun.sleep(5);
+      expect(["declined", "failed"]).toContain(t.get().status);
+      state.mode = "attached";
+      t.settingsChanged();
+      expect(t.get().status).toBe("off");
+    }
+  });
+});
+
+describe("Windows: picking by-folder doesn't block the engine", () => {
+  test("the pick returns at once with WinFsp's presence still being read (a promise, not a wait), and the engine's loop keeps turning while it is", async () => {
+    let release!: (v: boolean) => void;
+    const reading = new Promise<boolean>((res) => { release = res; });
+    let asked = 0;
+    const { t, state } = make({ os: "windows", mode: "attached", winfspInstalled: () => reading, installWinFsp: async () => { asked++; return { kind: "declined" }; } });
+    let ticks = 0;
+    const timer = setInterval(() => { ticks++; }, 1);
+    state.mode = "by-folder";
+    const before = performance.now();
+    t.settingsChanged();
+    expect(performance.now() - before).toBeLessThan(50); // returned without waiting for the read
+    await Bun.sleep(30);
+    expect(ticks).toBeGreaterThan(3); // the loop ran while the read was pending
+    expect(asked).toBe(0);
+    release(false);
+    await Bun.sleep(10);
+    clearInterval(timer);
+    expect(asked).toBe(1);
   });
 });

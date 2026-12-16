@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, win32 } from "node:path";
-import { WINFSP_MISSING, winfspInstalled } from "./windows-mounts";
+import { WINFSP_MISSING, winfspInstalled, winfspInstalledAsync } from "./windows-mounts";
 
 export { WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY } from "./winfsp-pin";
 import { WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY } from "./winfsp-pin";
@@ -116,7 +116,8 @@ export interface WinFspPromptDeps {
   /** Runs a program, handing each output line to `onLine` as it comes; the code and the whole output at its end. */
   runLines: (argv: readonly string[], onLine: (line: string) => void, timeoutMs: number) => Promise<{ code: number; out: string }>;
   dir?: string;
-  installed?: () => boolean;
+  /** Whether WinFsp is installed, read fresh; may be async (the daemon's reads the registry off the engine's main thread). */
+  installed?: () => boolean | Promise<boolean>;
   readFile?: (path: string) => Uint8Array;
   exists?: (path: string) => boolean;
   pin?: { version: string; file: string; sha256: string };
@@ -132,8 +133,9 @@ const psq = (v: string): string => `'${v.replace(/'/g, "''")}'`;
 export async function installWinFspWithPrompt(d: WinFspPromptDeps, onApproved: () => void): Promise<WinFspSetup> {
   const pin = d.pin ?? WINFSP_PIN;
   try {
-    const installed = d.installed ?? (() => winfspInstalled({ exists: existsSync }));
-    if (installed()) return { kind: "kept", version: undefined };
+    // Read fresh and off the engine's main thread (the registry through an awaited child process), before and after the installer.
+    const installed = d.installed ?? (() => winfspInstalledAsync());
+    if (await installed()) return { kind: "kept", version: undefined };
     const msi = win32.join(d.dir ?? dirname(process.execPath), pin.file);
     if (!(d.exists ?? existsSync)(msi)) return { kind: "not-installed", why: `its installer ${pin.file} isn't beside moss-core` };
     const hash = createHash("sha256").update((d.readFile ?? readFileSync)(msi)).digest("hex");
@@ -155,7 +157,7 @@ export async function installWinFspWithPrompt(d: WinFspPromptDeps, onApproved: (
     const exit = /EXIT:(-?\d+)/.exec(r.out)?.[1];
     const code = exit === undefined ? r.code : Number(exit);
     if (code !== 0 && code !== 3010 && code !== 1641) return { kind: "not-installed", why: `the installer exited ${code}` };
-    if (!installed()) return { kind: "not-installed", why: `the installer exited ${code} but WinFsp isn't found afterwards` };
+    if (!(await installed())) return { kind: "not-installed", why: `the installer exited ${code} but WinFsp isn't found afterwards` };
     return { kind: "installed", version: pin.version, restart: code !== 0 };
   } catch (e) {
     return { kind: "not-installed", why: e instanceof Error ? e.message : String(e) };
