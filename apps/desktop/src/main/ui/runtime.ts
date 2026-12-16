@@ -1160,6 +1160,18 @@ export class UiRuntime {
     }
   }
 
+  /** The titles of the panels that hold unsaved work now (a frame that holds itself, by its entry's title, else its plugin's name):
+   *  what Quit says it would lose. One per frame, in no set order. */
+  heldTitles(): string[] {
+    const out: string[] = [];
+    for (const m of this.mounts.values()) {
+      if (m.kind !== "frame" || m.held !== true) continue;
+      const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
+      out.push(String((entry as { title?: unknown } | undefined)?.title ?? m.plugin?.name ?? ""));
+    }
+    return out;
+  }
+
   /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
    *  The frame is the caller's own document, never a child it names: no frame holds another's. */
   holdAwake(frame: FrameRef, held: boolean): void {
