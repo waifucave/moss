@@ -106,7 +106,7 @@ const dir = resolve(out);
 const child = spawn(electron, [root, `--moss-render=${dir}`, ...(twice ? ["--moss-render-scale=2"] : [])], { env, stdio: ["ignore", "inherit", "inherit"] });
 pid = child.pid;
 const code = await new Promise<number | null>((r) => {
-  const t = setTimeout(() => { child.kill("SIGKILL"); r(null); }, 240_000);
+  const t = setTimeout(() => { child.kill("SIGKILL"); r(null); }, 480_000);
   child.on("exit", (c) => { clearTimeout(t); r(c); });
 });
 clearInterval(cardSetWatch);
