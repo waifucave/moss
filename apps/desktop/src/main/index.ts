@@ -71,6 +71,7 @@ import { AppTray } from "./tray";
 import { spawnSync as xvfbSpawn } from "node:child_process";
 import { visibleOnXvfb, visibleSurface, xServerOf } from "./xvfb-visible";
 import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stack";
+import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
@@ -1097,11 +1098,16 @@ async function ready(): Promise<void> {
   nativeTheme.on("updated", syncAppearance);
   // A card page's scheme is the app's word, told to every card page, shown or not (sealed-scheme.ts): a hidden or offscreen frame does
   // not re-read `prefers-color-scheme` when the Theme changes.
+  // A frame the page is removing (a panel just closed) is left out (live-frames.ts, lane CE12): reading it threw out of this listener,
+  // which froze a test build's window in Electron's error box and left the other windows' card pages untold in a release.
   nativeTheme.on("updated", () => {
     for (const wc of webContents.getAllWebContents()) {
-      if (wc.isDestroyed()) continue;
       nativeMark(`before card pages told the scheme, wc${wc.id}`);
-      tellCardPages(wc.mainFrame.framesInSubtree.map((f) => ({ url: f.url, send: (channel, scheme) => f.send(channel, scheme) })), nativeTheme.shouldUseDarkColors);
+      try {
+        tellCardPages(liveFrames(wc, log).map(({ frame, url }) => ({ url, send: (channel, scheme) => frame.send(channel, scheme) })), nativeTheme.shouldUseDarkColors);
+      } catch (err) {
+        log(`appearance: telling wc${wc.id}'s card pages the scheme threw: ${err instanceof Error ? err.message : String(err)}`);
+      }
       nativeMark(`after card pages told the scheme, wc${wc.id}`);
     }
   });
@@ -1344,9 +1350,9 @@ function startProcessDiag(): void {
     for (const win of BrowserWindow.getAllWindows()) {
       if (win.isDestroyed()) continue;
       const byPid = new Map<number, Set<string>>();
-      for (const f of win.webContents.mainFrame.framesInSubtree) {
+      for (const { frame: f, url } of liveFrames(win.webContents, log)) {
         const set = byPid.get(f.osProcessId) ?? new Set<string>();
-        set.add(origin(f.url));
+        set.add(origin(url));
         byPid.set(f.osProcessId, set);
       }
       const [w, h] = win.getContentSize();
@@ -3183,9 +3189,9 @@ async function noticeMissedPress(win: BrowserWindow, windowId: number): Promise<
   if (point === undefined || win.isDestroyed()) return;
   const within = <T,>(p: Promise<T>): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]);
   const buttons: { frame: Electron.WebFrameMain; token: string; option: string | undefined; box: Box }[] = [];
-  for (const f of win.webContents.mainFrame.framesInSubtree) {
+  for (const { frame: f, url: fUrl } of liveFrames(win.webContents, log)) {
     let token: string | null = null;
-    try { const u = new URL(f.url); token = u.protocol === "moss-sealed:" && u.host === "card" ? u.searchParams.get("token") : null; } catch { token = null; }
+    try { const u = new URL(fUrl); token = u.protocol === "moss-sealed:" && u.host === "card" ? u.searchParams.get("token") : null; } catch { token = null; }
     if (token === null || !sealed.isTokenVisible(token)) continue;
     const cardId = sealed.cardOf(token);
     if (cardId === undefined || !sealed.isPending(cardId)) continue;
@@ -3877,7 +3883,7 @@ async function smoke(): Promise<void> {
   type Probed = Probe & { url: string; osPid: number };
   const probeWindow = async (w: BrowserWindow): Promise<Probed[]> => {
     const out: Probed[] = [];
-    for (const f of w.webContents.mainFrame.framesInSubtree) {
+    for (const { frame: f } of liveFrames(w.webContents, log)) {
       try {
         // A hung frame never answers: it is left out of this look.
         const facts = await Promise.race([f.executeJavaScript(probe, true) as Promise<Probe>, new Promise<undefined>((r) => setTimeout(() => r(undefined), 1_000))]);
@@ -3953,7 +3959,7 @@ async function smoke(): Promise<void> {
     const targetFact = hangOn === undefined ? undefined : surfaceFacts.find((x) => x.id === hangOn);
     const targetLayer = targetFact?.frames.find((f) => f.url.startsWith("moss-plugin://"));
     if (drawn && !hung && target !== undefined && !target.isDestroyed() && targetLayer !== undefined && targetLayer.rendered) {
-      const layer = target.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith("moss-plugin://"));
+      const layer = liveFrames(target.webContents, log).find((f) => f.url.startsWith("moss-plugin://"))?.frame;
       if (layer !== undefined) {
         hung = true;
         void layer.executeJavaScript("document.querySelector('[data-fixture=spin]')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))", true).catch(() => undefined);
@@ -3998,10 +4004,10 @@ async function smoke(): Promise<void> {
           };
           // The sealed frame of this card as it is now: a redraw can hide and show its iframe, replace or reload it, so the
           // steps that depend on it look again instead of holding the one found first.
-          const findSealedFrame = (): Electron.WebFrameMain | undefined => win.webContents.mainFrame.framesInSubtree.find((f) =>
+          const findSealedFrame = (): Electron.WebFrameMain | undefined => liveFrames(win.webContents, log).find((f) =>
             f.url.startsWith("moss-sealed://") &&
             (cardId === undefined || f.url.includes(cardId)) &&
-            (element === undefined || f.url.includes(element) || (element !== undefined && f.url.includes(encodeURIComponent(element)))));
+            (element === undefined || f.url.includes(element) || (element !== undefined && f.url.includes(encodeURIComponent(element)))))?.frame;
           const firstFrame = findSealedFrame();
           if (firstFrame !== undefined) {
             let frame: Electron.WebFrameMain = firstFrame;
@@ -4184,7 +4190,7 @@ async function smoke(): Promise<void> {
               const hit = await win.webContents.executeJavaScript(
                 `(() => { const els = document.elementsFromPoint(${Math.round(centerX)}, ${Math.round(centerY)}); return JSON.stringify(els.slice(0, 5).map((el) => { const tag = el.tagName; const src = el.tagName === "IFRAME" ? el.src.split("?")[0].slice(0, 60) : (el.className !== undefined ? String(el.className).slice(0, 40) : null); const r = el.getBoundingClientRect(); const pe = getComputedStyle(el).pointerEvents; return { tag, src, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), pe }; })); })()`, true).catch(() => null) as string | null;
               log(`sealed-click: root hit-test: ${String(hit ?? "failed").slice(0, 600)}`);
-              const mossFrame = win.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith("moss-plugin://moss/"));
+              const mossFrame = liveFrames(win.webContents, log).find((f) => f.url.startsWith("moss-plugin://moss/"))?.frame;
               if (mossFrame !== undefined) {
                 const mossHit = await mossFrame.executeJavaScript(
                   `(() => { const els = document.elementsFromPoint(${Math.round(centerX)}, ${Math.round(centerY)}); return JSON.stringify(els.slice(0, 4).map((el) => ({ tag: el.tagName, src: el.tagName === "IFRAME" ? el.src.split("?")[0].slice(0, 60) : null }))); })()`, true).catch(() => null) as string | null;
