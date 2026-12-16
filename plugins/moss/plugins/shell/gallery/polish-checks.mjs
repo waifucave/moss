@@ -104,7 +104,7 @@ export async function readStill(page, id) {
       }
       return s.trim();
     };
-    for (const row of story.querySelectorAll(".cl-tabs__scroll, .cl-panel-tabs:not([data-compact])")) {
+    for (const row of story.querySelectorAll(".cl-tabs__scroll, .cl-panel-tabs")) {
       const view = row.getBoundingClientRect();
       const seen = new Map();
       for (const pill of row.querySelectorAll(":scope > .cl-tab")) {
