@@ -336,6 +336,7 @@ export class CoreTree implements Tree {
       ...(opts.origin === undefined ? {} : { origin: opts.origin }),
       ...(opts.signal === undefined ? {} : { signal: opts.signal }),
       ...(opts.afterAnswer === undefined ? {} : { afterAnswer: opts.afterAnswer }),
+      ...(opts.cardNotice === undefined ? {} : { cardNotice: opts.cardNotice }),
       ...(opts.here === undefined ? {} : { here: opts.here }),
     };
     return { holder: this.#o.holder(computers[0]!), call };

@@ -78,6 +78,9 @@ export interface TreeCallOptions {
   /** In-process only, never sent: run after the user answered such a card and before the call goes again with the
    *  answer; it throws to stop the call (lane XC: the session's pause and lease, asked again after a card). */
   afterAnswer?: () => Promise<void>;
+  /** In-process only, never sent: told when the card for this call goes up and comes down on this computer (`tree/judge.ts`
+   *  `CardNotice`). */
+  cardNotice?: (n: { state: "up" | "down"; computer: string }) => void;
   /** In-process only, never sent: this computer's judgement of a session's call (`tree/here-judge.ts`); a session's
    *  call on this computer's holder without one is refused. */
   here?: import("../tree/here-judge").HereJudge;

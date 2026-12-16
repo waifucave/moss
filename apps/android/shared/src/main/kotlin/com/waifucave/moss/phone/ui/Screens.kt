@@ -159,6 +159,10 @@ fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = nu
                     PrimaryButton("They match") { scope.launch { model.confirm() } }
                     OutlinedButton(onClick = { scope.launch { model.cancel() } }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("They don't match", color = c.text) }
                 }
+                PairingModel.Step.AskingLink -> BottomButtons {
+                    PrimaryButton("Go on") { scope.launch { model.goOn() } }
+                    OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel", color = c.text) }
+                }
                 is PairingModel.Step.Paired -> BottomButtons { PrimaryButton("Done") { onPaired(step.computer) } }
                 is PairingModel.Step.Failed -> BottomButtons { PrimaryButton("Try again") { model.retry() } }
                 else -> {}
@@ -208,6 +212,7 @@ fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = nu
                     }
                 }
                 is PairingModel.Step.Confirming -> Words(step.proposal)
+                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with a computer?", "Go on only if this code is on your own computer's screen.")
                 is PairingModel.Step.Paired -> Done(Icons.Outlined.CheckCircle, "Paired with ${step.computer.name}", "This phone can now see $appName and answer cards from it.")
                 is PairingModel.Step.Failed -> Done(Icons.Outlined.ErrorOutline, null, step.error.message)
             }

@@ -329,7 +329,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
   return {
     [M.deviceList.name]: handler(M.deviceList, () => {
-      const main = deps.main?.lease.state().main ?? null;
+      const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
       return { devices: registry.list().map((d) => deviceView(d, self, linkOf(deps.transport, d.id), d.id === main, deps.programKeys?.registrations(self))) };
     }),
@@ -653,6 +653,13 @@ export function mountMainChoiceRequests(o: {
 
 function linkOf(t: Pick<LinkTransport, "links">, id: string): LinkView | undefined {
   return t.links().find((l) => l.peer === id);
+}
+
+/** The computer the device list marks as main (`isMain`, which Settings > Devices reads to hide its "Make main" button there): with a lease record
+ *  the lease's main; with none (no handshake service), the computer the bots are expected to start on (the person's choice, else where they ran
+ *  last, else the automatic main), the same one the refusal line names. */
+export function mainForList(main: Pick<MainComputerHandle, "lease" | "coordinator">): string | null {
+  return main.lease.hasScope() ? main.lease.state().main : main.coordinator.choice.expected();
 }
 
 export function deviceView(d: DeviceRecord, self: string, link: LinkView | undefined, isMain = false, ownKeys?: readonly { program: Program; publicKey: string }[]): DeviceView {

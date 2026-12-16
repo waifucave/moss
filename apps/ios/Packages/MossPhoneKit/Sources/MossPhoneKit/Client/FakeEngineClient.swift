@@ -211,9 +211,14 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Pairing
 
+    /// How many times a pairing was dialled (a code reached the engine): tests read it.
+    public private(set) var pairingDials = 0
     public func beginPairing(code: String) async throws -> PairingProposal {
+        pairingDials += 1
         try await maybeFail()
         guard code.hasPrefix(acceptedCodePrefix) else { throw PairingError.unreadableCode }
+        // A code whose time has run out, as the engine refuses one.
+        if code == "moss-pair:expired" { throw PairingError.expired }
         return PairingProposal(pairingId: "pair_1", computer: SampleData.computerName, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {

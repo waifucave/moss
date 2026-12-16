@@ -9,7 +9,8 @@
     "entry": "client/index.tsx",
     "css": [
       "client/styles.css",
-      "client/close-guard.css"
+      "client/close-guard.css",
+      "client/panel-tabs.css"
     ]
   },
   "capabilities": [

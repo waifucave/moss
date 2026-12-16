@@ -101,6 +101,25 @@ describe("the holder serves a disk path to another computer's call, as it judges
     }
   });
 
+  test("the same for a move (a disk path as the source, and as the target), a glob and a grep with a disk folder: a user and a session are told it isn't in the tree, never `fenced`", async () => {
+    const { h, base, disk } = setup();
+    const outside = disk(join(base, "outside", "a.txt"));
+    const folder = disk(join(base, "outside"));
+    for (const as of [{ kind: "user" }, { kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" }] as Caller[]) {
+      const rows: [string, Promise<unknown>][] = [
+        ["move from", h.move(outside, "home/Studio/moved.txt", { as })],
+        ["move to", h.move("home/Studio/own.txt", disk(join(base, "outside", "to.txt")), { as })],
+        ["glob", h.glob("*.txt", { as, cwd: folder })],
+        ["grep", h.grep("x", { as, cwd: folder })],
+      ];
+      for (const [what, call] of rows) {
+        const e = await refusal(call);
+        expect([as.kind, what, e?.code]).toEqual([as.kind, what, "invalid"]);
+        expect(e?.message ?? "").toContain("isn't in the folder tree");
+      }
+    }
+  });
+
   test("another computer's name, a Windows path with no drive and a climb are refused", async () => {
     const { h, base, disk, peer } = setup();
     expect((await refusal(h.read(disk(join(base, "outside", "a.txt")).replace("disk/Studio", "disk/Elsewhere"), { as: peer, encoding: "utf8" })))?.code).toBe("not_found");

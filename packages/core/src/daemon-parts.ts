@@ -424,7 +424,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // The lease's main computer, as lane D reads it; a lone computer (no links, or no lease here) is its own.
     let main: MainComputer | undefined;
     if (links?.main && computer !== undefined) {
-      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d) });
+      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d), expected: () => links.main!.choice.expected() });
       closers.push(() => m.close());
       main = m;
     }
@@ -807,7 +807,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       if (links?.main) {
         const handle = links.main;
-        handle.setHandBack(() => s.bots.handBack());
+        handle.setHandBack((o) => s.bots.handBack(o));
         closers.push(() => handle.setHandBack(undefined));
       }
       if (links) {
