@@ -2,7 +2,7 @@
 export const S = {
   tree: "Files",
   filter: "Filter files",
-  filterHint: "Filter names · ?word inside",
+  filterHint: "Filter · ?word inside",
   noMatch: "No file matches",
   matches: (query: string) => `Inside files: ${query}`,
   noInside: (query: string) => `Nothing inside these files says “${query}”`,

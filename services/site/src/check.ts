@@ -12,9 +12,14 @@
 //   * every script: no address of another host at all, and no use of what could reach one (fetch, XMLHttpRequest,
 //     WebSocket, EventSource, sendBeacon, import()) except the docs' own search index, fetched by its path;
 //   * _headers: a Content-Security-Policy that allows 'self' and nothing else;
-//   * the size of each page with what it loads, against a budget.
+//   * the size of each page with what it loads, against a budget;
+//   * the pairing links' files (pairing.ts): the two /.well-known/ files are JSON that names each phone app with its own
+//     path only, `_headers` serves them as application/json, and the two /pair/ pages have no script;
+//   * that no REPLACE_WITH_ placeholder ships in them (`placeholderProblems`): a value that isn't known is left out, never written.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
+import { isPlaceholder } from "./config";
+import { AASA_PATH, ASSETLINKS_PATH, PHONE_APPS, pairPath } from "./pairing";
 
 export interface CheckResult {
   problems: string[];
@@ -90,6 +95,69 @@ const isOther = (u: string) => /^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith("/
 
 /** Whether a reference is a navigation a person makes (a link), not a load the browser makes by itself. */
 const isNavigation = (r: Ref) => (r.tag === "a" || r.tag === "area") && r.attr === "href";
+
+const readJson = (dist: string, urlPath: string): unknown => {
+  const file = join(dist, ...urlPath.split("/").filter(Boolean));
+  if (!existsSync(file)) return undefined;
+  try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; }
+};
+
+/** What the pairing links need from a built site (pairing.ts): both files are JSON that names each phone app and only its
+ *  own path, `_headers` serves them as JSON, and the two pages have no script. A placeholder is not a problem here. */
+export function pairingProblems(dist: string): string[] {
+  const problems: string[] = [];
+  const aasa = readJson(dist, AASA_PATH) as { applinks?: { details?: { appIDs?: string[]; components?: Record<string, string>[] }[] } } | null | undefined;
+  if (aasa === undefined || aasa === null) problems.push(`${AASA_PATH} is ${aasa === null ? "not valid JSON" : "missing"}`);
+  else {
+    const details = aasa.applinks?.details ?? [];
+    // Nothing named while the Apple team is not known (the Camera then opens the page); otherwise both apps, each on its own path.
+    if (details.length !== 0 && details.length !== PHONE_APPS.length) problems.push(`${AASA_PATH}: ${details.length} apps, ${PHONE_APPS.length} expected`);
+    for (const app of details.length === 0 ? [] : PHONE_APPS) {
+      const d = details.find((x) => (x.appIDs ?? []).some((id) => id.endsWith(`.${app.ios}`)));
+      if (d === undefined) { problems.push(`${AASA_PATH}: no entry for ${app.ios}`); continue; }
+      const paths = (d.components ?? []).map((c) => c["/"]).sort();
+      const want = [pairPath(app), `${pairPath(app)}/`].sort();
+      if (JSON.stringify(paths) !== JSON.stringify(want)) problems.push(`${AASA_PATH}: ${app.ios} claims ${JSON.stringify(paths)}, only ${JSON.stringify(want)} is its own`);
+    }
+  }
+  const links = readJson(dist, ASSETLINKS_PATH) as { target?: { package_name?: string; sha256_cert_fingerprints?: string[] } }[] | null | undefined;
+  if (links === undefined || links === null || !Array.isArray(links)) problems.push(`${ASSETLINKS_PATH} is ${links === undefined ? "missing" : "not a JSON list"}`);
+  else {
+    if (links.length !== 0 && links.length !== PHONE_APPS.length) problems.push(`${ASSETLINKS_PATH}: ${links.length} apps, ${PHONE_APPS.length} expected`);
+    for (const app of links.length === 0 ? [] : PHONE_APPS) {
+      const l = links.find((x) => x.target?.package_name === app.android);
+      if (l === undefined) problems.push(`${ASSETLINKS_PATH}: no entry for ${app.android}`);
+      else if ((l.target?.sha256_cert_fingerprints ?? []).length === 0) problems.push(`${ASSETLINKS_PATH}: ${app.android} has no fingerprint`);
+    }
+  }
+  const headers = existsSync(join(dist, "_headers")) ? readFileSync(join(dist, "_headers"), "utf8") : "";
+  for (const p of [AASA_PATH, ASSETLINKS_PATH]) {
+    const i = headers.indexOf(`\n${p}\n`);
+    if (i === -1 || !/^\s+Content-Type:\s*application\/json\s*$/m.test(headers.slice(i + p.length + 2).split(/\n(?=\S)/)[0]!)) problems.push(`_headers: ${p} isn't served as application/json`);
+  }
+  const pairRule = headers.indexOf("\n/pair/*\n");
+  if (pairRule === -1 || !/^\s+Cache-Control:\s*no-store\s*$/m.test(headers.slice(pairRule + 9).split(/\n(?=\S)/)[0]!)) problems.push("_headers: /pair/* isn't served with Cache-Control: no-store");
+  if (!/^\s+Referrer-Policy:\s*no-referrer\s*$/m.test(headers)) problems.push("_headers: no Referrer-Policy: no-referrer");
+  for (const app of PHONE_APPS) {
+    const file = join(dist, "pair", app.key, "index.html");
+    if (!existsSync(file)) problems.push(`${pairPath(app)}/ is missing`);
+    else if (/<script/i.test(readFileSync(file, "utf8"))) problems.push(`${pairPath(app)}/ has a <script>: a pairing page must run no code, so it can't read the address's fragment`);
+  }
+  return problems;
+}
+
+/** A placeholder for the owner's own value (the Apple team, the Android signing certificate's fingerprint) that would ship in
+ *  the pairing files. None is written: a value that isn't known is left out, and the phone opens the page instead of the app. */
+export function placeholderProblems(dist: string): string[] {
+  const problems: string[] = [];
+  for (const p of [AASA_PATH, ASSETLINKS_PATH]) {
+    const file = join(dist, ...p.split("/").filter(Boolean));
+    if (!existsSync(file)) continue;
+    const left = [...new Set([...readFileSync(file, "utf8").matchAll(/REPLACE_WITH_[A-Z0-9_]+/g)].map((m) => m[0]))].filter(isPlaceholder);
+    for (const v of left) problems.push(`${p} still holds ${v}: a placeholder must never ship: leave the value out`);
+  }
+  return problems;
+}
 
 export function checkSite(dist: string): CheckResult {
   const problems: string[] = [];
@@ -185,6 +253,7 @@ export function checkSite(dist: string): CheckResult {
     }
   }
   for (const want of ["index.html", "404.html", "favicon.svg", join("docs", "index.html")]) if (!existsSync(join(dist, want))) problems.push(`${want} is missing`);
+  problems.push(...pairingProblems(dist), ...placeholderProblems(dist));
 
   return { problems, loads, outbound: [...outbound].sort(), weight };
 }

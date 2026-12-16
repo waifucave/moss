@@ -111,7 +111,11 @@ Write-Output "[wme] status.before.saysInstallWinFsp=$saysAbsent"
 $setup = Invoke-Captured "first run for $name, by the administrator" $icore @('sandbox', 'first-run', '--owner', $ownerSid) 1200
 if ($setup.code -ne 0) { throw "the first run for the standard user exited $($setup.code)" }
 if (-not (Test-Path -LiteralPath (Join-Path $prot "winfsp-$WinFspVersion.msi"))) { throw "the first run did not copy WinFsp's installer to the protected copy" }
-$installedBySetup = $setup.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
+# WinFsp is no longer installed by the sandbox's setup: the product asks for it on purpose when the person picks by-folder
+# (installWinFspWithPrompt). Run that for real here, from a folder whose name has a space (the pinned installer copied there):
+# the real PowerShell, the real elevated msiexec; the live folder rows below then run on the WinFsp it installed.
+$prompt = Invoke-Captured "WinFsp through the product's own prompt step, from a folder with a space in its name" $bun @("`"$(Join-Path $PSScriptRoot 'winfsp-prompt.ts')`"", "`"$msi`"", '"C:\moss test\winfsp"') 1200
+$installedBySetup = ($prompt.code -eq 0) -and ($prompt.out -match 'prompt\.result=\{"kind":"installed"')
 $dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
 Write-Output "[wme] setup.installedWinFsp=$installedBySetup dll=$dll"
 $after = Status-AsUser 'status-after'
@@ -137,9 +141,23 @@ $e2e = @(
 $null = Invoke-AsUser 'rows' $e2e 3600
 $text = Get-Content (Join-Path $ci 'rows.log') -Raw
 
-# 5b. The first run again, WinFsp there now at the pinned version: left as it is (the version read from its own uninstall entry).
+# 5b. The first run again (the app's Repair), WinFsp there now at the pinned version: it is left exactly as it was. Read from the
+#     machine, not from a line the setup prints (the first run no longer touches WinFsp): the version in WinFsp's own uninstall
+#     entry, its driver library (present, same bytes), and the repair's output naming no WinFsp install or removal.
+function WinFsp-State {
+  $versions = @(foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
+    Get-ChildItem $k -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'WinFsp*' } | ForEach-Object { "$($_.DisplayVersion)" }
+  })
+  $dllPath = 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
+  $sha = if (Test-Path -LiteralPath $dllPath) { (Get-FileHash -Algorithm SHA256 -LiteralPath $dllPath).Hash } else { 'missing' }
+  return @{ versions = (@($versions | Sort-Object -Unique) -join ','); dll = $sha }
+}
+$winfspBefore = WinFsp-State
 $again = Invoke-Captured "first run again for $name (the app's Repair)" $icore @('sandbox', 'first-run', '--owner', $ownerSid) 1200
-$leftAlone = $again.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) is already installed; left as it is"
+$winfspAfter = WinFsp-State
+$namesWinFspChange = $again.out -match '(?i)msiexec|installed for live folders|(install|remov|uninstall)\w*[^\r\n]{0,40}WinFsp|WinFsp[^\r\n]{0,40}(install|remov|uninstall)'
+$leftAlone = ($winfspBefore.versions -eq $WinFspVersion) -and ($winfspAfter.versions -eq $WinFspVersion) -and ($winfspAfter.dll -ne 'missing') -and ($winfspAfter.dll -eq $winfspBefore.dll) -and (-not $namesWinFspChange)
+Write-Output "[wme] setup.again.winfsp before=$($winfspBefore.versions) after=$($winfspAfter.versions) dllSame=$($winfspAfter.dll -eq $winfspBefore.dll) namesChange=$namesWinFspChange"
 Write-Output "[wme] setup.again.leftAlone=$leftAlone exit=$($again.code)"
 
 # 6. The uninstaller's order: the user forgets its grants, the administrator removes the rest.
@@ -149,7 +167,7 @@ Write-Output "[wme] remove.exit=$removeCode"
 
 if ($absentExit -ne 0) { throw 'the WinFsp-absent row failed' }
 if (-not $saysAbsent) { throw "sandbox status did not say what to install while WinFsp was absent" }
-if (-not ($installedBySetup -and $dll)) { throw "sandbox setup did not leave WinFsp installed" }
+if (-not ($installedBySetup -and $dll)) { throw "the product's own WinFsp step (from a folder with a space) did not leave WinFsp installed" }
 if (-not $saysAvailable) { throw "sandbox status did not say live folders are available once WinFsp was installed" }
 if (-not $readyAfter) { throw "sandbox status did not say the sandbox is set up after the first run" }
 if (-not $leftAlone -or $again.code -ne 0) { throw "a second first run did not leave the installed WinFsp as it is" }

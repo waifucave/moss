@@ -92,6 +92,10 @@ The pieces:
 
 The feed step does not prove that the app reopens by itself after an update: the twin installs as it quits, and the try starts the new app by its path.
 
+When the feed step runs:
+- No twin built before the seam can run it. The next try keeps its twin (by default in `<out>/kept-twin`), and the try after it runs the feed step from that kept twin.
+- Nothing is released before the feed rows have passed once on a real pair. If the next try is itself the release candidate, a second pair runs first, `--twin-only` from a commit that has the seam, and only with the owner's word.
+
 ### Each install state: what runs, what the person sees, and what proves it
 
 Test files:

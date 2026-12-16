@@ -58,7 +58,10 @@ $fr = (& (Join-Path $daemons[0] 'moss-core.exe') sandbox first-run --owner $owne
 $frCode = $LASTEXITCODE
 $frText = $fr -join "`n"
 Write-Host $frText
-$installedBySetup = $frText -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
+# WinFsp is no longer installed by the sandbox's setup: the runner asks for it on purpose (the product asks through a prompt when the person picks by-folder).
+$ins = (& (Join-Path $daemons[0] 'moss-core.exe') sandbox install-winfsp 2>&1 | ForEach-Object { "$_" }) -join "`n"
+Write-Host $ins
+$installedBySetup = $ins -match "sandbox install-winfsp: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
 $copied = @(@('moss-core.exe', 'srt-win.exe', $msiName) | Where-Object { Test-Path -LiteralPath (Join-Path $prot $_) })
 $dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
 Write-Output "[wmp] firstRun.exit=$frCode installedWinFsp=$installedBySetup dll=$dll protectedCopy=$($copied -join ',')"

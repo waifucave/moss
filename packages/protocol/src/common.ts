@@ -109,7 +109,9 @@ export const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 /** A plugin tree's hash (§5.1): SHA-256 over the sorted file list, written `sha256:<hex>` (plugin SDK `treeHash`). */
 export const TreeHash = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 /** A path in the folder tree (§9.1): `home/<Computer>/…` or `bots/<bot>/…`, always with `/`. */
-export const TreePath = utf16(4096, 1).regex(/^(home|bots)(\/|$)/);
+/** A tree path: `home/<Computer>/…`, `bots/<bot>/…`, or `disk/<Computer>/…`, a path on that computer's whole disk (an attached
+ *  session's absolute path: `/etc/hosts` is `disk/Beta/etc/hosts`, `C:\\Users\\x` is `disk/Beta/C/Users/x`). */
+export const TreePath = utf16(4096, 1).regex(/^(home|bots|disk)(\/|$)/);
 /** Milliseconds since the Unix epoch, in the shared clock's time (§6.4). */
 export const Timestamp = z.number().int().nonnegative();
 /** A semver version, as plugins and the app carry them. */

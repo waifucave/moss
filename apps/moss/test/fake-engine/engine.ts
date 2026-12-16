@@ -64,6 +64,8 @@ export interface FakeEngineOptions {
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
+  names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
@@ -118,6 +120,11 @@ export interface FakeEngine {
   /** A session event of a bot's main conversation, as the engine's log has it: kept (a page lists it) and sent to each
    *  connection following that session. Its seq, session and time are filled in. */
   say(bot: string, e: Record<string, unknown>): Record<string, unknown>;
+  /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
+   *  this computer: the events as given, with their own seqs; nothing is sent live. */
+  setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** Sends one event live to the connections attached to a bot's conversation, as it is (its own seq), keeping nothing. */
+  hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
   /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
@@ -184,9 +191,19 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: full });
     return full;
   };
+  const setTalk = (bot: string, events: Record<string, unknown>[]): void => {
+    const v = bots.get(bot)!;
+    talk.set(bot, events.map((e) => ({ sessionId: v.mainSession, threadId: "main", ...e })));
+  };
+  const hear = (bot: string, e: Record<string, unknown>): void => {
+    const v = bots.get(bot)!;
+    const full = { sessionId: v.mainSession, threadId: "main", ...e };
+    for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: full });
+  };
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
   for (const b of readme ? README_BOTS : BOTS) {
     const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
+    if (o.names?.[v.id] !== undefined) await bots.edit(v.id, { name: o.names[v.id]! });
     const session = v.mainSession;
     const events: Record<string, unknown>[] = [];
     const start = now - b.ago * 60_000 - b.talk.length * 90_000;
@@ -655,7 +672,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),

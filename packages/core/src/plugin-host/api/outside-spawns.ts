@@ -204,6 +204,11 @@ export class PluginSpawns {
     return run === undefined ? undefined : { ended: run.ended, get onExit() { return run.onExit; } };
   }
 
+  /** The programs (as the manifest names them) of the running ones of `pluginId`, whose download folder must not be removed. */
+  programsOf(pluginId: string): string[] {
+    return [...this.#spawns.values()].filter((s) => s.pluginId === pluginId && s.run !== undefined).map((s) => s.program);
+  }
+
   /** The pids of the running spawns of `pluginId` and of its children (a removal waits for them to end). */
   pidsOf(pluginId: string): number[] {
     const out: number[] = [];

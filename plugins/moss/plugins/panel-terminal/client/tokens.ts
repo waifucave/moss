@@ -24,6 +24,7 @@ export const CATALOG_TOKENS = [
   "font.size.control",
   "font.size.label",
   "font.weight.semibold",
+  "line.width",
   "radius.medium",
   "space.s",
   "space.xs",
