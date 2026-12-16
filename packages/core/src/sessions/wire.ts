@@ -31,6 +31,7 @@
 // fields never reach it"), and of the streaming events only the reply's text is sent.
 import { MossSessionEvent, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
+import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
 import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
@@ -83,6 +84,19 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }):
   switch (event.type) {
     case "agent_text":
       return s("text") === undefined ? undefined : { type: "assistant_message", text: s("text") };
+    case "agent_thought": {
+      const text = s("text");
+      if (text === undefined || text === "") return undefined;
+      const named = s("blockId");
+      const id = named !== undefined && named.length > 0 && named.length <= 256 ? named : `acp-th-${seq ?? 0}`;
+      const blocks = new ThinkingBlocks("", () => 0);
+      blocks.delta({ type: "system", subtype: "reasoning_progress", block_id: id, phase: "delta", kind: "summary", text });
+      const [block] = blocks.end({ type: "system", subtype: "reasoning_progress", block_id: id, phase: "end", kind: "summary" });
+      if (block === undefined) return undefined;
+      // The session and thread are the record's own (the envelope's, and the session's id for an agent's events).
+      const { sessionId: _session, threadId: _thread, ...rest } = block as unknown as { type: string; sessionId?: string; threadId?: string; [key: string]: unknown };
+      return rest;
+    }
     case "agent_notice":
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
@@ -201,7 +215,7 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }) };
       }
-      const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event) : undefined;
+      const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
       if (CORE_ONLY_EVENT_TYPES.has(event.type) || !WIRE_EVENT_TYPES.has(event.type) || HOST_EVENT_TYPES.has(event.type)) return undefined;

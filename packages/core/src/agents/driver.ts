@@ -7,7 +7,8 @@
 //   returns at once"). A sign-in the agent needs, a crash, or a stall ends the turn `failed` with that reason, and the
 //   agent's process is ended with it, since the host gives a failed session no further turns.
 // * The agent's events are recorded in the session's log as the driver's own (`ctl.record`): text and thinking
-//   coalesced into runs of at most a quarter second, tool calls and their updates as they come. That log is the live
+//   coalesced into runs of at most a quarter second (a thought is one run until the kind of output switches, shown live as
+//   `thinking_delta`), tool calls and their updates as they come. That log is the live
 //   transcript a client follows (`session.attach`); `acp.ndjson` is the raw wire.
 // * The user's interrupt is ACP's `session/cancel`; `stop` cancels, then ends the agent's process group.
 // * Everything recorded and the turn's final text pass `redact` first (review 9): the bridge's token must not reach the
@@ -15,7 +16,8 @@
 import type { AgentEvent, AgentSession, AgentTurnEnd } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
-import type { ToolApp, ToolDisplay, TurnOrigin } from "@waifucave/moss-protocol";
+import { THINKING_TEXT_MAX_LENGTH, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
 export const LATE_RESULT_TASK = "late-result";
@@ -61,6 +63,8 @@ export interface AgentDriverOptions {
   released?(): void;
   /** How long text may wait before it is recorded. */
   coalesceMs?: number;
+  /** The session's id: the thread its live thinking events are on (the wire reads an ACP session's events on its own id). */
+  threadId?: string;
   /** Applied to every record and to each turn's text before they leave the driver. */
   redact?: <T>(value: T) => T;
   /** Before each prompt: what changed since the last turn reaches the agent (the pause switch, its computer's level).
@@ -98,7 +102,11 @@ const CALLS_KEPT = 256;
 /** What the driver records in the session's log. */
 export type AgentLogEvent =
   | { type: "agent_text"; text: string }
-  | { type: "agent_thought"; text: string }
+  /** One thought, closed where the agent's kind of output switched; `blockId` is the live `thinking_delta`s' block. */
+  | { type: "agent_thought"; text: string; blockId?: string }
+  /** The live half of a thought (TRANSIENT: the host broadcasts it and never stores it); the wire shows the stored
+   *  `agent_thought` as the block's `thinking_block`. */
+  | { type: "thinking_delta"; [key: string]: unknown }
   | { type: "agent_tool_call"; id: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
   | { type: "agent_tool_call_update"; id: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
@@ -321,7 +329,7 @@ export class AgentDriver implements SessionDriver {
     }
     const notice = this.#opts.noticeBeforeTurn?.();
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
-    const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250);
+    const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
     const off = session.onEvent((e) => { if (e.type !== "progress") heard = true; flusher.push(e); });
     const onAbort = () => {
@@ -451,17 +459,45 @@ class TextRuns {
   #kind: "agent_text" | "agent_thought" | undefined;
   #text = "";
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** The thought being shown live: its block's id, and the state that titles it as a runtime's thinking is titled. */
+  #block: { id: string; blocks: ThinkingBlocks } | undefined;
+  #blocksMade = 0;
 
   constructor(
     readonly record: (e: AgentLogEvent) => void,
     readonly ms: number,
+    readonly threadId?: string,
   ) {}
+
+  #frame(id: string, phase: ReasoningProgressFrame["phase"], text?: string): ReasoningProgressFrame {
+    return {
+      type: "system", subtype: "reasoning_progress", block_id: id, phase, kind: "summary",
+      ...(text === undefined ? {} : { text }), ...(this.threadId === undefined ? {} : { parent_tool_use_id: this.threadId }),
+    };
+  }
+
+  /** A thought's chunk: shown live as the runtime's thinking is, kept whole (never cut on the timer) until the kind
+   *  switches or the turn ends, so one thought is one block. */
+  #thought(text: string): void {
+    if (this.#block === undefined) {
+      const id = `acp-th-${Date.now().toString(36)}-${++this.#blocksMade}`;
+      this.#block = { id, blocks: new ThinkingBlocks(this.threadId ?? "", () => Date.now()) };
+      for (const e of this.#block.blocks.start(this.#frame(id, "start"))) this.record(e as unknown as AgentLogEvent);
+    }
+    const room = THINKING_TEXT_MAX_LENGTH - this.#text.length;
+    if (room > 0) this.#text += sliceUnits(text, room);
+    for (const e of this.#block.blocks.delta(this.#frame(this.#block.id, "delta", text))) this.record(e as unknown as AgentLogEvent);
+  }
 
   push(e: AgentEvent): void {
     if (e.type === "text" || e.type === "thought") {
       const kind = e.type === "text" ? "agent_text" : "agent_thought";
       if (this.#kind !== kind) this.flush();
       this.#kind = kind;
+      if (kind === "agent_thought") {
+        this.#thought(e.text);
+        return;
+      }
       this.#text += e.text;
       if (this.#text.length >= 4096) this.flush();
       else this.#timer ??= setTimeout(() => this.flush(), this.ms);
@@ -489,7 +525,8 @@ class TextRuns {
   flush(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = undefined;
-    if (this.#kind && this.#text) this.record({ type: this.#kind, text: this.#text });
+    if (this.#kind && this.#text) this.record(this.#kind === "agent_thought" && this.#block !== undefined ? { type: "agent_thought", text: this.#text, blockId: this.#block.id } : { type: this.#kind, text: this.#text });
+    this.#block = undefined;
     this.#kind = undefined;
     this.#text = "";
   }

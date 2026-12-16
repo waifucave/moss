@@ -691,14 +691,14 @@ describe("per-session grants (R10)", () => {
 });
 
 describe("an agent's live tab reads its ACP records as a code session's (item 90)", () => {
-  test("text, tool calls and their ends project onto the inherited events; thoughts and usage stay home", async () => {
+  test("text, thoughts, tool calls and their ends project onto the inherited events; usage stays home", async () => {
     const { host } = hostOn();
     openBot(host);
     const agent = new FakeSessionDriver({ canFold: false });
     host.open({ id: "s_agent", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "codex" }, agent);
     await host.deliver("s_agent", { from: "bot", bot: "alpha", session: "b_alpha", text: "fix the tests" });
     await flush();
-    agent.emit({ type: "agent_thought", text: "Looking at the failures." });
+    agent.emit({ type: "agent_thought", text: "**Reading the failures**\n\nLooking at the failures.", blockId: "th1" });
     agent.emit({ type: "agent_tool_call", id: "t1", kind: "execute", title: "bun test", status: "pending", rawInput: { command: "bun test" } });
     agent.emit({ type: "agent_tool_call_update", id: "t1", status: "in_progress" });
     agent.emit({ type: "agent_tool_call_update", id: "t1", status: "completed" });
@@ -708,10 +708,13 @@ describe("an agent's live tab reads its ACP records as a code session's (item 90
     agent.emit({ type: "agent_usage", inputTokens: 10, outputTokens: 5 });
     const events = projectRecords(host.history("s_agent"), { kind: "agent" }).filter((e) => !["user_message", "turn_started", "bot_message"].includes(e.type));
     expect(events.map((e) => [e.type, e["callId"] ?? e["text"]])).toEqual([
-      ["tool_call", "t1"], ["tool_result", "t1"], ["tool_call", "t2"], ["tool_result", "t2"], ["assistant_message", "Fixed two tests."],
+      ["thinking_block", "**Reading the failures**\n\nLooking at the failures."], ["tool_call", "t1"], ["tool_result", "t1"], ["tool_call", "t2"], ["tool_result", "t2"], ["assistant_message", "Fixed two tests."],
     ]);
-    expect(events[0]).toMatchObject({ name: "bun test", argsJson: "{\"command\":\"bun test\"}", threadId: "s_agent" });
-    expect(events[3]).toMatchObject({ output: "Refused.", isError: true });
+    // The thought is the block a runtime's reasoning is, titled by the provider's heading, on the session's own thread; its text is no message.
+    expect(events[0]).toMatchObject({ blockId: "th1", kind: "summary", title: "Reading the failures", threadId: "s_agent" });
+    expect(events.filter((e) => e.type === "assistant_message").map((e) => e["text"])).toEqual(["Fixed two tests."]);
+    expect(events[1]).toMatchObject({ name: "bun test", argsJson: "{\"command\":\"bun test\"}", threadId: "s_agent" });
+    expect(events[4]).toMatchObject({ output: "Refused.", isError: true });
     // A bot's own conversation never reads them so: its driver is the embedded runtime.
     expect(acpRecordEvent({ type: "agent_text", text: "x" })).toEqual({ type: "assistant_message", text: "x" });
     expect(projectRecords([{ type: "driver", event: { type: "agent_text", text: "x" }, seq: 0, sessionId: "b_alpha", ts: 1 }], { kind: "bot" })).toEqual([]);
