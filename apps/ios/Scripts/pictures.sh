@@ -60,6 +60,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
+  shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
@@ -111,6 +112,7 @@ for AP in light dark; do
   shoot $AP code $CODE session-resting -screen session -open c3
   shoot $AP code $CODE session-waiting -screen session
   shoot $AP code $CODE session-running -screen session -open c1
+  shoot $AP code $CODE session-top-reconnecting -screen session -open c1 -scrollTop -reconnecting
   shoot $AP code $CODE session-question -screen session -open c4
   shoot $AP code $CODE session-long-question -screen session -open c5
   shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus

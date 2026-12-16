@@ -52,6 +52,7 @@ public struct AppLaunch {
         l.startNew = args.contains("-startNew")
         l.confirmUnpair = args.contains("-confirmUnpair")
         l.scrollTop = args.contains("-scrollTop")
+        l.reconnecting = args.contains("-reconnecting")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
@@ -80,6 +81,9 @@ public struct AppLaunch {
     public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
     public var scrollTop = false
+    /// The fake's link drops once the screen is drawn and the computer doesn't answer yet: the "Reconnecting…" line stays (for
+    /// its picture).
+    public var reconnecting = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
     /// For pictures and tests: then the content moves up by this many points (negative: down).
@@ -167,7 +171,7 @@ public struct MossRoot: View {
         _checked = State(initialValue: !real)
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
-        _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace()))
+        _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window))
         _bots = State(initialValue: BotsListModel(client: c, store: real ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
@@ -240,6 +244,13 @@ public struct MossRoot: View {
         .task {
             if real { paired = await client.pairedComputer; checked = true }
             link.start()
+            #if DEBUG
+            if launch.reconnecting, let fake = client as? FakeEngineClient {
+                try? await Task.sleep(for: .seconds(2))
+                await fake.setHoldsDial(true)
+                await fake.dropLink()
+            }
+            #endif
             await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
@@ -301,7 +312,7 @@ public struct MossCodeRoot: View {
                                  computer: real ? "" : Fake.computerName)
         _bar = State(initialValue: tabBar)
         // The bar dials on the return (and follows its sessions again); its conversations show the quiet line meanwhile.
-        let keeper = LinkKeeper(client: c, grace: BackgroundGrace(), dial: { await tabBar.returnedToFront() })
+        let keeper = LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window, dial: { await tabBar.returnedToFront() })
         tabBar.link = keeper
         _link = State(initialValue: keeper)
         _notices = State(initialValue: NoticesModel(client: c))
@@ -421,6 +432,13 @@ public struct MossCodeRoot: View {
         .task {
             if real { paired = await client.pairedComputer; checked = true }
             link.start()
+            #if DEBUG
+            if launch.reconnecting, let fake = client as? FakeEngineClient {
+                try? await Task.sleep(for: .seconds(2))
+                await fake.setHoldsDial(true)
+                await fake.dropLink()
+            }
+            #endif
             await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
