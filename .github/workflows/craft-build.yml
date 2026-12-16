@@ -36,6 +36,7 @@ env:
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   EDITOR_ID: ${{ inputs.editor || 'gridcraft' }}
   TRUNK_VERSION: 0.21.14
+  CARGO_ABOUT_VERSION: 0.9.3
 
 jobs:
   design-copy:
@@ -43,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Locate the remaining launcher attribution and canvas render inputs
+      - name: Review the exact command and panel labels
         run: |
           set -euo pipefail
           git init -q design
@@ -51,11 +52,13 @@ jobs:
           git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
           git checkout -q FETCH_HEAD
           echo "== labels"
-          git grep -n -C2 'what agents the ArtCraft' -- ':!*.md' | cut -c1-300 | head -40 || true
-          git grep -nE 'background|let bg |page_color|clear_color|page_fill' -- crates/ui-egui/src/canvas.rs crates/ui-egui/src/canvas/render*.rs crates/render/src/lib.rs | head -55 || true
-          git grep -nE '([Ll]auncher|Discord|[Ss]ample|FigCraft)' -- crates/ui-egui/src/layers.rs crates/ui-egui/src/panels.rs crates/ui-egui/src/toolbar.rs | head -30 || true
-          git grep -nE 'ArtCraft Launcher' -- 'crates/*/src/*.rs' | grep -vE ': *//' | cut -c1-230 | head -30 || true
-          sha256sum LICENSE-* NOTICE ATTRIBUTION.md docs/brand/LICENSE-brand.txt
+          sed -n '639,643p' crates/engine/src/cmd/view.rs
+          sed -n '395,430p' crates/ui-egui/src/toolbar.rs
+          git grep -nE '"[^"]*FigCraft[^"]*"' -- crates/ui-egui/src/ | grep -vE 'tests|: *//|i18n|.json:|.ftl:' | cut -c1-160 | head -55 || true
+          git grep -nE 'RenderOptions|RenderOpts|RenderParams|render_bands_with|RenderSettings|\.background =' -- crates/ui-egui/src/canvas* | head -50 || true
+          sed -n '512,542p' crates/ui-egui/src/canvas.rs
+          echo "== attribution"
+          grep -inE 'modified|credit|based on|redistribut' docs/brand/LICENSE-brand.txt | head -18
 
   prepare:
     if: inputs.targets != 'design-copy'
@@ -103,13 +106,6 @@ jobs:
           workspaces: |
             .craft-work/libs -> target
             .craft-work/${{ env.EDITOR_ID }} -> target
-      - name: Design canvas and host integration
-        if: env.EDITOR_ID == 'figcraft'
-        working-directory: .craft-work/figcraft
-        run: |
-          sed -n '550,588p' crates/ui-egui/src/canvas.rs
-          git grep -nE 'background|clear_color' -- crates/ui-egui/src/canvas/render.rs | head -24 || true
-          git grep -nE 'Discord|ArtCraft|getartcraft' -- 'crates/ui-egui/*.json' 'crates/ui-egui/*.ftl' | cut -c1-140 | head -15 || true
       - name: What the lever changed in the editor's lockfile
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: |
@@ -162,6 +158,8 @@ jobs:
           workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
       - name: Trunk
         run: cargo install trunk --locked --version "$TRUNK_VERSION"
+      - name: cargo-about
+        run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: The web build
         working-directory: .craft-work/${{ env.EDITOR_ID }}/apps/${{ env.EDITOR_ID }}-web
         run: trunk build --release --dist "$RUNNER_TEMP/dist"
@@ -175,10 +173,21 @@ jobs:
           (cd "$out" && zip -q -r -9 "$RUNNER_TEMP/web.zip" .)
           echo "zipped bytes: $(stat -c %s "$RUNNER_TEMP/web.zip")"
           cat "$out/moss-editor.json"
+      - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
+        run: |
+          set -euo pipefail
+          cargo about generate --locked --fail -c vendor/craft/release/about.toml --target wasm32-unknown-unknown \
+            -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-web/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
+          grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt"
       - name: Names out
         run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
       - name: Every file's SHA-256 (for a build file's ci-artifact entry)
         run: bun scripts/craft/digests.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+      - name: Web release SHA-256 and sizes
+        run: |
+          set -euo pipefail
+          bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/out" --out "$RUNNER_TEMP/release"
+          (cd "$RUNNER_TEMP/release" && sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: craft-${{ env.EDITOR_ID }}-web
