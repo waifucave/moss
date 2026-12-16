@@ -35,7 +35,7 @@ import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREF
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
-import { quitQuestion, type QuitChoice } from "./pair/quit";
+import { mayLeave, quitQuestion, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
 import { requestUserSend } from "./ui/engine-send";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
@@ -2281,8 +2281,28 @@ async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
 }
 
 /** Quit (§3.1): says what would stop, offers Hand over and quit, then stops both halves. */
+/** The panels (in every window) that hold work the person has not saved, by the title they show: the ONE source of that fact in the app
+ *  (`UiRuntime.heldTitles`, from each frame's `useHoldAwake`). What Quit and the app's own restart ask about, and what an install's gate reads. */
+const unsavedPanels = (): string[] => runtime.heldTitles();
+
+/** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
+ *  cancels. Nothing held: no question. A logout or a shutdown (`shuttingDown`, on macOS, Windows and Linux alike) never asks (the system would only kill the app waiting on
+ *  a card), and a headless run answers from MOSS_TEST_QUIT_CHOICE (cancel keeps the app; anything else quits). True: go on. */
+async function unsavedAllowed(source: string): Promise<boolean> {
+  return mayLeave({
+    shuttingDown, source, titles: unsavedPanels(), log,
+    ask: async (q) => {
+      if (preview) return "quit";
+      if (headless) return process.env.MOSS_TEST_QUIT_CHOICE === "cancel" ? "cancel" : "quit";
+      const r = await dialog.showMessageBox({ type: "question", message: q.message, detail: q.detail, buttons: q.buttons.map((b) => b.label), defaultId: 0, cancelId: 0, noLink: true });
+      return q.buttons[r.response]?.id ?? "cancel";
+    },
+  });
+}
+
 async function requestQuit(source: string): Promise<void> {
   if (leaving) return;
+  if (!(await unsavedAllowed(source))) return;
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
@@ -2318,6 +2338,7 @@ async function requestQuit(source: string): Promise<void> {
 
 /** Leaves on purpose for a restart (into safe mode or out of it), telling the daemon first (§3.1). */
 async function restart(safe: boolean): Promise<void> {
+  if (!(await unsavedAllowed("restart"))) return;
   await pair.exiting("restart");
   const rest = process.argv.slice(1).filter((a) => a !== "--safe-mode" && !a.startsWith("--moss-started-by="));
   app.relaunch({ args: [...rest, ...(safe ? ["--safe-mode"] : [])] });

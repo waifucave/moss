@@ -917,6 +917,16 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
   });
 
+  test("the panels that hold unsaved work are named for Quit, and none once they let go", () => {
+    const { s, child } = withFixtureFrame();
+    expect(s.rt.heldTitles()).toEqual([]);
+    s.rt.holdAwake(child, true);
+    expect(s.rt.heldTitles()).toHaveLength(1);
+    expect(s.rt.heldTitles()[0]).not.toBe("");
+    s.rt.holdAwake(child, false);
+    expect(s.rt.heldTitles()).toEqual([]);
+  });
+
   test("a new document holds nothing: a reload lets the hold go, and a frame removed from its parent takes its hold with it", () => {
     const { s, shell, item, child } = withFixtureFrame();
     const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { type: string; child: string; held: boolean }));
