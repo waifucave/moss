@@ -110,87 +110,67 @@ export async function until<T>(what: string, ms: number, probe: () => Promise<T 
 
 /** The moss tree's documents (the shell, the sidebar, the Plugins page), and Alpha's own frames (her controls). */
 export const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://moss/") || d.url.startsWith("moss-plugin://alpha"));
-/** An added (plugin) panel put open or closed by its title, wherever the bar shows it: the shell gives a button of its own to only
- *  the first three added panels and puts the rest in its "Other panels" menu, so no step may count on a panel's bar button. The bar
- *  button is pressed when there is one, else the menu is opened and the title picked. Idempotent (a panel already as asked is left).
- *  Says which way it went; on failure it names the ways it tried and the toggles it saw. */
-/** What the aimed press of `setOwnPanel` read (its `aim` option): the bar button's centre the first time it was found, the centre read just
- *  before the press, how many reads found another element at the point, and what was at the point on the last of those. */
+/** An added (plugin) panel put open or closed by its title. The side panel is one row of tabs: a panel is open when it has a tab, and the
+ *  shell gives a plugin no button of its own. Opening: the tab is fronted if there is one; else the panel is shown (its button), the row's
+ *  + pressed (and "More panels" in the + menu when the row is narrow) and the panel's item on the options page picked. Closing: the tab is
+ *  fronted and its close mark pressed. Idempotent (a panel already as asked is left). Says which way it went ("bar": a tab pressed, "menu": the
+ *  options page used, "already": nothing to do); on failure it names what it saw.
+ *  `aim` is kept for the callers that pass it; the tab row's marks are read at the press and need no aim. */
 export type AimTrace = { first?: { x: number; y: number }; last?: { x: number; y: number }; misses: number; under: string };
 
+/** What one shell document shows of the panel: the tab titled `title` (and whether it is in front), whether the panel and its options page show,
+ *  the + menu's "More panels" item, and the options page's item titled `title`. */
+const PANEL_FACTS = (title: string) => `(() => {
+  const t = JSON.stringify(${JSON.stringify(title)});
+  const q = (s) => document.querySelector(s);
+  const tab = [...document.querySelectorAll('[data-panel-tab] [role=tab]')].find((e) => (e.getAttribute('title') || '') === ${JSON.stringify(title)});
+  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)});
+  return JSON.stringify({ tab: !!tab, front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option, t });
+})()`;
+type PanelFacts = { tab: boolean; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
+
 export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 45_000, o: { aim?: AimTrace } = {}): Promise<"bar" | "menu" | "already"> {
-  const want = open ? "false" : "true";
-  const bar = `button.cl-panel-toggle[aria-label=${JSON.stringify(title)}]`;
-  const item = "[role=menuitemcheckbox]";
+  void o;
   const tried: string[] = [];
-  const triedMenus = new Set<string>();
-  return until(`the ${title} panel ${open ? "opened" : "closed"} (its bar button, else the Other panels menu)`, ms, async () => {
+  const press = async (session: string, selector: string, text?: string): Promise<boolean> => {
+    const c = await cdp.centerOf(session, selector, text).catch(() => undefined);
+    if (c === undefined) return false;
+    await cdp.click(session, c.x, c.y);
+    await sleep(500);
+    return true;
+  };
+  return until(`the ${title} panel ${open ? "opened" : "closed"} (its tab, else the options page)`, ms, async () => {
     for (const d of await treeDocs(cdp)) {
-      const on = await cdp.evaluate(d.session, `(() => { const b = document.querySelector(${JSON.stringify(bar)}); return b ? b.getAttribute('aria-pressed') : null; })()`).catch(() => null);
-      if (on === (open ? "true" : "false")) return "already" as const;
-      const c = on === want ? await cdp.centerOf(d.session, `${bar}[aria-pressed=${want}]`).catch(() => undefined) : undefined;
-      if (c !== undefined && o.aim !== undefined) {
-        // A person looks at the point before pressing: the bar can change under a centre read a moment ago (a plugin's client loads again and a
-        // button takes its place). The element at the centre must be this panel's own button (or inside it); if it is not, the centre is read again.
-        o.aim.first ??= { x: c.x, y: c.y };
-        const under = String(await cdp.evaluate(d.session, `(() => { const e = document.elementFromPoint(${c.x}, ${c.y}); const b = e && e.closest('button.cl-panel-toggle'); return b && b.getAttribute('aria-label') === ${JSON.stringify(title)} ? 'own' : (b ? 'the button ' + b.getAttribute('aria-label') : (e ? e.tagName.toLowerCase() : 'nothing')); })()`).catch(() => "unreadable"));
-        if (under !== "own") { o.aim.misses++; o.aim.under = under; continue; }
-        o.aim.last = { x: c.x, y: c.y };
+      const raw = await cdp.evaluate(d.session, PANEL_FACTS(title)).catch(() => null);
+      if (typeof raw !== "string") continue;
+      const f = JSON.parse(raw) as PanelFacts;
+      if (!f.button) continue; // not the shell's document
+      const tabSel = `[data-panel-tab] [role=tab][title=${JSON.stringify(title)}]`;
+      if (open) {
+        if (f.tab && f.front && f.panel) return "already" as const;
+        if (f.tab) { if (await press(d.session, tabSel)) { tried.push("its tab"); return "bar" as const; } continue; }
+        if (!f.panel) { if (await press(d.session, "button[data-panel-button]")) tried.push("the panel button"); continue; }
+        if (f.option) { if (await press(d.session, "[data-panel-option]", `=${title}`)) { tried.push("the options page"); return "menu" as const; } continue; }
+        if (f.more) { if (await press(d.session, "[data-more-panels]")) tried.push("More panels"); continue; }
+        if (f.plus && !f.options && (await press(d.session, 'button[aria-label="New tab"]'))) tried.push("the + button");
+        continue;
       }
-      if (c !== undefined) {
-        await cdp.click(d.session, c.x, c.y);
-        await sleep(700);
-        tried.push("bar button");
-        return "bar" as const;
-      }
-    }
-    for (const d of await treeDocs(cdp)) {
-      const checked = await cdp.evaluate(d.session, `(() => { const b = [...document.querySelectorAll(${JSON.stringify(item)})].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)}); return b ? b.getAttribute('aria-checked') : null; })()`).catch(() => null);
-      if (checked === (open ? "true" : "false")) return "already" as const;
-      const c = checked === (open ? "false" : "true") ? await cdp.centerOf(d.session, item, `=${title}`).catch(() => undefined) : undefined;
-      if (c !== undefined) {
-        await cdp.click(d.session, c.x, c.y);
-        await sleep(700);
-        tried.push("Other panels menu item");
-        return "menu" as const;
-      }
-      if (checked === null && (await openNextOwnMenu(cdp, d.session, triedMenus))) tried.push("an added-panel menu opened");
+      if (!f.tab) return "already" as const;
+      // Its close mark shows on the tab in front: front it first.
+      if (!f.front) { if (await press(d.session, tabSel)) tried.push("its tab"); continue; }
+      if (await press(d.session, `button.cl-panel-tabs__close[aria-label=${JSON.stringify(`Close ${title}`)}]`)) { tried.push("its close mark"); return "bar" as const; }
     }
     return undefined;
-  }, async () => `tried: ${tried.join(", ") || "nothing found to press"}${o.aim === undefined ? "" : `; aim: ${o.aim.misses} read(s) found another element at the button's centre${o.aim.misses > 0 ? ` (last: ${o.aim.under})` : ""}`}; the toggles: ${(await Promise.all((await treeDocs(cdp)).map((d) => cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-panel-toggle, [role=menuitemcheckbox]')].map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()) + '=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked'))).join(',')").catch(() => "")))).filter(Boolean).join(" | ")}`);
+  }, async () => `tried: ${tried.join(", ") || "nothing found to press"}; the panel's tabs and buttons: ${(await Promise.all((await treeDocs(cdp)).map((d) => cdp.evaluate(d.session, "[...document.querySelectorAll('[data-panel-tab] [role=tab], [data-panel-option], button[data-panel-button], button[data-more-panels]')].map((b) => (b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '').trim() + (b.getAttribute('aria-selected') !== null ? '=' + b.getAttribute('aria-selected') : '')).join(', ')").catch(() => "")))).filter(Boolean).join(" | ") || "none"}`);
 }
 
-/** Opens the next closed menu of added panels (a plugin's own, or Other panels) that `tried` doesn't name yet, and names it there. False
- *  when every closed menu was tried (the set is then emptied, so the next call starts over) or the document has no menu at all (it is left as it is). */
-export async function openNextOwnMenu(cdp: Cdp, session: string, tried: Set<string>): Promise<boolean> {
-  const sel = `[data-own-menu][aria-expanded=false]${[...tried].map((n) => `:not([aria-label=${JSON.stringify(n)}])`).join("")}`;
-  const c = await cdp.centerOf(session, sel).catch(() => undefined);
-  if (c === undefined) {
-    // The set starts over only when this document has menus and every one was tried; a document with none (the sidebar, Alpha's frames) must not
-    // empty it, or the next pass over the shell opens the first menu again for ever.
-    if (tried.size > 0 && (await cdp.centerOf(session, "[data-own-menu]").catch(() => undefined)) !== undefined) tried.clear();
-    return false;
-  }
-  const name = await cdp.evaluate(session, `(() => { const b = document.querySelector(${JSON.stringify(sel)}); return b ? b.getAttribute('aria-label') : null; })()`).catch(() => null);
-  if (typeof name === "string") tried.add(name);
-  await cdp.click(session, c.x, c.y);
-  await sleep(500);
-  return true;
-}
-
-/** One press on an added panel's button as it stands (open or closed), wherever the bar shows it: false when it is nowhere to be found. */
+/** One press on an added panel's tab or option as it stands: false when it is nowhere to be found. */
 export async function pressOwnPanel(cdp: Cdp, title: string): Promise<boolean> {
-  const bar = `button.cl-panel-toggle[aria-label=${JSON.stringify(title)}]`;
   for (const d of await treeDocs(cdp)) {
-    const c = await cdp.centerOf(d.session, bar).catch(() => undefined);
+    const c = await cdp.centerOf(d.session, `[data-panel-tab] [role=tab][title=${JSON.stringify(title)}]`).catch(() => undefined);
     if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
-  }
-  const triedMenus = new Set<string>();
-  for (const d of await treeDocs(cdp)) {
-    let c = await cdp.centerOf(d.session, "[role=menuitemcheckbox]", `=${title}`).catch(() => undefined);
-    // The panel may be in any plugin's own menu, or in Other panels: each closed menu is opened in turn.
-    while (c === undefined && (await openNextOwnMenu(cdp, d.session, triedMenus))) c = await cdp.centerOf(d.session, "[role=menuitemcheckbox]", `=${title}`).catch(() => undefined);
-    if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
+    const o = await cdp.centerOf(d.session, "[data-panel-option]", `=${title}`).catch(() => undefined);
+    if (o !== undefined) { await cdp.click(d.session, o.x, o.y); return true; }
   }
   return false;
 }

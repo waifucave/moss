@@ -113,6 +113,7 @@ jobs:
           test -f "$pkg/path.txt"
 
       - name: Typecheck the pictures probe (apps/desktop's tools)
+        id: typecheck
         continue-on-error: true
         working-directory: apps/desktop
         run: bun x tsc --noEmit -p tsconfig.tools.json
@@ -171,3 +172,15 @@ jobs:
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
           PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code-png '(02-start-page-sessions|02-session-tools|02-session-panel-changes|03-model-menu|03-model-menu-effort|04-settings-06-tools)-(light|dark)\.png$'
+
+      # The typecheck and the pictures step carry continue-on-error so the pictures are still printed; this last step then fails the job and names each failed one.
+      - name: Fail the job when a step above failed
+        if: ${{ always() }}
+        env:
+          TYPECHECK: ${{ steps.typecheck.outcome }}
+          PICTURES: ${{ steps.pictures.outcome }}
+        run: |
+          bad=0
+          [ "$TYPECHECK" != failure ] || { echo "::error::the step 'Typecheck the pictures probe (apps/desktop's tools)' failed"; bad=1; }
+          [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
+          exit "$bad"

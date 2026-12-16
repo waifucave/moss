@@ -66,6 +66,10 @@ class FakeEngineClient(
         delivery,
         /** Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more"). */
         notices,
+        /** Paired; MOSS Code's tab bar: four sessions running (five of them with an icon of their own). */
+        tabBar,
+        /** Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers. */
+        tabBarMany,
     }
 
     class Failure(message: String) : Exception(message)
@@ -150,6 +154,8 @@ class FakeEngineClient(
                 conversations["c2"] = SampleData.deliveryConversation(MessageRole.agent).toMutableList()
             }
             Scenario.notices -> noticeList = SampleData.notices
+            Scenario.tabBar -> { cardList = mutableListOf(); setSessions(SampleData.tabBarSessions) }
+            Scenario.tabBarMany -> { cardList = mutableListOf(); setSessions(SampleData.tabBarSessions + SampleData.manySessions(60)) }
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }
@@ -225,7 +231,13 @@ class FakeEngineClient(
     // Sessions
 
     override suspend fun sessions(): List<SessionRow> { maybeFail(); return sessionList.toList() }
-    override suspend fun history(session: String, before: Long?, limit: Int): MessagePage { maybeFail(); return page(session, before, limit) }
+    override suspend fun history(session: String, before: Long?, limit: Int): MessagePage {
+        maybeFail()
+        historyCalls.add(session)
+        // Reading a conversation's newest page follows it live, as the real client does.
+        if (before == null) followSession(session)
+        return page(session, before, limit)
+    }
 
     private fun page(session: String, before: Long?, limit: Int): MessagePage {
         var all: List<ChatMessage> = conversations[session] ?: emptyList()
@@ -470,6 +482,95 @@ class FakeEngineClient(
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
         return screens.start()
+    }
+
+    // Tab bar: icons, live sessions, the link dropping and coming back
+
+    /** `setSessionIcon` calls, in order. */
+    val iconCalls = mutableListOf<Pair<String, String?>>()
+    /** The sessions whose newest page was read (`history`), in order: a conversation read once is not read again. */
+    val historyCalls = mutableListOf<String>()
+    /** The sessions followed live and the order the oldest is let go in (as the real client keeps it). */
+    val follow = FollowSet()
+    /** The sessions let go because too many were followed, in order. */
+    val letGo = mutableListOf<String>()
+    /** Each time the link came back: the sessions followed again, each from the last event the phone had heard in it. */
+    val attachPasses = mutableListOf<List<Pair<String, Long>>>()
+    var networkChangedCount = 0
+        private set
+    private val seqs = mutableMapOf<String, Long>()
+    private var linkDown = false
+    private val missed = mutableListOf<Triple<String, Long, EngineEvent>>()
+
+    private fun followSession(session: String) {
+        letGo.addAll(follow.follow(session, seqs[session] ?: 0L))
+    }
+
+    override suspend fun setSessionIcon(session: String, icon: String?) {
+        maybeFail()
+        iconCalls.add(session to icon)
+        val i = sessionList.indexOfFirst { it.id == session }
+        if (i < 0) return
+        sessionList[i] = sessionList[i].copy(icon = icon)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
+    }
+    /** Another device gave the session an icon: only the event comes. */
+    fun setIconElsewhere(session: String, icon: String?) {
+        val i = sessionList.indexOfFirst { it.id == session }
+        if (i < 0) return
+        sessionList[i] = sessionList[i].copy(icon = icon)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
+    }
+    /** Replaces the sessions (a test's many sessions on several computers); each gets a conversation. */
+    fun setSessions(rows: List<SessionRow>) {
+        sessionList.clear(); sessionList.addAll(rows)
+        for (r in rows) if (conversations[r.id] == null) conversations[r.id] = SampleData.sessionMessages(r.id).toMutableList()
+    }
+    /** A session changed on the computer (it started running, finished): the list and the event. */
+    fun changeSession(row: SessionRow) {
+        val i = sessionList.indexOfFirst { it.id == row.id }
+        if (i >= 0) sessionList[i] = row else { sessionList.add(row); conversations.getOrPut(row.id) { mutableListOf() } }
+        emit(EngineEvent.SessionChanged(row))
+    }
+    /** A message happens in a session (the agent's reply, say). While the link is down it is kept until the phone is back. */
+    fun inject(session: String, text: String, id: String) {
+        val m = ChatMessage(id, MessageRole.agent, text, clock())
+        conversations.getOrPut(session) { mutableListOf() }.add(m)
+        val seq = (seqs[session] ?: 0L) + 1
+        seqs[session] = seq
+        if (linkDown) { missed.add(Triple(session, seq, EngineEvent.Message(session, m))); return }
+        emit(EngineEvent.Message(session, m))
+        if (session in follow) follow.heard(session, seq)
+    }
+    /** The link goes (the app was put away): events still happen on the computer but are not heard. */
+    fun dropLink() {
+        linkDown = true
+        setConnection(ConnectionState.Unreachable(clock()))
+    }
+    /** The phone is back and dials again: every followed session is followed again from the last event the phone had heard in it, in one pass, and what was missed is replayed in order. */
+    override suspend fun networkChanged() {
+        networkChangedCount += 1
+        if (!linkDown) return
+        linkDown = false
+        connection = ConnectionState.Connected
+        val pass = follow.catchUp()
+        attachPasses.add(pass)
+        for ((s, since) in pass) {
+            for (m in missed) if (m.first == s && m.second > since) emit(m.third)
+            follow.heard(s, seqs[s] ?: since)
+        }
+        missed.clear()
+        emit(EngineEvent.Connection(ConnectionState.Connected))
+    }
+    /** What the tab bar asked to keep (each call's list), and the sessions it let go of, in order. */
+    val kept = mutableListOf<List<String>>()
+    val stoppedFollowing = mutableListOf<String>()
+    override fun keepFollowing(sessions: List<String>) {
+        kept.add(sessions)
+        follow.pin(sessions)
+    }
+    override suspend fun stopFollowing(session: String) {
+        if (follow.stop(session)) stoppedFollowing.add(session)
     }
 
     // Link

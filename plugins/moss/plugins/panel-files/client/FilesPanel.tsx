@@ -11,6 +11,7 @@
 import { Spot, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { ChevronDown, ChevronRight, File, Folder, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { useDropWhole } from "./drop-whole";
 import { visiblePaths } from "./filter";
 import { hasHidden, ShowHidden } from "./hidden";
 import { S } from "./strings";
@@ -27,13 +28,16 @@ export const folderName = (path: string) => path.replace(/[\\/]+$/, "").split(/[
 
 /** The panel's header: the session's folder and the computer that holds it. */
 export function FilesTitle({ root, computer }: FilesTitleProps) {
+  // The computer's name drops whole before the folder's name is cut (its full name stays in the label).
+  const row = useRef<HTMLDivElement>(null);
+  useDropWhole(row, ".cl-files-title__name", `${root}|${computer}`);
   return (
-    <div className="cl-files-title" title={root} aria-label={S.title(folderName(root), computer)}>
+    <div className="cl-files-title" ref={row} title={`${root} · ${S.on(computer)}`} aria-label={S.title(folderName(root), computer)}>
       <Folder className="cl-files-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
       <span className="cl-files-title__name">
         <ShowHidden text={folderName(root)} />
       </span>
-      <span className="cl-files-title__computer">{S.on(computer)}</span>
+      <span className="cl-files-title__computer" data-drop-order="1">{S.on(computer)}</span>
     </div>
   );
 }

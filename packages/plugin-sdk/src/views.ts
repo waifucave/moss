@@ -36,6 +36,8 @@ export type SessionView = {
   branch?: string;
   changes?: number;
   routine?: string;
+  shellMode?: string;
+  attachedComputer?: string;
   definition?: string;
   needsYou?: {
     cards: number;

@@ -54,6 +54,8 @@ One computer runs your bots' conversations: the **main computer**. MOSS picks it
 
 The other devices show everything live, and lend the bots their files and commands. When the main computer is off or can't be reached, another of your computers that runs MOSS takes over. When the main comes back, it takes each bot back between turns, never in the middle of one. A phone never runs your bots.
 
+Your bots run on one computer at a time. When you press **Make main** while a bot is busy on another computer, MOSS keeps your choice and moves your bots as soon as that computer lets them go. If both computers start at the same moment, the one you set up first keeps your bots. If the main computer can reach neither your other computers nor the MOSS service that says which computer runs them, your bots pause, and MOSS tells you why. They start again as soon as it reaches either.
+
 ## A computer with no app
 
 MOSS's engine can run on its own, on a computer where you don't use either app, such as a server. Each release has the engine for each system, `moss-core-<version>-<system>`. Download it to that computer, then run it once:

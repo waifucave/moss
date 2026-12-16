@@ -153,6 +153,7 @@ export const TOKENS: readonly TokenSpec[] = [
   t("focus.ring.color", "color", "The focus ring's color."),
   t("focus.ring.width", "dimension", "The focus ring's width."),
   t("focus.ring.offset", "dimension", "The focus ring's offset."),
+  t("line.width", "dimension", "A separator's width."),
   t("icon.size", "dimension", "The icon grid."),
   t("icon.stroke", "number", "An icon's stroke on that grid."),
   t("icon.size.bar", "dimension", "An icon in the bar and a panel's header."),

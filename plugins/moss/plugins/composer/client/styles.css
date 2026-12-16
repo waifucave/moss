@@ -178,21 +178,25 @@
 }
 
 /* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps.
-   What gives way is cut with an ellipsis (the full text is in a tooltip): the computer's name first, then the labels. The
-   level pill (the computer's name) gives way before the model's. */
+   Whole parts give way first (Composer.tsx, `data-drop`): the effort word, then the computer's name; the full text is in the
+   tooltips. Only then do the mode and the model fade over their last 24 px (docs/brand.md, the fade), never an "…". */
 .cl-composer__pill > svg {
   flex: none;
 }
 
-.cl-composer__pill[data-level] {
-  flex-shrink: 4;
+.cl-composer__under[data-drop="1"] [data-drop-order="1"],
+.cl-composer__under[data-drop="2"] [data-drop-order] {
+  display: none;
 }
 
 .cl-composer__pill-label,
 .cl-composer__pill-detail {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -201,10 +205,6 @@
   white-space: nowrap;
 }
 
-.cl-composer__pill[data-level] .cl-composer__pill-detail {
-  flex: 0 100 auto;
-  max-width: 18ch;
-}
 
 /* A level that can't be asked for from here yet: a label, not a control. */
 .cl-composer__pill--static {
@@ -268,7 +268,7 @@
 
 .cl-composer__menu-section + .cl-composer__menu-section {
   padding-top: var(--moss-space-xs);
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-composer__menu-title {
@@ -318,7 +318,7 @@
 .cl-composer__menu-note {
   margin: 0;
   padding: var(--moss-space-xs) var(--moss-space-s) 2px;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -364,7 +364,9 @@
   overflow: hidden;
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-caption);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -396,7 +398,7 @@
 .cl-composer__slash-note {
   margin: 0;
   padding: var(--moss-space-xs) var(--moss-space-s) 2px;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -476,7 +478,9 @@
 .cl-composer__attachment-name {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -539,5 +543,16 @@
 @media (prefers-reduced-motion: reduce) {
   .cl-composer * {
     transition: none;
+  }
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }

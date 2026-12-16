@@ -177,8 +177,9 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
     "native/conpty/", "native/win-launch/"],
   // the link sidecar (moss-link) built on every OS, and the core's link tests over it: the sidecar, the links, and
   // what they import (the devices and identity the handshake and pairing use, the contracts, the clock, the protocol)
+  // The link tests start the handshake service's Worker through its node harness (services/handshake/test/node), so a change to the service starts them.
   link: ["native/link/", "packages/core/src/links/", "packages/core/src/devices/", "packages/core/src/identity/",
-    "packages/core/src/contracts/", "packages/core/src/clock/", "packages/protocol/"],
+    "packages/core/src/contracts/", "packages/core/src/clock/", "packages/protocol/", "services/handshake/"],
   // the Linux repositories' signatures, checked with gpgv and sqv
   linuxrepo: ["scripts/release/linux-repo.ts", "scripts/release/linux-repo-verify.ts"],
   // the real pinned agent adapters, fetched from the public registry and started on Bun (the `agent adapters` job, and a
@@ -717,12 +718,14 @@ if (import.meta.main) {
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
   const onlyArea = flag("--only-area") as CiArea | undefined;
   if (onlyArea !== undefined && !CI_AREA_NAMES.includes(onlyArea)) { console.error(`ci-changes: --only-area takes an area (${CI_AREA_NAMES.join(", ")}), not ${onlyArea}`); process.exit(2); }
+  // `--only-none`: no area and no acceptance unit (a manual `only: transfer-speed`, whose own job runs without any area of this file).
+  const onlyNone = argv.includes("--only-none");
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
-  let changed = onlyAcceptance || tip || onlyArea !== undefined ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
+  let changed = onlyAcceptance || tip || onlyArea !== undefined || onlyNone ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
   // `--refuse-empty` (a lane's scoped run): a base that counts NO changed file is not a scope, it is a mistake (the base is HEAD, or the lane has
   // nothing of its own): the run starts every job (the parked ones too: not knowing is not a reason to skip) rather than a green over nothing.
-  const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && changed.length === 0 && argv.includes("--refuse-empty");
+  const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && !onlyNone && changed.length === 0 && argv.includes("--refuse-empty");
   if (emptyDiff) changed = undefined;
   // The parked areas (PARKED): their own sources in the diff, else nothing. A forced run (`--parked`), or a diff that could not be read
   // (a base this runner cannot fetch), runs them: not knowing is not a reason to skip.
@@ -734,7 +737,7 @@ if (import.meta.main) {
   // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
   // An own run adds them to its own, with the areas the lane names (`--areas a,b`, the `areas` input).
   const pick = (process.env.ACCEPT_UNITS ?? "").split(",").map((u) => u.trim()).filter((u) => u !== "");
-  const ownRun = argv.includes("--own") && !tip && !onlyAcceptance && onlyArea === undefined;
+  const ownRun = argv.includes("--own") && !tip && !onlyAcceptance && onlyArea === undefined && !onlyNone;
   let own: OwnScope | undefined;
   if (ownRun) {
     // A changed file's text (rule 2c): HEAD's, else the base's (a deleted file); neither: it names both systems.
@@ -749,6 +752,7 @@ if (import.meta.main) {
   const areas: Record<CiArea, boolean> = tip ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, TIP_AREAS.includes(a)])) as Record<CiArea, boolean>)
     : onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true }
     : onlyArea !== undefined ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), [onlyArea]: true }
+    : onlyNone ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>)
     : own !== undefined ? own.areas
     : areaMap(changed, parked);
   const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : own !== undefined ? own.units : areas.acceptance ? acceptanceUnits(changed) : [];

@@ -75,6 +75,9 @@ class CodeEndToEndTest {
     fun pairsListsSessionsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+            // The tab bar's first item asks for the notification permission once (Android 13+); the test grants it up front so no
+            // system dialog stands over the screen it drives.
+            runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.code, RelayChoice.Disabled)
             client.unpair()
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
@@ -97,6 +100,13 @@ class CodeEndToEndTest {
             eventually("the coding session in the list") { list.load(); list.groups.any { g -> g.sessions.any { it.id == sessionId } } }
             val row = list.sessions.first { it.id == sessionId }
             Log.i(TAG, "listed ${row.title}")
+
+            // The person's icon for a session (`session.setIcon` through the core): set, read back on the session's row, then cleared.
+            client.setSessionIcon(sessionId, "rocket")
+            eventually("the icon on the row") { client.sessions().first { it.id == sessionId }.icon == "rocket" }
+            client.setSessionIcon(sessionId, null)
+            eventually("the icon cleared") { client.sessions().first { it.id == sessionId }.icon == null }
+            Log.i(TAG, "the icon was set and cleared")
 
             val conv = ConversationModel(ConversationModel.Source.OfSession(row), client)
             val listening = launch(Dispatchers.Default) { conv.run() }
