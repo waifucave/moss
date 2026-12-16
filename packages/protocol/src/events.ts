@@ -144,7 +144,32 @@ export const UserMessageEvent = Base.extend({
 const ThreadBase = Base.extend({ threadId: z.string().min(1) });
 
 export const TurnStartedEvent = ThreadBase.extend({ type: z.literal("turn_started") });
-export const AssistantMessageEvent = ThreadBase.extend({ type: z.literal("assistant_message"), text: z.string() });
+/** Files a reply names (2026-12): at most this many entries ride one `assistant_message`; a link past them is not listed. */
+export const REPLY_FILES_MAX = 20;
+/** What a reply file's entry says of one Markdown link or image in a reply's text, as the engine checked it as THAT session
+ *  (its read fence, its read rules, its key files), then by stat, then by size:
+ *  - `ok`: the file is there and may be read; `missing`: it isn't there; `refused`: that session may not read it (the
+ *    reason says so in plain words, never what the file is); `too_large`: more than `REPLY_FILE_SEND_MAX` bytes, so it is
+ *    not sent over the link to a phone (a desktop on the file's own computer opens it at any size); `unchecked`: the check
+ *    didn't finish in time (a computer over a slow link), so doors check again when they are used.
+ *  `written` is the path as the reply wrote it: text only, never used to open anything. `treePath` is the folder-tree path
+ *  the engine resolved it to (`home/<Computer>/…`); a phone's view carries neither. */
+export const REPLY_FILE_SEND_MAX = 64 * 1024 * 1024;
+export const ReplyFile = z.object({
+  n: z.number().int().min(1).max(REPLY_FILES_MAX),
+  written: utf16(1024, 1),
+  treePath: utf16(1024, 1).optional(),
+  name: utf16(255, 1),
+  size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  kind: z.enum(["picture", "file"]),
+  state: z.enum(["ok", "missing", "refused", "too_large", "unchecked"]),
+  reason: utf16(200, 1).optional(),
+});
+export type ReplyFile = z.infer<typeof ReplyFile>;
+
+/** A reply of the assistant. `files`: the files its Markdown links and images name, when it names local ones (absent
+ *  otherwise, never an empty array); optional, so a build that doesn't know it reads the message as before. */
+export const AssistantMessageEvent = ThreadBase.extend({ type: z.literal("assistant_message"), text: z.string(), files: z.array(ReplyFile).min(1).max(REPLY_FILES_MAX).optional() });
 /** TRANSIENT streaming chunk: broadcast-only, never persisted to the session log and never
  *  replayed on attach. Carries seq = the store's lastSeq at broadcast time (NOT its own seq) —
  *  monotonic-safe for naive lastSeq tracking, but clients MUST exempt assistant_delta from
