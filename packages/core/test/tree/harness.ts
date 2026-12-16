@@ -91,6 +91,7 @@ export function realTreeHarness(opts: ConstructorParameters<typeof FakeTree>[0])
     setLevel: (name: string, level: Level) => { const c = computers.get(name); if (c) c.level = level; },
     resolve: (path) => { const loc = tree.resolve(path); return { ...loc, path: fromDisk(loc.path) }; },
     toTreePath: (computer, realPath) => tree.toTreePath(computer, toDisk(realPath)),
+    toDiskPath: (computer, realPath) => tree.toDiskPath(computer, toDisk(realPath)),
     stat: (path, o) => tree.stat(path, o),
     read: (path, o) => tree.read(path, o),
     write: (path, data, o) => tree.write(path, data, o),

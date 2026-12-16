@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ownTurnEvents } from "./turn-end";
+import { openOwnPanel } from "./example-steps";
 import { readPng } from "./ui-steps";
 import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
@@ -211,7 +212,6 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   const id = plugin!.id;
   const panel = `${id}#scene`;
   await s.openSessionTab();
-  // The panel's toggle: on the bar, or past its three added panels in the Other panels menu.
   const tree = async (js: string): Promise<unknown> => {
     for (const d of await cdp.documents()) {
       if (d.url.startsWith(`moss-plugin://${id}/`)) continue;
@@ -231,13 +231,8 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
     await cdp.click(at.session, at.p.x, at.p.y);
     await sleep(700);
   };
-  const onBar = `.cl-panel-toggles--own > button[data-own-panel="${panel}"]`;
-  const where = await s.until("the 3D panel's button or the Other panels menu", 60_000, async () => ((await tree(`!!document.querySelector(${JSON.stringify(onBar)})`)) ? "bar" : (await tree("!!document.querySelector('[data-own-menu]')")) ? "menu" : undefined), 400);
-  if (where === "bar") await pressIn("the 3D panel's button", onBar);
-  else {
-    if (!(await tree(`!!document.querySelector('[data-own-menu][aria-expanded="true"]')`))) await pressIn("the Other panels menu", "[data-own-menu]");
-    await pressIn("3D in the Other panels menu", `[role=menuitemcheckbox][data-own-panel="${panel}"]`);
-  }
+  // The side panel is one row of tabs: the 3D panel opens from the options page (the shell's own panel button, then the + button's page), by its title.
+  const where = await openOwnPanel(cdp, "3D", 60_000);
   await s.until("the 3D panel open in the window", 60_000, async () => ((await tree(`!!document.querySelector('[data-view="${panel}"]')`)) ? true : undefined), 400);
   const facts0 = await s.until("the 3D panel drawn in its frame", 60_000, async () => (await inLayer<Facts>(cdp, id, ".moss-scene", FACTS_JS)), 500);
   const f0 = facts0.value;
@@ -267,7 +262,7 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   await sleep(1_500);
   const f1 = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
   if (NO_CAPTURE) {
-    const boxedL = `${id}'s 3D panel opened from the session's ${where === "bar" ? "panel bar" : "Other panels menu"}, a box added from its Add list showed in its list; graphics: ${graphics}`;
+    const boxedL = `${id}'s 3D panel opened from the session's ${where === "menu" ? "options page" : "tab row"}, a box added from its Add list showed in its list; graphics: ${graphics}`;
     try {
       return `${NOT_ON_LINUX}; checked here: ${await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed: boxedL, noCapture: true })}`;
     } catch (e) {
@@ -289,7 +284,7 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   if (a.w === 0 || a.h === 0) s.fail(`the canvas region is empty in the capture (${measured}; ${graphics}; capture ${shot})`);
   if (a.variance < MIN_VARIANCE) s.fail(`the 3D panel's canvas is blank in the window's capture (${measured}; ${graphics}; capture ${shot})`);
   if (change < MIN_MIDDLE_CHANGE) s.fail(`the 3D panel's canvas did not change when the box was added (${measured}; ${graphics}; capture ${shot})`);
-  const boxed = `${id}'s 3D panel opened from the session's ${where === "bar" ? "panel bar" : "Other panels menu"}, a box added from its Add list showed in its list, and its canvas drew: ${measured}; graphics: ${graphics}${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
+  const boxed = `${id}'s 3D panel opened from the session's ${where === "menu" ? "options page" : "tab row"}, a box added from its Add list showed in its list, and its canvas drew: ${measured}; graphics: ${graphics}${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
 
   // ---- the posed figure ----------------------------------------------------------------------------------------------
   // Every failure from here says the box half passed, so the picture-path verdict reads from a failed row too.

@@ -81,6 +81,8 @@ export function peerFolderSpawnerLinux(o: PeerFolderSpawnerOptions): FencedSpawn
       if (!policy.allowWrite.some((w) => pathWithin(cwd, w, "linux"))) {
         return { kind: "refused", reason: `a command from another computer runs only in ${o.folder.path} or its own temp folder, not ${r.cwd}` };
       }
+      // The agent runtime's sandboxed run takes no input pipe: a command that wants one is refused, never run without it.
+      if (r.stdinPort !== undefined) return { kind: "refused", reason: "a command in a folder this computer lets you write in can't take input yet" };
       const settings = peerRuntimeSettings(policy);
       const inputs = e.buildHostSandboxRunInputs({
         cwd, env: { ...r.env }, settings, writableRoots: settings.filesystem.allowWrite, home: o.fence.home,

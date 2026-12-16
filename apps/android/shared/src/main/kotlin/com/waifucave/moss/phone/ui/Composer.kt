@@ -128,7 +128,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }
     val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
-            if (model.draft.isEmpty()) Text(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 5, modifier = Modifier.testTag("composer-hint"))
+            if (model.draft.isEmpty()) Text(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("composer-hint"))
             BasicTextField(
                 model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),

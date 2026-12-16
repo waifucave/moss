@@ -178,6 +178,8 @@ fun SessionsScreen(
     model: SessionsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (SessionRow) -> Unit,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
+    /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
+    bar: TabBarModel? = null,
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -203,7 +205,7 @@ fun SessionsScreen(
             }
             for (g in groups) {
                 item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
-                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting) { onOpen(s) } }
+                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting, bar) { onOpen(s) } }
             }
         }
         when {
@@ -217,17 +219,23 @@ fun SessionsScreen(
 }
 
 @Composable
-private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, onOpen: () -> Unit) {
+private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabBarModel?, onOpen: () -> Unit) {
     val c = MossTheme.colors
+    var menu by remember { mutableStateOf(false) }
+    val onBar = bar?.isOnBar(s.id) == true
+    val barLabel = if (onBar) "Remove from bar" else "Add to bar"
+    val barToggle = { if (onBar) bar?.remove(s.id) else bar?.add(s.id); Unit }
     val large = largeText()
     val needs = waiting || s.badge == SessionBadge.needsYou
     val detail = listOfNotNull(s.model, s.branch).joinToString(" · ")
     val look = AgentLook.of(s.backend)
+    Box {
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen)
+        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
                 contentDescription = "${s.title ?: "Untitled"}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
                 role = Role.Button
+                if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
             .padding(horizontal = SIDE, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -254,6 +262,10 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, onOpen: (
                 Text(detail, style = MossType.line, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+    if (bar != null) DropdownMenu(menu, { menu = false }) {
+        DropdownMenuItem({ Text(barLabel) }, enabled = onBar || !bar.isFull, onClick = { menu = false; barToggle() })
+    }
     }
 }
 

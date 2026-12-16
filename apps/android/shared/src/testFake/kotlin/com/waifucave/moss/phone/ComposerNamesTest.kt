@@ -83,8 +83,11 @@ class ComposerNamesTest {
         val r = layoutOf(hint)
         println("COMPOSER HINT: lines ${r?.lineCount}, visual overflow ${r?.hasVisualOverflow}, text '${textOf(hint)}'")
         assertTrue("the hint has a layout", r != null)
-        assertFalse("the hint is not cut mid-word (visual overflow)", r!!.hasVisualOverflow)
-        assertFalse("and not ended in an ellipsis", r.isLineEllipsized(r.lineCount - 1))
+        // At most two lines, shortened at its end with an ellipsis: the row stays compact, and the first word is whole ("Message").
+        assertTrue("the hint takes at most 2 lines, not ${r!!.lineCount}", r.lineCount <= 2)
+        val first = textOf(hint).substring(0, r.getLineEnd(0, visibleEnd = true)).trim()
+        assertTrue("the first word of the hint is whole: '$first'", first.startsWith("Message"))
+        assertTrue("the row stays compact: ${row.height}", row.height <= 100.dp)
     }
 
     // MARK: A short conversation starts at the top

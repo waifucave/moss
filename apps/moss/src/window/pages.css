@@ -36,7 +36,7 @@
 .ma2-tools__head { padding: 0 0 6px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .ma2-tools__head span:nth-child(2), .ma2-tools__head span:nth-child(3) { padding-left: 2px; }
 .ma2-tool { padding: 8px 0; border-top: 1px solid var(--line); }
-.ma2-tool__name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma2-tool__name { font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .ma2-seg button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .ma2-seg--permission button.is-on.ma2-seg__deny { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
 .ma2-seg--permission button.is-on[data-value="allow"] { color: var(--chip-on-text); }
@@ -47,7 +47,7 @@
 .ma2-settings { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr); }
 .ma2-settings__nav { display: flex; flex-direction: column; gap: 2px; padding: calc(var(--under) + 14px) 10px 14px; border-right: 1px solid var(--line); overflow-y: auto; }
 .ma2-settings__nav .nav-item { font-weight: 500; }
-.ma2-settings__nav .nav-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma2-settings__nav .nav-item span { overflow: hidden; white-space: nowrap; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .ma2-settings__group { margin: 12px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
 .ma2-settings .page__body { overflow-y: auto; }
 .ma2-settings .settings-section select { margin-bottom: 0; max-width: 100%; }
@@ -157,5 +157,6 @@
 /* The picture of a pairing's text for a phone to scan (white whatever the theme: a camera needs the contrast), and the Relay choice. */
 .ma2-pair__qr { display: block; width: 11rem; height: 11rem; max-width: 100%; margin: 4px 0 10px; border-radius: 6px; }
 .ma2-pair__text { margin-bottom: 10px; }
+.ma2-pair__app[aria-checked="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .ma2-relay { display: flex; flex-direction: column; gap: 8px; }
 .ma2-relay__option { display: flex; align-items: flex-start; gap: 8px; }

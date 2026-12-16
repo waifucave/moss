@@ -22,6 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown } from "./icons";
 import { usePanelResize } from "./PanelResize";
+import { useSidebarResize } from "./SidebarResize";
 import { S } from "./strings";
 
 /** The shell tokens of one bot, from the tokens the main process hands the shell (`shell.<bot>.<name>`): the groups it
@@ -152,6 +153,10 @@ export interface WindowProps {
   panelWidth?: number;
   /** Told the width when a drag or key press on the panel's edge ends, and `undefined` when a double click puts the default back. */
   onPanelWidth?: (px: number | undefined) => void;
+  /** The width the person kept for the stock sidebar (one for the whole app), or none for the default (`SIDEBAR_DEFAULT`). */
+  sidebarKept?: number;
+  /** Told the width when a drag or key press on the sidebar's edge ends, and `undefined` when a double click puts the default back. */
+  onSidebarKept?: (px: number | undefined) => void;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -219,7 +224,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, side, panel, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth }: WindowProps) {
+export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, side, panel, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -307,6 +312,9 @@ export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, s
   // The panel's edge: a handle, and the width a kept value (clamped to the room) gives it; a narrow window shows the column as a drawer.
   const resize = usePanelResize({ shapePanel: shape.panel, asideShown: Boolean(panel) && !panelsPlaced, kept: panelWidth, onKeep: onPanelWidth, root: rootBox, sidebar: sidebarBox, panel: panelBox });
   if (resize.width !== undefined) chromeVars["--cl-panel-w"] = `${resize.width}px`;
+  // The sidebar's edge, the same: the stock sidebar is drawn at the kept width (held to the room) or the default.
+  const sideResize = useSidebarResize({ kept: sidebarKept, onKeep: onSidebarKept, root: rootBox, sidebar: sidebarBox });
+  chromeVars["--cl-sidebar-w"] = `${sideResize.width}px`;
   if (shape.bar === "standard" && shape.vars["--cl-shape-bar-height"] !== undefined) chromeVars["--moss-plugin-moss-bar-height"] = shape.vars["--cl-shape-bar-height"];
 
   const stockBar = (
@@ -340,10 +348,11 @@ export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, s
   return (
     <ChromeContext.Provider value={api}>
     <div className="cl-window" data-panel={panel ? "open" : undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
-      data-bar-mode={shape.bar} data-collapsed={chrome?.sidebarCollapsed || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || undefined}
+      data-bar-mode={shape.bar} data-collapsed={chrome?.sidebarCollapsed || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
       ref={rootBox} style={{ ...vars, ...chromeVars } as CSSProperties}>
       <div className="cl-window__sidebar" ref={sidebarBox}>
         <div className="cl-window__sidebar-content">{sidebar}</div>
+        {sideResize.handle}
       </div>
       <section className="cl-window__main" aria-label={title}>
         {!noBar && (

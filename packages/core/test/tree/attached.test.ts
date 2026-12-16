@@ -1,0 +1,186 @@
+// A session attached to one computer, at the router (`tree/route.ts` `ShellMode`), and what is taught of it: where each call
+// goes, the call's own computer, what stays by-folder, the prompt's two texts and the per-call `computer` field.
+import { describe, expect, test } from "bun:test";
+import type { Caller } from "@waifucave/moss-protocol";
+import { otherComputersLine } from "../../src/bots/prompt";
+import { computerField } from "../../src/tree/computer-tools";
+import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
+
+const LUNA: Caller = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" };
+const NAMES = ["Alpha", "Beta", "Gamma"];
+
+/** Each computer's home as this fake knows it: `/Users/<name>`; `toTreePath` is the tree's own rule, over those. */
+const homeOf = (n: string) => `/Users/${n.toLowerCase()}`;
+const toTreePath = (c: string, real: string): string | null => (real === homeOf(c) ? `home/${c}` : real.startsWith(`${homeOf(c)}/`) ? `home/${c}/${real.slice(homeOf(c).length + 1)}` : null);
+
+function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
+  return new TreeRouter({
+    directory: { self: () => "Alpha", get: (n) => (NAMES.includes(n) ? { name: n, aliases: [], online: !off.includes(n), level: "ask-risky" as never, home: homeOf(n), os: "macos" as never } : undefined) },
+    resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }),
+    names: () => NAMES,
+    toTreePath,
+    // Any absolute path on a computer as its `disk/<Computer>/…` tree path (`CoreTree.toDiskPath`).
+    toDiskPath: (c: string, real: string) => (real.startsWith("/") ? `disk/${c}${real === "/" ? "" : real}` : null),
+    // The places this computer's engine named to the session: its scratch folder and its saved tool output.
+    here: (p) => p.startsWith("/engine/scratch/") || p.startsWith("/engine/sdk/projects/"),
+  }, LUNA, shell === undefined ? {} : { shell });
+}
+
+describe("the mode", () => {
+  test("the product's default and what a stored value reads as", () => {
+    expect(DEFAULT_SHELL_MODE).toBe("by-folder");
+    expect(shellModeOf("attached")).toBe("attached");
+    for (const v of ["by-folder", "any-command", "", undefined, 5, null, "Attached"]) expect([v, shellModeOf(v)]).toEqual([v, "by-folder"]);
+    expect(router(undefined).shell).toBe(DEFAULT_SHELL_MODE);
+  });
+});
+
+describe("attached: where each call goes", () => {
+  test("it starts on this computer, whose own shell and tools run everything; a cd into another computer's folder moves nothing", () => {
+    const r = router("attached");
+    expect(r.attachedTo).toBe("Alpha");
+    expect(r.attachedFolder).toBeUndefined();
+    for (const command of ["ls", "cd home/Beta/proj && ls", "cd home/Gamma/proj\nls", "cp home/Beta/a home/Gamma/b"]) expect([command, r.route("Bash", { command })]).toEqual([command, { kind: "local" }]);
+    expect(r.route("Read", { file_path: "notes.md" })).toEqual({ kind: "local" });
+    expect(r.route("Glob", { pattern: "*.ts" })).toEqual({ kind: "local" });
+    // A tree path names its computer as always.
+    expect(r.route("Read", { file_path: "home/Beta/x" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(r.route("Read", { file_path: "home/Alpha/x" })).toEqual({ kind: "here", input: { file_path: "/home/Alpha/x" } });
+  });
+
+  test("attached to Beta: Bash is Beta's whatever it starts with, a relative path is Beta's, a tree path still names its own computer", () => {
+    const r = router("attached");
+    r.attach("Beta");
+    expect(r.attachedTo).toBe("Beta");
+    expect(r.attachedFolder).toBe("home/Beta");
+    const beta: TreeRoute = { kind: "other", computer: "Beta", online: true, cwd: "home/Beta" };
+    const betaIn = (input: Record<string, unknown>): TreeRoute => ({ kind: "other", computer: "Beta", online: true, cwd: "home/Beta", input });
+    const betaAt = (cwd: string): TreeRoute => ({ kind: "other", computer: "Beta", online: true, cwd });
+    for (const command of ["ls", "cd home/Gamma/proj && ls", "cd home/Alpha/proj; ls", "cd home/Gamma/proj\nls", "cd /tmp", "mv home/Beta/a home/Gamma/b"]) expect([command, r.route("Bash", { command })]).toEqual([command, beta]);
+    expect(r.route("Read", { file_path: "proj/who" })).toEqual(beta);
+    expect(r.route("Write", { file_path: "./out.txt", content: "x" })).toEqual(beta);
+    expect(r.route("Glob", { pattern: "*.ts" })).toEqual(beta);
+    expect(r.route("Grep", { pattern: "x" })).toEqual(beta);
+    // An absolute path or `~` means the attached computer's too, as its tree path; one outside its home folder is its disk's (`disk/Beta/…`),
+    // served as a command there reads it, and never run here.
+    expect(r.route("Read", { file_path: "/Users/beta/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
+    expect(r.route("Read", { file_path: "~/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
+    expect(r.route("Write", { file_path: "/Users/beta/out.txt", content: "x" })).toEqual(betaIn({ file_path: "home/Beta/out.txt", content: "x" }));
+    expect(r.route("Read", { file_path: "/etc/hosts" })).toEqual(betaIn({ file_path: "disk/Beta/etc/hosts" }));
+    expect(r.route("Write", { file_path: "/etc/hosts", content: "x" })).toEqual(betaIn({ file_path: "disk/Beta/etc/hosts", content: "x" }));
+    expect(r.route("Edit", { file_path: "/var/log/app.log", old_string: "a", new_string: "b" })).toEqual(betaIn({ file_path: "disk/Beta/var/log/app.log", old_string: "a", new_string: "b" }));
+    // Another computer's home is not this path's on Beta: it is just a path on Beta's disk.
+    expect(r.route("Read", { file_path: "/Users/alpha/x" })).toEqual(betaIn({ file_path: "disk/Beta/Users/alpha/x" }));
+    // A search outside the home folder searches Beta's disk there.
+    expect(r.route("Glob", { pattern: "/etc/*.conf" })).toEqual(betaIn({ pattern: "*.conf", path: "disk/Beta/etc" }));
+    expect(r.route("Grep", { pattern: "x", path: "/var/log" })).toEqual(betaIn({ pattern: "x", path: "disk/Beta/var/log" }));
+    // A search pattern or glob written as a disk path names Beta's disk (not home): its fixed folder is the tree path.
+    expect(r.route("Glob", { pattern: "disk/Beta/etc/*.conf" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(router("by-folder").route("Glob", { pattern: "disk/Beta/etc/*.conf" })).toEqual({ kind: "local" });
+    // A `disk/…` path the model wrote itself is the same thing (and only in an attached session).
+    expect(r.route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(router("by-folder").route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "local" });
+    expect(router(undefined).route("Read", { file_path: "/etc/hosts" })).toEqual({ kind: "local" });
+    // The places MOSS named to the session open here, though the same path may exist on Beta; this computer is also home/Alpha/….
+    expect(r.route("Read", { file_path: "/engine/scratch/luna/out.txt" })).toEqual({ kind: "local" });
+    expect(r.route("Read", { file_path: "/engine/sdk/projects/k/s_1/tool-results/a.txt" })).toEqual({ kind: "local" });
+    expect(r.route("Write", { file_path: "/engine/scratch/luna/note.md", content: "x" })).toEqual({ kind: "local" });
+    // A search's absolute folder or pattern is Beta's: its fixed folder becomes the tree path.
+    expect(r.route("Glob", { pattern: "/Users/beta/proj/*.ts" })).toEqual(betaIn({ pattern: "*.ts", path: "home/Beta/proj" }));
+    expect(r.route("Grep", { pattern: "x", path: "/Users/beta/proj" })).toEqual(betaIn({ pattern: "x", path: "home/Beta/proj" }));
+    expect(r.route("Glob", { pattern: "/engine/scratch/luna/*.md" })).toEqual({ kind: "local" });
+    // A workdir: absolute or `~` is Beta's folder; one outside its home is refused in the runtime's words.
+    expect(r.route("Bash", { command: "ls", workdir: "/Users/beta/proj" })).toEqual(betaAt("home/Beta/proj"));
+    expect(r.route("Bash", { command: "ls", workdir: "~" })).toEqual(betaAt("home/Beta"));
+    expect(r.route("Bash", { command: "ls", workdir: "/etc" })).toMatchObject({ kind: "refused", reason: expect.stringMatching(/^cd to '\/etc' was refused: /) });
+    // A tree path or a search rooted in one names its computer.
+    expect(r.route("Read", { file_path: "home/Gamma/proj/who" })).toEqual({ kind: "other", computer: "Gamma", online: true });
+    expect(r.route("Grep", { pattern: "x", glob: "home/Gamma/src/*.ts" })).toEqual({ kind: "other", computer: "Gamma", online: true });
+    expect(r.route("Read", { file_path: "home/Alpha/x" })).toEqual({ kind: "here", input: { file_path: "/home/Alpha/x" } });
+    expect(r.route("Read", { file_path: "home/Nobody/x" }).kind).toBe("refused");
+    // A tool that isn't a tree tool is untouched.
+    expect(r.route("TaskList", {})).toEqual({ kind: "local" });
+    // Nothing a call does moves it: only `attach`.
+    r.settled({ kind: "other", computer: "Beta", online: true, cwd: "home/Beta" }, "home/Gamma/x", "cd home/Gamma/x");
+    r.settled({ kind: "local" }, undefined, "cd /tmp");
+    expect(r.attachedTo).toBe("Beta");
+    expect(r.treeCwd).toBeUndefined();
+    r.attach("Gamma");
+    expect(r.route("Bash", { command: "ls" })).toEqual({ kind: "other", computer: "Gamma", online: true, cwd: "home/Gamma" });
+    r.attach("Alpha");
+    expect(r.route("Bash", { command: "ls" })).toEqual({ kind: "local" });
+  });
+
+  test("an attached computer that is off is `other` and offline (the driver answers computer offline); it is never swapped for another", () => {
+    const r = router("attached", ["Beta"]);
+    r.attach("Beta");
+    expect(r.route("Bash", { command: "ls" })).toEqual({ kind: "other", computer: "Beta", online: false, cwd: "home/Beta" });
+    expect(r.route("Read", { file_path: "x" })).toEqual({ kind: "other", computer: "Beta", online: false, cwd: "home/Beta" });
+    expect(r.attachedTo).toBe("Beta");
+  });
+
+  test("a call's own computer wins for that call alone; an unknown one is refused; by-folder has none", () => {
+    const r = router("attached");
+    r.attach("Beta");
+    expect(r.route("Bash", { command: "ls" }, { computer: "Gamma" })).toEqual({ kind: "other", computer: "Gamma", online: true, cwd: "home/Gamma" });
+    expect(r.route("Read", { file_path: "x" }, { computer: "Gamma" })).toEqual({ kind: "other", computer: "Gamma", online: true, cwd: "home/Gamma" });
+    expect(r.route("Bash", { command: "ls" }, { computer: "Alpha" })).toEqual({ kind: "local" });
+    const unknown = r.route("Bash", { command: "ls" }, { computer: "Nowhere" });
+    expect(unknown).toMatchObject({ kind: "refused", reason: expect.stringContaining("no computer is called Nowhere (the computers: Alpha, Beta, Gamma)") });
+    expect(r.attachedTo).toBe("Beta");
+    expect(router("by-folder").route("Bash", { command: "ls" }, { computer: "Beta" }).kind).toBe("refused");
+  });
+
+  test("by-folder is what it was: a leading cd picks the computer", () => {
+    const r = router("by-folder");
+    expect(r.route("Bash", { command: "cd home/Beta/proj && ls" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(r.route("Bash", { command: "ls" })).toEqual({ kind: "local" });
+    expect(r.attachedTo).toBe("Alpha");
+  });
+
+  test("a session made from another starts on the computer it is given", () => {
+    const r = new TreeRouter({
+      directory: { self: () => "Alpha", get: (n) => (NAMES.includes(n) ? { name: n, aliases: [], online: true, level: "ask-risky" as never } : undefined) },
+      resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }), names: () => NAMES,
+    }, LUNA, { shell: "attached", attached: "Gamma" });
+    expect(r.route("Bash", { command: "ls" })).toEqual({ kind: "other", computer: "Gamma", online: true, cwd: "home/Gamma" });
+  });
+});
+
+describe("what a session is taught", () => {
+  test("attached teaches attach, list and transfer, and not cd into a computer; by-folder is as it was", () => {
+    const base = { computer: "Alpha", scratch: "/s" };
+    const attached = otherComputersLine({ ...base, shell: "attached" });
+    for (const word of ["list_computers", "attach_computer", "transfer_files", "does not move you", "computer offline"]) expect(attached).toContain(word);
+    expect(attached).not.toContain("start the command with");
+    expect(attached).not.toContain("only `cp` and `mv`");
+    // Attached mode never speaks of a live folder, whether or not this computer can make one: nothing is mounted for it.
+    const mounted = otherComputersLine({ ...base, shell: "attached", mount: { writeNote: "the project's folder" } });
+    expect(mounted).toBe(attached);
+    expect(mounted).not.toMatch(/live folder|\/s\/home\/<Computer>\//);
+    expect(mounted).not.toContain("start the command with");
+    // By-folder, and nothing said: the same text, still teaching `cd home/<Computer>/…` and not the attach tools.
+    expect(otherComputersLine({ ...base, shell: "by-folder" })).toBe(otherComputersLine(base));
+    expect(otherComputersLine(base)).toContain("A shell command that starts with `cd home/…` into another computer runs on that computer");
+    expect(otherComputersLine(base)).not.toContain("attach_computer");
+    expect(otherComputersLine({ ...base, mount: {} })).toContain("start the command with `cd home/<Computer>/…`");
+  });
+
+  test("a failed command that names another computer's path says how to reach it in each mode", () => {
+    const by = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES);
+    expect(by).toContain("Run it there (`cd home/Beta/work && <command>`)");
+    const attached = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached");
+    expect(attached).toContain("attach_computer");
+    expect(attached).toContain("transfer_files");
+    expect(attached).toContain("name the computer for that call");
+    expect(attached).not.toMatch(/live folder|in your shell/);
+    expect(attached).not.toContain("cd home/Beta/work");
+  });
+
+  test("the per-call computer field is offered only with two or more computers", () => {
+    expect(computerField(["Alpha"])).toEqual({});
+    expect(computerField([])).toEqual({});
+    expect(Object.keys(computerField(["Alpha", "Beta"]))).toEqual(["computer"]);
+    expect(JSON.stringify(computerField(["Alpha", "Beta"]))).toContain("Alpha, Beta");
+  });
+});

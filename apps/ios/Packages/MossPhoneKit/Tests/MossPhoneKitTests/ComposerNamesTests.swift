@@ -59,19 +59,36 @@ final class ComposerNamesTests: XCTestCase {
 
     private struct Ink { var width: Int; var height: Int; var dark: [Double] }  // 0 = paper, 1 = black, row-major
 
-    /// A view drawn black on white at 1 pixel per point.
-    private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat) throws -> Ink {
-        let r = ImageRenderer(content: view.frame(width: width, height: height, alignment: .leading).background(Color.white).environment(\.colorScheme, .light))
-        r.scale = 1
-        let image = try XCTUnwrap(r.uiImage?.cgImage)
-        let w = image.width, h = image.height
+    /// A view drawn black on white at 1 pixel per point: hosted in a window (a real layout pass, as on a phone), and printed as a
+    /// profile of ink per column (`FADE` lines) so a failing row can be read from the log.
+    private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat, label: String = "") async throws -> Ink {
+        let content = view.frame(width: width, height: height, alignment: .leading).background(Color.white).environment(\.colorScheme, .light)
+        let host = UIHostingController(rootView: content)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.frame = window.bounds
+        try await Task.sleep(nanoseconds: 500_000_000)
+        host.view.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1; format.opaque = true
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in _ = host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        window.isHidden = true
+        let cg = try XCTUnwrap(image.cgImage)
+        let w = cg.width, h = cg.height
         var raw = [UInt8](repeating: 0, count: w * h * 4)
         let ctx = CGContext(data: &raw, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         var dark = [Double](repeating: 0, count: w * h)
         for i in 0..<(w * h) { dark[i] = 1 - (Double(raw[i * 4]) + Double(raw[i * 4 + 1]) + Double(raw[i * 4 + 2])) / (3 * 255) }
-        return Ink(width: w, height: h, dark: dark)
+        let ink = Ink(width: w, height: h, dark: dark)
+        if !label.isEmpty {
+            let profile = stride(from: 0, to: w, by: 6).map { x in String(format: "%.1f", strongest(ink, columns: x..<min(x + 6, w))) }.joined(separator: " ")
+            print("FADE \(label) \(w)x\(h): \(profile)")
+        }
+        return ink
     }
     private func strongest(_ ink: Ink, columns: Range<Int>) -> Double {
         var m = 0.0
@@ -81,29 +98,29 @@ final class ComposerNamesTests: XCTestCase {
 
     private let long = "Move the whole settings page to the new form component and delete the old form folder afterwards"
 
-    func testALongNameFadesOutAtItsEndInsteadOfEndingInAnEllipsis() throws {
-        let fade = try render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: 180, height: 30)
+    func testALongNameFadesOutAtItsEndInsteadOfEndingInAnEllipsis() async throws {
+        let fade = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: 180, height: 30, label: "long name")
         XCTAssertGreaterThan(strongest(fade, columns: 20..<120), 0.8, "the name is drawn at full strength where it fits")
         XCTAssertLessThan(strongest(fade, columns: 174..<180), 0.2, "and has faded to nothing at its end: no letter and no ellipsis is left there")
-        let whole = try render(Text(long).font(.body).foregroundStyle(.black).lineLimit(1).fixedSize(horizontal: true, vertical: false), width: 180, height: 30)
+        let whole = try await render(Text(long).font(.body).foregroundStyle(.black).lineLimit(1).fixedSize(horizontal: true, vertical: false), width: 180, height: 30)
         // Over the part before the fade begins the name is the whole name's own pixels (it is cut, not shortened).
         var different = 0
         for y in 0..<fade.height { for x in 0..<(180 - Int(FadingName.fadeWidth)) where abs(fade.dark[y * fade.width + x] - whole.dark[y * whole.width + x]) > 0.05 { different += 1 } }
         XCTAssertEqual(different, 0, "the letters before the fade are the whole name's letters")
     }
 
-    func testAShortNameIsDrawnAsItWasWithNoFade() throws {
+    func testAShortNameIsDrawnAsItWasWithNoFade() async throws {
         let width: CGFloat = 180
-        let fade = try render(Text("Alpha").font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: width, height: 30)
-        let plain = try render(Text("Alpha").font(.body).foregroundStyle(.black).lineLimit(1), width: width, height: 30)
+        let fade = try await render(Text("Alpha").font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: width, height: 30)
+        let plain = try await render(Text("Alpha").font(.body).foregroundStyle(.black).lineLimit(1), width: width, height: 30)
         XCTAssertEqual(fade.dark.count, plain.dark.count)
         var different = 0
         for i in fade.dark.indices where abs(fade.dark[i] - plain.dark[i]) > 0.02 { different += 1 }
         XCTAssertEqual(different, 0, "a name that fits is not masked")
     }
 
-    func testAtTheAccessibilitySizesANameWrapsAndIsNotFaded() throws {
-        let wrapped = try render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 3).environment(\.dynamicTypeSize, .accessibility3), width: 180, height: 400)
+    func testAtTheAccessibilitySizesANameWrapsAndIsNotFaded() async throws {
+        let wrapped = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 3).environment(\.dynamicTypeSize, .accessibility3), width: 180, height: 400)
         XCTAssertGreaterThan(strongest(wrapped, columns: 150..<180), 0.8, "letters reach the right edge at full strength: it wraps, it does not fade")
     }
 }

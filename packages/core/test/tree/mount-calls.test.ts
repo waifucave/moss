@@ -62,6 +62,9 @@ describe("the holder's calls for a mount (tree 1.2)", () => {
     }
     expect((await h.setattr(t("work"), { ...USER, mtime: 1_600_000_000_000 })).modifiedAt).toBe(1_600_000_000_000);
     expect(await code(h.setattr(t("work"), { ...USER, size: 0 }))).toBe("invalid:EISDIR");
+    // The execute bit on a folder (a mount's mkdir chmods every new folder) is taken and changes nothing.
+    expect((await h.setattr(t("work"), { ...USER, executable: true })).type).toBe("dir");
+    expect((await h.setattr(t("work"), { ...USER, executable: false })).type).toBe("dir");
   });
 
   test("an exact mkdir needs its parent and refuses a taken name; the old mkdir still makes parents and accepts a folder", async () => {

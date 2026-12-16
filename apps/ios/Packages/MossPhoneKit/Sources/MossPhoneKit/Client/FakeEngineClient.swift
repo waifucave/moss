@@ -186,8 +186,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
         case .tabBar:
+            // The cards stay: c2's approval card is what the bar's "needs you" mark refers to.
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-            cardList = []
             sessionList = SampleData.tabBarSessions
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -199,7 +199,6 @@ public actor FakeEngineClient: EngineClient {
             for s in SampleData.longNameSessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
         case .tabBarMany:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-            cardList = []
             sessionList = SampleData.tabBarSessions + SampleData.manySessions(60)
             for r in sessionList where conversations[r.id] == nil { conversations[r.id] = SampleData.sessionMessages(for: r.id) }
         }
@@ -221,9 +220,14 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Pairing
 
+    /// How many times a pairing was dialled (a code reached the engine): tests read it.
+    public private(set) var pairingDials = 0
     public func beginPairing(code: String) async throws -> PairingProposal {
+        pairingDials += 1
         try await maybeFail()
         guard code.hasPrefix(acceptedCodePrefix) else { throw PairingError.unreadableCode }
+        // A code whose time has run out, as the engine refuses one.
+        if code == "moss-pair:expired" { throw PairingError.expired }
         return PairingProposal(pairingId: "pair_1", computer: SampleData.computerName, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {

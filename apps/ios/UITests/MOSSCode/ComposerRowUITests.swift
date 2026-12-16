@@ -5,7 +5,7 @@ import XCTest
 final class ComposerRowUITests: XCTestCase {
     func testEverythingInTheComposerRowLiesInsideIt() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "tabBar"] + ["-stillMotion", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "tabBar"] + ["-stillMotion", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         let row = app.descendants(matching: .any).matching(identifier: "composer-row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the composer row is drawn")
