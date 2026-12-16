@@ -60,13 +60,15 @@ export function measureRoom(strip: HTMLElement): number | undefined {
 export function wholeCards(cards: readonly { id: string }[], keeper: string, heights: Readonly<Record<string, number>>, room: number): Set<string> {
   const whole = new Set<string>();
   let used = 0;
+  let full = false;
   const order = [...cards.filter((c) => c.id === keeper), ...cards.filter((c) => c.id !== keeper)];
   for (const c of order) {
     const h = heights[c.id] ?? CARD_DEFAULT_HEIGHT;
-    if (c.id === keeper || used + h + ITEM_EXTRA <= room) {
+    // The cards after the keeper are taken in order and stop at the first that does not fit: a later card never stays whole beside a folded earlier one.
+    if (c.id === keeper || (!full && used + h + ITEM_EXTRA <= room)) {
       whole.add(c.id);
       used += h + ITEM_EXTRA;
-    }
+    } else full = true;
   }
   return whole;
 }

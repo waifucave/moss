@@ -237,12 +237,15 @@ const STRIP_FOLD_CHECK = `(async () => {
   if (press) {
     const target = press.closest(".strip__item");
     const keeper = items().find((e) => !e.hasAttribute("data-folded"));
+    const wholeBefore = items().length - folded().length;
     press.click();
     await new Promise((r) => setTimeout(r, 1200));
     if (target.hasAttribute("data-folded") || !target.querySelector("iframe")) throw new Error("pressing a folded card did not give it its frame");
-    if (!keeper.hasAttribute("data-folded") || keeper.querySelector("iframe")) throw new Error("pressing a folded card did not fold the other [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
+    // The same room holds as many whole cards as before (the cards are about as tall as each other): the opened one took a place, so another gave way, or all still fit.
+    if (items().length - folded().length !== wholeBefore) throw new Error("pressing a folded card changed how many cards are whole (" + wholeBefore + " before, " + (items().length - folded().length) + " after) [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
+    if (strip.scrollHeight > strip.clientHeight + 1) throw new Error("pressing a folded card left the strip scrolling [room " + strip.dataset.room + "]");
     const back = keeper.querySelector("[data-open-card]");
-    back.click();
+    if (back) back.click();
     await new Promise((r) => setTimeout(r, 1200));
   }
 })()`;
