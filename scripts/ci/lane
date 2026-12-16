@@ -39,6 +39,23 @@
 #   scripts/ci/lane failures [run]              each failed job's failing steps and the error lines of their logs
 #   scripts/ci/lane rerun [run]                 run only the failed jobs of a finished run again, ONCE (a second rerun is refused: find the
 #                                               cause); then scripts/ci/lane wait
+#   scripts/ci/lane gate [--why "<reason>"] <branch>
+#                                               the check before a lane lands (the controller runs it before every merge, a lead before it hands
+#                                               over): for the branch's CURRENT head (origin/<branch>) it prints the branch's own run on that head
+#                                               ("CI · all · own", a manual ci.yml run whose head is the head: another kind of run, a push, a
+#                                               scoped or full or acceptance run, is never taken as it; the newest finished one if there are
+#                                               several, else the newest): its id, address and state; each red job and each job that was cancelled or
+#                                               never started (skipped ones are normal and not listed); the run's scope line; the commits made after
+#                                               the last GREEN own run of the branch (or "no green own run"). An own run on an older head is named,
+#                                               with how many commits since. A red typecheck is listed as a red job; the macOS jobs show as skipped.
+#                                               It also prints the acceptance units the change NEEDED (those whose own sources the diff touches: an own run's
+#                                               rules, scripts/ci-changes.ts) that the own run did not run (the run's "scope units" annotation), and, for the
+#                                               shell's code and the base theme, the moss unit's Windows run (`acceptance-windows`, which `lane start` also
+#                                               starts after such an own run): any missing makes it exit non-zero. What a full scoped run would ALSO pick
+#                                               (every unit for any plugin, app or engine file) is a note and does not fail it.
+#                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge) and ran every
+#                                               unit the change needs; non-zero when there is none, or it is queued, in progress or cancelled, or units are missing.
+#                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
 #   scripts/ci/lane result [sha]                the gate and every check that is not green, from the commit's check-runs (the run's job
 #                                               list often answers HTTP 502; this does not need it); default: HEAD
 #
@@ -63,8 +80,11 @@ command -v gh >/dev/null || die "the GitHub CLI (gh) is not installed"
 command -v jq >/dev/null || die "jq is not installed"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 sha="$(git rev-parse HEAD)"
-[ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
-case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
+# (`gate` is given its branch and reads origin/<branch>: it works from a detached checkout, a merge tree, or any branch)
+if [ "${1:-}" != gate ]; then
+  [ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
+  case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
+fi
 base_ref="${LANE_BASE_REF:-origin/lane-int/moss}"
 # What a lane's changes are counted from can only be an integration branch or main: `LANE_BASE_REF=HEAD` (or a branch of your own) counts nothing and
 # would start a run that checks nothing.
@@ -115,6 +135,12 @@ print_scope() {
   else
     echo "scope: not reported by this run (it ran before scoped starts, or the annotation is not readable): read it as a full run only if it was started with --all"
   fi
+}
+
+# Did the run's `lane gate` job run to an end (success or failure)? (args: jobs_tsv's lines.) A job cut off by its own time limit makes the whole run
+# read "cancelled", but the gate job (`always()`) still runs after it; a run somebody cancelled stops the gate job too.
+gate_ran() {
+  printf '%s\n' "$1" | awk -F'\t' '$3 == "lane gate" && ($1 == "success" || $1 == "failure") {f = 1} END {exit !f}'
 }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
@@ -236,6 +262,15 @@ case "$cmd" in
         [ -n "$run" ] || die "no run of $sha (only=$only) showed up yet: scripts/ci/lane wait finds it later"
         echo "run $run  $(gh run view "$run" --json url --jq .url)"
         done
+        # An own run of a change the Windows acceptance presses on (scripts/ci-changes.ts OWN_WINDOWS_UNITS: the shell's code, the base theme) also
+        # starts `acceptance-windows` for those units, which no run starts unless asked.
+        case ",$onlys," in *,all,*) if [ "$pscope" = own ] && [ -n "${mb:-}" ] && [ -x "${top:-}/scripts/pinned-bun" ]; then
+          wunits="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" 2>/dev/null | jq -r 'if type == "array" then join(",") else "" end' 2>/dev/null || true)"
+          if [ -n "$wunits" ]; then
+            say "this change is pressed on by the Windows acceptance too: starting acceptance-windows for $wunits"
+            "$0" start --only acceptance-windows --units "$wunits" || say "warning: could not start acceptance-windows for $wunits: scripts/ci/lane start --only acceptance-windows --units $wunits"
+          fi
+        fi ;; esac
         exit 0 ;;
     esac
     [ -n "${run:-}" ] || die "no run of $sha showed up yet: scripts/ci/lane wait finds it later"
@@ -264,6 +299,10 @@ case "$cmd" in
       exit 1
     fi
     printf '%s\n' "$rows" | awk -F'\t' '$1 != "skipped" {print $1 "\t" $2 "\t" $3}' | sort -t$'\t' -k3,3
+    if [ "$conclusion" = cancelled ] && gate_ran "$rows"; then
+      echo "lane: the run reads cancelled, but its lane gate ran: a job hit its time limit (listed above as cancelled), nobody cancelled the run"
+      conclusion=timed_out_job
+    fi
     if [ "$conclusion" = cancelled ]; then
       echo "lane gate: cancelled (a newer run on this branch superseded it, or it was cancelled by hand): wait for the newer run: scripts/ci/lane wait"
       exit 1
@@ -295,6 +334,138 @@ case "$cmd" in
     gh run rerun "$run" --failed >&2 || die "could not start the rerun of run $run's failed jobs"
     say "run $run: its failed jobs run again (attempt 2), with the jobs that wait on them (the gates). Report both results; an acceptance unit that failed is a fault until proven otherwise."
     say "now: scripts/ci/lane wait $run" ;;
+  gate)
+    why=""; gbranch=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --why) why="${2:-}"; [ -n "${why//[[:space:]]/}" ] || die "--why takes the reason the gate is passed anyway (free text)"; shift 2 ;;
+        -*) die "unknown option $1 (scripts/ci/lane with no arguments prints the usage)" ;;
+        *) [ -z "$gbranch" ] || die "gate takes one branch"; gbranch="${1#origin/}"; shift ;;
+      esac
+    done
+    [ -n "$gbranch" ] || die "gate takes the branch to check: scripts/ci/lane gate <branch>"
+    [ -z "$why" ] || echo "lane gate PASSED ANYWAY: $why"
+    git fetch -q origin "+refs/heads/$gbranch:refs/remotes/origin/$gbranch" 2>/dev/null || true
+    ghead="$(git rev-parse --verify --quiet "origin/$gbranch^{commit}")" || die "no branch $gbranch on origin"
+    # The branch's own runs, newest first: a manual ci.yml run titled "CI · all · own". A push run, a scoped or full run, an acceptance run
+    # is never one of them.
+    own="$(gh run list --workflow ci.yml --branch "$gbranch" --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
+      --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "CI · all · own")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .status, (.conclusion // ""), .url] | @tsv' 2>/dev/null)" \
+      || die "the run list of $gbranch did not answer (rate limit? gh api rate_limit --jq .resources.core)"
+    echo "branch: $gbranch  head: ${ghead:0:10}"
+    on_head="$(printf '%s\n' "$own" | awk -F'\t' -v h="$ghead" '$2 == h')"
+    # A finished run: completed and not cancelled, or one that reads cancelled only because a job hit its time limit (its `lane gate` job still ran).
+    finished=""; cutoff=""
+    while IFS=$'\t' read -r crid csha cst ccon curl; do
+      [ "$cst" = completed ] || continue
+      if [ "$ccon" != cancelled ]; then finished="$(printf '%s\t%s\t%s\t%s\t%s' "$crid" "$csha" "$cst" "$ccon" "$curl")"; break; fi
+      if crows="$(jobs_tsv "$crid" 2>/dev/null)" && gate_ran "$crows"; then finished="$(printf '%s\t%s\t%s\t%s\t%s' "$crid" "$csha" "$cst" "$ccon" "$curl")"; cutoff=1; break; fi
+    done <<<"$on_head"
+    rc=1
+    if [ -z "$on_head" ]; then
+      echo "own run: NONE on this head (${ghead:0:10})"
+      older="$(printf '%s\n' "$own" | awk -F'\t' 'NF {print; exit}')"
+      if [ -n "$older" ]; then
+        IFS=$'\t' read -r orid osha ost ocon ourl <<<"$older"
+        n="$(git rev-list --count "$osha..$ghead" 2>/dev/null || echo "?")"
+        echo "own run on an older head: $orid on ${osha:0:10} ($n commit(s) since), $ost${ocon:+ / $ocon}  $ourl"
+      else
+        echo "no own run of this branch at all: scripts/ci/lane start"
+      fi
+    elif [ -z "$finished" ]; then
+      IFS=$'\t' read -r rid _ rst rcon rurl <<<"$(printf '%s\n' "$on_head" | head -1)"
+      if [ "$rst" = completed ] && [ "$rcon" = cancelled ]; then
+        echo "own run $rid: cancelled  $rurl"
+      else
+        echo "own run $rid: $rst (not finished)  $rurl"
+      fi
+      echo "no finished own run on this head: scripts/ci/lane wait $rid"
+    else
+      IFS=$'\t' read -r rid _ rst rcon rurl <<<"$finished"
+      echo "own run $rid: $rst / $rcon${cutoff:+ (a job hit its time limit: the run reads cancelled, but its lane gate ran and nobody cancelled it)}  $rurl"
+      rc=0
+      if rrows="$(jobs_tsv "$rid")"; then
+        reds="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "failure" || $1 == "timed_out" || $1 == "action_required" {print "  red: " $3 "  (job " $4 ")"}')"
+        cut="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "cancelled" && $2 != "-" {print "  cut off (started, then stopped: its time limit, or a cancel): " $3 "  (job " $4 ", ran " $2 ")"}')"
+        notrun="$(printf '%s\n' "$rrows" | awk -F'\t' '($1 == "cancelled" && $2 == "-") || $1 == "queued" || $1 == "in_progress" || $1 == "waiting" || $1 == "pending" || $1 == "requested" {print "  not run (" $1 "): " $3 "  (job " $4 ")"}')"
+        [ -z "$reds" ] || printf '%s\n' "$reds"
+        [ -z "$cut" ] || printf '%s\n' "$cut"
+        [ -z "$notrun" ] || printf '%s\n' "$notrun"
+        [ -n "$reds$cut$notrun" ] || echo "  no red job, none cut off, none cancelled or never started"
+        print_scope "$rrows"
+      else
+        echo "  (the run's job list did not answer: scripts/ci/lane result ${ghead:0:9} later)"
+      fi
+    fi
+    # The acceptance units the change NEEDED that the own run did not run: the units whose own sources the diff touches (an own run's rules:
+    # scripts/ci-changes.ts ownAreasFor, OWN_UNITS and the step files; every unit when CI's own definition changed). A scoped run also
+    # takes EVERY unit for any plugin, app or engine file (fail closed): that is printed as a note and does not fail the gate.
+    if [ "$rc" = 0 ]; then
+      git fetch -q origin "${base_ref#origin/}" 2>/dev/null || true
+      top="$(cd "$(dirname "$0")/../.." && pwd)"
+      mb="$(git merge-base "$ghead" "$base_ref" 2>/dev/null || true)"
+      uerr="$(mktemp 2>/dev/null || echo /dev/null)"
+      units_of() { "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" "$@" 2>>"$uerr" | sed -n 's/^acceptance_units=//p'; }
+      need=""; wide=""; wneed=""
+      if [ -n "$mb" ]; then
+        need="$(units_of --own --base "$mb" --head "$ghead")"
+        wide="$(units_of --base "$mb" --head "$ghead")"
+        wneed="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>>"$uerr")"
+      fi
+      gid="$(printf '%s\n' "${rrows:-}" | awk -F'\t' '$3 == "lane gate" {print $4; exit}')"
+      ranmsg=""; [ -z "$gid" ] || ranmsg="$(gh api "repos/{owner}/{repo}/check-runs/$gid/annotations" --jq '.[] | select(.title == "scope units") | .message' 2>/dev/null | head -1)"
+      ranlist="${ranmsg#acceptance units: }"
+      if ! printf '%s' "$need" | jq -e 'type == "array"' >/dev/null 2>&1; then
+        echo "acceptance units the change needs: could not be worked out here (base ${mb:-none}); read the scope above. The error:"
+        { [ -s "$uerr" ] && tail -4 "$uerr" || echo "(no merge-base with $base_ref, or no output)"; } | sed 's/^/  /'
+        rc=1
+      elif [ -z "$ranmsg" ]; then
+        echo "acceptance units: the own run does not report which it ran (an older run): $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end') needed"
+        rc=1
+      else
+        [ "$ranlist" != none ] || ranlist="[]"
+        missing="$(jq -rn --argjson need "$need" --argjson ran "$ranlist" '$need - $ran | join(", ")' 2>/dev/null)" || missing="?"
+        echo "acceptance units the change needs (the units whose own sources it touches): $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end')"
+        if [ -n "$missing" ]; then
+          echo "NOT RUN though the change needs them: $missing  (run them: scripts/ci/lane start --units $(printf '%s' "$missing" | tr -d ' '), or pass --why)"
+          rc=1
+        else
+          echo "  every unit the change needs was run by the own run"
+        fi
+        if printf '%s' "$wide" | jq -e 'type == "array"' >/dev/null 2>&1; then
+          extra="$(jq -rn --argjson wide "$wide" --argjson need "$need" --argjson ran "$ranlist" '$wide - $need - $ran | join(", ")' 2>/dev/null || true)"
+          [ -z "$extra" ] || echo "note: a full scoped run would also pick: $extra (any plugin, app or engine file selects every unit; not required here)"
+        fi
+      fi
+      [ "$uerr" = /dev/null ] || rm -f "$uerr"
+      # The same units on Windows (`acceptance-windows` runs only when asked: lane start asks for these after the own run).
+      if printf '%s' "$wneed" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
+        wlist="$(printf '%s' "$wneed" | jq -r 'join(",")')"
+        winrun="$(gh run list --workflow ci.yml --branch "$gbranch" --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
+          --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "CI · acceptance-windows · all" and .status == "completed" and .conclusion != "cancelled")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .conclusion, .url] | @tsv' 2>/dev/null | awk -F'\t' -v h="$ghead" '$2 == h {print; exit}')"
+        if [ -n "$winrun" ]; then
+          IFS=$'\t' read -r wid _ wcon wurl <<<"$winrun"
+          echo "acceptance-windows ($wlist): run $wid finished / $wcon  $wurl"
+        else
+          echo "NOT RUN on Windows though the change needs them: $wlist  (scripts/ci/lane start --only acceptance-windows --units $wlist, or pass --why)"
+          rc=1
+        fi
+      fi
+    fi
+    green="$(printf '%s\n' "$own" | awk -F'\t' '$3 == "completed" && $4 == "success" {print; exit}')"
+    if [ -z "$green" ]; then
+      echo "commits after the last green own run: no green own run"
+    else
+      IFS=$'\t' read -r grid gsha _ <<<"$green"
+      if [ "$gsha" = "$ghead" ]; then echo "commits after the last green own run ($grid): none, it is on this head"
+      else
+        echo "commits after the last green own run ($grid on ${gsha:0:10}):"
+        git log --oneline "$gsha..$ghead" 2>/dev/null | sed 's/^/  /' || true
+        git cat-file -e "$gsha^{commit}" 2>/dev/null || echo "  (that head is not in this clone)"
+      fi
+    fi
+    [ -z "$why" ] || rc=0
+    exit "$rc" ;;
   result)
     target="${1:-$sha}"
     full="$(git rev-parse --verify --quiet "${target}^{commit}" 2>/dev/null)" && target="$full"

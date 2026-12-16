@@ -182,16 +182,13 @@ describe("the view", () => {
 });
 
 describe("user and bot messages", () => {
-  test("attachments draw as thumbnails and chips; the meta says another device or a late arrival", () => {
+  test("attachments draw as thumbnails and chips; the meta says a late arrival, never the device a message came from", () => {
     const { container } = renderView({ items: [...ATTACHMENTS, ...DEVICES] });
     expect(container.querySelectorAll(".cl-conv-user__thumb").length).toBe(2);
     const chips = [...container.querySelectorAll(".cl-conv-user__bubble .cl-conv-user__chip")].map((c) => c.textContent);
     expect(chips).toEqual(["island-a.png", "island-b.png", "notes.md"]);
-    expect(screen.getByText("from iPhone")).toBeTruthy();
-    expect(screen.getByText("from clover.waifucave.com")).toBeTruthy();
     expect(screen.getByText("arrived late")).toBeTruthy();
-    // A message from this device does not repeat where it came from.
-    expect(screen.queryByText(`from ${DEVICE.name}`)).toBeNull();
+    expect([...container.querySelectorAll(".cl-conv-user__meta")].filter((m) => /from /.test(m.textContent ?? ""))).toEqual([]);
   });
 
   test("Markdown shows raw HTML as text, drops unsafe links and hands links to the host", () => {
