@@ -1,5 +1,7 @@
 // Settings on the runtime: MOSS's own settings from the core and the plugin API, every change through them.
 import { computerView, deviceView, fakeApi, fakeCore, pluginDetail, pluginSummary, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import * as host from "../../notifications/host";
+import { DEFAULT_PREFS } from "../../notifications/src/notifier";
 import type { EntryComponent } from "../client/local";
 import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -49,7 +51,26 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   signInRefusal = extra.refuse;
   relayNow = { mode: "n0" };
   relaySetFails = false;
+  const notices = fakeApi({ settings: { ...DEFAULT_PREFS, ...extra.seed } });
+  const watchers = new Set<(key: string) => void>();
+  notices.settings.watch = (key, listener) => {
+    const changed = (field: string) => { if (key === null || key === field) listener(field); };
+    watchers.add(changed);
+    return () => { watchers.delete(changed); };
+  };
   const core = fakeCore({
+    "plugin.settings.get": async ({ id }) => {
+      if (id !== "moss/notifications") throw new Error("unknown plugin");
+      const settings = Array.from(notices.stored, ([key, value]) => ({ key, value }));
+      await extra.holdReads;
+      return { settings };
+    },
+    "plugin.settings.set": async ({ id, key, value }) => {
+      if (id !== "moss/notifications") throw new Error("unknown plugin");
+      await notices.settings.set(key, value);
+      for (const changed of watchers) changed(key);
+      return { applied: true };
+    },
     "plugin.list": () => ({ plugins: PLUGINS }),
     "plugin.get": ({ id }) => ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
     "plugin.setEnabled": () => { if (setEnabledFails) throw new Error("the plugin couldn't be switched"); return { applied: true }; },
@@ -80,16 +101,10 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "home.erase": () => ({ applied: false, card: "card-6" }),
   });
   const api = fakeApi({
-    ...(extra.seed ? { settings: extra.seed } : {}),
     computers: { list: async () => extra.computers ?? [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
     devices: { list: async () => extra.devices ?? [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
     bots: { list: async () => [{ id: "alpha", name: "Alpha", model: "m", userLayer: [], state: "idle", mainSession: "s" }], get: async () => { throw new Error("x"); }, watch: () => () => undefined },
   });
-  // A read the page asked for before a press and that is answered after it (a slow runner's first read): the value as it was asked.
-  if (extra.holdReads) {
-    const get = api.settings.get;
-    api.settings.get = (async (...a: Parameters<typeof get>) => { const v = await get(...a); await extra.holdReads; return v; }) as typeof get;
-  }
   const routes: unknown[] = [];
   let closed = 0;
   const runtime = runtimeWith({
@@ -111,7 +126,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     rerender(tree(at));
     await act(() => settle());
   };
-  return { core, api, routes, closed: () => closed, reopen };
+  return { core, api, notices, routes, closed: () => closed, reopen };
 }
 
 describe("settings on the runtime", () => {
@@ -309,8 +324,45 @@ describe("settings on the runtime", () => {
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
   });
 
+  for (const [key, label, kind] of [
+    ["needsYou", S.notifyNeedsYou, "question"],
+    ["agentDone", S.notifyAgentDone, "agent-finished"],
+    ["routineFailed", S.notifyRoutineFailed, "routine-result"],
+    ["sounds", S.notifySounds, "message"],
+  ] as const) {
+    test(`Notifications: ${key} controls the notifier at startup and on each press`, async () => {
+      const { notices, api } = await mount({ section: "notifications" });
+      const click = async () => {
+        fireEvent.click(screen.getByRole("switch", { name: label }));
+        await act(() => settle());
+      };
+      await click();
+      expect(notices.stored.get(key)).toBe(false);
+      expect(api.stored.has(`notifications.${key}`)).toBe(false);
+      const shown: boolean[] = [];
+      const check = async (seq: number, on: boolean) => {
+        shown.length = 0;
+        await host.notifier.notify({ kind, seq, unseen: 1, at: seq, failed: true, sender: { pluginId: "moss", name: "MOSS", bundled: true } });
+        expect(shown).toEqual(on ? [false] : key === "sounds" ? [true] : []);
+      };
+      try {
+        await host.start({ settings: notices.settings, desktop: {
+          show: async (notice) => { shown.push(notice.silent === true); return { shown: true }; },
+          close: async () => {},
+        } });
+        await check(1, false);
+        await click();
+        await check(2, true);
+        await click();
+        await check(3, false);
+      } finally {
+        await host.stop();
+      }
+    });
+  }
+
   test("a change that isn't saved (refused: the shared budget spent) goes back to the stored value and says so beside it", async () => {
-    const { api } = await mount({ section: "notifications" });
+    const { notices: api } = await mount({ section: "notifications" });
     const sw = () => screen.getByRole("switch", { name: /needs you/i });
     expect(sw().getAttribute("aria-checked")).toBe("true");
     const set = api.settings.set;
@@ -326,7 +378,7 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     expect(sw().getAttribute("aria-checked")).toBe("false");
     expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
-    expect(api.stored.get("notifications.needsYou")).toBe(false);
+    expect(api.stored.get("needsYou")).toBe(false);
   });
 
   test("a plugin's switch whose change fails stays as it was and says so beside it", async () => {
@@ -346,7 +398,7 @@ describe("settings on the runtime", () => {
 
   test("a press made while the page's first read of its settings is still on its way is kept when that read is answered (window row 13: the switch went back to true though the daemon held false)", async () => {
     let answer!: () => void;
-    const { api } = await mount({ section: "notifications" }, { holdReads: new Promise<void>((r) => { answer = r; }), seed: { "notifications.needsYou": true } });
+    const { notices: api } = await mount({ section: "notifications" }, { holdReads: new Promise<void>((r) => { answer = r; }), seed: { "needsYou": true } });
     const sw = () => screen.getByRole("switch", { name: /needs you/i });
     expect(sw().getAttribute("aria-checked")).toBe("true");
     fireEvent.click(sw());
@@ -354,12 +406,12 @@ describe("settings on the runtime", () => {
     expect(sw().getAttribute("aria-checked")).toBe("false");
     // The read, asked before the press, is answered now with the value it saw.
     await act(async () => { answer(); await settle(); });
-    expect(api.stored.get("notifications.needsYou")).toBe(false);
+    expect(api.stored.get("needsYou")).toBe(false);
     expect(sw().getAttribute("aria-checked")).toBe("false");
   });
 
   test("while a change is being saved its control takes no second press", async () => {
-    const { api } = await mount({ section: "notifications" });
+    const { notices: api } = await mount({ section: "notifications" });
     let release!: () => void;
     let writes = 0;
     api.settings.set = () => { writes++; return new Promise<void>((r) => { release = r; }); };
