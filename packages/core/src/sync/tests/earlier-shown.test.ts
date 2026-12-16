@@ -184,6 +184,23 @@ describe("what a computer set aside stays in the person's view until it is copie
     expect(conversation(w.host("Studio"))).toEqual(["one", "three", ]);
   }, 30_000);
 
+  test("a set-aside run's file is read once, however many records the log gains after it", async () => {
+    const w = await together({ olderStudio: true });
+    await w.fork(laptopTwo(w));
+    await w.meet();
+    await waitFor("set aside and shown", () => conversation(w.host("Laptop")).includes("three") && conversation(w.host("Laptop")).includes("two"));
+    const laptop = w.host("Laptop");
+    // The studio's next turns stream in: each record the laptop copies is read live (`shownAs`) and the page is read again.
+    const live = client(laptop);
+    for (let i = 0; i < 20; i++) {
+      await w.turn("Studio", `more ${i}`, 10 + i);
+      await waitFor(`more ${i} copied`, () => conversation(laptop).includes(`more ${i}`));
+    }
+    expect(live.texts().filter((t) => t === "more 19")).toEqual(["more 19"]);
+    expect(conversation(laptop).slice(-2)).toEqual(["note:Earlier on Laptop", "two"]);
+    expect(laptop.earlierFileReads).toBe(1);
+  }, 30_000);
+
   test("delivered: shown on the laptop before, during and after; the late copies replace what was shown, never twice, in the page and in a live client", async () => {
     const w = await together();
     await w.fork(laptopTwo(w));

@@ -446,6 +446,9 @@ interface Hosted {
   late?: LateHeld;
   /** What `shownEarlier` read from the set-aside files, kept while the log and the list of runs stay as they were. */
   shown?: { key: string; records: SessionRecord[]; seqOf: Map<string, number> };
+  /** Each set-aside run's records a person could be shown, read from its file once: the file never changes after
+   *  `setAside` wrote it. */
+  earlierFiles?: Map<string, SessionRecord[]>;
 }
 
 /** The late records a log holds: by where they first came from, as `appendLate` keeps them once (`seen`), and by their
@@ -1853,6 +1856,14 @@ export class DurableSessionHost implements SessionHost {
     return late;
   }
 
+  #earlierReads = 0;
+
+  /** How many times a set-aside run's file was read to show it (`shownEarlier`): each file once per session's life
+   *  here. For tests and diagnostics. */
+  get earlierFileReads(): number {
+    return this.#earlierReads;
+  }
+
   /** On a computer that set records aside (`setAside`): those a person would see, shown where the conversation is read
    *  until their late copies are in this log, so nothing leaves the person's view while it waits to be copied. Each is
    *  as the computer running the session will keep it (marked `late`, with where it came from), after an "Earlier on
@@ -1880,16 +1891,23 @@ export class DurableSessionHost implements SessionHost {
   #shown(s: Hosted): { records: SessionRecord[]; seqOf: Map<string, number> } {
     const list = s.meta.earlier ?? [];
     if (list.length === 0) return { records: [], seqOf: new Map() };
-    const log = this.#logOf(s);
-    const key = `${log.length}\u0000${list.length}`;
-    if (s.shown !== undefined && s.shown.key === key) return s.shown;
+    // What is shown changes only with the runs, the late copies here and the deliveries this log has taken: not with each
+    // record the log gains (a streamed reply's), so a live read costs a key, never the files again.
     const late = this.#lateOf(s);
+    const key = `${list.map((e) => e.id).join(",")}\u0000${late.origins.size}\u0000${s.deliveryIds.size}`;
+    if (s.shown !== undefined && s.shown.key === key) return s.shown;
+    const files = (s.earlierFiles ??= new Map());
     const computer = this.#computer ?? "this computer";
     const records: SessionRecord[] = [];
     const seqOf = new Map<string, number>();
     list.forEach((e, i) => {
-      const file = readJson(this.#earlierPath(s, e.id)) as { list?: unknown } | undefined;
-      const kept = (Array.isArray(file?.list) ? (file.list as SessionRecord[]) : []).filter((r) => r?.type !== "status" && typeof r?.seq === "number");
+      let kept = files.get(e.id);
+      if (kept === undefined) {
+        this.#earlierReads++;
+        const file = readJson(this.#earlierPath(s, e.id)) as { list?: unknown } | undefined;
+        kept = (Array.isArray(file?.list) ? (file.list as SessionRecord[]) : []).filter((r) => r?.type !== "status" && typeof r?.seq === "number");
+        files.set(e.id, kept);
+      }
       if (kept.length === 0 || onlyOpening(kept)) return;
       const base = EARLIER_SHOWN_BASE + i * EARLIER_SHOWN_SPAN;
       seqOf.set(originKey({ seq: -1, ts: 0, note: `e:${e.id}` }), base);

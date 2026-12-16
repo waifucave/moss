@@ -92,14 +92,19 @@ describe("a window open across a set-aside and its delivery", () => {
     e.setTalk(bot, [u(1, "one", 1_000), u(2, "three", 3_000), note(B, 4_000), u(B + 1, "two", 2_000, { late: true })]);
     e.hear(bot, u(2, "three", 3_000));
     await shows(["one", "three", "Earlier on Laptop", "two"]);
+    // A new message while the shown set-aside records are on screen (the log's next seq, far below theirs): once, after them,
+    // with no read again.
+    const four = e.say(bot, { type: "user_message", text: "four", seq: 3, ts: 6_000 });
+    await shows(["one", "three", "Earlier on Laptop", "two", "four"]);
+    e.setTalk(bot, [u(1, "one", 1_000), u(2, "three", 3_000), four, note(B, 4_000), u(B + 1, "two", 2_000, { late: true })]);
     // Delivered: the runner's late copies came back into the log; live they keep the seqs they were shown under.
-    e.setTalk(bot, [u(1, "one", 1_000), u(2, "three", 3_000), note(3, 5_000), u(4, "two", 2_000, { late: true })]);
+    e.setTalk(bot, [u(1, "one", 1_000), u(2, "three", 3_000), four, note(4, 5_000), u(5, "two", 2_000, { late: true })]);
     e.hear(bot, note(B, 5_000));
     e.hear(bot, u(B + 1, "two", 2_000, { late: true }));
     await settle();
-    await shows(["one", "three", "Earlier on Laptop", "two"]);
+    await shows(["one", "three", "four", "Earlier on Laptop", "two"]);
     // A message after: once, at the end.
-    e.say(bot, { type: "user_message", text: "five", seq: 5 });
-    await shows(["one", "three", "Earlier on Laptop", "two", "five"]);
+    e.say(bot, { type: "user_message", text: "five", seq: 6 });
+    await shows(["one", "three", "four", "Earlier on Laptop", "two", "five"]);
   });
 });
