@@ -6,7 +6,8 @@
 import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { IconStart, IconTabClose } from "./icons";
+import { IconStart } from "./icons";
+import { TabPill } from "./TabPill";
 import { S } from "./strings";
 
 /** A tab's status mark: what the sidebar's row says, one dot for each (nothing for a session that is idle or has ended well). */
@@ -84,6 +85,7 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
   const onWheel = (e: WheelEvent<HTMLDivElement>) => {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
   };
+  const titles = tabs.map((t) => t.title);
   return (
     <div className="cl-tabs" role="tablist" aria-label={S.openSessions}>
       <button type="button" role="tab" className="cl-tab cl-tab--start" aria-selected={startSelected} data-selected={startSelected || undefined} aria-label={S.startTab} title={S.startTab} onClick={onStart}>
@@ -93,33 +95,26 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
         {tabs.map((t) => {
           const on = t.id === selected;
           return (
-            <div
+            <TabPill
               key={t.id}
-              className="cl-tab"
-              role="presentation"
-              data-tab={t.id}
-              data-selected={on || undefined}
-              // A middle press closes the tab (its press-and-drag scroll mode is not wanted on a tab).
-              onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
-              onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(t.id); } }}
-            >
-              <button type="button" role="tab" className="cl-tab__main" aria-selected={on} title={t.title} onClick={() => onSelect(t.id)}>
-                {t.mark !== undefined && <span className="cl-tab__dot" data-status={t.mark} role="img" aria-label={markLabel(t.mark)} title={markLabel(t.mark)} />}
-                <span className="cl-tab__title">{t.title}</span>
-              </button>
-              <button type="button" className="cl-tab__close" aria-label={S.close(t.title)} title={S.close(t.title)} onClick={() => onClose(t.id)}>
-                <IconTabClose />
-              </button>
-            </div>
+              row="session"
+              title={t.title}
+              others={titles}
+              selected={on}
+              lead={t.mark !== undefined ? <span className="cl-tab__dot" data-status={t.mark} role="img" aria-label={markLabel(t.mark)} title={markLabel(t.mark)} /> : undefined}
+              closeLabel={S.close(t.title)}
+              onSelect={() => onSelect(t.id)}
+              onClose={() => onClose(t.id)}
+              outer={{
+                "data-tab": t.id,
+                // A middle press closes the tab (its press-and-drag scroll mode is not wanted on a tab).
+                onMouseDown: (e) => { if (e.button === 1) e.preventDefault(); },
+                onAuxClick: (e) => { if (e.button === 1) { e.preventDefault(); onClose(t.id); } },
+              }}
+            />
           );
         })}
-        {page !== undefined && (
-          <div className="cl-tab" role="presentation" data-page="" data-selected="true">
-            <button type="button" role="tab" className="cl-tab__main" aria-selected="true" title={page}>
-              <span className="cl-tab__title">{page}</span>
-            </button>
-          </div>
-        )}
+        {page !== undefined && <TabPill row="session" title={page} others={titles} selected closeLabel="" onSelect={() => undefined} outer={{ "data-page": "" }} />}
       </div>
     </div>
   );

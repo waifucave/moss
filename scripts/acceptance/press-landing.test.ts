@@ -28,4 +28,8 @@ describe("where the one press landed", () => {
     expect(isMediaPanel("acceptance-media#other")).toBe(true);
     expect(isMediaPanel("acceptance-media-x#panel")).toBe(false);
   });
+
+  test("the panel button's own press is not a landing elsewhere: it only shows the panel", () => {
+    expect(wrongLanding(["2026-12-15T10:44:48.417Z shell: w1 press on the bar: panel -> open", `2026-12-15T10:44:49.000Z shell: w1 press on the bar: ${MEDIA_PANEL_ID} -> open`])).toBeUndefined();
+  });
 });

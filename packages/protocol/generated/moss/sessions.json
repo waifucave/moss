@@ -582,7 +582,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "branch": {
                   "type": "string",
@@ -597,6 +597,14 @@
                 "routine": {
                   "type": "string",
                   "maxLength": 128
+                },
+                "shellMode": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "attachedComputer": {
+                  "type": "string",
+                  "maxLength": 200
                 },
                 "definition": {
                   "type": "string",
@@ -1191,7 +1199,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "branch": {
                 "type": "string",
@@ -1206,6 +1214,14 @@
               "routine": {
                 "type": "string",
                 "maxLength": 128
+              },
+              "shellMode": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "attachedComputer": {
+                "type": "string",
+                "maxLength": 200
               },
               "definition": {
                 "type": "string",
@@ -2010,7 +2026,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 4096,
-                      "pattern": "^(home|bots)(\\/|$)"
+                      "pattern": "^(home|bots|disk)(\\/|$)"
                     }
                   },
                   "required": [
@@ -2655,7 +2671,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           }
         },
         "required": [
@@ -4237,7 +4253,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "triggers": {
                   "maxItems": 32,
@@ -4510,7 +4526,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "triggers": {
                 "maxItems": 32,
@@ -4671,7 +4687,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "triggers": {
                 "maxItems": 32,
@@ -5472,7 +5488,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "branch": {
                 "type": "string",
@@ -5487,6 +5503,14 @@
               "routine": {
                 "type": "string",
                 "maxLength": 128
+              },
+              "shellMode": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "attachedComputer": {
+                "type": "string",
+                "maxLength": 200
               },
               "definition": {
                 "type": "string",
@@ -6122,7 +6146,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "usage": {
             "type": "object",

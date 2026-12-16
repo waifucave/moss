@@ -93,6 +93,11 @@ export interface Scene {
   account?: "signed-out";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
+  /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
+  barProbe?: boolean;
+  /** The pointer rests on this handle (real input from main) and drags it 48 px; the picture is taken mid-drag, then the drag ends and
+   *  a double click puts the default back (see POINTER). Skipped, with a line in the log, where the handle is not drawn (narrow). */
+  pointer?: "sidebar" | "panel";
 }
 
 /** The scenes for the owner's renders (the brief's list). */
@@ -128,10 +133,148 @@ const README_APPROVAL = `(async () => {
   await new Promise((r) => setTimeout(r, 1200));
 })()`;
 
+/** The strip's layer rules, read off the drawn window (it throws, and the render fails, when one breaks): its height is its cards'
+ *  up to 60% of the column and never covers the conversation under it; each card's frame can be brought wholly inside the strip's
+ *  visible box (so its buttons are reachable: a strip that scrolls inside itself shows the frame's foot at its end); and its
+ *  bottom edge is a rule in the line token with a short fade under it. */
+const STRIP_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 800));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const col = strip.parentElement.getBoundingClientRect();
+  const box = strip.getBoundingClientRect();
+  if (box.height > col.height * 0.6 + 1) throw new Error("the strip is " + box.height + " px of a " + col.height + " px column (at most 60%)");
+  const frames = [...strip.querySelectorAll("iframe[data-card-frame]")];
+  if (frames.length === 0) throw new Error("the strip holds no card frame");
+  strip.scrollTop = 0;
+  for (const f of frames) {
+    f.scrollIntoView({ block: "end" });
+    const r = f.getBoundingClientRect();
+    const s = strip.getBoundingClientRect();
+    if (r.bottom > s.bottom + 1) throw new Error("a card's foot (" + r.bottom + ") is below the strip's visible box (" + s.bottom + ") even scrolled to it");
+  }
+  strip.scrollTop = 0;
+  const list = document.querySelector(".messages");
+  if (list && list.getBoundingClientRect().top < box.bottom - 1) throw new Error("the strip covers the conversation under it: its bottom is " + box.bottom + ", the list starts at " + list.getBoundingClientRect().top);
+  const cs = getComputedStyle(strip);
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:absolute;visibility:hidden;border-bottom:1px solid var(--line)";
+  document.body.append(probe);
+  const rule = getComputedStyle(probe).borderBottomColor;
+  probe.remove();
+  if (cs.borderBottomWidth !== "1px" || cs.borderBottomColor !== rule) throw new Error("the strip's edge is not a 1px rule in the line token: " + cs.borderBottomWidth + " " + cs.borderBottomColor + " vs " + rule);
+  if (cs.boxShadow === "none") throw new Error("the strip has no fade under its edge");
+})()`;
+
+/** Before the bar is read: a heavy line (ink, 14 px tall) is laid just under the bar, across the middle of it, where nothing else of
+ *  the bar is. Returns where the line is (CSS px) and where the bar's own fill is read beside it. */
+const BAR_PROBE_ON = `(() => {
+  const bar = [...document.querySelectorAll(".conversation__head, .page__head")].find((e) => getComputedStyle(e).position === "absolute");
+  if (!bar) throw new Error("no floating bar to probe");
+  const b = bar.getBoundingClientRect();
+  const ink = getComputedStyle(document.body).color;
+  const line = document.createElement("div");
+  line.id = "__bar_probe";
+  const x = b.left + b.width * 0.45, w = b.width * 0.25;
+  line.style.cssText = "position:fixed;z-index:1;pointer-events:none;left:" + x + "px;width:" + w + "px;top:" + (b.top + 8) + "px;height:14px;background:" + ink;
+  document.body.append(line);
+  return { x, w, y: b.top + 8, h: 14, refY: b.top + 36, refH: 14 };
+})()`;
+const BAR_PROBE_OFF = `(() => { document.getElementById("__bar_probe")?.remove(); })()`;
+/** The most a ink line under the bar may change the bar's own fill, per channel (of 255): it is only a trace, never a readable line. */
+export const BAR_PROBE_TOLERANCE = 8;
+
+/** The mean of a rectangle (CSS px) of a picture, per channel. */
+export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; height: number } }, scale: number, r: { x: number; y: number; w: number; h: number }): number[] {
+  const { width, height } = image.getSize();
+  const bmp = image.toBitmap();
+  const x0 = Math.max(0, Math.round(r.x * scale)), x1 = Math.min(width, Math.round((r.x + r.w) * scale));
+  const y0 = Math.max(0, Math.round(r.y * scale)), y1 = Math.min(height, Math.round((r.y + r.h) * scale));
+  let c0 = 0, c1 = 0, c2 = 0, n = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * width + x) * 4; c0 += bmp[i] ?? 0; c1 += bmp[i + 1] ?? 0; c2 += bmp[i + 2] ?? 0; n++; }
+  return n === 0 ? [0, 0, 0] : [c0 / n, c1 / n, c2 / n];
+}
+
+/** The owner's points 3, 7 and 8, read off the drawn window (they throw, and the render fails, when one breaks). */
+// 3: every dividing line (a 1 px border on one to three sides, drawn in a colour that is not the ground's) is the line token.
+const POLISH_LINES = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:absolute;visibility:hidden;border-top:1px solid var(--line)";
+  document.body.append(probe);
+  const line = getComputedStyle(probe).borderTopColor;
+  probe.remove();
+  const ground = (e) => { for (let n = e; n; n = n.parentElement) { const b = getComputedStyle(n).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return getComputedStyle(document.body).backgroundColor; };
+  const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/).join(".") : "");
+  const bad = [];
+  let lines = 0;
+  for (const e of document.querySelectorAll("*")) {
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const cs = getComputedStyle(e);
+    const sides = ["Top", "Right", "Bottom", "Left"].filter((s) => cs["border" + s + "Style"] !== "none" && cs["border" + s + "Width"] !== "0px" && cs["border" + s + "Color"] !== "rgba(0, 0, 0, 0)");
+    if (sides.length === 0 || sides.length === 4) continue;
+    for (const s of sides) {
+      const c = cs["border" + s + "Color"], w = cs["border" + s + "Width"];
+      if (c === ground(e.parentElement || e)) continue;
+      lines++;
+      if (w !== "1px" || c !== line) bad.push(name(e) + " " + s.toLowerCase() + ": " + w + " " + c);
+    }
+  }
+  if (lines === 0) throw new Error("no dividing line drawn");
+  if (bad.length > 0) throw new Error("dividing lines that are not the one line (1px " + line + "): " + [...new Set(bad)].slice(0, 12).join("; "));
+})()`;
+// 7: every name or line the list cuts fades at its end (a mask, its overflow clipped), never an ellipsis; at the usual size one is cut.
+const POLISH_NAMES = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const narrow = window.innerWidth <= 900;
+  const cut = [...document.querySelectorAll(".list .row__name, .list .row__last")].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1);
+  if (!narrow && cut.length === 0) throw new Error("no name or line in the list is cut at this width");
+  for (const e of cut) {
+    const cs = getComputedStyle(e);
+    const mask = cs.webkitMaskImage || cs.maskImage;
+    if (cs.textOverflow !== "clip") throw new Error("a cut line ends in " + cs.textOverflow + ": " + e.textContent);
+    if (!mask || mask === "none") throw new Error("a cut line has no fade: " + e.textContent);
+  }
+})()`;
+// 8: the list starts at its default width (LIST_DEFAULT, 300 px: wider than the shell's 264 already); folded to faces when narrow.
+const POLISH_WIDTH = `(async () => {
+  await new Promise((r) => setTimeout(r, 300));
+  const w = Math.round(document.querySelector(".list").getBoundingClientRect().width);
+  const want = window.innerWidth <= 900 ? 84 : 300;
+  if (w !== want) throw new Error("the list is " + w + " px wide, not its default " + want + " px");
+})()`;
+
+/** The handle under the pointer, for main's input events: its middle column, and a height 40% down the window. Null when not drawn. */
+const HANDLE_AT = (which: string) => `(() => {
+  const h = document.querySelector('[data-divider="${which}"]');
+  if (!h || h.getClientRects().length === 0 || getComputedStyle(h).display === "none") return null;
+  const r = h.getBoundingClientRect();
+  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.4), width: Math.round(col.getBoundingClientRect().width) };
+})()`;
+/** Mid-drag: the circle is drawn, its centre at the pointer's height, and the column has followed the pointer. */
+const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `(() => {
+  const h = document.querySelector('[data-divider="${which}"]');
+  const knob = h && h.querySelector(".cl-divider__knob");
+  if (!knob || getComputedStyle(knob).display === "none") throw new Error("no circle on the ${which} handle under the pointer");
+  const k = knob.getBoundingClientRect();
+  if (Math.abs(k.top + k.height / 2 - ${y}) > 2) throw new Error("the circle's centre is at " + (k.top + k.height / 2) + ", the pointer at ${y}");
+  if (knob.querySelectorAll("svg").length !== 2) throw new Error("the circle holds " + knob.querySelectorAll("svg").length + " chevrons, not two");
+  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  const w = Math.round(col.getBoundingClientRect().width);
+  if (Math.abs(w - ${from + by}) > 1) throw new Error("dragging the ${which} handle ${by} px made the column " + w + " px, not ${from + by}");
+})()`;
+
 export const SCENES: readonly Scene[] = [
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
-  { name: "strip", go: { bot: "kite", panel: false } },
+  { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
+  // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
+  { name: "strip-two", go: { bot: "maple", panel: false }, run: STRIP_CHECK },
+  // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.
+  { name: "bar-backing", go: { bot: "maple", panel: false, strip: false }, barProbe: true },
+  { name: "bar-backing-page", go: { page: "settings", strip: false }, barProbe: true },
   // A reply in Markdown, and a question the bot waits on, in her conversation (no strip: the question is the conversation's own).
   { name: "question", go: { bot: "kite", panel: false, strip: false } },
   { name: "question-answered", go: { bot: "cobalt", panel: false, strip: false } },
@@ -162,6 +305,15 @@ export const SCENES: readonly Scene[] = [
   { name: "memory", go: { page: "settings", bot: "juniper", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
+  // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
+  // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
+  // or line fades; 8, the list's default width.
+  { name: "polish-lines", go: { bot: "juniper", panel: true }, run: POLISH_LINES },
+  { name: "polish-lines-settings", go: { page: "settings", strip: false }, run: POLISH_LINES },
+  { name: "polish-drag-list", go: { bot: "maple", panel: true, strip: false }, pointer: "sidebar" },
+  { name: "polish-drag-panel", go: { bot: "maple", panel: true, strip: false }, pointer: "panel" },
+  { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
+  { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
@@ -271,11 +423,63 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await reset(scene);
             continue;
           }
+          // The pointer on a handle: real input events, so the page's :hover and pointer handlers run as a person's would.
+          let held: { x: number; y: number; by: number } | undefined;
+          if (scene.pointer !== undefined) {
+            const at = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { x: number; y: number; width: number } | null;
+            if (at === null) o.log(`render: ${scene.name} ${theme} ${size.name}: no ${scene.pointer} handle at this width (the list is folded, the panel lies over)`);
+            else {
+              const by = 48;
+              const dx = scene.pointer === "sidebar" ? by : -by;
+              win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+              await sleep(200);
+              win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+              for (let i = 1; i <= 6; i++) { win.webContents.sendInputEvent({ type: "mouseMove", x: at.x + Math.round((dx * i) / 6), y: at.y, button: "left", modifiers: ["leftbuttondown"] }); await sleep(40); }
+              await sleep(300);
+              held = { x: at.x + dx, y: at.y, by };
+              await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
+            }
+          }
           const image = await win.webContents.capturePage();
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
           o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
+          if (held !== undefined && scene.pointer !== undefined) {
+            // The drag ends; a double click puts the default back (the check reads it), and the pointer leaves for the next scene.
+            win.webContents.sendInputEvent({ type: "mouseUp", x: held.x, y: held.y, button: "left", clickCount: 1 });
+            await sleep(200);
+            const back = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { x: number; y: number; width: number } | null;
+            if (back !== null) {
+              win.webContents.sendInputEvent({ type: "mouseDown", x: back.x, y: back.y, button: "left", clickCount: 1 });
+              win.webContents.sendInputEvent({ type: "mouseUp", x: back.x, y: back.y, button: "left", clickCount: 1 });
+              win.webContents.sendInputEvent({ type: "mouseDown", x: back.x, y: back.y, button: "left", clickCount: 2 });
+              win.webContents.sendInputEvent({ type: "mouseUp", x: back.x, y: back.y, button: "left", clickCount: 2 });
+              await sleep(300);
+            }
+            win.webContents.sendInputEvent({ type: "mouseMove", x: Math.round(size.width / 2), y: Math.round(size.height / 2) });
+            const reset = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { width: number } | null;
+            const want = scene.pointer === "sidebar" ? 300 : 340;
+            if (reset === null || Math.abs(reset.width - want) > 1) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: a double click left the ${scene.pointer} at ${reset?.width} px, not its default ${want}`); }
+            await win.webContents.executeJavaScript(`(() => { try { localStorage.removeItem("moss.listWidth"); localStorage.removeItem("moss.panelWidth"); } catch {} })()`).catch(() => undefined);
+          }
+          // The probe comes after the scene's own picture is taken: the line it lays under the bar is never in a picture.
+          if (scene.barProbe === true) {
+            // The line under the bar and the bar's pixels there, against the bar's own fill beside it.
+            const at = await win.webContents.executeJavaScript(BAR_PROBE_ON).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} bar probe failed: ${String(err)}`); return undefined; }) as { x: number; w: number; y: number; h: number; refY: number; refH: number } | undefined;
+            if (at !== undefined) {
+              await sleep(400);
+              const shot = await win.webContents.capturePage();
+              const scale = shot.getSize().width / size.width;
+              const under = meanOf(shot, scale, { x: at.x, y: at.y, w: at.w, h: at.h });
+              const fill = meanOf(shot, scale, { x: at.x, y: at.refY, w: at.w, h: at.refH });
+              const worst = Math.max(...under.map((v, i) => Math.abs(v - fill[i]!)));
+              o.log(`render: ${scene.name} ${theme} ${size.name}: a line under the bar shows ${worst.toFixed(1)} of 255 over its own fill (at most ${BAR_PROBE_TOLERANCE})`);
+              if (worst > BAR_PROBE_TOLERANCE) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: text under the bar is readable through it (${worst.toFixed(1)} of 255)`); }
+              await win.webContents.executeJavaScript(BAR_PROBE_OFF).catch(() => undefined);
+              await sleep(300);
+            }
+          }
           if (scene.name.startsWith("readme-")) {
             // The words of every frame (the sealed card's too) beside the picture, and none of them may be a leak.
             const parts: string[] = [];

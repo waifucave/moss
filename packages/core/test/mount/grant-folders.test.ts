@@ -2,7 +2,7 @@
 // coordinator's rule): each named path's containing folder (the path itself when it is a folder there), de-duplicated
 // by ancestry, at most 4 per computer, past that their common ancestor unless it is the computer's home root.
 import { describe, expect, test } from "bun:test";
-import { grantFolders, namedPaths } from "../../src/mount/grant-folders";
+import { grantFolders, leadingCdBase, namedPaths } from "../../src/mount/grant-folders";
 import { EngineGrants, refusedNote } from "../../src/mount/grants";
 
 const o = { computers: ["Alpha", "Studio", "Laptop"], scratch: "/m/scratch/luna", os: "linux" as const };
@@ -38,6 +38,21 @@ describe("the paths a command names", () => {
     expect(namedPaths("pushd home/Studio/a\ntouch y /m/scratch/luna/home/Studio/b/z", o).get("Studio")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y", "home/Studio/b/z"]);
     // `cd` to a folder outside the live folder: a relative `home/…` then stands for a path under that folder.
     expect(namedPaths("cd /tmp && touch home/Studio/x", o).size).toBe(0);
+  });
+
+  test("a leading `cd` is read as the router reads it: a new line or CRLF ends it, a quoted folder may hold a space, `cd X &&` alone moves the base", () => {
+    const touch = (c: string) => namedPaths(c, o).get("Studio");
+    expect(touch("cd home/Studio/a\ntouch y")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y"]);
+    expect(touch("cd home/Studio/a\r\ntouch y")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y"]);
+    expect(touch("pushd home/Studio/a\r\ntouch y")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y"]);
+    expect(touch(`cd 'home/Studio/my proj' && touch y`)).toEqual(["home/Studio/my proj/", "home/Studio/my proj/touch", "home/Studio/my proj/y"]);
+    expect(touch(`cd "home/Studio/my proj"; touch y`)).toEqual(["home/Studio/my proj/", "home/Studio/my proj/touch", "home/Studio/my proj/y"]);
+    // A folder given alone, or with nothing after `&&`: the base moves and nothing else is named.
+    expect(leadingCdBase("cd home/Studio/a", "/m/scratch/luna")).toEqual({ base: "/m/scratch/luna/home/Studio/a", rest: "" });
+    expect(leadingCdBase("cd home/Studio/a &&", "/m/scratch/luna")).toEqual({ base: "/m/scratch/luna/home/Studio/a", rest: "" });
+    expect(leadingCdBase("cd home/Studio/a\r\n", "/m/scratch/luna")).toEqual({ base: "/m/scratch/luna/home/Studio/a", rest: "" });
+    // An empty quoted folder, a quote or a shell character in a bare one: not followed.
+    for (const c of [`cd "" && touch home/Studio/x`, `cd '' && touch home/Studio/x`, "cd a(b) && touch home/Studio/x", "cd a<b && touch home/Studio/x"]) expect([c, namedPaths(c, o).size]).toEqual([c, 0]);
   });
 
   test("a `cd` it can't follow: no grant for anything in the command", () => {

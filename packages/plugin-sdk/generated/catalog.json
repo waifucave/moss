@@ -2913,6 +2913,12 @@
       "doc": "The gap between a control and its focus ring (a panel's own ring sits inside it, at -2px)."
     },
     {
+      "name": "line.width",
+      "type": "dimension",
+      "default": "1px",
+      "doc": "A separator's width: between tabs, between the window's columns, the bar's bottom rule (shell `.cl-window__sidebar`, `.cl-window__panel`, `.cl-window__bar`)."
+    },
+    {
       "name": "icon.size",
       "type": "dimension",
       "default": "24px",

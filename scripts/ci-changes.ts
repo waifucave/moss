@@ -177,8 +177,9 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
     "native/conpty/", "native/win-launch/"],
   // the link sidecar (moss-link) built on every OS, and the core's link tests over it: the sidecar, the links, and
   // what they import (the devices and identity the handshake and pairing use, the contracts, the clock, the protocol)
+  // The link tests start the handshake service's Worker through its node harness (services/handshake/test/node), so a change to the service starts them.
   link: ["native/link/", "packages/core/src/links/", "packages/core/src/devices/", "packages/core/src/identity/",
-    "packages/core/src/contracts/", "packages/core/src/clock/", "packages/protocol/"],
+    "packages/core/src/contracts/", "packages/core/src/clock/", "packages/protocol/", "services/handshake/"],
   // the Linux repositories' signatures, checked with gpgv and sqv
   linuxrepo: ["scripts/release/linux-repo.ts", "scripts/release/linux-repo-verify.ts"],
   // the real pinned agent adapters, fetched from the public registry and started on Bun (the `agent adapters` job, and a

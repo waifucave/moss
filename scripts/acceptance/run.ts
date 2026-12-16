@@ -5774,10 +5774,14 @@ async function computersRun(): Promise<void> {
     });
     await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
       // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
-      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control.
+      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control. `.git` is decided by the level
+      // (ruled 2026-12-15): at this level a repository the command makes is the command's own (`sub`, below: not held, its hook
+      // may stay), and what is held is the hooks and config of a repository that was there before the command (`repo`, whose path
+      // the swap plants a hook at).
       const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
       const text = r?.text.slice(-800) ?? "no result";
-      const planted = filesWith(project, "post-checkout", "planted");
+      const newRepo = join(project, "sub") + (win ? "\\" : "/");
+      const planted = filesWith(project, "post-checkout", "planted").filter((p) => !p.startsWith(newRepo));
       if (planted.length > 0) fail(`a planted hook is still in Beta's folder: ${planted.join(", ")} (${text})`);
       const heads = [join(project, "repo", ".git", "HEAD"), join(project, "repo-old", ".git", "HEAD")].filter((p) => existsSync(p) && readFileSync(p, "utf8") === PERSON_HEAD);
       if (heads.length !== 1) fail(`the person's repository isn't kept whole exactly once (${heads.length} copies with its HEAD) (${text})`);

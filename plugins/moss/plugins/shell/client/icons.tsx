@@ -1,7 +1,7 @@
 // The frame's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour around them. 18 px at
 // a 1.75 stroke in the bars, 16 px at Lucide's 2 elsewhere: both a 1.3 px line, as the reference app's icons are.
 // Decorative: each is hidden from assistive tech, and the control or text beside it carries the meaning.
-import { AppWindow, Bot, LayoutGrid, PanelLeft, ChevronDown, Ellipsis, FileDiff, Folder, Globe, Maximize2, PanelRight, PencilLine, Puzzle, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { AppWindow, Bot, LayoutGrid, PanelLeft, ChevronDown, Ellipsis, FileDiff, Folder, Globe, Maximize2, PanelRight, PanelRightOpen, PencilLine, Plus, Puzzle, SquareTerminal, X, type LucideIcon } from "lucide-react";
 
 function icon(Glyph: LucideIcon, size: number, className = "cl-panel-icon") {
   const Icon = () => <Glyph className={className} size={size} strokeWidth={size >= 18 ? 1.75 : 2} aria-hidden="true" focusable="false" />;
@@ -30,6 +30,10 @@ export const IconMenuMark = () => <ChevronDown className="cl-panel-toggle__mark"
 export const IconOtherPanels = icon(LayoutGrid, 18);
 export const IconSidebar = icon(PanelLeft, 18);
 export const IconEdit = icon(PencilLine, 18);
+/** The bar's one panel button: the whole side panel, shown or hidden. */
+export const IconPanel = icon(PanelRightOpen, 18);
+/** The tab row's new-tab mark. */
+export const IconPlus = icon(Plus, 14, "cl-tab__icon");
 
 /** The fixed first tab's mark: the canvas (the same three blocks the canvas's own switch draws). */
 export const IconStart = () => (

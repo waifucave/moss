@@ -58,6 +58,9 @@ export interface WorldOptions {
   readRulesGap?: AgentManagerOptions["readRulesGap"];
   /** The manager's log lines. */
   log?: (line: string) => void;
+  /** `AgentManagerOptions.shellMode` and `attachedOf`: how a MOSS coding session made now picks its computer, and where it starts. */
+  shellMode?: AgentManagerOptions["shellMode"];
+  attachedOf?: AgentManagerOptions["attachedOf"];
   /** `AgentManagerOptions.bundledPlugin`: which plugin ids are of the bundled tree (default none, so every card title is the fixed one). */
   bundledPlugin?: (pluginId: string) => boolean;
   /** The manager's `warmStart` (default on). */
@@ -210,6 +213,8 @@ export class World {
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
+      ...(o.shellMode ? { shellMode: o.shellMode } : {}),
+      ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),

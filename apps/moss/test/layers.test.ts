@@ -1,0 +1,49 @@
+// The layers drawn over MOSS's scrolling lists (the strip of cards, the top bars): the strip's height is its cards' up to a maximum
+// and it shows its own edge, the bars back themselves so nothing under them reads, and the renders carry the scenes that check both.
+import { describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
+const { BAR_PROBE_TOLERANCE, SCENES, meanOf } = await import("../src/main/test-runs");
+
+const css = readFileSync(join(import.meta.dir, "..", "src", "window", "window.css"), "utf8");
+const rule = (selector: string): string => {
+  const at = css.indexOf(`\n${selector} {`);
+  return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+};
+
+describe("the strip of cards", () => {
+  test("its height comes from its cards up to 60% of the column, then it scrolls inside itself", () => {
+    const r = rule(".strip");
+    expect(r).toContain("flex: none");
+    expect(r).toContain("max-height: 60%");
+    expect(r).toContain("overflow-y: auto");
+  });
+  test("its bottom edge is a rule in the line token and a short fade under it, from tokens only", () => {
+    const r = rule(".strip");
+    expect(r).toContain("border-bottom: 1px solid var(--line)");
+    expect(r).toMatch(/box-shadow: [^;]*var\(--ring\)/);
+    expect(r).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+});
+
+describe("the renders", () => {
+  test("carry the strip with one card and with two, and the bar's backing on a conversation and on a page", () => {
+    const named = (n: string) => SCENES.filter((s) => s.name === n);
+    expect(named("strip")[0]?.run).toContain("iframe[data-card-frame]");
+    expect(named("strip-two")[0]?.go).toMatchObject({ bot: "maple" });
+    expect(named("strip-two")[0]?.run).toContain(".strip");
+    expect(named("bar-backing")[0]?.barProbe).toBe(true);
+    expect(named("bar-backing-page")[0]?.go).toMatchObject({ page: "settings" });
+  });
+  test("the mean of a rectangle reads the picture's pixels, scaled", () => {
+    // A 4x2 picture at 2x: the left half (CSS x 0-1) is 200, the right half 100, every channel.
+    const bmp = Buffer.alloc(4 * 2 * 4);
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 4; x++) bmp.fill(x < 2 ? 200 : 100, (y * 4 + x) * 4, (y * 4 + x) * 4 + 3);
+    const image = { toBitmap: () => bmp, getSize: () => ({ width: 4, height: 2 }) };
+    expect(meanOf(image, 2, { x: 0, y: 0, w: 1, h: 1 })).toEqual([200, 200, 200]);
+    expect(meanOf(image, 2, { x: 1, y: 0, w: 1, h: 1 })).toEqual([100, 100, 100]);
+    expect(BAR_PROBE_TOLERANCE).toBeLessThan(32);
+  });
+});

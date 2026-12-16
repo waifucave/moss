@@ -12,6 +12,7 @@
 import { COMPUTERS_METHODS, ERR, levelAbove, type ChangeResult } from "@waifucave/moss-protocol";
 import type { ComputerRegistry } from "../contracts/computer-registry";
 import { MethodError, handler, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
+import { mountStatusSource } from "../mount/mount-status";
 
 export interface ComputerMethodsDeps {
   registry: Pick<ComputerRegistry, "list" | "get" | "setLevel" | "rename" | "holds" | "userWorking">;
@@ -32,6 +33,9 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
   };
   return {
     [M.computerList.name]: handler(M.computerList, () => ({ computers: registry.list() })),
+
+    // This computer's live-folder mount, for the Settings row (per computer, never synced).
+    [M.computersMountStatus.name]: handler(M.computersMountStatus, () => mountStatusSource.current?.get() ?? { status: "unsupported" as const, detail: "Live folders aren't set up on this computer." }),
 
     [M.computerGet.name]: handler(M.computerGet, (p) => ({ computer: must(p.name) })),
 

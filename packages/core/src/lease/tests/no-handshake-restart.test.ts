@@ -243,9 +243,22 @@ describe("a paired pair with no handshake service", () => {
     await link(w);
     await waitFor(() => w.holds("Alpha"), 15_000);
     await w.live.get("Beta")!.coordinator.chooseSelf();
+    // Alpha runs the bots, so Beta waits for Alpha's hand-over and starts them only after it: the two never run them at once.
+    let both = 0;
+    const end = Date.now() + 10_000;
+    while (Date.now() < end && !(w.holds("Beta") && !w.holds("Alpha"))) {
+      if (w.holds("Alpha") && w.holds("Beta")) both++;
+      await Bun.sleep(10);
+    }
+    expect(both).toBe(0);
+    expect({ alpha: w.holds("Alpha"), beta: w.holds("Beta") }).toEqual({ alpha: false, beta: true });
+  }, 30_000);
+
+  test("a person's choice on a computer with no other runner takes the bots at once", async () => {
+    const w = await pair();
+    w.start("Beta");
+    await w.live.get("Beta")!.coordinator.chooseSelf();
     expect(w.holds("Beta")).toBe(true);
-    await w.claim("Beta", "Alpha");
-    await waitFor(() => !w.holds("Alpha") && w.holds("Beta"), 10_000);
   }, 30_000);
 
   test("a notification the receiver has no handler for is dropped, and the link stays up (what an older version does with link.lease.runner)", async () => {
