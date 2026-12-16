@@ -204,7 +204,7 @@ function Screen({ config }: { config: ScreenConfig }) {
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
-  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser", files: ".cl-files", "two-panels": [".cl-diff", ".cl-term"],
+  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-conv__viewport", files: ".cl-files", "two-panels": [".cl-diff", ".cl-term"],
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]",
   "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
