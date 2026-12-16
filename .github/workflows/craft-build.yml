@@ -46,6 +46,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
       - name: Design integration points at v0.20.0
         run: |
           set -euo pipefail
@@ -53,31 +56,14 @@ jobs:
           cd design
           git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
           git checkout -q FETCH_HEAD
-          echo "== contexts"
-          cd crates/ui-egui/src
-          for spec in app.rs:250,315 framework.rs:77,83 framework.rs:138,145 theme.rs:73,88 theme.rs:198,203 theme.rs:218,242 theme.rs:251,286 toolbar.rs:1,5 canvas/background.rs:30,66; do
-            echo "== $spec"
-            sed -n "${spec#*:}p" "${spec%:*}" | grep -vE '^ *//' || true
-          done
-          echo "== switches"
-          git grep -nE 'fn pretty_shortcut|theme::apply|Tokens::(light|dark)\(|self.ui.dark =|fn new_doc|fn new_file|fn new_design|mod theme;|show_home|brand::|paint_wordmark|paint_app_icon|fn (top_bar|menu_bar)|target_os = "macos"' -- '*.rs' ':!*test*' | grep -vE 'tests|^theme.rs' | cut -c1-170 | head -85 || true
-          grep -A18 'fn pretty_shortcut' toolbar.rs
-          echo "== web"
-          cd ../../../apps/figcraft-web/src
-          sed -n '119,145p' host.rs
-          sed -n '25,45p;80,109p;277,300p' web.rs
-          echo "== brand"
-          cd ../../..
-          git grep -nE 'Discord|ArtCraft|getartcraft|craft-launcher' -- 'crates/ui-egui/src/*.rs' 'apps/figcraft-web/src/*.rs' | grep -vE '://[^ ]+//|: *//|tests.rs' | cut -c1-165 | head -48 || true
-          rev=$(grep -m1 'storytold/craft-libs' Cargo.toml | grep -oE '[a-f0-9]{40}' | head -1)
-          git init -q ../libs
-          cd ../libs
-          git fetch --depth 1 https://github.com/storytold/craft-libs.git "$rev"
-          git checkout -q FETCH_HEAD
-          echo "== shared"
-          git grep -nE 'discord.gg|fn (title_bar|tab_strip|library_theme|show_logo|show_home|show_tabs|show_toolbar|shortcut_text)|struct (TitleBar|TabStrip|HomePage)' -- 'crates/*/src/*.rs' | cut -c1-180 | head -65 || true
-          for patch in "$GITHUB_WORKSPACE"/vendor/craft/libs/patches/*.patch; do git apply --check "$patch" && git apply "$patch"; done
-
+          echo "== helpers"
+          grep -A14 'fn platform(' crates/ui-egui/src/shortcuts.rs || true
+          sed -n '139,176p' crates/ui-egui/src/dialogs.rs
+          sed -n '142,165p' crates/ui-egui/src/app.rs
+          git grep -nE 'set_canvas_page|background::paint|canvas_background|page_background' -- 'crates/ui-egui/src/canvas*.rs' | head -32 || true
+          bun "$GITHUB_WORKSPACE/scripts/craft/design-diff.ts"
+          git diff -U2 | sed 's/^/PATCH /'
+          git diff -U2 | sha256sum
 
   prepare:
     if: inputs.targets != 'design-inputs'
