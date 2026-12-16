@@ -82,6 +82,14 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
+  # A user's bubble (black in light, white in dark) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
+  shoot $AP moss $MOSS under-top-176 -screen conversation -scenario visualReply -scrollTo v2
+  shoot $AP moss $MOSS under-top-150 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 26
+  shoot $AP moss $MOSS under-top-120 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 56
+  shoot $AP moss $MOSS under-top-60 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 116
+  shoot $AP moss $MOSS under-composer-above -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -560
+  shoot $AP moss $MOSS under-composer-half -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -600
+  shoot $AP moss $MOSS under-composer-behind -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -640
   shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
   # Cards in colour: the trip card for three bots (coral, sky, violet), a chart in a bot's colours, a text card with formatted words.
   shoot $AP moss $MOSS colours-trip-coral -screen conversation -scenario cardColours -scrollTo t2
@@ -116,6 +124,7 @@ for AP in light dark; do
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
+  shoot $AP code $CODE under-composer-half -screen session -scenario visualReply -scrollTo v5 -scrollBy -600
   shoot $AP code $CODE colours-lines-picked -screen session -scenario cardColours -open c2 -scrollTo l2
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
