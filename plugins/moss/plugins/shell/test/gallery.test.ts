@@ -119,7 +119,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(70); // with the panel's options page and its four mixed tabs, each at 1024 and 1440, and the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer)
+    expect(screenStories.length).toBe(74); // with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, and the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer)
     expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
@@ -185,15 +185,15 @@ describe("the gallery", () => {
     // Every story that names a subject draws it (the picture-taker fails the run otherwise).
     for (const el of root!.querySelectorAll("[data-subject]")) expect([el.getAttribute("data-story"), el.querySelector(el.getAttribute("data-subject")!) !== null]).toEqual([el.getAttribute("data-story"), true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 61]); // with the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 65]); // with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
     const frame = root!.querySelector('[data-story="screen/card-under-bar-1512"]')!;
-    const units = [...frame.querySelectorAll(".cl-window__content .cl-conv__unit")];
-    const pending = units.findIndex((u) => u.hasAttribute("data-pending"));
-    expect(pending).toBeGreaterThan(0);
-    expect(units.length - pending).toBeGreaterThan(3);
+    // The waiting card is drawn once, in the pinned stack; the transcript goes on under it.
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit").length).toBeGreaterThan(3);
     expect(frame.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
   });
 

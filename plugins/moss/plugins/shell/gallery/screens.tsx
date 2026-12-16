@@ -12,7 +12,7 @@ import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -102,6 +102,22 @@ const CARD_UNDER_BAR_ITEMS: ConversationItem[] = [
     at(0, 16, 7),
     "Added under the terminal:\n\n> A paste never goes in as keystrokes. It arrives whole, and MOSS asks before a paste of several lines runs. On Windows and Linux, Ctrl+V and Ctrl+Shift+V paste; on macOS, ⌘V.\n\nThat's the last of the notes. Everything else waits on your answer to the push.",
   ),
+];
+
+/** The layers at their worst: the longest card, and two cards waiting at once, each with the transcript going on after it (so it scrolls under them). */
+const LONG_OPTIONS = [{ id: "allow_once", kind: "approve" as const }, { id: "allow_always", kind: "approve" as const, remember: "always" as const }, { id: "deny", kind: "deny" as const }];
+const AFTER_CARDS: ConversationItem[] = CARD_UNDER_BAR_ITEMS.slice(LONG_ITEMS.length + APPROVAL_PENDING.length);
+const CARD_LONG_ITEMS: ConversationItem[] = [
+  ...LONG_ITEMS,
+  ...APPROVAL_PENDING.slice(0, 4),
+  approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  ...AFTER_CARDS,
+];
+const CARDS_TWO_ITEMS: ConversationItem[] = [
+  ...LONG_ITEMS,
+  ...APPROVAL_PENDING,
+  approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  ...AFTER_CARDS,
 ];
 
 // -------------------------------------------------------------------------------------------------
@@ -205,6 +221,8 @@ const SIZES = [
 
 /** The M1 screens, now through the runtime. */
 const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "card-long", title: "The longest waiting card, the transcript scrolled past it", notes: "The longest card the stock card draws, pinned below the bar. Its height is its words' up to the room under the bar; past that it scrolls inside itself. The gallery job checks that its buttons are inside its box, that its edge is a fade in the surface token, and that a line under the bar does not read through the bar.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_LONG_ITEMS, running: true } }, cards: [waitingCard(LONG_CARD, "session-panels")] } } },
+  { id: "cards-two", title: "Two waiting cards, the transcript scrolled past them", notes: "Two cards wait at once, each pinned below the bar as the transcript scrolls under it; each shows its buttons and a faded edge.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_TWO_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels")] } } },
   { id: "code", title: "The code side, a run folded into one line", notes: "A coding session with the session column open: where it runs (the computer and its level), context, connectors, outputs, changes.", config: code(["session"]) },
   {
     id: "agent-ends",
