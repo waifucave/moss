@@ -24,6 +24,8 @@ import { TabPill } from "./TabPill";
 export const TAB_READABLE = 120;
 /** What an icon-only tab takes. */
 export const TAB_ICON = 44;
+/** The row's gap after each tab (`.cl-panel-tabs` gap), the + with its gap, and the row's side padding. */
+export const TAB_GAP = 2;
 const NEW_SLOT = 36;
 const PAD = 16;
 /** The + menu opens after the pointer rests on + this long, and closes this long after it leaves both + and the menu. */
@@ -36,7 +38,7 @@ export const MENU_CLOSE_DELAY_MS = 220;
  *  every tab an icon. Pure, so rows decide it. */
 export function layoutFor(room: number | undefined, tabs: number, front = -1): { compact: boolean; icons: number[] } {
   if (room === undefined || tabs === 0) return { compact: false, icons: [] };
-  const avail = room - NEW_SLOT - PAD;
+  const avail = room - NEW_SLOT - PAD - tabs * TAB_GAP;
   let named = tabs;
   while (named > 0 && named * TAB_READABLE + (tabs - named) * TAB_ICON > avail) named--;
   if (named === tabs) return { compact: false, icons: [] };

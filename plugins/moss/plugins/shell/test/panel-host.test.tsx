@@ -4,7 +4,7 @@ import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactElement, ReactNode } from "react";
 import { PanelHost } from "../client/PanelHost";
 import { PanelOptions } from "../client/PanelOptions";
-import { layoutFor, PanelTabRow, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
+import { layoutFor, PanelTabRow, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
 import { belongsIn, PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
 import type { PanelView } from "../client/panel-types";
@@ -111,13 +111,13 @@ describe("the row, the options page and the host", () => {
   const row = (extra: Partial<Parameters<typeof PanelTabRow>[0]> = {}) => <PanelTabRow model={model} look={look} onFront={none} onClose={none} onNew={none} types={TYPES} {...extra} />;
 
   test("the room decides: readable tabs, then icon-only tabs; a title is never cut below six letters", () => {
-    // Two tabs need 2 x TAB_READABLE; + and padding 52.
-    const need = 2 * TAB_READABLE;
+    // Two tabs need 2 x TAB_READABLE and a gap after each; + and padding 52.
+    const need = 2 * (TAB_READABLE + TAB_GAP);
     expect(layoutFor(900, 2)).toEqual({ compact: false, icons: [] });
     expect(layoutFor(need + 52, 2)).toEqual({ compact: false, icons: [] });
     // One readable and one icon fit: the first keeps its name, the second is its icon.
     expect(layoutFor(need + 51, 2)).toEqual({ compact: false, icons: [1] });
-    expect(layoutFor(2 * TAB_ICON + 52, 2)).toEqual({ compact: true, icons: [0, 1] });
+    expect(layoutFor(2 * (TAB_ICON + TAB_GAP) + 52, 2)).toEqual({ compact: true, icons: [0, 1] });
     expect(layoutFor(undefined, 9)).toEqual({ compact: false, icons: [] });
   });
 
@@ -126,7 +126,7 @@ describe("the row, the options page and the host", () => {
       for (let room = 1400; room >= 60; room -= 7) {
         const { icons } = layoutFor(room, tabs, 2);
         const named = tabs - icons.length;
-        const avail = room - 52;
+        const avail = room - 52 - tabs * TAB_GAP;
         // What the row needs for what it draws fits (or nothing can be named), and one more name would not.
         if (named > 0) expect([tabs, room, named * TAB_READABLE + icons.length * TAB_ICON <= avail]).toEqual([tabs, room, true]);
         if (icons.length > 0) expect([tabs, room, (named + 1) * TAB_READABLE + (icons.length - 1) * TAB_ICON > avail]).toEqual([tabs, room, true]);
@@ -139,7 +139,7 @@ describe("the row, the options page and the host", () => {
   });
 
   test("a row too narrow for every name draws the rest as icons, one pill at a time", () => {
-    // Five tabs in 450 px: (450 - 52) holds two readable names and three icons (2 x 120 + 3 x 44 = 372).
+    // Five tabs in 450 px: (450 - 52 - 5 x 2) holds two readable names and three icons (2 x 120 + 3 x 44 = 372).
     let five = T.EMPTY_TABS;
     for (const kind of ["terminal", "diff", "files", "browser", "office#sheets"]) five = T.openTab(five, kind);
     five = T.front(five, five.tabs[3]!.id);
