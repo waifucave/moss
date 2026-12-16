@@ -74,7 +74,6 @@ export const COLOR_KEYS: Readonly<Record<string, string>> = {
   "inputOption.activeBackground": "state.selected.background",
   "inputOption.activeBorder": "focus.ring.color",
   "inputOption.activeForeground": "color.text",
-  "list.focusAndSelectionOutline": "focus.ring.color",
   "list.highlightForeground": "color.text",
   "list.focusHighlightForeground": "color.text",
   "pickerGroup.foreground": "color.text.muted",
@@ -89,9 +88,34 @@ export const COLOR_KEYS: Readonly<Record<string, string>> = {
   "editorSuggestWidget.highlightForeground": "color.text",
   "editorSuggestWidget.focusHighlightForeground": "color.text",
   "terminal.tab.activeBorder": "color.accent.fill",
-  "editorGutter.modifiedBackground": "color.attention.text",
-  "editorOverviewRuler.modifiedForeground": "color.attention.text",
-  "minimapGutter.modifiedBackground": "color.attention.text",
+  // Icons, info marks and links the built-in themes draw in blue: the Restricted Mode banner's shield, the info icons and squiggles,
+  // the symbol icons of the outline and suggestions, the extension view's buttons and badges.
+  "banner.iconForeground": "color.text.secondary",
+  "notificationsInfoIcon.foreground": "color.text.muted",
+  "problemsInfoIcon.foreground": "color.text.muted",
+  "editorInfo.foreground": "color.text.muted",
+  "editorOverviewRuler.infoForeground": "color.text.muted",
+  "minimap.infoHighlight": "color.text.muted",
+  "editorMarkerNavigationInfo.background": "color.text.muted",
+  "editorMarkerNavigationInfo.headerBackground": "state.hover.background",
+  "editorHoverWidget.highlightForeground": "color.text",
+  "peekView.border": "color.hairline.raised",
+  "gitDecoration.submoduleResourceForeground": "color.text.muted",
+  "symbolIcon.enumeratorMemberForeground": "color.text.secondary",
+  "symbolIcon.fieldForeground": "color.text.secondary",
+  "symbolIcon.interfaceForeground": "color.text.secondary",
+  "symbolIcon.variableForeground": "color.text.secondary",
+  "extensionButton.background": "color.accent.fill",
+  "extensionButton.foreground": "color.accent.contrast",
+  "extensionButton.hoverBackground": "color.accent.fill",
+  "extensionButton.prominentBackground": "color.accent.fill",
+  "extensionButton.prominentForeground": "color.accent.contrast",
+  "extensionButton.prominentHoverBackground": "color.accent.fill",
+  "extensionBadge.remoteBackground": "color.accent.fill",
+  "extensionBadge.remoteForeground": "color.accent.contrast",
+  "extensionIcon.verifiedForeground": "color.text.secondary",
+  "extensionIcon.preReleaseForeground": "color.text.secondary",
+  "extensionIcon.sponsorForeground": "color.text.secondary",
   "activityBarBadge.background": "color.accent.fill",
   "activityBarBadge.foreground": "color.accent.contrast",
   "titleBar.activeBackground": "color.canvas",
@@ -114,7 +138,6 @@ export const COLOR_KEYS: Readonly<Record<string, string>> = {
   "list.activeSelectionForeground": "state.selected.text",
   "list.inactiveSelectionBackground": "state.selected.background",
   "list.inactiveSelectionForeground": "state.selected.text",
-  "list.focusOutline": "focus.ring.color",
   "focusBorder": "focus.ring.color",
   "button.background": "color.accent.fill",
   "button.foreground": "color.accent.contrast",
@@ -152,9 +175,45 @@ export const COLOR_KEYS: Readonly<Record<string, string>> = {
   "errorForeground": "color.danger",
   "gitDecoration.addedResourceForeground": "color.diff.added",
   "gitDecoration.deletedResourceForeground": "color.diff.removed",
-  "gitDecoration.modifiedResourceForeground": "color.attention.text",
   "diffEditor.insertedLineBackground": "color.diff.added",
   "diffEditor.removedLineBackground": "color.diff.removed",
+  // Marks that carry a meaning keep it, in MOSS's colour for that meaning: errors, warnings, and git's added and deleted (gutter,
+  // explorer, rulers). A meaning MOSS has no colour for (git's modified, conflicts) keeps the theme's own.
+  "editorError.foreground": "color.danger",
+  "problemsErrorIcon.foreground": "color.danger",
+  "notificationsErrorIcon.foreground": "color.danger",
+  "editorOverviewRuler.errorForeground": "color.danger",
+  "minimap.errorHighlight": "color.danger",
+  "list.errorForeground": "color.danger",
+  "editorMarkerNavigationError.background": "color.danger",
+  "editorWarning.foreground": "color.attention",
+  "problemsWarningIcon.foreground": "color.attention",
+  "notificationsWarningIcon.foreground": "color.attention",
+  "editorOverviewRuler.warningForeground": "color.attention",
+  "minimap.warningHighlight": "color.attention",
+  "list.warningForeground": "color.attention.text",
+  "editorMarkerNavigationWarning.background": "color.attention",
+  "editorGutter.addedBackground": "color.diff.added",
+  "editorGutter.deletedBackground": "color.diff.removed",
+  "editorOverviewRuler.addedForeground": "color.diff.added",
+  "editorOverviewRuler.deletedForeground": "color.diff.removed",
+  "minimapGutter.addedBackground": "color.diff.added",
+  "minimapGutter.deletedBackground": "color.diff.removed",
+  "gitDecoration.untrackedResourceForeground": "color.diff.added",
+  // A focused row is marked as MOSS marks one: the grey fill, and a soft line (the raised hairline) where the editor draws a focus
+  // outline, so keyboard focus shows without the hard ring around every selected file. Controls keep the ring (focusBorder).
+  "list.focusOutline": "color.hairline.raised",
+  "list.focusAndSelectionOutline": "color.hairline.raised",
+  "list.inactiveFocusOutline": "color.hairline.raised",
+  "tree.inactiveIndentGuidesStroke": "color.hairline",
+  "tree.indentGuidesStroke": "color.hairline.raised",
+};
+
+/** Colours for the light scheme only: the Restricted Mode banner, a dark bar with dark text in the built-in light theme, is a quiet
+ *  notice on MOSS's raised surface (the dark theme's own banner already reads as one). */
+export const LIGHT_ONLY_KEYS: Readonly<Record<string, string>> = {
+  "banner.background": "color.raised",
+  "banner.foreground": "color.text",
 };
 
 const font = (tokens: Tokens, name: string): string | undefined => {
@@ -169,6 +228,10 @@ export function lookOf(tokens: Tokens): Look {
   for (const [key, token] of Object.entries(COLOR_KEYS)) {
     const v = hex(tokens, token);
     if (v !== undefined) colors[key] = key.startsWith("diffEditor.") ? `${v.slice(0, 7)}22` : v;
+  }
+  if (scheme === "light") for (const [key, token] of Object.entries(LIGHT_ONLY_KEYS)) {
+    const v = hex(tokens, token);
+    if (v !== undefined) colors[key] = v;
   }
   const mono = font(tokens, "font.mono");
   const settings: Record<string, unknown> = {

@@ -57,11 +57,39 @@ describe("the editor's look", () => {
       const c = lookOf({ ...resolved[scheme], appearance: scheme }).settings["workbench.colorCustomizations"] as Record<string, string>;
       expect(Object.entries(c).filter(([, v]) => bluish(v))).toEqual([]);
       // The selected bar icon and the Restricted Mode badge, blue in the built-in themes, are drawn from MOSS's tokens.
-      for (const key of ["activityBar.activeBackground", "statusBarItem.prominentBackground", "inputOption.activeBackground", "button.hoverBackground", "list.highlightForeground"]) expect(c[key]).toBeDefined();
+      const theirBlue = [
+        "activityBar.activeBackground", "statusBarItem.prominentBackground", "inputOption.activeBackground", "button.hoverBackground", "list.highlightForeground",
+        // Icons, info marks and links: the Restricted Mode banner's shield above all.
+        "banner.iconForeground", "textLink.foreground", "textLink.activeForeground", "notificationsInfoIcon.foreground", "editorInfo.foreground", "problemsInfoIcon.foreground",
+        "editorOverviewRuler.infoForeground", "symbolIcon.variableForeground", "extensionButton.prominentBackground", "progressBar.background", "focusBorder",
+      ];
+      expect(theirBlue.filter((key) => c[key] === undefined)).toEqual([]);
     }
     expect(bluish("#E4E6F1")).toBe(true);
     expect(bluish("#C1C4C9")).toBe(true);
     expect(bluish("#3D3D3D")).toBe(false);
+  });
+
+  test("marks with a meaning keep it in MOSS's colour; git's modified keeps the theme's; a focused row's line is soft; the light banner is a quiet notice", () => {
+    const resolved = JSON.parse(readFileSync(join(import.meta.dir, "../../moss/plugins/base-theme/tokens.resolved.json"), "utf8")) as Record<"light" | "dark", Tokens>;
+    const t = (s: "light" | "dark", name: string) => resolved[s][name];
+    for (const s of ["light", "dark"] as const) {
+      const c = lookOf({ ...resolved[s], appearance: s }).settings["workbench.colorCustomizations"] as Record<string, string>;
+      expect(c["editorError.foreground"]).toBe(t(s, "color.danger"));
+      expect(c["editorWarning.foreground"]).toBe(t(s, "color.attention"));
+      expect(c["editorGutter.addedBackground"]).toBe(t(s, "color.diff.added"));
+      expect(c["editorGutter.deletedBackground"]).toBe(t(s, "color.diff.removed"));
+      expect(c["gitDecoration.addedResourceForeground"]).toBe(t(s, "color.diff.added"));
+      expect(c["editorGutter.modifiedBackground"]).toBeUndefined();
+      expect(c["gitDecoration.modifiedResourceForeground"]).toBeUndefined();
+      // The selected file: no hard ring, the soft raised hairline; controls keep MOSS's focus ring.
+      for (const key of ["list.focusOutline", "list.focusAndSelectionOutline", "list.inactiveFocusOutline"]) expect(c[key]).toBe(t(s, "color.hairline.raised"));
+      expect(c["focusBorder"]).toBe(t(s, "focus.ring.color"));
+      // The Restricted Mode banner: MOSS's raised surface and normal text in light; the dark theme's own in dark.
+      expect(c["banner.background"]).toBe(s === "light" ? t(s, "color.raised") : undefined);
+      expect(c["banner.foreground"]).toBe(s === "light" ? t(s, "color.text") : undefined);
+      expect(c["banner.iconForeground"]).toBe(t(s, "color.text.secondary"));
+    }
   });
 
   test("the editor's second side bar starts hidden and its chat is off", () => {
