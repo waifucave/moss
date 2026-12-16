@@ -43,7 +43,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -78,6 +78,11 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
     "account.delete": () => ({ applied: false, card: "card-5" }),
     "home.erase": () => ({ applied: false, card: "card-6" }),
+    // A core that serves the sign-ins to Settings (`keys`); without it the method is not served, as for a plugin today.
+    ...(extra.keys ? {
+      "plugin.auth.list": ({ id }: { id: string }) => ({ auth: id === "moss" ? [{ index: 0, method: "api-key", state: "signed-in" }, { index: 1, method: "api-key", state: "signed-out" }] : [] }),
+      "plugin.auth.signIn": () => ({ state: "signed-in" }),
+    } : {}),
   });
   const api = fakeApi({
     ...(extra.seed ? { settings: extra.seed } : {}),
@@ -672,5 +677,27 @@ describe("the Wayland lines", () => {
       expect(line.length).toBeGreaterThan(0);
       expect(line.length).toBeLessThanOrEqual(200);
     }
+  });
+});
+
+describe("Keys and sign-ins on the runtime", () => {
+  test("listed only where the core serves the sign-ins to Settings; a key typed there is sent once with its entry", async () => {
+    const off = await mount({ section: "account" });
+    expect(screen.queryByRole("button", { name: "Keys and sign-ins" })).toBeNull();
+    expect(off.core.calls.filter((c) => c.method === "plugin.auth.signIn")).toEqual([]);
+    cleanup();
+    const on = await mount({ section: "keys" }, { keys: true });
+    await act(() => settle());
+    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    const listed = document.querySelectorAll("[data-key-row]");
+    expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
+    const row = document.querySelector('[data-key-row="moss#1"]') as HTMLElement;
+    fireEvent.click(row.querySelector("[data-key-edit]")!);
+    const field = row.querySelector("[data-key-field]") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "PROBE_SECRET_dummy123" } });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); await settle(); });
+    expect(on.core.calls.filter((c) => c.method === "plugin.auth.signIn").map((c) => c.params)).toEqual([{ id: "moss", index: 1, key: "PROBE_SECRET_dummy123" }]);
+    expect(document.body.innerHTML.includes("PROBE_SECRET_dummy123")).toBe(false);
   });
 });

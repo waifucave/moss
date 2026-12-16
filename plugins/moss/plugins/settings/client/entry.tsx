@@ -227,6 +227,17 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
     return () => { live = false; };
   }, [section, core, loaded, keysRev]);
+  // Whether this host lets Settings reach the sign-ins at all: the tab is listed only once one read has answered, so a
+  // host whose core keeps `plugin.auth.*` to the app's own window shows no tab that could only fail.
+  const [keysReachable, setKeysReachable] = useState(false);
+  useEffect(() => {
+    if (core === undefined || loaded === undefined || keysReachable) return;
+    const first = loaded.plugins.find((p) => p.enabled);
+    if (first === undefined) return;
+    let live = true;
+    void (core.call as (m: string, p: unknown) => Promise<unknown>)("plugin.auth.list", { id: first.id }).then(() => { if (live) setKeysReachable(true); }, () => undefined);
+    return () => { live = false; };
+  }, [core, loaded, keysReachable]);
   const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
     const at = id.lastIndexOf("#");
     return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
@@ -490,7 +501,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(pairing ? { pairing } : {})}
       {...(sandboxCall ? { sandboxCall } : {})}
       keys={keys}
-      {...(core
+      {...(core && keysReachable
         ? {
             onKeySave: (id: string, key: string) => keyCall(id, "plugin.auth.signIn", { key }).then((r) => { setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSavedNote : S.keysNotTaken; }),
             onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
