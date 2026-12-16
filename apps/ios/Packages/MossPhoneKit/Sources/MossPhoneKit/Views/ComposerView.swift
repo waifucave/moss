@@ -137,14 +137,23 @@ struct ComposerView: View {
     // MARK: Controls
 
     private var composerField: some View {
-        TextField(placeholder, text: $model.draft, prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
-            .textFieldStyle(.plain)
-            .font(.body)
-            .dynamicTypeSize(...ComposerMetrics.fieldCap)
-            .lineLimit(1...5)
-            .focused($focused)
-            .submitLabel(.send)
-            .accessibilityLabel(placeholder)
+        // The hint is drawn here, not as the field's own prompt: that one can only end in "…" (mid-word, "Messa…"). Here it is one
+        // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
+        ZStack(alignment: .leading) {
+            if model.draft.isEmpty {
+                Text(placeholder).font(.body).foregroundStyle(.secondary)
+                    .fadesWhenLong(wrapLines: 2)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            TextField("", text: $model.draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .lineLimit(1...5)
+                .focused($focused)
+                .submitLabel(.send)
+                .accessibilityLabel(placeholder)
+        }
+        .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
 
     private func composerIcon(_ symbol: String, font: Font) -> some View {
