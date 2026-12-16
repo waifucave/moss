@@ -14,7 +14,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { startPluginHost } from "../../plugin-host/daemon-host";
 import { uiPluginViews } from "../../plugin-host/ui";
-import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
+import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
 import { openPluginRegistry } from "../open";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "..", "..", "..", "plugins");
@@ -140,6 +140,29 @@ describe("stageBundledPluginsAsync", () => {
     await expect(stageBundledPluginsAsync({ root, manifest, out, log: () => { throw new Error("stop here"); } })).rejects.toThrow("stop here");
     expect(existsSync(out)).toBe(false);
     expect(readdirSync(join(home, "run")).filter((n) => n.includes("tmp"))).toEqual([]);
+  });
+
+  test("the engine stopping mid-copy: it ends before its next file, its tmp folder goes, and after it nothing under the home is made or changed", async () => {
+    const { home, root } = fixture("moss-stage-async-stop-", 150);
+    const manifest = measureBundledTree(root);
+    const out = join(home, "run", "bundled-plugins");
+    let stopping = false;
+    const staging = stageBundledPluginsAsync({ root, manifest, out, stopping: () => stopping });
+    // Stopped once its tmp folder holds some files (the copy is under way).
+    const tmp = `${out}.tmp-${process.pid}`;
+    for (let i = 0; i < 2_000 && !(existsSync(tmp) && readdirSync(tmp).length > 0); i++) await Bun.sleep(1);
+    stopping = true;
+    await expect(staging).rejects.toBeInstanceOf(BundledStageStopped);
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(tmp)).toBe(false);
+    const run = join(home, "run");
+    const before = readdirSync(run).sort();
+    await Bun.sleep(300);
+    expect(readdirSync(run).sort()).toEqual(before);
+    // Stopped before it began: nothing is made, not even its folder.
+    const fresh = join(home, "fresh", "bundled-plugins");
+    await expect(stageBundledPluginsAsync({ root, manifest, out: fresh, stopping: () => true })).rejects.toBeInstanceOf(BundledStageStopped);
+    expect(existsSync(join(home, "fresh"))).toBe(false);
   });
 
   test("the event loop is not held: a setTimeout(0) fires before staging ends", async () => {

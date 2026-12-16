@@ -305,8 +305,8 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
     void proc.exited.then(() => { closed = true; });
   } else {
     try { if (r.stdin !== undefined) proc.stdin.write(r.stdin); await proc.stdin.end(); } catch { /* it closed its stdin */ }
+    point("fenced run: stdin closed");
   }
-  point("fenced run: stdin closed");
   const got = { stdout: "", stderr: "" };
   const read = async (s: ReadableStream<Uint8Array>, into: "stdout" | "stderr") => {
     const reader = s.getReader();

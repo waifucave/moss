@@ -4684,13 +4684,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const sources = join(import.meta.dir, "..", "..", "..", "plugins");
       if (opts.secrets === undefined && !isTestKeychainService(process.env.MOSS_KEYCHAIN_SERVICE) && !isCompiledBinary() && existsSync(sources)) {
         const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
-        const built = await buildDevBundledPlugins({ sources, ids, mossHome });
+        const built = await buildDevBundledPlugins({ sources, ids, mossHome, stopping: () => partsStopping });
         log(`built the dev bundled plugins (${built.built.join(", ")}) in ${built.ms} ms`);
       }
       source = devBundledSource(mossHome);
     }
     if (source === undefined) return undefined;
-    const staged = await during("plugins: stage the bundled trees", () => stageBundledPluginsAsync({ ...source, out: stagedBundledDir(mossHome), log }));
+    const staged = await during("plugins: stage the bundled trees", () => stageBundledPluginsAsync({ ...source, out: stagedBundledDir(mossHome), log, stopping: () => partsStopping }));
     if (staged.dir === undefined) return undefined;
     log(`bundled: ${staged.staged.join(", ") || "none"}${staged.refused.length > 0 ? ` (refused ${staged.refused.length})` : ""}`);
     return { dir: staged.dir, digests: staged.digests };
