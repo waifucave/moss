@@ -38,7 +38,27 @@ env:
   TRUNK_VERSION: 0.21.14
 
 jobs:
+  design-copy:
+    if: inputs.targets == 'design-copy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Locate the remaining launcher attribution and canvas render inputs
+        run: |
+          set -euo pipefail
+          git init -q design
+          cd design
+          git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
+          git checkout -q FETCH_HEAD
+          echo "== labels"
+          git grep -n -C2 'what agents the ArtCraft' -- ':!*.md' | cut -c1-300 | head -40 || true
+          git grep -nE 'background|let bg |page_color|clear_color|page_fill' -- crates/ui-egui/src/canvas.rs crates/ui-egui/src/canvas/render*.rs crates/render/src/lib.rs | head -55 || true
+          git grep -nE '([Ll]auncher|Discord|[Ss]ample|FigCraft)' -- crates/ui-egui/src/layers.rs crates/ui-egui/src/panels.rs crates/ui-egui/src/toolbar.rs | head -30 || true
+          git grep -nE 'ArtCraft Launcher' -- 'crates/*/src/*.rs' | grep -vE ': *//' | cut -c1-230 | head -30 || true
+          sha256sum LICENSE-* NOTICE ATTRIBUTION.md docs/brand/LICENSE-brand.txt
+
   prepare:
+    if: inputs.targets != 'design-copy'
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -223,6 +243,7 @@ jobs:
           if-no-files-found: error
 
   two-revs:
+    if: inputs.targets != 'design-copy'
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
