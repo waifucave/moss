@@ -129,9 +129,12 @@ async function closeAllEditors(ctx: ExampleCtx): Promise<void> {
 }
 
 async function filesPanelOpen(ctx: ExampleCtx): Promise<void> {
+  // The Files tab in front of the side panel. The bar draws its shortcuts only while the panel is closed: with it open on another tab,
+  // the panel button closes it first, and the Files shortcut then shows the panel with Files in front (as office-step.ts does).
   await until("the Files panel open", 30_000, async () => {
-    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files][aria-pressed=true]")) return true;
-    await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files][aria-pressed=false]", undefined, 5_000).catch(() => undefined);
+    if (await inTreeHas(ctx, ".cl-panel__view[data-view=files]:not([hidden])")) return true;
+    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files]")) await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files]", undefined, 5_000).catch(() => undefined);
+    else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
     return undefined;
   });
 }
@@ -663,13 +666,16 @@ async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, n
   return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! };
 }
 
-/** The Files panel closed or open again, by its own toggle. */
+/** The Files tab closed (its tab's close mark), or open again in front of the side panel. */
 async function setFiles(ctx: ExampleCtx, open: boolean): Promise<void> {
-  await until(`the Files panel ${open ? "open" : "closed"}`, 30_000, async () => {
-    if (await inTreeHas(ctx, `button.cl-panel-toggle[aria-label=Files][aria-pressed=${open}]`)) return true;
-    await pressInTree(ctx, "the Files toggle", `button.cl-panel-toggle[aria-label=Files][aria-pressed=${!open}]`, undefined, 5_000).catch(() => undefined);
-    return undefined;
-  });
+  if (open) await filesPanelOpen(ctx);
+  else {
+    await until("the Files panel closed", 30_000, async () => {
+      if (!(await inTreeHas(ctx, "[data-panel-tab=files]"))) return true;
+      await pressInTree(ctx, "the Files tab's close mark", "[data-panel-tab=files] .cl-panel-tabs__close", undefined, 5_000).catch(() => undefined);
+      return undefined;
+    });
+  }
   await sleep(1_000);
 }
 
