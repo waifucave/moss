@@ -2,7 +2,7 @@
 // headless, a coding session's tab with the Files panel open, and for each of the nine editor panels (Documents, Sheets, Slides; Vector,
 // PDF, Design, Photo library; Video, Motion) the person's own path to it: the panel's "Get the editor" press, the engine fetching the
 // pinned upstream build, a small real document opened in it. Then the whole MOSS window is pictured (the app's own capture,
-// the app command's `app screenshot`: Electron's capturePage of the window, never the screen) at two panel widths and in both appearances:
+// `moss-core app screenshot`: Electron's capturePage of the window, never the screen) at two panel widths and in both appearances:
 //
 //   <panel>-460-<light|dark>.png      the panel at the drawer's default width (460 px, the shell's `.cl-window[data-panel-mode="drawer"]`)
 //   <panel>-column-<light|dark>.png   the panel at the column layout's width (`minmax(360px, 2fr) minmax(0, 3fr)`) in a 1440x900 window
@@ -515,11 +515,11 @@ async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<Rect | undefine
 async function capture(ctx: ExampleCtx): Promise<Uint8Array> {
   for (const d of await treeDocs(ctx.cdp)) await ctx.cdp.evaluate(d.session, "(() => { const b = document.body; b.style.outline = '1px solid transparent'; return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { b.style.outline = ''; r(true); }))); })()").catch(() => undefined);
   await sleep(1_200);
-  const appCli = ctx.appCli ?? fail("this run has no app command (`app screenshot`)");
+  const appCli = ctx.appCli ?? fail("this run has no `moss-core app` command");
   const dir = mkdtempSync(join(ctx.root, "craft-shot-"));
   const r = await appCli(["screenshot", "--window", "main", "--out", dir]);
   const file = join(dir, "main.png");
-  if (r.code !== 0 || !existsSync(file)) fail(`the app command's screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 300)})`);
+  if (r.code !== 0 || !existsSync(file)) fail(`moss-core app screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 300)})`);
   return new Uint8Array(readFileSync(file));
 }
 
