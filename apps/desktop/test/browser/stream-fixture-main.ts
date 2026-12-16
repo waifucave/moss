@@ -43,7 +43,7 @@ const STILL = `<!doctype html><html><head><meta charset="utf-8"><title>Still fix
 /** A page that is white at load and paints only when told: `paint(colour)` once, `go()` for a quick change (red on one animation
  *  frame and blue on the very next, then nothing more: a page that has just finished drawing). */
 const LATE = `<!doctype html><html><head><meta charset="utf-8"><title>Late fixture</title>
-<style>html,body{margin:0;width:100%;height:100%;background:#fff}</style></head><body><script>
+<style>html,body{margin:0;width:100%;height:100%} html{background:#fff}</style></head><body><script>
   window.paint = (c) => { document.documentElement.style.background = c; };
   window.go = () => requestAnimationFrame(() => { window.paint("#d02020"); requestAnimationFrame(() => { window.paint("#2040d0"); }); });
 </script></body></html>`;
