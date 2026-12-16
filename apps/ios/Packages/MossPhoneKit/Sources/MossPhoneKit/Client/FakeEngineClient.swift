@@ -213,6 +213,13 @@ public actor FakeEngineClient: EngineClient {
         if let f = failNext { failNext = nil; throw f }
     }
 
+    /// Tests: a conversation's records as the computer shows them now, told to no one: the next page read gives these.
+    public func setConversation(_ session: String, _ messages: [ChatMessage]) { conversations[session] = messages }
+    /// Tests: a live record as the engine sends it, changing nothing stored.
+    public func hear(_ session: String, _ m: ChatMessage) { emit(.message(subject: session, m)) }
+    /// Tests: events went past before they were read (the core's `Lagged`).
+    public func missEvents() { emit(.eventsMissed) }
+
     private var muted = false
     /// While muted the fake changes its data without telling the stream: the gap a reconnect has to close by listing again.
     public func setMuted(_ m: Bool) { muted = m }

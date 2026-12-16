@@ -191,6 +191,13 @@ class FakeEngineClient(
 
     private fun emit(e: EngineEvent) { for (c in subscribers.toList()) c.trySend(e) }
 
+    /** Tests: a conversation's records as the computer shows them now, told to no one: the next page read gives these. */
+    fun setConversation(session: String, messages: List<ChatMessage>) { conversations[session] = messages.toMutableList() }
+    /** Tests: a live record as the engine sends it, changing nothing stored. */
+    fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
+    /** Tests: events went past before they were read (the core's `Lagged`). */
+    fun missEvents() = emit(EngineEvent.EventsMissed)
+
     // Pairing
 
     /** How many times a pairing was dialled (a code reached the engine): tests read it. */
