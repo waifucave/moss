@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { fitting, moreMenu, runsBare, SheetsToolbar, toolbarIds, type EditorCommand } from "../client/toolbar";
+import { fitting, moreMenu, runsBare, SheetsToolbar, sizeText, toolbarIds, type EditorCommand } from "../client/toolbar";
+import type { CellFormat } from "../client/editor";
 
 afterEach(() => cleanup());
 
@@ -17,7 +18,7 @@ const LIST: EditorCommand[] = [
   { id: "internal.thing", label: "Not on a ribbon", menu: [], params: "{}" },
 ];
 
-function bar(o: { picks?: (string | null)[]; list?: EditorCommand[]; about?: () => void } = {}) {
+function bar(o: { picks?: (string | null)[]; list?: EditorCommand[]; about?: () => void; format?: CellFormat } = {}) {
   const calls: { method: string; args: unknown[] }[] = [];
   const shown: { items: unknown[] }[] = [];
   const picks = [...(o.picks ?? [])];
@@ -25,7 +26,7 @@ function bar(o: { picks?: (string | null)[]; list?: EditorCommand[]; about?: () 
   const menu = async (items: readonly unknown[]) => { shown.push({ items: [...items] }); return picks.shift() ?? null; };
   render(
     <TestLayer runtime={runtimeWith({})} pluginId="office">
-      <SheetsToolbar editor={editor as never} name={<span>Budget.xlsx</span>} menu={menu as never} {...(o.about !== undefined ? { about: o.about } : {})} />
+      <SheetsToolbar editor={editor as never} name={<span>Budget.xlsx</span>} menu={menu as never} {...(o.format !== undefined ? { format: o.format } : {})} {...(o.about !== undefined ? { about: o.about } : {})} />
     </TestLayer>,
   );
   return { calls, shown };
@@ -72,6 +73,35 @@ describe("Sheets' MOSS toolbar", () => {
     expect(runsBare('{range?, name: "Calibri"}')).toBe(false);
     expect(runsBare("{range?, preset: bottom|top, style?: thin|medium, color?}")).toBe(false);
     expect(runsBare("{range?, color: \"#C00000\" | {theme: 4, tint: -0.25}}")).toBe(false);
+  });
+
+  test("the font and size pickers show the active cell's own font and size, never a placeholder such as Aa or pt", () => {
+    bar({ format: { font: "Calibri", size: 11 } });
+    const font = screen.getByRole("button", { name: "Font" });
+    const size = screen.getByRole("button", { name: "Font size" });
+    expect(font.textContent).toBe("Calibri");
+    expect(size.textContent).toBe("11");
+    expect(font.className).toContain("office__tool--value");
+    cleanup();
+    bar({ format: { font: "Times New Roman Condensed Extra", size: 10.5 } });
+    expect(screen.getByRole("button", { name: "Font" }).textContent).toBe("Times New Roman Condensed Extra");
+    expect(screen.getByRole("button", { name: "Font size" }).textContent).toBe("10.5");
+    cleanup();
+    // Before the editor has said the cell's format, the pickers say what they are.
+    bar();
+    expect(screen.getByRole("button", { name: "Font" }).textContent).toBe("Font");
+    expect(screen.getByRole("button", { name: "Font size" }).textContent).toBe("Size");
+    for (const b of screen.getAllByRole("button")) expect(["Aa", "pt"]).not.toContain(b.textContent);
+    expect(sizeText(0)).toBeUndefined();
+    expect(sizeText(11.04)).toBe("11");
+  });
+
+  test("More's dots are filled at the bar icons' weight, not stroked specks", () => {
+    bar();
+    const dots = screen.getByRole("button", { name: "More" }).querySelectorAll("circle");
+    expect(dots.length).toBe(3);
+    for (const d of dots) expect(Number(d.getAttribute("r"))).toBeGreaterThanOrEqual(1.75);
+    expect(screen.getByRole("button", { name: "More" }).querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
   });
 
   test("what fits is decided by the width there is: the controls that fit stay, in order; the rest go into More", () => {

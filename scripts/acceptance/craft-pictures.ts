@@ -26,7 +26,7 @@ import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import {
-  ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, versionOf, WINDOW, widthReached,
+  ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, versionOf, WINDOW, widthReached,
   type EditorSpec, type Measure, type PictureLine, type Rect, type Scheme, type Width,
 } from "./craft-pictures-lib";
 
@@ -293,6 +293,8 @@ async function outsideRequests(ctx: ExampleCtx, plugin: string): Promise<string[
 // ---- a small real document in each editor ----
 
 interface Run { folder: string; session: string }
+/** The coding session the job's tools run in (Sheets' style samples are found through its OfficeInspect). */
+let sheetsRun: Run | undefined;
 
 async function treePath(ctx: ExampleCtx, name: string): Promise<string> {
   const computer = (await ctx.rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
@@ -546,6 +548,15 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         say(`sheets one_title=${bars ?? "unread"}`);
         const rows = (() => { try { return (JSON.parse(bars ?? "{}") as { rows?: number }).rows; } catch { return undefined; } })();
         if (SHEETS_ROUTE !== "themed" && rows !== 1) into.problems.push(`${name}: MOSS's toolbar takes ${rows ?? "an unread number of"} rows, not one`);
+        // The toolbar's type is MOSS's window's: the same font family as the shell's own text; the pickers show the cell's own values.
+        if (SHEETS_ROUTE !== "themed") {
+          const barFont = await inLayer<string>(ctx, plugin, `(() => { const t = document.querySelector('[data-office-toolbar] [data-command]'); return t ? getComputedStyle(t).fontFamily : ''; })()`);
+          const windowFont = await inTree<string>(ctx, `(() => { const t = document.querySelector('.cl-window__bar') || document.body; return getComputedStyle(t).fontFamily; })()`);
+          const pickers = await inLayer<string>(ctx, plugin, `JSON.stringify(['home.fontName', 'home.fontSize'].map((id) => { const b = document.querySelector('[data-office-toolbar] [data-command="' + id + '"]'); return b ? b.textContent : null; }))`);
+          say(`${name} toolbar_font=${barFont ?? "unread"} window_font=${windowFont ?? "unread"} pickers=${pickers ?? "unread"}`);
+          if (barFont !== undefined && windowFont !== undefined && barFont.replace(/\s+/g, "") !== windowFont.replace(/\s+/g, "")) into.problems.push(`${name}: the toolbar's font (${barFont}) is not MOSS's window's (${windowFont})`);
+          if (/"(Aa|pt)"/.test(pickers ?? "")) into.problems.push(`${name}: a picker shows a placeholder (${pickers}), not the cell's own value`);
+        }
         if (sent === undefined) into.problems.push(`${name}: Sheets' editor was not told the ${scheme} appearance within 20 s of the switch`);
       }
       const l = await readLayout(ctx);
@@ -584,6 +595,17 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         // beside Files). At full height the grid is most of the body: there the fills are printed, not judged.
         if (width !== "full" && (drawn.own < 0.6 || drawn.own + drawn.other < 0.85 || (scheme === "light" && drawn.other > 0.15))) into.problems.push(`${name}: the Sheets panel is not drawn in MOSS's ${scheme} fills (${drawn.own} of its body, ${drawn.other} in the other appearance's)`);
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of the Sheets panel's body is blue`);
+        // The DRAWN weight and slant of the style samples (A9 to A12: the same words regular, bold, italic, bold italic), read from the
+        // picture's ink, not from any toggle. The full-height layout shows all twelve rows.
+        if (width === "full") {
+          const strip = await sampleStrip(ctx, panel, l.inner);
+          if (typeof strip === "string") into.problems.push(`${name}: the style samples can't be placed (${strip})`);
+          else {
+            const lines = inkLines(png, strip, size.width / l.inner[0]);
+            say(`${name} style lines: ${lines.map((x) => `${x.top.toFixed(0)}-${x.bottom.toFixed(0)} ink ${x.ink.toFixed(1)} lean ${x.lean.toFixed(2)}`).join(" | ")}`);
+            for (const p of weightProblems(lines)) into.problems.push(`${name}: ${p}`);
+          }
+        }
       }
     } catch (err) {
       into.problems.push(`${name}: ${(err as Error).message.slice(0, 300)}`);
@@ -597,6 +619,26 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
 async function shellRect(ctx: ExampleCtx): Promise<{ what: string; rect: Rect } | undefined> {
   const v = await inTree<string>(ctx, `(() => { for (const [what, sel] of [["left column", ".cl-window__sidebar"], ["top bar", ".cl-window__bar"]]) { const el = document.querySelector(sel); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 40 && r.height > 20) return JSON.stringify({ what, rect: { x: r.x + 4, y: r.y + 4, width: r.width - 8, height: r.height - 8 } }); } return ''; })()`);
   return v === undefined || v === "" ? undefined : (JSON.parse(v) as { what: string; rect: Rect });
+}
+
+/** Where Sheets' style samples are in the window (CSS pixels): column A of the grid, from the editor's own grid rect (OfficeInspect
+ *  `ui`, in its canvas's points) placed by its canvas in the panel's frame and that frame in the window. A string says why not. */
+async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, number]): Promise<Rect | string> {
+  if (sheetsRun === undefined) return "no coding session";
+  const ui = (await tool(ctx, sheetsRun, "OfficeInspect", { app: "sheets", what: "ui" }, true)).text;
+  let grid: unknown;
+  try { grid = (JSON.parse(ui) as { grid?: unknown }).grid; } catch { return "the editor's interface state is not JSON"; }
+  if (!Array.isArray(grid) || grid.length !== 4) return "the editor gave no grid rect";
+  const [gl, gt, , gh] = grid as number[];
+  const v = await inLayer<string>(ctx, panel.plugin, `(() => { const c = document.querySelector('[data-office-panel=gridcraft] canvas'); if (!c) return ''; const r = c.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, vw: innerWidth, vh: innerHeight }); })()`);
+  if (v === undefined) return "the editor's canvas is not in the panel";
+  const c = JSON.parse(v) as { x: number; y: number; vw: number; vh: number };
+  const view = await viewRect(ctx, panel);
+  // The panel's frame is its view's box, or (when the plugin's page fills the window) the window itself.
+  const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+  const off = view !== undefined && near(c.vw, view.width) && near(c.vh, view.height) ? { x: view.x, y: view.y } : near(c.vw, inner[0]) ? { x: 0, y: 0 } : undefined;
+  if (off === undefined) return `the panel's frame (${c.vw}x${c.vh}) is neither its view nor the window`;
+  return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! };
 }
 
 /** The Files panel closed or open again, by its own toggle. */
@@ -629,6 +671,7 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
   const editorRows: { key: string; title: string; version: string; source: string; note: string }[] = [];
   const measures: Measure[] = [];
   const run = await codingTab(ctx);
+  sheetsRun = run;
   say(`coding_session=${run.session}; os ${os}; window ${WINDOW.width}x${WINDOW.height}; panels ${o.editors.map((e) => e.key).join(",")}`);
 
   // The Files panel alone: the MOSS-native reference.

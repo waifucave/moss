@@ -6,7 +6,7 @@
 //   bun scripts/craft/stage-web.ts --editor <id> --dist <trunk dist> --src <patched checkout> --out <folder>
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readPins } from "./prepare";
+import { readPins, type Assets } from "./prepare";
 
 /** What MOSS's panel reads first: the files to load and where they come from. */
 export interface EditorManifest {
@@ -31,6 +31,13 @@ export function pickFiles(editor: string, names: readonly string[]): { glue: str
 /** MOSS's loader: imports the glue (its own relative imports resolve beside it) and leaves it where the panel looks. */
 export function bootModule(editor: string, glue: string): string {
   return `// MOSS: the ${editor} web build's glue, for a page that runs the editor in its own document (plugins/office).\nimport * as glue from "./${glue}";\n(globalThis.__mossCraftGlue ??= {})[${JSON.stringify(editor)}] = glue;\n`;
+}
+
+/** The notice line for an editor's assets (the web build embeds them): what they are, from where, under which licence file. */
+export function assetNotice(a: Assets | undefined): string {
+  if (a === undefined || Object.keys(a.notices ?? {}).length === 0) return "";
+  const faces = Object.values(a.files).map((f) => f.from.slice(f.from.lastIndexOf("/") + 1)).filter((n) => /\.(ttf|otf)$/i.test(n));
+  return `The cell faces ${faces.join(", ")} are embedded from github.com/${a.repo} (${a.commit}) under the SIL Open Font License 1.1 (${Object.keys(a.notices ?? {}).join(", ")}).\n`;
 }
 
 export const BASED_ON: Record<string, string> = { gridcraft: "Based on GridCraft by the ArtCraft team" };
@@ -64,7 +71,12 @@ function main(argv: string[]): void {
     if (!existsSync(join(src, f))) throw new Error(`the checkout has no ${f}`);
     cpSync(join(src, f), join(out, f));
   }
-  writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of the MOSS repository: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n`);
+  const notices = Object.entries(pin.assets?.notices ?? {});
+  for (const [name, from] of notices) {
+    if (!existsSync(join(src, from))) throw new Error(`the checkout has no ${from} (an asset's notice)`);
+    cpSync(join(src, from), join(out, name));
+  }
+  writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of the MOSS repository: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n${assetNotice(pin.assets)}`);
   console.log(`[stage] ${out}: ${glue}, ${wasm}, moss-boot.js, moss-editor.json, notices`);
 }
 

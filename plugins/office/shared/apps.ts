@@ -151,7 +151,7 @@ export function aboutSize(bytes: number): string {
 /** The credit line under the panel's first card, and in the about line of a bundled editor. */
 export function creditOf(app: OfficeApp): string {
   return app.bundled !== undefined
-    ? `Based on ${app.editor} by the ArtCraft team (MIT or Apache-2.0), built by MOSS from its ${app.version} source with MOSS's changes.`
+    ? `Based on ${app.editor} by the ArtCraft team (MIT or Apache-2.0), built by MOSS from its ${app.version} source with MOSS's changes. Cells are drawn in Carlito by tyPoland Łukasz Dziedzic (SIL Open Font License 1.1, OFL-Carlito.txt).`
     : `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
 }
 

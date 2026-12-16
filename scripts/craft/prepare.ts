@@ -7,10 +7,13 @@
 //                                                                         editor's .cargo/config.toml [patch] section
 //   bun scripts/craft/prepare.ts fetch --libs-only --libs-rev <rev> --into <dir>   craft-libs alone at another rev (two-revs)
 //
+// An editor's `assets` are files a patch needs that its upstream doesn't have (Sheets' web cell faces): each is read from a
+// pinned commit of another repository and checked against its pinned git blob hash before it is put in the checkout.
+//
 // Only inputs are pinned (commits, patch hashes), never an output's digest: a runner image's change must not break a pin.
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -23,11 +26,20 @@ export interface PatchSet {
   patches: Record<string, string>;
 }
 
+/** Files put into an editor's checkout from a pinned commit of another repository (path in the checkout -> its source). */
+export interface Assets {
+  repo: string;
+  commit: string;
+  files: Record<string, { from: string; blob: string }>;
+  /** Notice files the web build ships, by the name it ships them under -> their path in the checkout. */
+  notices?: Record<string, string>;
+}
+
 export interface Pins {
   pins: 1;
   libs: PatchSet & { rev: string };
   egui: { repo: string; rev: string };
-  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string }>;
+  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; assets?: Assets }>;
   twoRevs: { rev: string; from: string };
 }
 
@@ -41,6 +53,29 @@ export function readPins(root = ROOT): Pins {
 
 export function sha256(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** A file's git blob hash (what a repository's tree names it by). */
+export function gitBlobSha(bytes: Uint8Array): string {
+  return createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
+}
+
+/** What is wrong with an editor's asset pins, one line each. */
+export function assetProblems(id: string, a: Assets): string[] {
+  const out: string[] = [];
+  if (!/^[\w.-]+\/[\w.-]+$/.test(a.repo ?? "")) out.push(`editors.${id}.assets.repo is not owner/name`);
+  if (!SHA1.test(a.commit ?? "")) out.push(`editors.${id}.assets.commit is not a full commit sha`);
+  const files = Object.entries(a.files ?? {});
+  if (files.length === 0) out.push(`editors.${id}.assets names no files`);
+  for (const [to, f] of files) {
+    if (to.startsWith("/") || to.split("/").includes("..") || to.includes("\\")) out.push(`editors.${id}.assets: ${to} is not a plain path inside the checkout`);
+    if (!SHA1.test(f?.blob ?? "")) out.push(`editors.${id}.assets: ${to}'s blob is not a git blob hash`);
+    if (typeof f?.from !== "string" || f.from === "" || f.from.split("/").includes("..")) out.push(`editors.${id}.assets: ${to}'s source is not a plain path`);
+  }
+  for (const [name, from] of Object.entries(a.notices ?? {})) {
+    if (!(from in (a.files ?? {}))) out.push(`editors.${id}.assets.notices: ${name} is not one of the asset files`);
+  }
+  return out;
 }
 
 /** Where a patch set's files live: `vendor/craft/libs/patches` or `vendor/craft/<editor>/patches`. */
@@ -60,6 +95,7 @@ export function pinProblems(pins: Pins, root = ROOT): string[] {
   const sets: [string, PatchSet][] = [["libs", pins.libs], ...Object.entries(pins.editors ?? {})];
   for (const [id, editor] of Object.entries(pins.editors ?? {})) {
     if (!SHA1.test(editor.commit ?? "")) out.push(`editors.${id}.commit is not a full commit sha`);
+    if (editor.assets !== undefined) out.push(...assetProblems(id, editor.assets));
     if (editor.libsRev !== pins.libs?.rev) out.push(`editors.${id}.libsRev (${editor.libsRev}) is not libs.rev: the patched craft-libs must be the rev the editor pins`);
   }
   for (const [set, p] of sets) {
@@ -126,12 +162,28 @@ function applyAll(dir: string, patches: string[]): void {
   }
 }
 
+/** Each asset read from its pinned commit, checked against its blob hash, and written into the checkout. */
+async function putAssets(dir: string, a: Assets): Promise<void> {
+  for (const [to, f] of Object.entries(a.files)) {
+    const url = `https://raw.githubusercontent.com/${a.repo}/${a.commit}/${f.from}`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    const got = gitBlobSha(bytes);
+    if (got !== f.blob) throw new Error(`${a.repo}@${a.commit} ${f.from}: blob ${got}, pinned ${f.blob}`);
+    const target = join(dir, to);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, bytes);
+    console.log(`[craft] ${to} from ${a.repo}@${a.commit.slice(0, 10)} ${f.from} (${bytes.byteLength} bytes, sha256 ${sha256(bytes)})`);
+  }
+}
+
 function libsMembers(libsDir: string): { name: string; dir: string }[] {
   const meta = JSON.parse(run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline"], libsDir)) as { packages: { name: string; manifest_path: string }[] };
   return meta.packages.map((p) => ({ name: p.name, dir: resolve(p.manifest_path, "..") }));
 }
 
-function main(argv: string[]): void {
+async function main(argv: string[]): Promise<void> {
   const [cmd, ...rest] = argv;
   const flag = (name: string): string | undefined => {
     const i = rest.indexOf(name);
@@ -156,6 +208,7 @@ function main(argv: string[]): void {
   const dir = join(into, id);
   checkout(editor.repo, editor.commit, dir);
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
+  if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   mkdirSync(join(dir, ".cargo"), { recursive: true });
   const section = cargoPatchSection(libsMembers(libsDir));
   appendFileSync(join(dir, ".cargo", "config.toml"), `\n# MOSS: craft-libs from the patched checkout (vendor/craft/README.md).\n${section}`);
@@ -164,7 +217,7 @@ function main(argv: string[]): void {
 
 if (import.meta.main) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (e) {
     console.error(`[craft] ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);

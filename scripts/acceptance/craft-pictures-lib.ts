@@ -310,6 +310,58 @@ export function appearanceProblem(picture: string, asked: Scheme, lightness: num
   return seen === asked ? undefined : `${picture}: MOSS's window is ${seen === "unclear" ? "neither light nor dark" : seen} (lightness ${lightness.toFixed(3)}), not ${asked}`;
 }
 
+/** One line of dark text found in a strip of a picture (CSS pixels): where it is, how much ink it holds (the summed darkness of its
+ *  pixels, in CSS px²) and how far its upper half sits right of its lower half (italic leans right; upright text barely moves). */
+export interface InkLine { top: number; bottom: number; ink: number; lean: number }
+
+/** The lines of dark text in `rect` (a cell column on the white grid), top to bottom. A pixel row belongs to a line when any pixel in it
+ *  is darker than half; rows up to `gap` device pixels apart join one line (an i's dot). Gridlines and fills are lighter and add nothing. */
+export function inkLines(png: Uint8Array, rect: Rect, scale: number, gap = 2): InkLine[] {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const x0 = Math.max(0, Math.floor(rect.x * scale)), y0 = Math.max(0, Math.floor(rect.y * scale));
+  const x1 = Math.min(width, Math.ceil((rect.x + rect.width) * scale)), y1 = Math.min(height, Math.ceil((rect.y + rect.height) * scale));
+  const lumAt = (line: Uint8Array, x: number) => { const o = x * bpp; return (0.2126 * line[o]! + 0.7152 * line[o + 1]! + 0.0722 * line[o + 2]!) / 255; };
+  const dark: boolean[] = [];
+  for (let y = y0; y < y1; y++) { let any = false; const line = rows[y]!; for (let x = x0; x < x1 && !any; x++) any = lumAt(line, x) < 0.5; dark.push(any); }
+  const spans: [number, number][] = [];
+  for (let i = 0; i < dark.length; i++) {
+    if (!dark[i]) continue;
+    const last = spans.at(-1);
+    if (last !== undefined && i - last[1] <= gap + 1) last[1] = i; else spans.push([i, i]);
+  }
+  return spans.map(([a, b]) => {
+    const mid = (a + b) / 2;
+    let ink = 0, upX = 0, upW = 0, loX = 0, loW = 0;
+    for (let i = a; i <= b; i++) {
+      const line = rows[y0 + i]!;
+      for (let x = x0; x < x1; x++) {
+        const d = 1 - lumAt(line, x);
+        if (d < 0.25) continue;
+        ink += d;
+        if (i < mid) { upX += x * d; upW += d; } else if (i > mid) { loX += x * d; loW += d; }
+      }
+    }
+    const lean = upW > 0 && loW > 0 ? (upX / upW - loX / loW) / scale : 0;
+    return { top: (y0 + a) / scale, bottom: (y0 + b + 1) / scale, ink: ink / (scale * scale), lean };
+  });
+}
+
+/** Bold must hold clearly more ink than the same words upright and regular, and italic must lean clearly more. */
+export const BOLD_INK_RATIO = 1.2;
+export const ITALIC_LEAN = 0.5;
+/** What is wrong with four lines of the same words drawn regular, bold, italic and bold italic (the fixture's sample rows), one line each. */
+export function weightProblems(lines: readonly InkLine[]): string[] {
+  if (lines.length < 4) return [`only ${lines.length} line(s) of text were found where the four style samples are`];
+  const [regular, bold, italic, boldItalic] = lines.slice(-4) as [InkLine, InkLine, InkLine, InkLine];
+  const out: string[] = [];
+  const r = (x: number) => x.toFixed(2);
+  if (bold.ink < regular.ink * BOLD_INK_RATIO) out.push(`bold is drawn with ${r(bold.ink / regular.ink)}x the ink of regular, not ${BOLD_INK_RATIO}x or more`);
+  if (boldItalic.ink < italic.ink * BOLD_INK_RATIO) out.push(`bold italic is drawn with ${r(boldItalic.ink / italic.ink)}x the ink of italic, not ${BOLD_INK_RATIO}x or more`);
+  if (italic.lean - regular.lean < ITALIC_LEAN) out.push(`italic leans ${r(italic.lean - regular.lean)} px more than regular, not ${ITALIC_LEAN} px or more`);
+  if (boldItalic.lean - bold.lean < ITALIC_LEAN) out.push(`bold italic leans ${r(boldItalic.lean - bold.lean)} px more than bold, not ${ITALIC_LEAN} px or more`);
+  return out;
+}
+
 /** The measures as a table for index.md. */
 export function measuresMarkdown(rows: readonly Measure[]): string {
   const out = ["| panel | opened | first open (ms) | the first open counted | warm open (ms) | network on first open | asked the person | lightness light / dark | follows the theme | saturated share, top strip (light / dark) | other facts |", "|---|---|---|---|---|---|---|---|---|---|---|"];

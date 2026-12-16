@@ -63,11 +63,23 @@ it links to no outside chat or site; the credit and licences stay (below).
 - `crates/ui-egui/src/tabs.rs`: the active sheet tab is its raised fill and hairline with no accent band, the other
   tabs' names are the secondary text colour, and the status row takes MOSS's caption size and spacing.
 
+`gridcraft/patches/0004-web-cell-faces-and-quiet-corner.patch` (bold and italic drawn as such in a browser; a quiet grid corner):
+
+- `crates/ui-egui/src/theme/font_setup.rs`: a browser has no system fonts, so every cell role (regular, bold, italic, bold
+  italic) fell back to egui's one bundled regular face and bold and italic text was drawn regular. The web build now
+  embeds Carlito's four faces for those roles, the face native builds look for first. Its files are not in this repository:
+  `pins.json`'s `editors.gridcraft.assets` names them in a pinned commit of github.com/google/fonts (`ofl/carlito`), each
+  checked against its git blob hash, and `scripts/craft/prepare.ts fetch` puts them in `crates/ui-egui/moss-fonts/` of the
+  checkout. Carlito is under the SIL Open Font License 1.1; the web build ships it as `OFL-Carlito.txt`.
+- `crates/ui-egui/src/grid/interact.rs`: the freeze handles (two short grey bars where the headings meet) are drawn only
+  while the pointer is near one or one is dragged; at rest they read as stray marks.
+
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and
 `moss-editor.json` (`scripts/craft/stage-web.ts`). Each output carries GridCraft's `LICENSE-MIT`, `LICENSE-APACHE` and
 `NOTICE`, and `MOSS-NOTICE.txt`: "Based on GridCraft by the ArtCraft team." The Sheets panel's About line says the same.
+An asset with a notice (Carlito's licence) ships it under the name `pins.json` gives it, and `MOSS-NOTICE.txt` names it.
 `scripts/craft/names.ts` fails the build if an output names the upstream's brand, its chat server, its site or its
 update endpoints anywhere but those licence and notice files.
 

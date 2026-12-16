@@ -4,7 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cargoPatchSection, orderedPatches, pinProblems, readPins, ROOT, type Pins } from "./prepare";
+import { assetProblems, cargoPatchSection, gitBlobSha, orderedPatches, pinProblems, readPins, ROOT, type Pins } from "./prepare";
+import { assetNotice } from "./stage-web";
 
 const tmp = mkdtempSync(join(tmpdir(), "craft-pins-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -55,6 +56,28 @@ describe("the pins", () => {
     expect(problems).toContain("libs.rev is not a full commit sha");
     expect(problems.some((p) => p.startsWith("twoRevs.rev is the pinned craft-libs rev"))).toBe(true);
     expect(problems.some((p) => p.startsWith("editors.gridcraft.libsRev"))).toBe(true);
+  });
+});
+
+describe("an editor's assets (files a patch needs from another repository)", () => {
+  test("Sheets' web cell faces are pinned: four Carlito faces and their licence, from one commit of google/fonts, by git blob hash", () => {
+    const a = readPins().editors.gridcraft?.assets;
+    expect(a?.repo).toBe("google/fonts");
+    expect(Object.keys(a?.files ?? {}).map((f) => f.slice(f.lastIndexOf("/") + 1)).sort()).toEqual(["Carlito-Bold.ttf", "Carlito-BoldItalic.ttf", "Carlito-Italic.ttf", "Carlito-Regular.ttf", "OFL.txt"]);
+    expect(assetProblems("gridcraft", a!)).toEqual([]);
+    expect(assetNotice(a)).toContain("SIL Open Font License 1.1 (OFL-Carlito.txt)");
+  });
+
+  test("a file is checked by its git blob hash, as git names it", () => {
+    expect(gitBlobSha(new TextEncoder().encode("hello\n"))).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
+  });
+
+  test("a path out of the checkout, a short hash and a notice that isn't an asset are each named", () => {
+    const problems = assetProblems("x", { repo: "a/b", commit: "99c71a0", files: { "../up.ttf": { from: "f.ttf", blob: "427b959" } }, notices: { "L.txt": "missing.txt" } });
+    expect(problems).toContain("editors.x.assets.commit is not a full commit sha");
+    expect(problems).toContain("editors.x.assets: ../up.ttf is not a plain path inside the checkout");
+    expect(problems).toContain("editors.x.assets: ../up.ttf's blob is not a git blob hash");
+    expect(problems).toContain("editors.x.assets.notices: L.txt is not one of the asset files");
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, shellAppearance, blueHued, boxColours, regionStats, themeFollows, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
+import { ACCENT_FLAG, ALL_PANELS, appearanceProblem, inkLines, weightProblems, blankPicture, shellAppearance, blueHued, boxColours, regionStats, themeFollows, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
 
 const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -124,6 +124,26 @@ describe("the panel's look", () => {
     expect(appearanceProblem("sheets-full-light.png", "light", dark)).toContain("sheets-full-light.png: MOSS's window is dark");
     expect(appearanceProblem("sheets-460-dark.png", "dark", light)).toContain("is light");
     expect(appearanceProblem("x.png", "dark", 0.5)).toContain("neither light nor dark");
+  });
+  test("the drawn weight: four lines of the same strokes, regular, bold, italic and bold italic, are told apart; four regular lines are not", () => {
+    // Four 12-pixel-high lines of five strokes each, 20 px apart, at 2 picture pixels per CSS pixel; bold strokes are twice as wide,
+    // italic strokes shift right by one pixel every two rows going up.
+    const line = (x: number, y: number, top: number, bold: boolean, italic: boolean): boolean => {
+      if (y < top || y >= top + 12) return false;
+      const shift = italic ? Math.floor((top + 12 - y) / 2) : 0;
+      const at = x - 4 - shift;
+      return at >= 0 && at < 50 && at % 10 < (bold ? 4 : 2);
+    };
+    const styles = [[false, false], [true, false], [false, true], [true, true]] as const;
+    const drawn = png(80, 90, (x, y) => (styles.some(([b, i], k) => line(x, y, 4 + k * 20, b, i)) ? [0, 0, 0] : [255, 255, 255]));
+    const lines = inkLines(drawn, { x: 0, y: 0, width: 40, height: 45 }, 2);
+    expect(lines.length).toBe(4);
+    expect(weightProblems(lines)).toEqual([]);
+    const flat = png(80, 90, (x, y) => (styles.some((_, k) => line(x, y, 4 + k * 20, false, false)) ? [0, 0, 0] : [255, 255, 255]));
+    const problems = weightProblems(inkLines(flat, { x: 0, y: 0, width: 40, height: 45 }, 2));
+    expect(problems).toHaveLength(4);
+    expect(problems[0]).toStartWith("bold is drawn with 1.00x the ink of regular");
+    expect(weightProblems(lines.slice(0, 2))[0]).toContain("only 2 line(s)");
   });
   test("an accent is flagged from 4 percent", () => { expect(ACCENT_FLAG).toBe(0.04); });
   test("the measures table carries the theme, the accent and the facts, and flags a panel that does not follow", () => {
