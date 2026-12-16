@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { EDITOR_STEPS } from "./editor-step";
-import { ANSWER_BOUND_MS, CLOSE_DELAYS_MS, PANEL_CLOSE_HANG_STEP } from "./panel-close-hang-step";
+import { ANSWER_BOUND_MS, CLOSE_DELAYS_MS, PANEL_CLOSE_HANG_STEP, ROUNDS } from "./panel-close-hang-step";
 
 test("the hang row runs in the editor unit right after its folder row, where CE9's runs hung", () => {
   expect(EDITOR_STEPS[3]).toBe(PANEL_CLOSE_HANG_STEP);
@@ -14,4 +14,10 @@ test("the closes come from at once to 3 s after the look's last change, as row 2
 
 test("a window answers within a bound a person would still call responsive", () => {
   expect(ANSWER_BOUND_MS).toBeLessThanOrEqual(5_000);
+});
+
+test("each split runs alone first, five times, then both together: the first to hang says which one does it", () => {
+  expect(ROUNDS.slice(0, 5).every((r) => r.kind === "look-only")).toBe(true);
+  expect(ROUNDS.slice(5, 10).every((r) => r.kind === "close-only")).toBe(true);
+  expect(ROUNDS.slice(10).map((r) => r.delay)).toEqual([...CLOSE_DELAYS_MS]);
 });

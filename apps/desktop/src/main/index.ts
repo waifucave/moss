@@ -70,7 +70,7 @@ import { AppTray } from "./tray";
 // lane HS: start
 import { spawnSync as xvfbSpawn } from "node:child_process";
 import { visibleOnXvfb, visibleSurface, xServerOf } from "./xvfb-visible";
-import { startHangStack } from "./hang-stack";
+import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stack";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
@@ -1084,7 +1084,15 @@ async function ready(): Promise<void> {
   startWindowSeam();
   // CI only (hang-stack.ts, lane CE12): the main thread's JavaScript stack written when its event loop stops. The guard is the
   // compile-time expression itself, so a release build folds it and carries none of hang-stack.ts (TEST_ONLY_APP_STRINGS checks the name).
-  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && process.env.MOSS_TEST_HANG_STACK_FILE) startHangStack({ file: process.env.MOSS_TEST_HANG_STACK_FILE, Worker, log });
+  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && process.env.MOSS_TEST_HANG_STACK_FILE) {
+    startHangStack({ file: process.env.MOSS_TEST_HANG_STACK_FILE, Worker, log });
+    // Every event a page's contents, ipcMain and the theme emit, marked before and after (names only), so a stall names the call.
+    markEmits(ipcMain as unknown as Emitting, "ipcMain");
+    markEmits(nativeTheme as unknown as Emitting, "nativeTheme");
+    for (const wc of webContents.getAllWebContents()) markEmits(wc as unknown as Emitting, `wc${wc.id}`);
+    app.on("web-contents-created", (_e, wc) => markEmits(wc as unknown as Emitting, `wc${wc.id}`));
+    nativeMark = traceMark;
+  }
   syncAppearance();
   nativeTheme.on("updated", syncAppearance);
   // A card page's scheme is the app's word, told to every card page, shown or not (sealed-scheme.ts): a hidden or offscreen frame does
@@ -1092,7 +1100,9 @@ async function ready(): Promise<void> {
   nativeTheme.on("updated", () => {
     for (const wc of webContents.getAllWebContents()) {
       if (wc.isDestroyed()) continue;
+      nativeMark(`before card pages told the scheme, wc${wc.id}`);
       tellCardPages(wc.mainFrame.framesInSubtree.map((f) => ({ url: f.url, send: (channel, scheme) => f.send(channel, scheme) })), nativeTheme.shouldUseDarkColors);
+      nativeMark(`after card pages told the scheme, wc${wc.id}`);
     }
   });
   if (process.platform === "win32") systemPreferences.on("accent-color-changed", syncAppearance);
@@ -2429,6 +2439,8 @@ async function daemonGone(maxMs: number): Promise<void> {
 
 /** The core's last Theme choice (applied again when a render's override lets go). */
 let coreThemeSource: unknown;
+/** CI only (hang-stack.ts): a mark before and after a native call, set when a test build's hang watch starts; a no-op otherwise. */
+let nativeMark: (text: string) => void = () => {};
 /** A marked headless build's render scheme (MOSS_TEST_APPEARANCE_FILE), while it holds one; never set in a real build. */
 let testThemeOverride: "dark" | "light" | undefined;
 
@@ -2439,12 +2451,18 @@ function applyThemeSource(value: unknown): void {
   // The preview's command may pin the window to light or dark (its pictures); any other value follows the core's Theme choice as ever.
   const pinned = previewAppearance === "light" || previewAppearance === "dark" ? previewAppearance : undefined;
   const next = pinned ?? override ?? themeSourceOf(value);
-  if (nativeTheme.themeSource !== next) nativeTheme.themeSource = next;
+  if (nativeTheme.themeSource !== next) {
+    nativeMark(`before nativeTheme.themeSource = ${next}`);
+    nativeTheme.themeSource = next;
+    nativeMark(`after nativeTheme.themeSource = ${next}`);
+  }
 }
 
 function syncAppearance(): void {
+  nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
+  nativeMark("after syncAppearance");
 }
 
 /** macOS: a Dock icon only while a window shows (never in a headless run). */
