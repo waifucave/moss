@@ -4127,8 +4127,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const releaseHome: EngineReleaseHome = new EngineReleaseHome({
     home: dirs.home, engine: engineRelease, clock: new SystemClock(), place: defaultPlace(dirs.home, releasePolicy, async () => {
       // Right before the renames, once the new set is staged and checked: what runs from a placed folder of the tree stops (Windows
-      // can't rename a folder that holds a running program), bounded; a rename that still fails leaves the old tree in use.
-      await pluginHost?.stopPlaced(PLACED_STOP_BOUND_MS);
+      // can't rename a folder that holds a running program), bounded; a rename that still fails leaves the old tree in use, and
+      // the servers stopped here start again from it (the answer is the step's undo).
+      return (await pluginHost?.stopPlaced(PLACED_STOP_BOUND_MS))?.restart;
     }), log: (line) => console.error(line),
   });
   let releaseRestartNow: () => void = () => {};

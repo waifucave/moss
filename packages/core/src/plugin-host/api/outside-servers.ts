@@ -309,19 +309,43 @@ export class PluginServers {
   }
 
   /** Stops every server whose program is inside one of `folders` (real paths: a bundled plugin's placed folders, before the
-   *  engine's tree is renamed by an update). Its names, and a promise that settles once each has exited. A server stopped
-   *  here starts again at its plugin's next `serve` (a panel's next open). */
-  stopUnder(folders: readonly string[], why: string): { names: string[]; exited: Promise<unknown> } {
+   *  engine's tree is renamed by an update). Its names, a promise that settles once each has exited, and `restart`: when the
+   *  update doesn't happen after all (the rename failed, the old tree is still in use), each starts again on its own port with
+   *  its own token, so a page that had it open reaches it again at its next beat. Otherwise one starts again at its plugin's
+   *  next `serve` (a panel's next open). */
+  stopUnder(folders: readonly string[], why: string): { names: string[]; exited: Promise<unknown>; restart: (why: string) => string[] } {
     const names: string[] = [];
     const exits: Promise<unknown>[] = [];
+    const stopped: Server[] = [];
     for (const s of [...this.#servers.values()]) {
       const at = s.argv[0] ?? "";
       if (!folders.some((f) => at.startsWith(f + sep))) continue;
       names.push(`${s.pluginId}/${s.name}`);
       if (s.child !== undefined) exits.push(s.child.exited.catch(() => undefined));
       this.stop(s.pluginId, s.name, why);
+      stopped.push(s);
     }
-    return { names, exited: Promise.all(exits) };
+    return { names, exited: Promise.all(exits), restart: (again) => stopped.filter((s) => this.#startStoppedAgain(s, again)).map((s) => `${s.pluginId}/${s.name}`) };
+  }
+
+  /** A server `stopUnder` stopped, started again as it was (its program, port and token), unless MOSS is stopping, its plugin
+   *  stopped, or a newer start of it already runs. */
+  #startStoppedAgain(s: Server, why: string): boolean {
+    const key = keyOf(s.pluginId, s.name);
+    const now = this.#o.registry.get(s.pluginId);
+    if (this.#closed || this.#servers.has(key) || this.#pending.has(key) || now === undefined || !startable(now)) return false;
+    try {
+      rmSync(s.tokenFile, { force: true });
+      writeFileSync(s.tokenFile, s.token, { mode: 0o600, flag: "wx" });
+    } catch {
+      return false;
+    }
+    s.wanted = true;
+    s.restarts = new RestartTracker();
+    this.#servers.set(key, s);
+    this.#log(`[plugins] ${s.pluginId}: server ${s.name} starts again: ${why}`);
+    this.#start(s).catch(() => { /* said in the log; its plugin's next serve starts it again */ });
+    return true;
   }
 
   /** Stops every server of `pluginId` (and of its children). */

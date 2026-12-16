@@ -505,4 +505,39 @@ describe("a server whose program is in a placed folder (registry/placed.ts)", ()
     expect(lines.filter((l) => l.includes("its folder checked in")).at(-1)).toContain("(2 files, 0 read and hashed, 0.0 MB)");
     servers.close();
   });
+
+  test.skipIf(!posix)("an update whose swap failed: the stopped server starts again on its port with its token, and an open panel's next request reaches it", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const home = temp("moss-servers-placed-again-");
+    const dir = join(home, "run", "bundled-plugins");
+    mkdirSync(join(dir, "editor"), { recursive: true });
+    const tree = join(home, "bin", "plugins", "editor");
+    const folder = join(tree, "server");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "node"), `#!/bin/sh\nexec "${bun}" "$@"\n`, { mode: 0o700 });
+    writeFileSync(join(folder, "echo.js"), ECHO);
+    const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+    const digests = new Map([join(folder, "node"), join(folder, "echo.js")].map((p) => [p, sha(p)]));
+    const staged: StagedPrograms = { dir, digests, built: (pid) => pid === "editor", inPlace: new Map([["editor", { tree, folders: ["server"] }]]) };
+    const { servers, world: w, lines, heard } = setup([r], { staged, home });
+    const a = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    const stop = servers.stopUnder([folder], "MOSS is updating");
+    await stop.exited;
+    // The panel's beat while it is stopped finds nothing on the port.
+    expect(await fetch(a.url, { headers: { "x-token": a.token } }).then(() => true, () => false)).toBe(false);
+    // The swap failed: what was stopped starts again, nothing asked of the person or the plugin.
+    expect(stop.restart("the update's swap failed")).toEqual(["editor/web"]);
+    await until(() => lines.some((l) => l.includes("server web started again")));
+    expect(w.started.length).toBe(2);
+    expect((await fetch(a.url, { headers: { "x-token": a.token } })).status).toBe(200);
+    expect(heard.some((h) => h.pluginId === "editor" && h.event === OUTSIDE_SERVER_RESTARTED_EVENT)).toBe(true);
+    // A serve now answers the same running server.
+    const b = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect([b.url, b.token, w.started.length]).toEqual([a.url, a.token, 2]);
+    // Once MOSS is stopping, nothing starts again.
+    const again = servers.stopUnder([folder], "MOSS is updating");
+    await again.exited;
+    servers.close();
+    expect(again.restart("late")).toEqual([]);
+  });
 });

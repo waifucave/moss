@@ -880,18 +880,32 @@ describe("a step before the renames (placeEngineAsync)", () => {
     expect(leftovers(home)).toEqual([]);
   });
 
-  test("a rename that fails after the step leaves the old set in use", async () => {
+  test("a rename that fails after the step leaves the old set in use, and the step's undo runs (what it stopped starts again)", async () => {
     const home = homeOf();
     place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
     const dir = bundle("2.0.0", "b");
     const src = locateEngineIn(dir, "linux")!;
+    let undone = 0;
     // The step leaves something at the engine's `.old` place that a rename can't replace (a folder with a file in it), as a held tree would on Windows.
     await expect(placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
       mkdirSync(join(home, "bin", "daemon", "moss-core.old", "held"), { recursive: true });
       writeFileSync(join(home, "bin", "daemon", "moss-core.old", "held", "f"), "x");
+      return () => { undone++; };
     })).rejects.toThrow();
     expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
     expect(readEngineMarker(home)?.release).toBe("1.0.0");
+    expect(undone).toBe(1);
+  });
+
+  test("a swap that lands doesn't run the step's undo", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    let undone = 0;
+    await placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => () => { undone++; });
+    expect(readEngineMarker(home)?.release).toBe("2.0.0");
+    expect(undone).toBe(0);
   });
 });
 
@@ -927,6 +941,55 @@ describe("an update while a program runs from the installed tree (a placed folde
       expect(readEngineMarker(home)?.release).toBe("2.0.0");
     } finally {
       child.kill();
+    }
+  }, 30_000);
+
+  test("a program that ignores its stop: the bound expires and the swap is tried anyway; on Windows the rename fails, the old set stays and the undo starts it again", async () => {
+    const { spawn } = await import("node:child_process");
+    const { copyFileSync } = await import("node:fs");
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const win = process.platform === "win32";
+    const folder = join(home, "bin", "plugins", "x", "server");
+    mkdirSync(folder, { recursive: true });
+    // A program that doesn't stop when asked: on Windows the system's ping, copied into the tree; elsewhere a script of the tree's that ignores TERM.
+    const prog = join(folder, win ? "ping.exe" : "server.sh");
+    if (win) copyFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE"), prog);
+    else writeFileSync(prog, "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 1; done\n");
+    chmodSync(prog, 0o755);
+    const run = () => spawn(prog, win ? ["-n", "120", "127.0.0.1"] : [], { stdio: "ignore", windowsHide: true });
+    const children = [run()];
+    await new Promise<void>((resolve, reject) => { children[0]!.once("spawn", () => resolve()); children[0]!.once("error", reject); });
+    const BOUND_MS = 300;
+    let waited = 0;
+    try {
+      const dir = bundle("2.0.0", "b");
+      const src = locateEngineIn(dir, "linux")!;
+      // The step asks it to stop and it doesn't exit (it is never killed here): the step gives up after its bound, as stopPlaced does.
+      const placing = placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+        const from = Date.now();
+        const exited = await Promise.race([new Promise<boolean>((r) => children[0]!.once("exit", () => r(true))), Bun.sleep(BOUND_MS).then(() => false)]);
+        waited = Date.now() - from;
+        expect(exited).toBe(false);
+        // The undo: the server starts again from the tree that is still in place.
+        return () => { children.push(run()); };
+      });
+      if (win) {
+        await expect(placing).rejects.toThrow();
+        expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+        expect(readEngineMarker(home)?.release).toBe("1.0.0");
+        expect(children.length).toBe(2);
+        await new Promise<void>((resolve, reject) => { children[1]!.once("spawn", () => resolve()); children[1]!.once("error", reject); });
+        expect(children[1]!.exitCode).toBeNull();
+      } else {
+        // A POSIX rename moves a folder a program runs from: the swap lands, and nothing is started again.
+        await placing;
+        expect(readEngineMarker(home)?.release).toBe("2.0.0");
+        expect(children.length).toBe(1);
+      }
+      expect(waited).toBeGreaterThanOrEqual(BOUND_MS - 20);
+    } finally {
+      for (const c of children) c.kill("SIGKILL");
     }
   }, 30_000);
 });

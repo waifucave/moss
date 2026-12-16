@@ -209,16 +209,23 @@ export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, p
  *  the release switch uses to stop what runs from the installed tree (a bundled plugin's server started from a placed
  *  folder, registry/placed.ts: Windows can't rename a folder that holds a running program). It runs only once the new set
  *  is whole and checked, so a copy that is refused stops nothing. A rename that still fails is undone as `placeEngine`'s:
- *  the old set stays in use. */
-export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, beforeSwap?: () => Promise<void>): Promise<void> {
+ *  the old set stays in use, and the step's answer (an undo) runs, so what it stopped runs again from the old set. */
+export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, beforeSwap?: () => Promise<void | (() => void)>): Promise<void> {
   const set = stageSet(home, src, platform, verifyStaged, verifySidecar);
+  let undo: void | (() => void);
   try {
-    await beforeSwap?.();
+    undo = await beforeSwap?.();
   } catch (err) {
     set.clear(".new");
     throw err;
   }
-  swapSet(home, set, copy);
+  try {
+    swapSet(home, set, copy);
+  } catch (err) {
+    // The old set is still in place (swapSet put it back): what the step stopped for the swap runs again from it.
+    try { undo?.(); } catch { /* the swap's own error is the one to answer */ }
+    throw err;
+  }
 }
 
 /** A set staged beside its places (`.new`) and checked: what `swapSet` moves in, and how to clear the staging. */

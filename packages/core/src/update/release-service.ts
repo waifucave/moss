@@ -214,7 +214,7 @@ export class ReleaseService {
 /** The place an app's bundle carries its engine and the files beside it, for the default `place`. `beforeSwap` runs once the
  *  new set is staged and checked, right before its renames (`placeEngineAsync`): the engine stops there what runs from its
  *  installed tree (a bundled plugin's server in a placed folder), bounded, so the tree can be renamed (Windows). */
-export function defaultPlace(home: string, policy: CopyPolicy, beforeSwap?: () => Promise<void>): (copy: { release: string; build?: string; from: string }) => Promise<void> {
+export function defaultPlace(home: string, policy: CopyPolicy, beforeSwap?: () => Promise<void | (() => void)>): (copy: { release: string; build?: string; from: string }) => Promise<void> {
   return async (copy) => {
     const src = locateEngineIn(copy.from, policy.platform);
     if (src === undefined) throw new Error("no engine to find in that bundle");

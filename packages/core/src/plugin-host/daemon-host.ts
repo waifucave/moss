@@ -138,7 +138,7 @@ export interface DaemonPluginHost {
    *  bundled plugin's placed folder, and waits for them to exit for at most `boundMs` (an update never hangs on one that
    *  won't: the rename is tried anyway, and one that fails leaves the old tree in use). Each starts again at its plugin's
    *  next use. Answers what it stopped and whether all of them exited in time. */
-  stopPlaced(boundMs: number): Promise<{ stopped: string[]; exited: boolean }>;
+  stopPlaced(boundMs: number): Promise<{ stopped: string[]; exited: boolean; restart: () => void }>;
   /** The user's side of plugin settings (`plugin.settings.get`/`set`). */
   readonly settings: PluginSettings;
   /** The plugins' synced stores, the one handle the plugin API serves (`storage.synced.*`): the settings sync (lead L12) writes
@@ -954,12 +954,19 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     helperFor: (pluginId) => (closed ? undefined : helpers.access(pluginId)),
     async stopPlaced(boundMs) {
       const folders = [...(o.bundledInPlace?.values() ?? [])].flatMap((p) => p.folders.map((f) => join(p.tree, ...f.split("/"))));
-      if (folders.length === 0) return { stopped: [], exited: true };
+      const none = () => {};
+      if (folders.length === 0) return { stopped: [], exited: true, restart: none };
       const why = "MOSS is updating: its tree is being replaced";
       const a = servers.stopUnder(folders, why);
       const b = spawns.stopUnder(folders, why);
       const stopped = [...a.names, ...b.names];
-      if (stopped.length === 0) return { stopped, exited: true };
+      if (stopped.length === 0) return { stopped, exited: true, restart: none };
+      // The update didn't happen (the rename failed; the old tree is still in use): the servers start again as they were, so an
+      // open panel reaches its server again with nothing for the person to do. A spawn was one call's program: that call ended.
+      const restart = () => {
+        const again = a.restart("the update's swap failed, so the tree it runs from is still in use");
+        if (again.length > 0) log(`[plugins] after the update's failed swap: started again ${again.join(", ")}`);
+      };
       let timer: ReturnType<typeof setTimeout> | undefined;
       const exited = await Promise.race([
         Promise.all([a.exited, b.exited]).then(() => true),
@@ -967,7 +974,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       ]);
       if (timer !== undefined) clearTimeout(timer);
       log(`[plugins] before the update's swap: stopped ${stopped.join(", ")}${exited ? "" : ` (not all exited within ${boundMs} ms; the swap is tried anyway)`}`);
-      return { stopped, exited };
+      return { stopped, exited, restart };
     },
     stopOwn(pluginId) {
       // The servers it keeps running end with its processes (a removal moves its data folder); their pids are named too.
