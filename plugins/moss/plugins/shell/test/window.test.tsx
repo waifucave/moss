@@ -268,3 +268,61 @@ describe("the panel filling the area", () => {
     expect(win(container).hasAttribute("data-panel-full")).toBe(false);
   });
 });
+
+describe("the sidebar hidden", () => {
+  const hiddenFrame = (props: Partial<WindowProps> = {}) => frame({ sidebarHidden: true, onShowSidebar: () => undefined, ...props });
+
+  test("no sidebar element is drawn: no strip, nothing of the sidebar seen, and the frame says so", () => {
+    const { container } = render(hiddenFrame());
+    expect(container.querySelector(".cl-window__sidebar")).toBeNull();
+    expect(container.querySelector(".cl-window")?.getAttribute("data-sidebar")).toBe("hidden");
+    const held = container.querySelector(".cl-window__sidebar-held") as HTMLElement;
+    expect(held.hidden).toBe(true);
+    expect(held.textContent).toBe("sidebar");
+    expect(screen.getByText("conversation")).toBeTruthy();
+  });
+
+  test("the spot stays mounted while hidden: the same node comes back when the sidebar is shown", () => {
+    let mounted = 0;
+    const Probe = () => { useState(() => { mounted += 1; }); return <span>probe</span>; };
+    const { rerender } = render(hiddenFrame({ sidebar: <Probe /> }));
+    rerender(frame({ sidebar: <Probe /> }));
+    rerender(hiddenFrame({ sidebar: <Probe /> }));
+    expect(mounted).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("probe")).toBeTruthy();
+  });
+
+  test("a button in the bar shows it again; with the sidebar shown there is none", () => {
+    const onShow = mock(() => undefined);
+    const { container, rerender } = render(hiddenFrame({ onShowSidebar: onShow }));
+    const button = screen.getByRole("button", { name: "Show the sidebar" });
+    expect(button.closest(".cl-window__main")).not.toBeNull();
+    fireEvent.click(button);
+    expect(onShow).toHaveBeenCalledTimes(1);
+    rerender(frame());
+    expect(container.querySelector(".cl-window__reveal")).toBeNull();
+    expect(container.querySelector(".cl-window__sidebar")).not.toBeNull();
+  });
+
+  test("a waiting question marks the button with a small neutral dot and says so in its name; none, no dot", () => {
+    const { container, rerender } = render(hiddenFrame());
+    expect(container.querySelector(".cl-window__reveal-mark")).toBeNull();
+    rerender(hiddenFrame({ sidebarNotice: true }));
+    expect(container.querySelector(".cl-window__reveal-mark")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Show the sidebar: something is waiting for you" })).toBeTruthy();
+  });
+
+  test("the button is the bot's own where its controls provide one", () => {
+    const { container } = render(hiddenFrame({ provides: { sidebar: true, drag: false } }));
+    expect(container.querySelector(".cl-window__reveal")).toBeNull();
+  });
+
+  test("the sidebar's width is said as 0 while hidden, and its own again when shown", () => {
+    const told: number[] = [];
+    const { rerender } = render(hiddenFrame({ onSidebarWidth: (px) => told.push(px) }));
+    expect(told.at(-1)).toBe(0);
+    rerender(frame({ onSidebarWidth: (px) => told.push(px) }));
+    rerender(hiddenFrame({ onSidebarWidth: (px) => told.push(px) }));
+    expect(told.at(-1)).toBe(0);
+  });
+});

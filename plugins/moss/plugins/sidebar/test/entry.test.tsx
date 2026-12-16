@@ -5,7 +5,7 @@ import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { agentStatus, LISTING, SidebarEntry, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
+import { agentStatus, LISTING, SidebarEntry, type SidebarEntryProps, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
 afterEach(cleanup);
 
@@ -18,7 +18,7 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { props?: Partial<SidebarEntryProps>; list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
   const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
     sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return opts.watch ? opts.watch(l) : () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
@@ -37,7 +37,7 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   });
   render(
     <TestLayer runtime={runtime}>
-      <SidebarEntry props={{ route, navigate: (r) => routes.push(r), ...(opts.onClose ? { onClose: opts.onClose } : {}) }} />
+      <SidebarEntry props={{ route, navigate: (r) => routes.push(r), ...(opts.onClose ? { onClose: opts.onClose } : {}), ...(opts.props ?? {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -297,5 +297,43 @@ describe("the link to the main computer", () => {
   test("a single computer that is its own main shows none", async () => {
     await mount(undefined, { computers: [computerView("Studio", { device: "d1", link: "self", isMain: true })] });
     expect(banner()).toBeNull();
+  });
+});
+
+describe("a hidden sidebar", () => {
+  const WAITING = [
+    ...SESSIONS,
+    s("code-4", { kind: "coding", root: "home/Studio/projects/moss", title: "Waits for you", needsYou: { cards: 1, questions: 0 } }),
+    s("code-5", { kind: "coding", root: "home/Laptop/code/tarot", title: "Also waits", needsYou: { cards: 0, questions: 1 } }),
+  ];
+
+  test("draws nothing at all: no rail, no strip of icons", async () => {
+    await mount({ route: "agent", params: { session: "code-1" } }, { props: { collapsed: true } });
+    expect(document.querySelector(".cl-sidebar")).toBeNull();
+    expect(document.body.textContent).toBe("");
+  });
+
+  test("tells how many sessions need an answer, the one shown not counted: its own card is in view", async () => {
+    const told: number[] = [];
+    await mount({ route: "agent", params: { session: "code-4" } }, { list: async () => WAITING, props: { collapsed: true, onNotice: (n) => told.push(n) } });
+    expect(told.at(-1)).toBe(1);
+    expect(document.querySelector(".cl-sidebar")).toBeNull();
+  });
+
+  test("counts the link being down, and says none when nothing waits", async () => {
+    const told: number[] = [];
+    await mount({ route: "agent", params: { session: "code-1" } }, { props: { collapsed: true, onNotice: (n) => told.push(n) } });
+    expect(told.at(-1)).toBe(0);
+    const offline: ComputerView[] = [computerView("Laptop", { device: "d1", link: "self", isMain: false }), computerView("Studio", { device: "d2", link: "lan", isMain: true, state: "offline" })];
+    const again: number[] = [];
+    cleanup();
+    await mount({ route: "agent", params: { session: "code-1" } }, { computers: offline, props: { collapsed: true, onNotice: (n) => again.push(n) } });
+    expect(again.at(-1)).toBe(1);
+  });
+
+  test("shown again, it is the whole sidebar as before", async () => {
+    await mount({ route: "agent", params: { session: "code-1" } }, { props: { collapsed: false } });
+    expect(document.querySelector(".cl-sidebar")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Hide the sidebar" })).toBeTruthy();
   });
 });

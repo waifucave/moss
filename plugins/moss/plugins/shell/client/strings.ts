@@ -11,6 +11,7 @@ export const S = {
   panelToggles: "Panels",
   resizePanel: "Resize the panel",
   resizeSidebar: "Resize the sidebar",
+  showSidebarWaiting: "Show the sidebar: something is waiting for you",
   showSidebar: "Show the sidebar",
   hideSidebar: "Hide the sidebar",
   statusBar: "Status",

@@ -59,6 +59,8 @@ export interface ShellStart {
   options?: boolean;
   /** The panel fills the area right of the sidebar. */
   full?: boolean;
+  /** The sidebar starts hidden. */
+  sidebarHidden?: boolean;
   /** A coding agent open in the panel. */
   agent?: string;
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
@@ -571,7 +573,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tokens = useTokens();
   const shape = shapeOf(undefined);
   // The sidebar is the app's own and the same on every tab: one fold the user's toggle sets, kept for the window's life.
-  const [collapsedBy, setCollapsedBy] = useKept<Record<string, boolean>>("shell.sidebar", () => ({}));
+  const [collapsedBy, setCollapsedBy] = useKept<Record<string, boolean>>("shell.sidebar", () => (props.start?.sidebarHidden === true ? ({ "*": true } as Record<string, boolean>) : ({} as Record<string, boolean>)));
   const sidebarCollapsed = collapsedBy["*"] ?? false;
   // The sidebar's drawn width (Window measures it): a tab starts at its right edge.
   const [sidebarWidth, setSidebarWidth] = useState<number | undefined>();
@@ -579,6 +581,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const px = (v: unknown, or: number) => { const n = Number.parseFloat(String(v ?? "")); return Number.isFinite(n) && n >= 0 ? Math.round(n) : or; };
   const safeArea = { left: px(tokens["frame.window.controls"], 80), top: px(tokens["frame.inset.top"], 44) };
   const setCollapsed = (v: boolean) => setCollapsedBy((c) => ({ ...c, "*": v }));
+  // What a hidden sidebar still has to say: the sidebar counts its own (a session that needs an answer besides the one shown, the link
+  // being down); a card waiting in a session this window does not show is the same news.
+  const [sidebarCount, setSidebarCount] = useState(0);
+  const sidebarNotice = sidebarCount > 0 || cards.some((c) => c.session !== undefined && !showing.has(c.session));
 
   // Where the window is, said to the core for the plugin frames that read it (`shell.state`): data only, whenever it changes.
   const appEntries = useSpotEntries("sidebar.app").entries;
@@ -674,7 +680,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onClose: closeTab }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onNotice: setSidebarCount, onClose: closeTab }} />}
+      sidebarHidden={sidebarCollapsed}
+      onShowSidebar={() => setCollapsed(false)}
+      sidebarNotice={sidebarNotice}
       title={title}
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}

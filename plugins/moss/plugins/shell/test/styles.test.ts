@@ -20,6 +20,8 @@ const LEAVES: string[] = [
  *    conversation's `scroll-margin-top`, and its sticky pending cards);
  *  - the dialog layer, which the frame never shows while any card it will draw waits. */
 const POSITIONED: string[] = [
+  // The show button of a hidden sidebar, and its dot: in the bar's first place, over the bar's own content (which starts after it).
+  ".cl-window__reveal", ".cl-window__reveal-mark",
   ".cl-window__bar", ".cl-window__dialog", ".cl-skin-paint", ".cl-skin-paint__layer",
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
@@ -250,7 +252,7 @@ describe("the line and the handle (docs/brand.md)", () => {
   });
 
   test("the stock sidebar is as wide as the window says (the kept width or the default), and names fade over one constant", () => {
-    expect(decl(rules, ".cl-window__sidebar .cl-sidebar:not([data-collapsed])", "width")).toBe("var(--cl-sidebar-w)");
+    expect(decl(rules, ".cl-window__sidebar .cl-sidebar", "width")).toBe("var(--cl-sidebar-w)");
     expect(decl(rules, ".cl-window", "--cl-fade")).toBe("24px");
     expect(decl(rules, ".cl-window", "--cl-tab-hover-max")).toBe("320px");
   });
@@ -275,5 +277,27 @@ describe("the panel filling the area", () => {
     expect(decl(tabsCss, ".cl-panel-tabs__expand", "right")).toBe("0");
     expect(decl(tabsCss, ".cl-panel-tabs__expand", "margin-left")).toBe("auto");
     expect(decl(tabsCss, '.cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand', "display")).toBe("none");
+  });
+});
+
+describe("the sidebar hidden", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) => rules.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
+
+  test("the grid has no sidebar track, in the column and with a drawer, and the content takes the whole width", () => {
+    expect(decl('.cl-window[data-sidebar="hidden"]', "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]', "grid-template-columns")).toBe("minmax(360px, 2fr) minmax(0, 3fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"]:not([data-panel-mode="column"])', "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
+  });
+
+  test("the show button starts after the window's own controls, and the bar's content after it", () => {
+    expect(decl(".cl-window__reveal", "left")).toBe("calc(var(--cl-safe-left, 0px) + var(--moss-space-s))");
+    expect(decl(".cl-window__reveal", "-webkit-app-region")).toBe("no-drag");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar', "padding-left")).toContain("var(--cl-safe-left, 0px)");
+  });
+
+  test("the mark is the text colour: a neutral dot, never a hue", () => {
+    expect(decl(".cl-window__reveal-mark", "background")).toBe("var(--moss-color-text)");
   });
 });
