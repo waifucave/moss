@@ -260,6 +260,9 @@ export class SessionStore {
   }) {
     mkdirSync(join(homeDir, "sessions"), { recursive: true });
     this.db = new Database(join(homeDir, "sessions", "index.db"));
+    // A write that meets another connection's lock (`moss doctor` reading the index, Migration C's read at a start)
+    // waits for it up to 5 s instead of failing at once. Not stored in the file; the journal mode is left as it is.
+    this.db.exec("PRAGMA busy_timeout = 5000");
     this.db.run(`CREATE TABLE IF NOT EXISTS sessions (
       session_id TEXT PRIMARY KEY,
       scope TEXT NOT NULL,
