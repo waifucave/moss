@@ -504,8 +504,9 @@ export class ModelPlugins {
     return live() ? prepared : undefined;
   }
 
+  /** This service was stopped, or the engine it serves is going: nothing more of a build is made or written. */
   #gone(): boolean {
-    return this.#o.stopping?.() === true;
+    return this.#stopped || this.#o.stopping?.() === true;
   }
 
   #wait(): Promise<ModelPluginsSnapshot> {
@@ -954,7 +955,7 @@ export class ModelPlugins {
     const before = JSON.stringify([...(this.#remembered ?? new Map()).entries()].sort(([a], [b]) => a.localeCompare(b)));
     const after = JSON.stringify([...next.entries()].sort(([a], [b]) => a.localeCompare(b)));
     this.#remembered = next;
-    if (before === after) return;
+    if (before === after || this.#gone()) return;
     // Queued off the main thread (`file-writes.ts`): a failed write is kept and tried again, and its log line names the file.
     const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
     void queueFileWrite(path, JSON.stringify({ v: 1, adapters: Object.fromEntries(next) }), {
@@ -963,6 +964,8 @@ export class ModelPlugins {
   }
 
   #writeCatalog(catalog: WinterCatalog): { path: string; sha256: string; size: number } {
+    // Never after a stop: the engine's home is not written once it has gone (nor its folder made again).
+    if (this.#gone()) throw new ModelPluginsStopped();
     const dir = join(this.#o.home, "run", "models");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const bytes = JSON.stringify(catalog);

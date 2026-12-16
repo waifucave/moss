@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileLanded, fileWritesSettled, queuedText, queueFileWrite, RETRY_DELAYS_MS, type FileWriteIo } from "../src/file-writes";
+import { closeFileWritesUnder, fileLanded, fileWritesSettled, FileWriteDropped, openFileWritesUnder, queuedText, queueFileWrite, RETRY_DELAYS_MS, type FileWriteIo } from "../src/file-writes";
 
 const dirs: string[] = [];
 const temp = () => { const d = mkdtempSync(join(tmpdir(), "moss-file-writes-")); dirs.push(d); return d; };
@@ -142,5 +142,78 @@ describe("queued file writes", () => {
     expect(await a.then(() => "landed", (e: NodeJS.ErrnoException) => e.code)).toBe("EIO");
     await b;
     expect(readFileSync(file, "utf8")).toBe("b");
+  });
+});
+
+describe("after the engine on a home has stopped", () => {
+  test("a write waiting for its retry is dropped with a line: over the next 2 s nothing is written, and the home removed stays gone", async () => {
+    const home = temp();
+    const file = join(home, "run", "models", "described.json");
+    const { io } = fullDiskIo();
+    const lines: string[] = [];
+    const first = queueFileWrite(file, "one", { io, log: (l) => lines.push(l), what: "a test record" });
+    expect(await first.then(() => "landed", (e: NodeJS.ErrnoException) => e.code)).toBe("ENOSPC");
+    // Its retry is armed (in 1 s); the engine stops: its queues had their one try, then its home's writes close.
+    await fileWritesSettled();
+    try {
+      expect(closeFileWritesUnder(home)).toBeUndefined();
+      expect(lines.some((l) => l.includes(`${file} not written: the engine that wrote it stopped`))).toBe(true);
+      expect(queuedText(file)).toBeUndefined();
+      rmSync(home, { recursive: true, force: true });
+      await new Promise<void>((resolve) => { setTimeout(resolve, 2_000); });
+      expect(existsSync(home)).toBe(false);
+    } finally {
+      openFileWritesUnder(home);
+    }
+  }, 10_000);
+
+  test("a write queued after the stop is dropped, its folder never made; another home's writes go on, and a new engine on the home writes again", async () => {
+    const home = temp();
+    const other = temp();
+    const lines: string[] = [];
+    closeFileWritesUnder(home);
+    try {
+      const late = await queueFileWrite(join(home, "run", "late.json"), "x", { log: (l) => lines.push(l), what: "a late record" }).then(() => undefined, (e: unknown) => e);
+      expect(late).toBeInstanceOf(FileWriteDropped);
+      expect(existsSync(join(home, "run"))).toBe(false);
+      await queueFileWrite(join(other, "run", "ok.json"), "y");
+      expect(readFileSync(join(other, "run", "ok.json"), "utf8")).toBe("y");
+    } finally {
+      openFileWritesUnder(home);
+    }
+    await queueFileWrite(join(home, "run", "again.json"), "z");
+    expect(readFileSync(join(home, "run", "again.json"), "utf8")).toBe("z");
+  });
+
+  test("a write under way when the engine stops is waited for, and nothing is tried after it", async () => {
+    const home = temp();
+    const file = join(home, "record.json");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const io: FileWriteIo = {
+      mkdir: (d) => mkdir(d, { recursive: true }),
+      writeFile: async (f, text, mode) => { await gate; await writeFile(f, text, { mode: mode ?? 0o600 }); },
+      rename: (a, b) => rename(a, b),
+      remove: (f) => rm(f, { force: true }),
+    };
+    const lines: string[] = [];
+    const under = queueFileWrite(file, "one", { io, log: (l) => lines.push(l) });
+    await new Promise<void>((resolve) => { setTimeout(resolve, 20); });
+    const next = queueFileWrite(file, "two", { io, log: (l) => lines.push(l) }).then(() => undefined, (e: unknown) => e);
+    try {
+      const closing = closeFileWritesUnder(home);
+      expect(closing).toBeDefined();
+      let closed = false;
+      void closing!.then(() => { closed = true; });
+      await new Promise<void>((resolve) => { setTimeout(resolve, 20); });
+      expect(closed).toBe(false);
+      release();
+      await closing;
+      await under;
+      expect(await next).toBeInstanceOf(FileWriteDropped);
+      expect(readFileSync(file, "utf8")).toBe("one");
+    } finally {
+      openFileWritesUnder(home);
+    }
   });
 });

@@ -21,7 +21,7 @@ import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
 import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledManifest } from "./bundled-plugins-dir";
-import { fileWritesSettled } from "./file-writes";
+import { closeFileWritesUnder, fileWritesSettled, openFileWritesUnder } from "./file-writes";
 import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
@@ -1182,6 +1182,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let sessionMessaging: SessionMessaging | undefined;
 
   const mossHome = dirs.home;
+  // An engine that stopped on this home in this process left its writes closed there: this one writes again.
+  openFileWritesUnder(mossHome);
   setSyncPathKinds({ mossHome, home: homedir(), temp: tmpdir(), program: dirname(process.execPath) });
   // A bot's own private disk for its socket files on a Mac (fence/socket-disk): ON by default on a Mac, so a bot's own Unix sockets work with no card. `MOSS_SOCKET_DISK=0` turns it off (`=1` keeps meaning on).
   // A unit-test process never has it (nothing attaches a disk from a test on a developer's Mac; the rows that attach one run only on a GitHub-hosted runner). It never costs function: a bot with no disk (it cannot be made
@@ -2889,6 +2891,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // providers). Every session created from here on runs on them; their keys come from the same keychain slots and
   // refreshers the sessions' broker uses. A failure leaves the compiled catalog in place, logged.
   let modelPlugins: StartedModelPlugins | undefined;
+  /** The model plugins' start still under way (its catalog build): the stop waits for it to give up or finish. */
+  let modelPluginsStarting: Promise<void> | undefined;
   if (opts.modelPluginHost !== undefined) {
     try {
       modelPlugins = await startModelPlugins({ ...opts.modelPluginHost, home: mossHome, secrets, refreshers: credentialRefreshers, log: (line) => console.error(line) });
@@ -4974,7 +4978,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void keySync?.scan().then(() => keySync?.catchUp()).catch(() => undefined);
     if (opts.modelPluginHost === undefined && modelPlugins === undefined) {
       // The model plugins' keyed fetch and secrets ride B's router as handlers (`addApiHandlers`), behind B's gate.
-      void startModelPlugins({
+      modelPluginsStarting = startModelPlugins({
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
         signingSecrets: contractSecrets,
         stopping: () => partsStopping || pluginHost !== host,
@@ -4998,8 +5002,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             void setup.refresh();
           }
         },
-        (err: unknown) => { console.error(`[model-plugins] not started: ${err instanceof Error ? err.name : typeof err}; sessions use the SDK's compiled catalog`); },
-      );
+        (err: unknown) => {
+          // A stop while its catalog was being built: given up, as asked.
+          if (partsStopping || pluginHost !== host) console.error("[model-plugins] not started: the engine stopped while its catalog was being built");
+          else console.error(`[model-plugins] not started: ${err instanceof Error ? err.name : typeof err}; sessions use the SDK's compiled catalog`);
+        },
+      ).finally(() => { modelPluginsStarting = undefined; });
     }
     // A: a plugin's sign-ins (`plugin.auth.*`), for Settings and the welcome guide: a bundled model plugin's in its
     // provider's slot, another plugin's as its own secret. A change replaces the live sessions on that provider and
@@ -5834,6 +5842,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const host = pluginHost;
     pluginHost = undefined;
     if (host !== undefined) await tracked("the plugin host's close", host.close()).catch((err: unknown) => { console.error(`[plugin-host] closing failed: ${(err as Error).message}`); });
+    // A model plugins' start still building its catalog gives up now (its host is gone, the engine is stopping): waited for,
+    // so none of its writes comes after the stop.
+    if (modelPluginsStarting !== undefined) await tracked("the model plugins' start", modelPluginsStarting);
     const registry = partsRegistry;
     partsRegistry = undefined;
     registry?.close();
@@ -6513,6 +6524,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // when cut off. Nothing under way here: no wait, and the stop stays synchronous. Another engine's writes in this
       // process (tests run several) are not waited for.
       const closeRest = (): void | Promise<void> => {
+        // Nothing of this engine is written under its home after the stop (`closeFileWritesUnder`): what is still queued
+        // there is dropped with a line, and a write already under way is waited for.
+        const lastWrites = closeFileWritesUnder(dirs.home);
+        if (lastWrites !== undefined) return tracked("the engine's last file writes", lastWrites).then(closeRestNow);
+        return closeRestNow();
+      };
+      const closeRestNow = (): void | Promise<void> => {
         const writes = drainPrivateWrites(STORE_WRITES_STOP_WAIT_MS, dirs.home);
         if (writes === undefined) return closeStores();
         return tracked("the secret store's writes in flight", writes).then((done) => {

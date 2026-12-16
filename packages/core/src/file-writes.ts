@@ -12,8 +12,11 @@
 //   line names the file and the error's code (ENOSPC, EACCES, ...).
 // * On disk it is the same as a synchronous write: the text in the temporary file, then the rename, so a stop between
 //   the two leaves the old file whole. The engine's stop waits for the queues (`fileWritesSettled`).
+// * Once an engine has stopped, nothing of it is written under its home (`closeFileWritesUnder`): what is still queued
+//   there is dropped with a line, its retry timers go, and a write that comes after is dropped too, never making a folder
+//   again. The next engine on that home opens it again (`openFileWritesUnder`).
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, sep } from "node:path";
 
 /** What makes a folder, writes, renames and removes a file: node:fs/promises, or a test's own. */
 export interface FileWriteIo {
@@ -68,6 +71,59 @@ interface FileQueue {
 /** Every file with a change not yet landed, in this process (one map, so every reader of the same file sees the same). */
 const queues = new Map<string, FileQueue>();
 
+/** The homes of the engines that stopped in this process (until one starts on it again): nothing is written under them. */
+const closedRoots = new Set<string>();
+
+const within = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
+
+function closedRootOf(path: string): string | undefined {
+  for (const root of closedRoots) if (within(path, root)) return root;
+  return undefined;
+}
+
+/** A write dropped because the engine that made it stopped. */
+export class FileWriteDropped extends Error {
+  constructor(path: string) {
+    super(`${path} was not written: the engine that wrote it stopped`);
+    this.name = "FileWriteDropped";
+  }
+}
+
+/** A change that will not be written: its waiters told, said once. */
+function drop(path: string, change: Change): void {
+  const log = change.opts.log ?? ((line: string) => console.error(line));
+  log(`${change.opts.what ?? "file writes"}: ${path} not written: the engine that wrote it stopped`);
+  const err = new FileWriteDropped(path);
+  for (const w of change.waiters.splice(0)) w.reject(err);
+}
+
+/** An engine on `root` starts: its writes are made again (after an engine on it stopped in this process). */
+export function openFileWritesUnder(root: string): void {
+  closedRoots.delete(root);
+}
+
+/** The engine on `root` has stopped (after its queues' one try, `fileWritesSettled`): every change still queued under it is
+ *  dropped with a line, its retry timers go, and nothing queued under it from now on is written. A write already under way
+ *  is waited for (the promise; undefined when none is), so none lands after the stop. */
+export function closeFileWritesUnder(root: string): Promise<void> | undefined {
+  closedRoots.add(root);
+  const running: Promise<void>[] = [];
+  for (const [path, q] of [...queues]) {
+    if (!within(path, root)) continue;
+    if (q.timer !== undefined) {
+      clearTimeout(q.timer);
+      q.timer = undefined;
+    }
+    if (q.next !== undefined) {
+      drop(path, q.next);
+      q.next = undefined;
+    }
+    if (q.running !== undefined) running.push(q.running);
+    else queues.delete(path);
+  }
+  return running.length === 0 ? undefined : Promise.all(running).then(() => undefined);
+}
+
 /** A file's newest queued change not yet landed: `{ text }` (undefined for a removal), or undefined when none is queued. */
 export function queuedText(path: string): { text: string | Uint8Array | undefined } | undefined {
   const q = queues.get(path);
@@ -104,6 +160,10 @@ export function queueFileWrite(path: string, text: string | Uint8Array | undefin
   const change: Change = { text, waiters: [], landed: opts.landed === undefined ? [] : [opts.landed], opts };
   const done = new Promise<void>((resolve, reject) => change.waiters.push({ resolve, reject }));
   done.catch(() => undefined);
+  if (closedRootOf(path) !== undefined) {
+    drop(path, change);
+    return done;
+  }
   const q = queues.get(path);
   if (q === undefined) {
     const queue: FileQueue = { latest: change, next: change, running: undefined, timer: undefined, failures: 0, parked: false };
@@ -154,6 +214,11 @@ async function drain(path: string, q: FileQueue): Promise<void> {
   while (q.next !== undefined) {
     const change = q.next;
     q.next = undefined;
+    // Its engine stopped while it waited: not written, and its folder isn't made again.
+    if (closedRootOf(path) !== undefined) {
+      drop(path, change);
+      continue;
+    }
     const log = change.opts.log ?? ((line: string) => console.error(line));
     const what = change.opts.what ?? "file writes";
     try {
@@ -169,6 +234,13 @@ async function drain(path: string, q: FileQueue): Promise<void> {
         newer.landed.unshift(...change.landed);
         log(`${what}: couldn't write ${path} (${errorCode(err)}); a newer text is tried now`);
         continue;
+      }
+      // Its engine stopped while it was tried: not kept, and no retry.
+      if (closedRootOf(path) !== undefined) {
+        drop(path, change);
+        q.running = undefined;
+        if (queues.get(path) === q) queues.delete(path);
+        return;
       }
       q.next = change;
       if (errorCode(err) === "ENOENT") {
