@@ -34,7 +34,8 @@ export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leav
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP] as const;
+export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel shows the unsaved mark, Quit asks first and Keep open keeps it, and closing that panel asks first (what came of the cell, on disk and on reopening, is printed as evidence)";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -42,6 +43,8 @@ export const WORKBOOK = "Budget.xlsx";
 export const DOCUMENT = "Report.docx";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
 export const UNIT_FILE_PICKS = "unit-files.pick";
+/** The file the unit's app reads one Quit's answer from (`cancel` or `quit`), in the run's folder (run.ts sets MOSS_TEST_QUIT_FILE). */
+export const UNIT_QUIT_FILE = "unit-quit-answer";
 const MARK = "OFFICE-ROW-42";
 const MARK2 = "OFFICE-ROW-43";
 const DOC_MARK = "OFFICE-DOC-44";
@@ -1542,4 +1545,39 @@ export async function officeHeadlessDocsDeckStep(ctx: ExampleCtx): Promise<strin
   out(`editor_processes=${apps.join(",") || "none"}`);
   if (apps.length > 0) fail(`an editor application is running: ${apps.join(", ")}`);
   return `office ${osName()}: with Documents and Slides closed, WordCraft's and DeckCraft's command-line programs did the work: the .docx holds ${DOC_MARK} (${line}) and exported to a ${pdf.length}-byte PDF, the .pptx went from ${slidesOf(deckBefore)} to ${slidesOf(deckAfter)} slide parts; no editor application was running`;
+}
+
+/** The last row: unsaved work and closing. A cell is set in the open Sheets panel and not saved; the panel says so (the mark the window's
+ *  hold follows); closing the panel asks first, and what came of the cell is printed: after "Close anyway" the cell is gone, from the file
+ *  and from the panel reopened. (A bundled plugin's folder is read once at start and an update of it is an update of MOSS itself, so the
+ *  row cannot change its tree hash here; a live update of an installed plugin is the window runtime's unit row.) */
+export async function officeUpdateStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.workbook === undefined || run.session === undefined) fail("needs the rows before");
+  const UNSAVED = "OFFICE-UNSAVED-46";
+  await closePanel(ctx, SHEETS);
+  await openFromPreview(ctx);
+  await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A5", input: UNSAVED } });
+  const dirty = () => inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root} [data-office-dirty]')`);
+  await until("the panel's unsaved mark", 30_000, async () => ((await dirty())?.value === true ? true : undefined));
+  out("unsaved mark_shown=true");
+  // Quit with the edit unsaved: the app asks (answered Keep open by the seam), and nothing goes: the app is still there, the panel still open and unsaved, the cell in the editor.
+  const quitFile = join(ctx.root, UNIT_QUIT_FILE);
+  writeFileSync(quitFile, "cancel");
+  await until("the quit question, answered Keep open", 30_000, async () => (/unsaved work in \d+ panel\(s\), kept open/.test(ctx.appLog()) ? true : undefined));
+  const stillThere = (await dirty())?.value === true && (await isOpen(ctx, SHEETS));
+  const cellKept = (await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A5" } })).text.includes(UNSAVED);
+  out(`quit asked_and_kept_open=true panel_open_and_unsaved=${stillThere} cell_kept=${cellKept}`);
+  if (!stillThere || !cellKept) fail("after Keep open on the Quit question the panel or its unsaved edit was gone");
+  let asked = false;
+  const origOut = console.error;
+  console.error = (...a: unknown[]) => { if (String(a[0]).includes("close_asked_to_confirm")) asked = true; origOut(...a); };
+  try { await closePanel(ctx, SHEETS, { dirty: true }); } finally { console.error = origOut; }
+  out(`close asked_to_confirm=${asked}`);
+  if (!asked) fail("closing the Sheets panel with an unsaved edit did not ask first");
+  out(`close unsaved_cell_on_disk=${new TextDecoder("latin1").decode(readFileSync(run.workbook!)).includes(UNSAVED)}`);
+  await openFromPreview(ctx);
+  const back = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A5" } });
+  out(`reopen unsaved_cell_back=${back.text.includes(UNSAVED)}`);
+  return `office ${osName()}: an unsaved A5 in Sheets showed the unsaved mark; Quit asked first and Keep open kept the edit; closing the panel asked first (answered Close anyway); the cell is ${back.text.includes(UNSAVED) ? "back after reopening" : "gone after reopening"}`;
 }

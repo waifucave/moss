@@ -541,6 +541,23 @@ const bodyOf = (r: Rect): Rect => ({ x: r.x, y: r.y + 96, width: r.width, height
 /** The editor frame's top strip as the job measures it: below the panel's own header rows (title, file name and its buttons) and as tall as an editor's toolbars. */
 const stripOf = (r: Rect): Rect => ({ x: r.x, y: r.y + 96, width: r.width, height: Math.max(0, Math.min(150, r.height - 96)) });
 
+/** MOSS Editor's code text, in the window's CSS pixels: the one area the look's measures leave out (its syntax colours are the file's
+ *  content; the gutter, tabs, cursor line, widgets and minimap stay measured). Its panel frame inside the layer, the text lines inside that. */
+async function codeTextOf(ctx: ExampleCtx, e: EditorSpec, rect: Rect): Promise<Rect[]> {
+  if (e.ready !== "vscode") return [];
+  const frame = await inLayer<string>(ctx, e.plugin, `(() => { const f = document.querySelector('[data-vscode=frame]'); if (!f) return ''; const b = f.getBoundingClientRect(); return JSON.stringify({ x: b.left, y: b.top }); })()`);
+  if (frame === undefined || frame === "") return [];
+  const at = JSON.parse(frame) as { x: number; y: number };
+  for (const d of await ctx.cdp.documents()) {
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(d.url)) continue;
+    const lines = await ctx.cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.monaco-editor .view-lines')].map((v) => v.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).map((b) => ({ x: b.left, y: b.top, width: b.width, height: b.height })))`).catch(() => "[]");
+    try {
+      return (JSON.parse(String(lines)) as Rect[]).map((r) => ({ x: rect.x + at.x + r.x, y: rect.y + at.y + r.y, width: r.width, height: r.height }));
+    } catch { return []; }
+  }
+  return [];
+}
+
 /** One layout of one panel (an editor's or the Files panel alone), both appearances: the pictures saved, each checked, and read for lightness and accent. */
 async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec | undefined, name0: string, width: Width, version: string, into: Taken): Promise<Looks> {
   const shas: string[] = [];
@@ -596,8 +613,9 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       }
       if (rect !== undefined && size !== undefined && width === "column") {
         const scale = size.width / l.inner[0];
-        const whole = regionStats(png, bodyOf(rect), scale);
-        const strip = regionStats(png, stripOf(rect), scale);
+        const code = panel === undefined ? [] : await codeTextOf(ctx, panel, rect);
+        const whole = regionStats(png, bodyOf(rect), scale, code);
+        const strip = regionStats(png, stripOf(rect), scale, code);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
       }

@@ -107,6 +107,16 @@ describe("the panel's look", () => {
     expect(right.saturated).toBe(1);
     expect(regionStats(p, { x: 500, y: 0, width: 5, height: 5 }, 2).pixels).toBe(0);
   });
+  test("a skipped rectangle (an editor's code text) is left out of both measures, and nothing around it is", () => {
+    const p = png(100, 40, (x) => (x < 50 ? [255, 255, 255] : [20, 40, 230]));
+    const whole = { x: 0, y: 0, width: 50, height: 20 };
+    expect(regionStats(p, whole, 2).saturated).toBe(0.5);
+    const code = regionStats(p, whole, 2, [{ x: 25, y: 0, width: 25, height: 20 }]);
+    expect(code.saturated).toBe(0);
+    expect(code.pixels).toBe(50 * 40);
+    // A skip over only part of the blue leaves the rest of it counted.
+    expect(regionStats(p, whole, 2, [{ x: 25, y: 0, width: 25, height: 10 }]).saturated).toBeCloseTo(1 / 3, 5);
+  });
   test("light must be clearly lighter than dark", () => {
     expect(themeFollows(0.92, 0.15)).toBe(true);
     expect(themeFollows(0.2, 0.18)).toBe(false);

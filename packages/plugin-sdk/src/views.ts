@@ -365,6 +365,10 @@ export type UiPluginView = {
     sha256: string;
     folder: string;
   }[];
+  placed?: {
+    folder: string;
+    at: string;
+  }[];
   ui: {
     [key: string]: unknown;
   }[];
