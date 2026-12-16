@@ -138,6 +138,12 @@ async function measure(label: string, mode: Mode, from: DeviceLinks, peer: strin
       if (now - lastTry >= 100) { lastTry = now; if (await tryOnce()) command = Date.now() - t0; }
       await Bun.sleep(20);
     }
+    // The command's own dial brought the link up: the device list must agree. Polled on after the command worked (the loop above stops at it).
+    const agree = Date.now() + 10_000;
+    while (online === undefined && Date.now() < agree) {
+      if (onlineNow()) online = Date.now() - t0;
+      else await Bun.sleep(20);
+    }
   } else {
     // Nothing is sent until the link has come up by itself (or the bound ends): a send would dial.
     while (Date.now() < limit) {
