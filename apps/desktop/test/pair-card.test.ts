@@ -59,6 +59,9 @@ describe("the `what` frame of a device's add card (the one Settings places)", ()
     expect(p!).toContain(`<span class="pair-n" aria-hidden="true">3</span><span class="pair-w">lantern</span>`);
     expect(p!).toContain(`<bdi>Ana iPhone</bdi>`);
     expect(p!).not.toContain("<button");
+    // Sized to its words alone: no card shell that stretches to the frame (so no dead band above the buttons, which are frames of their own).
+    expect(p!).not.toContain('<main class="own"');
+    expect(p!).not.toContain('class="own-foot"');
     expect(pairFieldPage({ cardId: "card_x", token: "se_1", fields: { what: { type: "text", text: "Edit" } } })).toBeUndefined();
   });
 });

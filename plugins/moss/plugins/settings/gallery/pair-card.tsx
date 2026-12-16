@@ -17,7 +17,19 @@ ${pairWordsHtml({ words, device: { name, kind: "phone", joins: "Studio" }, escap
 export function PairCardFrame({ name }: { name: string }) {
   return (
     <section className="cl-settings__cards" data-settings-cards>
-      <iframe title="The card" srcDoc={pairCardPage(name)} style={{ display: "block", width: "100%", maxWidth: 520, height: 500, border: 0, background: "transparent", colorScheme: "light dark" }} />
+      <iframe
+        title="The card"
+        srcDoc={pairCardPage(name)}
+        // The frame is as tall as its page (as the app's frames are, by the height the page reports): no dead band above the buttons.
+        onLoad={(e) => {
+          const f = e.currentTarget;
+          const doc = f.contentDocument;
+          if (doc === null) return;
+          f.style.height = "0px";
+          f.style.height = `${doc.documentElement.scrollHeight}px`;
+        }}
+        style={{ display: "block", width: "100%", maxWidth: 520, height: 500, border: 0, background: "transparent", colorScheme: "light dark" }}
+      />
     </section>
   );
 }
