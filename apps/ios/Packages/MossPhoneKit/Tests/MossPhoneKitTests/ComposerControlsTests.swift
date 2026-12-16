@@ -82,7 +82,7 @@ final class PermissionChangeTests: XCTestCase {
     func testALevelChangedWhileATurnRunsSaysItAppliesWhenTheTurnEnds() async {
         let c = FakeEngineClient(scenario: .composerControls)
         let m = model(c)
-        await c.send(session: "c2", text: "go", clientMessageId: "x")      // a turn starts (status line)
+        try? await c.send(session: "c2", text: "go", clientMessageId: "x")      // a turn starts (status line)
         await m.setPermission(.automatic)
         XCTAssertEqual(m.permissionNote, "Applies when this turn ends.")
     }
