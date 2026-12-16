@@ -74,6 +74,12 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** How the window's pictures were taken in a row, when the window is one that is never shown (Windows: cdp.ts `nudgeCaptures`): said in the PASS detail. */
+export function captureNote(cdp: Pick<Cdp, "captures" | "nudged" | "nudgeCaptures"> | undefined, shots0: number, nudged0: number): string {
+  if (cdp === undefined || !cdp.nudgeCaptures || cdp.captures === shots0) return "";
+  return `; pictures: MOSS Code's window is never shown in this run, so each of its ${cdp.captures - shots0} window capture(s) was asked for with the DevTools capture, ${cdp.nudged - nudged0} of them nudged with a small capture every 1.5 s until the window made its frame; every picture was taken and none skipped`;
+}
+
 export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
   const renders = process.env.MOSS_ACCEPT_RENDERS === undefined || process.env.MOSS_ACCEPT_RENDERS === "" ? undefined : process.env.MOSS_ACCEPT_RENDERS;
   const done = new Set<string>();
@@ -83,8 +89,10 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
   let code: Doc | undefined;
   const row = async (name: string, run: () => Promise<string>): Promise<void> => {
     done.add(name);
+    const shots0 = cdps[0]?.captures ?? 0, nudged0 = cdps[0]?.nudged ?? 0;
     try {
-      x.record(name, "PASS", await run());
+      const detail = await run();
+      x.record(name, "PASS", `${detail}${captureNote(cdps[0], shots0, nudged0)}`);
     } catch (err) {
       const n = CANVAS_APP_STEPS.indexOf(name) + 1;
       let shot = "";
