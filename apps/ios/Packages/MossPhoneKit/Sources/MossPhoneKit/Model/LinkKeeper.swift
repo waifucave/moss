@@ -119,13 +119,13 @@ extension EnvironmentValues {
 }
 
 /// "Reconnecting…" while the link comes back, in a fixed place under a conversation's top: seen however far up the person has
-/// scrolled. The status line's own look, on the page's colour.
+/// scrolled. The status line's own look, lying on the system's soft scroll edge as the header does: no band of its own, and
+/// no space at all while the link is up (it is drawn only while the link comes back).
 struct ReconnectingBar: View {
     var body: some View {
         StatusLineView(reconnectingText)
             .padding(.horizontal, 20).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .systemBackground))
             .accessibilityIdentifier("reconnecting")
     }
 }
