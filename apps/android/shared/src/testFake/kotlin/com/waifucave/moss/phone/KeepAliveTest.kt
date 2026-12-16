@@ -85,7 +85,8 @@ class KeepAliveTest {
     }
 
     @Test fun mossConversationBackFromTheBackgroundDialsAtOnceAndKeepsTheConversation() {
-        val fake = awayAndBack(false, FakeLaunch.of(Screen.conversation).still()) { shows(aMessageOfYours) }
+        // Opened at its top, where the person's first message is drawn (the list draws only what is on screen).
+        val fake = awayAndBack(false, FakeLaunch.of(Screen.conversation, scrollTop = true).still()) { shows(aMessageOfYours) }
         assertReconnectingThenLive(fake) { shows(aMessageOfYours) }
     }
 
