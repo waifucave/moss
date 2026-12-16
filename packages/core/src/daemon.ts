@@ -2893,6 +2893,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let modelPlugins: StartedModelPlugins | undefined;
   /** The model plugins' start still under way (its catalog build): the stop waits for it to give up or finish. */
   let modelPluginsStarting: Promise<void> | undefined;
+  /** Aborts the model plugins' start still under way (the engine's stop): it gives up at once. */
+  let modelPluginsAbort: AbortController | undefined;
   if (opts.modelPluginHost !== undefined) {
     try {
       modelPlugins = await startModelPlugins({ ...opts.modelPluginHost, home: mossHome, secrets, refreshers: credentialRefreshers, log: (line) => console.error(line) });
@@ -4978,7 +4980,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void keySync?.scan().then(() => keySync?.catchUp()).catch(() => undefined);
     if (opts.modelPluginHost === undefined && modelPlugins === undefined) {
       // The model plugins' keyed fetch and secrets ride B's router as handlers (`addApiHandlers`), behind B's gate.
+      const startAbort = new AbortController();
+      modelPluginsAbort = startAbort;
       modelPluginsStarting = startModelPlugins({
+        signal: startAbort.signal,
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
         signingSecrets: contractSecrets,
         stopping: () => partsStopping || pluginHost !== host,
@@ -5844,6 +5849,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (host !== undefined) await tracked("the plugin host's close", host.close()).catch((err: unknown) => { console.error(`[plugin-host] closing failed: ${(err as Error).message}`); });
     // A model plugins' start still building its catalog gives up now (its host is gone, the engine is stopping): waited for,
     // so none of its writes comes after the stop.
+    modelPluginsAbort?.abort();
+    modelPluginsAbort = undefined;
     if (modelPluginsStarting !== undefined) await tracked("the model plugins' start", modelPluginsStarting);
     const registry = partsRegistry;
     partsRegistry = undefined;

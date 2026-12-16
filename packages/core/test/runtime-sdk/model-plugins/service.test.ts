@@ -809,6 +809,23 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     }
   }, 15_000);
 
+  test("stopped with a describe that never answers: the start's promise settles at the stop, not when the describe does", async () => {
+    const home = tempDir("moss-stop-never-answers-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      let outcome: string | undefined;
+      settled.then(() => { outcome = "resolved"; }, (e: unknown) => { outcome = e instanceof ModelPluginsStopped ? "stopped" : String(e); });
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      w.plugins.stop();
+      await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+      expect(outcome).toBe("stopped");
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
   test("a superseded build's late answers write no catalog file and remove none: the published file stays", async () => {
     const home = tempDir("moss-su3-late-");
     const w = await googleWorld({ home, startMs: 0, gate: true });

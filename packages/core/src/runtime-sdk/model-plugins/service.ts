@@ -391,8 +391,12 @@ export class ModelPlugins {
       this.#preparing = undefined;
       this.#again = false;
       this.#late = undefined;
-      for (const w of this.#waiters.splice(0)) w.reject(new ModelPluginsStopped());
     }
+    // Every caller still waiting is told now (a build reading its files, or one whose code adapters are still asked): a stop
+    // never waits on an answer, and the build's late answers are dropped (`#settle` keeps the latest generation only).
+    this.#gen++;
+    this.#settledGen = this.#gen;
+    for (const w of this.#waiters.splice(0)) w.reject(new ModelPluginsStopped());
     if (this.#keepTimer !== undefined) {
       clearTimeout(this.#keepTimer.handle);
       this.#keepTimer.done();
