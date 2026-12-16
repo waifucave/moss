@@ -312,6 +312,8 @@ export function appearanceProblem(picture: string, asked: Scheme, lightness: num
 
 /** One line of dark text found in a strip of a picture (CSS pixels): where it is, how much ink it holds (the summed darkness of its
  *  pixels, in CSS px²) and how far its upper half sits right of its lower half (italic leans right; upright text barely moves). */
+/** One line of text: its top and bottom (CSS px), its ink (summed darkness per CSS px²) and its slant (horizontal shift per
+ *  its edges' mean tilt: near 0 upright, clearly above 0 for an italic face). */
 export interface InkLine { top: number; bottom: number; ink: number; lean: number }
 
 /** The lines of dark text in `rect` (a cell column on the white grid), top to bottom. A pixel row belongs to a line when any pixel in it
@@ -331,24 +333,37 @@ export function inkLines(png: Uint8Array, rect: Rect, scale: number, gap = 2): I
   }
   return spans.map(([a, b]) => {
     const mid = (a + b) / 2;
-    let ink = 0, upX = 0, upW = 0, loX = 0, loW = 0;
+    let ink = 0;
     for (let i = a; i <= b; i++) {
       const line = rows[y0 + i]!;
       for (let x = x0; x < x1; x++) {
         const d = 1 - lumAt(line, x);
         if (d < 0.25) continue;
         ink += d;
-        if (i < mid) { upX += x * d; upW += d; } else if (i > mid) { loX += x * d; loW += d; }
       }
     }
-    const lean = upW > 0 && loW > 0 ? (upX / upW - loX / loW) / scale : 0;
+    // The slant, from the strokes' edges: where a pixel sits on a near-upright edge (a strong left-right change in
+    // lightness), the up-down change beside it says how far the edge tilts (Sobel gradients, gy / gx, weighted by gx²).
+    // Upright text averages near 0, an italic face clearly above it, whatever its letters.
+    const L = (x: number, i: number) => lumAt(rows[y0 + i]!, x);
+    let num = 0, den = 0;
+    for (let i = a + 1; i < b; i++) {
+      for (let x = Math.max(x0, 1); x < Math.min(x1, width - 1); x++) {
+        const gx = L(x + 1, i - 1) + 2 * L(x + 1, i) + L(x + 1, i + 1) - L(x - 1, i - 1) - 2 * L(x - 1, i) - L(x - 1, i + 1);
+        const gy = L(x - 1, i + 1) + 2 * L(x, i + 1) + L(x + 1, i + 1) - L(x - 1, i - 1) - 2 * L(x, i - 1) - L(x + 1, i - 1);
+        if (Math.abs(gx) < 0.5 || Math.abs(gy) > Math.abs(gx)) continue;
+        num += gx * gx * (gy / gx);
+        den += gx * gx;
+      }
+    }
+    const lean = den > 0 ? num / den : 0;
     return { top: (y0 + a) / scale, bottom: (y0 + b + 1) / scale, ink: ink / (scale * scale), lean };
   });
 }
 
 /** Bold must hold clearly more ink than the same words upright and regular, and italic must lean clearly more. */
 export const BOLD_INK_RATIO = 1.2;
-export const ITALIC_LEAN = 0.5;
+export const ITALIC_LEAN = 0.03;
 /** What is wrong with four lines of the same words drawn regular, bold, italic and bold italic (the fixture's sample rows), one line each. */
 export function weightProblems(lines: readonly InkLine[]): string[] {
   if (lines.length < 4) return [`only ${lines.length} line(s) of text were found where the four style samples are`];
@@ -357,8 +372,8 @@ export function weightProblems(lines: readonly InkLine[]): string[] {
   const r = (x: number) => x.toFixed(2);
   if (bold.ink < regular.ink * BOLD_INK_RATIO) out.push(`bold is drawn with ${r(bold.ink / regular.ink)}x the ink of regular, not ${BOLD_INK_RATIO}x or more`);
   if (boldItalic.ink < italic.ink * BOLD_INK_RATIO) out.push(`bold italic is drawn with ${r(boldItalic.ink / italic.ink)}x the ink of italic, not ${BOLD_INK_RATIO}x or more`);
-  if (italic.lean - regular.lean < ITALIC_LEAN) out.push(`italic leans ${r(italic.lean - regular.lean)} px more than regular, not ${ITALIC_LEAN} px or more`);
-  if (boldItalic.lean - bold.lean < ITALIC_LEAN) out.push(`bold italic leans ${r(boldItalic.lean - bold.lean)} px more than bold, not ${ITALIC_LEAN} px or more`);
+  if (italic.lean - regular.lean < ITALIC_LEAN) out.push(`italic slants ${r(italic.lean - regular.lean)} more than regular, not ${ITALIC_LEAN} or more`);
+  if (boldItalic.lean - bold.lean < ITALIC_LEAN) out.push(`bold italic slants ${r(boldItalic.lean - bold.lean)} more than bold, not ${ITALIC_LEAN} or more`);
   return out;
 }
 

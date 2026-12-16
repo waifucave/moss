@@ -602,7 +602,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           if (typeof strip === "string") into.problems.push(`${name}: the style samples can't be placed (${strip})`);
           else {
             const lines = inkLines(png, strip, size.width / l.inner[0]);
-            say(`${name} style lines: ${lines.map((x) => `${x.top.toFixed(0)}-${x.bottom.toFixed(0)} ink ${x.ink.toFixed(1)} lean ${x.lean.toFixed(2)}`).join(" | ")}`);
+            say(`${name} style lines: ${lines.map((x) => `${x.top.toFixed(0)}-${x.bottom.toFixed(0)} ink ${x.ink.toFixed(1)} slant ${x.lean.toFixed(3)}`).join(" | ")}`);
             for (const p of weightProblems(lines)) into.problems.push(`${name}: ${p}`);
           }
         }
