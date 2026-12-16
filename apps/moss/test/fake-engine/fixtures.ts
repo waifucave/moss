@@ -79,7 +79,25 @@ export function sealedCard(c: Omit<Card, "hash">): Card {
 }
 
 /** `third`: one more card waiting (Cobalt's), for the strip scene with three cards. */
-export function cardsAt(now: number, third = false): Card[] {
+export function cardsAt(now: number, third = false, long = false): Card[] {
+  // `long`: Juniper's short card and one long card (Cobalt's: a long command, long facts), for the strip scene that holds a card too tall for the strip's room.
+  if (long) {
+    const [juniper] = cardsAt(now);
+    return [
+      juniper!,
+      sealedCard({
+        id: "card_cobalt_long", kind: "tool", computer: "Studio", session: "bot:cobalt", bot: "cobalt", origin: "user", issuedAt: now - 150_000, expiresAt: null,
+        fields: {
+          title: { type: "text", text: "Run a long command on Studio?" },
+          what: { type: "text", text: "Bash" },
+          command: { type: "code", code: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v && rsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/ && git -C ~/projects/garden-planner gc --prune=now && du -sh ~/projects/garden-planner ~/backups/garden-planner", language: "sh" },
+          risk: { type: "text", text: "Deletes files in two folders and rewrites a backup folder: anything in the backup that is not in the build folder is removed, and a delete in the backup folder cannot be undone" },
+          computer: { type: "text", text: "Studio" },
+        },
+        options: [{ id: "allow_once", kind: "approve", label: "Run it" }, { id: "deny", kind: "deny", label: "Not now" }],
+      }),
+    ];
+  }
   return [
     sealedCard({
       id: "card_juniper_book", kind: "tool", computer: "Studio", session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null,

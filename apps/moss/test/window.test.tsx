@@ -40,6 +40,7 @@ let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
 let showTo: ((w: import("../src/shared/view").ShowWhat) => void)[] = [];
 let saidTo: ((cardId: string, words: string) => void)[] = [];
+let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
@@ -48,7 +49,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
-    cardFrame: async () => undefined, onCardHeight: none, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
+    cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
     botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
@@ -363,14 +364,18 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
-  test("a window too short for every card in the strip folds the later ones to their line, with no frame in the page; the press gives that card its frame and folds the other", async () => {
-    const real = window.matchMedia;
-    window.matchMedia = (() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+  test("the strip folds by the frames' real heights: a card that does not fit what is left of the room folds to its line, with no frame in the page; the press gives that card its frame and folds the other", async () => {
+    const realHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
+    heightTo = [];
     try {
       const r = await draw(view({ cards: [{ id: "card_s1", bot: "juniper", kind: "tool", place: "strip" }, { id: "card_s2", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "maple", hasMore: false, messages: [] });
       const items = () => [...r.container.querySelectorAll(".strip__item")];
+      // Heights not reported yet: every card is drawn (that is how a frame reports one).
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, false]);
+      // Reported: 300 + 41 fits the strip's room (820 * 0.6 - 22 = 470), a second 300 does not.
+      await act(async () => { for (const f of heightTo) { f("card_s1", 300); f("card_s2", 300); } });
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, true]);
-      // Whole: its frame; folded: who needs you, Open and the press, and no frame at all (nothing hides it: it is not there).
       expect(r.container.querySelector(".strip [data-card=card_s1]")).not.toBeNull();
       expect(r.container.querySelector("[data-card=card_s2]")).toBeNull();
       expect(items()[1]!.textContent).toContain("Kite needs you");
@@ -379,9 +384,12 @@ describe("MOSS's window", () => {
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([true, false]);
       expect(r.container.querySelector("[data-card=card_s1]")).toBeNull();
       expect(r.container.querySelector(".strip [data-card=card_s2]")).not.toBeNull();
+      // Short cards both fit: nothing folds.
+      await act(async () => { for (const f of heightTo) { f("card_s1", 150); f("card_s2", 150); } });
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, false]);
       r.unmount();
     } finally {
-      window.matchMedia = real;
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight });
     }
   });
 });

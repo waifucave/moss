@@ -196,40 +196,40 @@ export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; 
  *  with the strip not scrolling; a folded card is its line (who needs you, Open and the press) with no frame in the page at all; pressing a folded
  *  card gives it its frame whole and folds the other; and when the window is too short for every card (the strip's room), only one is whole. */
 const STRIP_FOLD_CHECK = `(async () => {
-  await new Promise((r) => setTimeout(r, 800));
+  await new Promise((r) => setTimeout(r, 1500));
   const strip = document.querySelector(".strip");
   if (!strip) throw new Error("no strip");
   const items = () => [...strip.querySelectorAll(".strip__item")];
   const n = items().length;
-  const need = Math.ceil((262 * n + 22) / 0.6);
   const folded = () => items().filter((e) => e.hasAttribute("data-folded"));
-  if (n > 1 && window.innerHeight < need && folded().length !== n - 1) throw new Error("the window is " + window.innerHeight + " px tall for " + need + " px of room, so " + (n - 1) + " card(s) fold, not " + folded().length);
-  if ((n === 1 || window.innerHeight >= need) && folded().length !== 0) throw new Error("a card is folded with room for every one");
   for (const e of items()) {
     if (e.hasAttribute("data-folded")) {
       if (e.querySelector("iframe")) throw new Error("a folded card still has its frame in the page");
       if (!e.querySelector(".strip__who strong") || ![...e.querySelectorAll("button")].some((b) => b.textContent === "Open")) throw new Error("a folded card lacks who needs you and Open");
       const press = e.querySelector("[data-open-card]");
       if (!press || press.textContent !== "Show what it asks") throw new Error("a folded card lacks its press");
+      if (!e.getAttribute("data-size")) throw new Error("a card was folded before its frame reported a height");
     } else {
       const f = e.querySelector("iframe[data-card-frame]");
       if (!f) throw new Error("a card that is not folded draws no frame");
       const r = f.getBoundingClientRect();
       const s = strip.getBoundingClientRect();
+      // Whole or folded, never cut: a drawn card's frame is inside the strip, its buttons in view.
       if (r.bottom > s.bottom + 1 || r.top < s.top - 1) throw new Error("a whole card's frame (" + r.top + "-" + r.bottom + ") is not inside the strip (" + s.top + "-" + s.bottom + "): its buttons are out of view");
     }
   }
-  if (strip.scrollHeight > strip.clientHeight + 1 && folded().length > 0) throw new Error("the strip scrolls though cards are folded");
+  if (strip.scrollHeight > strip.clientHeight + 1 && n > 1) throw new Error("the strip scrolls (" + strip.scrollHeight + " in " + strip.clientHeight + ")");
   const press = strip.querySelector("[data-open-card]");
   if (press) {
     const target = press.closest(".strip__item");
     const keeper = items().find((e) => !e.hasAttribute("data-folded"));
     press.click();
-    await new Promise((r) => setTimeout(r, 900));
+    await new Promise((r) => setTimeout(r, 1200));
     if (target.hasAttribute("data-folded") || !target.querySelector("iframe")) throw new Error("pressing a folded card did not give it its frame");
     if (!keeper.hasAttribute("data-folded") || keeper.querySelector("iframe")) throw new Error("pressing a folded card did not fold the other");
-    keeper.querySelector("[data-open-card]").click();
-    await new Promise((r) => setTimeout(r, 900));
+    const back = keeper.querySelector("[data-open-card]");
+    back.click();
+    await new Promise((r) => setTimeout(r, 1200));
   }
 })()`;
 
@@ -241,6 +241,8 @@ export const SCENES: readonly Scene[] = [
   { name: "strip-two", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // Three cards waiting (the render adds Cobalt's when this scene is asked for by its name: MOSS_RENDER_SCENES=three-strip).
   { name: "three-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
+  // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
+  { name: "long-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.
   { name: "bar-backing", go: { bot: "maple", panel: false, strip: false }, barProbe: true },
   { name: "bar-backing-page", go: { page: "settings", strip: false }, barProbe: true },

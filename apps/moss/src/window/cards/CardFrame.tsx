@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 import { bridge } from "../bridge";
 import type { CardRow } from "../../shared/view";
 
-export function CardFrame(props: { card: CardRow }) {
+export function CardFrame(props: { card: CardRow; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
-  const [height, setHeight] = useState(220);
+  const [height, setHeight] = useState(props.height ?? 220);
   const [said, setSaid] = useState<string | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -28,49 +28,59 @@ export function CardFrame(props: { card: CardRow }) {
   );
 }
 
-/** The room the strip needs to show `n` cards whole (a card is about 262 px with its "needs you" line, 22 px of padding, and the strip is 60% of the
- *  column, the window's height): whether the window is tall enough. Without `matchMedia` (a test page) there is always room. */
-export function stripRoom(n: number): number {
-  return Math.ceil((262 * n + 22) / 0.6);
-}
-function useRoomFor(n: number): boolean {
-  const query = `(min-height: ${stripRoom(n)}px)`;
-  const mq = (): MediaQueryList | undefined => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query) : undefined);
-  const [fits, setFits] = useState(() => mq()?.matches ?? true);
-  useEffect(() => {
-    const m = mq();
-    if (m === undefined) return;
-    const set = () => setFits(m.matches);
-    set();
-    m.addEventListener("change", set);
-    return () => m.removeEventListener("change", set);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
-  return fits;
+/** The strip's room (60% of the window, less its 22 px of padding), and what one card takes beside its frame: the "needs you" line (33 px) and the gap (8 px). */
+const STRIP_SHARE = 0.6;
+const STRIP_PAD = 22;
+const ITEM_EXTRA = 41;
+
+/** Which cards are whole: the keeper first, then the others in order, each while its real frame height (reported by the frame itself) still fits what is left
+ *  of the strip's room. A card whose frame has not reported a height yet is drawn (that is how it reports one). The keeper is always whole. */
+export function wholeCards(cards: readonly { id: string }[], keeper: string, heights: Readonly<Record<string, number>>, windowHeight: number): Set<string> {
+  const room = windowHeight * STRIP_SHARE - STRIP_PAD;
+  const whole = new Set<string>();
+  let used = 0;
+  const order = [...cards.filter((c) => c.id === keeper), ...cards.filter((c) => c.id !== keeper)];
+  for (const c of order) {
+    const h = heights[c.id];
+    if (h === undefined || c.id === keeper || used + h + ITEM_EXTRA <= room) {
+      whole.add(c.id);
+      used += (h ?? 0) + ITEM_EXTRA;
+    }
+  }
+  return whole;
 }
 
 /** The window's own strip (§3.5 ruling A): cards for another bot, or with no bot, while this window is in front.
- *  When the window is too short to show every card whole with its buttons, only the keeper (the oldest, or the one the person opened) draws its
- *  frame; each other card is a line (who needs you, Open, and "Show what it asks"), its frame not in the page at all. */
+ *  When the strip cannot show every card whole with its buttons (read from the frames' own heights against the strip's room), only the keeper (the
+ *  oldest, or the one the person opened) and the cards that still fit draw their frames; each other card is a line (who needs you, Open, and
+ *  "Show what it asks"), its frame not in the page at all. */
 export function Strip(props: { cards: CardRow[]; botName: (id: string) => string | undefined; onOpen: (bot: string) => void }) {
   const [opened, setOpened] = useState<string | undefined>(undefined);
-  const roomy = useRoomFor(props.cards.length);
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  const [windowHeight, setWindowHeight] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 0));
+  useEffect(() => {
+    // Re-decided only when a frame reports a height, or the window is resized.
+    const off = bridge().onCardHeight((id, h) => setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h })));
+    const resize = () => setWindowHeight(window.innerHeight);
+    window.addEventListener("resize", resize);
+    return () => { off(); window.removeEventListener("resize", resize); };
+  }, []);
   if (props.cards.length === 0) return null;
-  const keeper = props.cards.some((c) => c.id === opened) ? opened : props.cards[0]!.id;
-  const fold = props.cards.length > 1 && !roomy;
+  const keeper = props.cards.some((c) => c.id === opened) ? opened! : props.cards[0]!.id;
+  const whole = props.cards.length > 1 && windowHeight > 0 ? wholeCards(props.cards, keeper, heights, windowHeight) : new Set(props.cards.map((c) => c.id));
   return (
-    <section className="strip" aria-label="Needs you" data-folded={fold ? "" : undefined}>
+    <section className="strip" aria-label="Needs you" data-folded={whole.size < props.cards.length ? "" : undefined}>
       {props.cards.map((c) => {
         const name = c.bot !== undefined ? props.botName(c.bot) : undefined;
-        const folded = fold && c.id !== keeper;
+        const folded = !whole.has(c.id);
         return (
-          <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined}>
+          <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? undefined}>
             <p className="strip__who">
               {name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}
               {c.bot !== undefined ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>Open</button> : null}
               {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>Show what it asks</button> : null}
             </p>
-            {folded ? null : <CardFrame card={c} />}
+            {folded ? null : <CardFrame card={c} {...(heights[c.id] !== undefined ? { height: heights[c.id]! } : {})} />}
           </div>
         );
       })}
