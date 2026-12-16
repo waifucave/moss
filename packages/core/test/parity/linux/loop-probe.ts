@@ -292,3 +292,12 @@ export async function appFirstConnection(o: { socket: string; token: string; say
   })();
   return client;
 }
+
+/** The engine's loop lines of a block of 1 s or more in which the engine itself computed 1 s or more (its process CPU in the
+ *  block): the loop held by its own work, not a block that is mostly the runner's other load keeping it from a CPU. */
+export function heldByItsOwnWork(loopLines: readonly string[]): string[] {
+  return loopLines.filter((l) => {
+    const m = /the event loop was blocked ([\d.]+) s from [^;]*; this process used ([\d.]+) s of CPU/.exec(l);
+    return m !== null && Number(m[1]) >= 1 && Number(m[2]) >= 1;
+  });
+}

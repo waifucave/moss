@@ -37,7 +37,7 @@ import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, SliceAborted, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
-import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
+import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, sdkCatalogIdentityMade, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
@@ -193,6 +193,9 @@ class PendingInputs {
 
 /** This build's own adapter ids: a provider whose code adapter isn't served stays on one of these (the agent SDK
  *  registers it for a host-catalog provider, 0.0.75). */
+/** The event loop's turn: what waits on it (a hello, a socket's bytes, a timer) runs before the build's next piece. */
+const loopTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 const COMPILED_ADAPTER_IDS: ReadonlySet<string> = new Set(createShippedAdapters(loadCatalog()).map((a) => a.id));
 
 /**
@@ -442,6 +445,12 @@ export class ModelPlugins {
       return this.#wait();
     }
     if (this.#stopped && this.#o.readOffLoop === true) return Promise.reject(new ModelPluginsStopped());
+    if (this.#o.readOffLoop === true) {
+      // Built in pieces with the loop given a turn between each: no piece of a start's build holds the loop for long.
+      const settled = this.#wait();
+      this.#readThenBegin();
+      return settled;
+    }
     let step: Prepared | PendingRead | PendingInputs;
     try {
       step = blocking("model plugins: build the catalog", () => this.#prepare());
@@ -451,6 +460,48 @@ export class ModelPlugins {
     const settled = this.#wait();
     this.#proceed(step);
     return settled;
+  }
+
+  /** `#prepare` in pieces, the loop given a turn before each: the SDK catalog's identity (once per process), what the key
+   *  and the read are made of, the key, the set (the last build's, the kept one, or a read to make off the loop), and what
+   *  is known of its code adapters. Undefined once the build is given up (a stop, an engine going). */
+  async #prepareInTurns(live: () => boolean): Promise<Prepared | PendingRead | PendingInputs | undefined> {
+    await loopTurn();
+    if (!live()) return undefined;
+    if (this.#o.sdkCatalogIdentity === undefined) {
+      // Made once per process (free after), and named on its own piece every build.
+      blocking("model plugins: sdk catalog identity", () => sdkCatalogIdentity());
+      await loopTurn();
+      if (!live()) return undefined;
+    }
+    const options = {
+      ...(this.#o.engineVersion !== undefined ? { engineVersion: this.#o.engineVersion } : {}),
+      ...(this.#o.sdkCatalogIdentity !== undefined ? { sdkIdentity: this.#o.sdkCatalogIdentity } : {}),
+    };
+    // What the key and the read are made of is taken together, in one step: the same moment of the registry.
+    const { plan, readPlan } = blocking("model plugins: build the catalog", () => ({
+      plan: this.#keyOf(() => planBuildInputs(this.#o.registry)),
+      readPlan: planModelPluginReads(this.#o.registry),
+    }));
+    if (plan.items.some((item) => item.path !== undefined)) return new PendingInputs(plan, readPlan, options, this.#readLater());
+    await loopTurn();
+    if (!live()) return undefined;
+    const inputs = blocking("model plugins: build the catalog", () => this.#keyOf(() => finishBuildInputs(plan, [], options)));
+    return this.#fromInputs(inputs, readPlan, live);
+  }
+
+  /** The set of `inputs` (the last build's, the kept one, or a read to make off the loop), then what is known of its code
+   *  adapters, the loop given a turn before each. */
+  async #fromInputs(inputs: BuildInputs, readPlan: PlannedModelEntry[], live: () => boolean): Promise<Prepared | PendingRead | undefined> {
+    await loopTurn();
+    if (!live()) return undefined;
+    const set = blocking("model plugins: build the catalog", () => this.#buildSetFrom(inputs, readPlan));
+    if (set instanceof PendingRead) return set;
+    await loopTurn();
+    if (!live()) return undefined;
+    const prepared = blocking("model plugins: build the catalog", () => this.#preparedOf(set));
+    await loopTurn();
+    return live() ? prepared : undefined;
   }
 
   #gone(): boolean {
@@ -472,6 +523,10 @@ export class ModelPlugins {
       this.#failWaiters(new ModelPluginsStopped());
       return;
     }
+    if (this.#o.readOffLoop === true) {
+      this.#readThenBegin();
+      return;
+    }
     let step: Prepared | PendingRead | PendingInputs;
     try {
       step = blocking("model plugins: build the catalog", () => this.#prepare());
@@ -484,23 +539,32 @@ export class ModelPlugins {
 
   /** Reads the files of a build off the loop, then builds the set from them on the loop (the part that is still one
    *  step) and goes on as a build whose set was at hand. */
-  #readThenBegin(first: PendingRead | PendingInputs): void {
+  #readThenBegin(start?: PendingRead | PendingInputs): void {
     const epoch = this.#epoch;
+    const live = (): boolean => epoch === this.#epoch && !this.#gone();
     const mine: Promise<Prepared | undefined> = (async () => {
+      let first: Prepared | PendingRead | PendingInputs | undefined = start;
+      if (first === undefined) {
+        first = await this.#prepareInTurns(live);
+        if (first === undefined) return undefined;
+        if (!(first instanceof PendingRead || first instanceof PendingInputs)) return first;
+      }
       let pending: PendingRead;
       if (first instanceof PendingInputs) {
         // The files the key needs, read off the loop; the key, and what is kept or in memory, are then made from them.
         const texts = await during("model plugins: catalog inputs", () => readPlannedInputsAsync(first.plan, first.readFile));
         if (epoch !== this.#epoch || this.#gone()) return undefined;
-        const next = blocking("model plugins: build the catalog", () => {
-          const set = this.#buildSetFrom(this.#keyOf(() => finishBuildInputs(first.plan, texts, first.options)), first.readPlan);
-          return set instanceof PendingRead ? set : this.#preparedOf(set);
-        });
+        const plan = first;
+        const inputs = blocking("model plugins: build the catalog", () => this.#keyOf(() => finishBuildInputs(plan.plan, texts, plan.options)));
+        const next = await this.#fromInputs(inputs, plan.readPlan, live);
+        if (next === undefined) return undefined;
         if (!(next instanceof PendingRead)) return next;
         pending = next;
       } else {
         pending = first;
       }
+      await loopTurn();
+      if (!live()) return undefined;
       const read = await during("model plugins: catalog read", () => readModelPluginsAsync(pending.plan, pending.readFile));
       if (epoch !== this.#epoch || this.#gone()) return undefined;
       // The set is built in slices of about 50 ms with the loop given a turn between (the same set, byte for byte, as the
@@ -518,7 +582,12 @@ export class ModelPlugins {
         throw err;
       }
       if (epoch !== this.#epoch || this.#gone()) return undefined;
-      return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(set, pending.inputs, pending.why)));
+      const adopted = blocking("model plugins: build the catalog", () => this.#adopt(set, pending.inputs, pending.why));
+      await loopTurn();
+      if (!live()) return undefined;
+      const prepared = blocking("model plugins: build the catalog", () => this.#preparedOf(adopted));
+      await loopTurn();
+      return live() ? prepared : undefined;
     })();
     this.#preparing = mine;
     void mine.then(
@@ -640,7 +709,7 @@ export class ModelPlugins {
   /** A step of the key of a build, named for the loop watch; the SDK catalog's identity, which the key holds and which is
    *  made once per process, is named apart before it. */
   #keyOf<T>(fn: () => T): T {
-    if (this.#o.sdkCatalogIdentity === undefined) blocking("model plugins: sdk catalog identity", () => sdkCatalogIdentity());
+    if (this.#o.sdkCatalogIdentity === undefined && !sdkCatalogIdentityMade()) blocking("model plugins: sdk catalog identity", () => sdkCatalogIdentity());
     return blocking("model plugins: inputs key", fn);
   }
 
@@ -820,6 +889,12 @@ export class ModelPlugins {
     }
     this.#remember(remembered);
     for (const r of refused) this.#o.log?.(`model plugins: ${r.pluginId} (${r.provider}) left out: ${r.code}: ${r.message}`);
+    // The snapshot of the answers is its own piece: the loop has a turn after the interim one's.
+    if (this.#o.readOffLoop === true) {
+      await loopTurn();
+      if (gen !== this.#gen) return undefined;
+      if (this.#gone()) throw new ModelPluginsStopped();
+    }
     return blocking("model plugins: snapshot", () => this.#snapshotOf(set, served, refused, []));
   }
 

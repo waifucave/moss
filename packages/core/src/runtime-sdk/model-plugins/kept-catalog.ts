@@ -33,6 +33,11 @@ const KEPT_CATALOG_MAX = 64 * 1024 * 1024;
 let sdkIdentity: string | undefined;
 
 /** The SDK catalog's identity: a digest of its catalog as loaded, once per process. */
+/** Whether this process has made the SDK catalog's identity (`sdkCatalogIdentity` is then free). */
+export function sdkCatalogIdentityMade(): boolean {
+  return sdkIdentity !== undefined;
+}
+
 export function sdkCatalogIdentity(): string {
   sdkIdentity ??= createHash("sha256").update(JSON.stringify(loadCatalog())).digest("hex");
   return sdkIdentity;
