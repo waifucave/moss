@@ -135,7 +135,19 @@ public final class ConversationModel {
     public func apply(_ event: EngineEvent) {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
-            if !messages.contains(where: { $0.id == m.id }) { messages.append(m); messages = AgentReport.named(messages) }
+            if rereading { heardWhileRereading.append(m) }
+            if let held = messages.first(where: { $0.id == m.id }) {
+                // Another record at a place this conversation holds: the computer's log was set back there (what it held
+                // was set aside for the computer running it). The page is read again; what is shown stays until then.
+                if held.at != m.at || held.device != m.device { reread() }
+            } else if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) {
+                // A record the computer shows as set aside, which this conversation never read: its page is read again.
+                reread()
+            } else {
+                messages.append(m); messages = AgentReport.named(messages)
+            }
+        case .eventsMissed:
+            reread()
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].delivery = mark }
         case .statusLine(let subject, let line) where subject == sessionID:
@@ -155,6 +167,50 @@ public final class ConversationModel {
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break
         }
+    }
+
+    // MARK: Reading the page again
+
+    @ObservationIgnored private var rereading = false
+    @ObservationIgnored private var rereadAgain = false
+    @ObservationIgnored private var heardWhileRereading: [ChatMessage] = []
+    /// The re-read on its way, if any (tests wait for it).
+    @ObservationIgnored public private(set) var rereadTask: Task<Void, Never>?
+
+    /// Reads the newest page again and puts it in place of what is shown, whole. Until it arrives (or when it fails) what is
+    /// shown stays: the conversation is never blank. A message heard while it was on its way and not in it is kept after it.
+    /// Asked again meanwhile: one more read after it.
+    public func reread() {
+        guard !gone else { return }
+        if rereading { rereadAgain = true; return }
+        rereading = true
+        rereadTask = Task { [weak self] in await self?.rereadPages() }
+    }
+
+    private func rereadPages() async {
+        repeat {
+            rereadAgain = false
+            heardWhileRereading = []
+            do {
+                let page: MessagePage
+                switch source {
+                case .bot(let b): page = try await client.conversation(bot: b.id, before: nil, limit: 60)
+                case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
+                }
+                sessionID = page.session
+                var fresh = page.messages
+                for m in heardWhileRereading where !fresh.contains(where: { $0.id == m.id }) {
+                    if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) { continue }
+                    fresh.append(m)
+                }
+                messages = AgentReport.named(fresh)
+                hasEarlier = page.hasMore
+            } catch {
+                // Kept as it is; the next sign reads it again.
+            }
+        } while rereadAgain
+        heardWhileRereading = []
+        rereading = false
     }
 
     private func markGone() {

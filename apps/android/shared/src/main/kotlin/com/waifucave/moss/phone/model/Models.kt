@@ -310,6 +310,8 @@ sealed class EngineEvent {
     data class NoticesChanged(val notices: List<EngineNotice>, val gone: Boolean) : EngineEvent()
     /** The whole list as it stands, read again after a connect (`notices.list`). */
     data class NoticesListed(val notices: List<EngineNotice>) : EngineEvent()
+    /** Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads its page again. */
+    data object EventsMissed : EngineEvent()
 }
 
 // Link state, apps, starting a session

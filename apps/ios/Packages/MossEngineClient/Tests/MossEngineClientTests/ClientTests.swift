@@ -442,6 +442,69 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.pagesRead, [nil], "only the first page, read when the conversation opened")
     }
 
+    /// A conversation that shows records the computer set aside (seqs from 2^50, `EarlierShown`) is followed again after a
+    /// reconnect from the log's own last seq: the core replays everything missed, not only its newest records.
+    func testAReconnectAfterShownSetAsideRecordsFollowsFromTheLogsOwnSeq() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        let base = UInt64(EarlierShown.base)
+        conn.pages = [nil: LinkPage(session: "s1", items: [
+            (10, .message(ChatMessage(id: "s1#10", role: .agent, text: "Hi", at: 1))),
+            (base, .message(ChatMessage(id: "s1#\(base)", role: .note, text: "Earlier on iPhone", at: 2))),
+            (base + 1, .message(ChatMessage(id: "s1#\(base + 1)", role: .user, text: "set aside", at: 1))),
+        ], hasMore: true)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        conn.push(.sessionItem(session: "s1", seq: 12, item: .other))
+        conn.push(.sessionItem(session: "s1", seq: base + 1, item: .other))
+        conn.push(.up)
+        var it = stream.makeAsyncIterator()
+        while let e = await it.next() { if case .statusLine = e { break } }
+        XCTAssertEqual(conn.attachSince, [nil, 12], "followed again from the log's last seq, never a shown one")
+        // The page before goes on from the log's oldest place, not a shown record's.
+        _ = try await c.conversation(bot: "alpha", before: 1, limit: 60)
+        XCTAssertEqual(conn.pagesRead, [nil, 10])
+    }
+
+    /// Events went past before the phone read them (the core's `Lagged`): the cards are read again from the engine's list
+    /// (a new one drawn, a settled one gone), and an open conversation reads its page again, filling its gap.
+    @MainActor
+    func testMissedEventsReadTheCardsAndTheOpenConversationAgain() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.answers["session.attach"] = #"{"lastSeq":3}"#
+        conn.pages = [nil: LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1)))], hasMore: false)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = await c.pairedComputer
+        conn.push(.up)
+        conn.push(.pendingCards([shown("card_old")]))
+        var it = stream.makeAsyncIterator()
+        while let e = await it.next() { if case .cardRequested(let k) = e, k.id == "card_old" { break } }
+        let m = ConversationModel(source: .bot(Bot(id: "alpha", name: "Alpha", mainSession: "s1")), client: c)
+        await m.load()
+        XCTAssertEqual(m.messages.map(\.text), ["Hi"])
+        // While events were dropped: a record the phone never heard, a card settled, another raised.
+        conn.pages = [nil: LinkPage(session: "s1", items: [
+            (3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1))),
+            (4, .message(ChatMessage(id: "s1#4", role: .agent, text: "missed", at: 2))),
+        ], hasMore: false)]
+        conn.answers["card.list"] = #"{"cards":[{"id":"card_new"}]}"#
+        conn.push(.lagged)
+        var resolved = false, raised = false
+        while !(resolved && raised), let e = await it.next() {
+            m.apply(e)
+            if case .cardResolved(let id) = e, id == "card_old" { resolved = true }
+            if case .cardRequested(let k) = e, k.id == "card_new" { raised = true }
+        }
+        await m.rereadTask?.value
+        XCTAssertEqual(m.messages.map(\.text), ["Hi", "missed"], "the open conversation filled its gap")
+        let cards = try await c.cards()
+        XCTAssertEqual(cards.map(\.id), ["card_new"])
+    }
+
     /// MOSS Code's tab bar follows several sessions at once. When the app comes back and the link is dialled again, every
     /// followed session is followed again, each from the last event seen in it, in one pass (none twice, none left out).
     func testAReconnectFollowsEverySessionAgainFromItsOwnLastEventInOnePass() async throws {
