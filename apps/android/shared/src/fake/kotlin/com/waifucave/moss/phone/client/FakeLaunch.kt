@@ -33,12 +33,12 @@ data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scen
         fun of(
             screen: Screen = Screen.home,
             scenario: FakeEngineClient.Scenario = FakeEngineClient.Scenario.idle,
-            startNew: Boolean = false, confirmUnpair: Boolean = false, scrollTop: Boolean = false, scrollTo: String? = null, openID: String? = null,
+            startNew: Boolean = false, confirmUnpair: Boolean = false, scrollTop: Boolean = false, scrollTo: String? = null, openID: String? = null, scrollBy: Int = 0,
             composer: FakeComposer = FakeComposer(), newBotName: String? = null,
         ): FakeLaunch {
             val sample = SampleComputer(scenario, screen)
             return FakeLaunch(
-                AppLaunch(screen, startNew, confirmUnpair, scrollTop, scrollTo, openID, composer.preset(), newBotName = newBotName, sample = sample),
+                AppLaunch(screen, startNew, confirmUnpair, scrollTop, scrollTo, openID = openID, composer = composer.preset(), newBotName = newBotName, sample = sample, scrollBy = scrollBy),
                 scenario,
             )
         }

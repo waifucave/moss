@@ -11,6 +11,8 @@ struct BotTopBar: View {
     let onBrowser: (() -> Void)?
 
     static let faceSize: CGFloat = 64
+    /// The soft fade below the opaque band; the conversation's first row starts below it.
+    static let fade: CGFloat = 28
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -44,16 +46,16 @@ struct BotTopBar: View {
         // The element's frame is the bar itself (the inset the conversation keeps clear), not the blur behind it.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")
-        // What passes under the top is softened the way the system's own bars do it: a light blur whose strength fades to
-        // nothing over the bar's lower half and 24 points below it (nothing is drawn as a solid block: a dark bubble under
-        // it reads as a pale smear, not a heavy one). The system's soft edge covers only the status bar's zone above.
+        // The top is an opaque band in the page colour down to the capsule's lower edge, then a soft fade into the content below: what
+        // passes under it never shows behind the face or the name, and never as a block or an edge (the content is cleared of the fade at rest).
         .background(alignment: .top) {
-            Rectangle().fill(.ultraThinMaterial)
-                .overlay(Color(uiColor: .systemBackground).opacity(0.7))
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.4), .init(color: .clear, location: 1)],
-                                     startPoint: .top, endPoint: .bottom))
-                .padding(.bottom, -24)
-                .ignoresSafeArea(edges: .top)
+            VStack(spacing: 0) {
+                Color(uiColor: .systemBackground)
+                LinearGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .systemBackground).opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.fade)
+            }
+            .padding(.bottom, -Self.fade)
+            .ignoresSafeArea(edges: .top)
         }
     }
 }
