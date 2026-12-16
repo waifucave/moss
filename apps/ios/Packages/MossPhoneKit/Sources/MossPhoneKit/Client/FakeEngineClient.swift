@@ -654,6 +654,13 @@ public actor FakeEngineClient: EngineClient {
     /// seen in it, in one pass, and what was missed is replayed in order.
     public func networkChanged() async {
         networkChangedCount += 1
+        if !holdsDial { comeBack() }
+    }
+    /// The phone's dial is heard but the computer answers only when the test says so (`comeBack`): the link stays down meanwhile.
+    public private(set) var holdsDial = false
+    public func setHoldsDial(_ v: Bool) { holdsDial = v }
+    /// The computer answers the phone's dial: the link is back.
+    public func comeBack() {
         guard linkDown else { return }
         linkDown = false
         connection = .connected

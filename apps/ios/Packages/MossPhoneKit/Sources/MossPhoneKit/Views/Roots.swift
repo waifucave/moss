@@ -143,6 +143,10 @@ public struct MossRoot: View {
     @State private var showNewBot = false
     @State private var newBot: NewBotModel
     @State private var checked: Bool
+    /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
+    /// return, and the last state kept with a quiet line meanwhile.
+    @State private var link: LinkKeeper
+    @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     /// On the real engine (lane IW): what the person runs. Otherwise the fake, for pictures and UI tests.
     private let real: Bool
@@ -163,6 +167,7 @@ public struct MossRoot: View {
         _checked = State(initialValue: !real)
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
+        _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace()))
         _bots = State(initialValue: BotsListModel(client: c, store: real ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
@@ -190,7 +195,7 @@ public struct MossRoot: View {
                                onNew: { showNewBot = true }, onOpen: { path.append($0) },
                                notices: notices, onNotices: { showNotices = true })
                         .navigationDestination(for: Bot.self) { bot in
-                            BotConversationView(bot: bot, client: client, cards: cards, autoSend: launch.sendsOnOpen)
+                            BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen)
                         }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
@@ -216,6 +221,16 @@ public struct MossRoot: View {
         }
         .tint(Theme.accent)
         .preferredColorScheme(launch.dark ? .dark : nil)
+        .environment(\.linkReconnecting, link.reconnecting)
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
+            case .background: link.wentToBackground()
+            // Back: give the time back and dial at once.
+            case .active: if paired != nil { Task { await link.returnedToFront() } }
+            default: break
+            }
+        }
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -224,6 +239,7 @@ public struct MossRoot: View {
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
+            link.start()
             await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
@@ -258,7 +274,7 @@ public struct MossCodeRoot: View {
     @State private var iconRow: SessionRow? = nil
     @State private var showEditor: Bool
     @State private var keyboardUp = false
-    @State private var grace = BackgroundGrace()
+    @State private var link: LinkKeeper
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     private let real: Bool
@@ -284,6 +300,10 @@ public struct MossCodeRoot: View {
                                  store: real ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:]),
                                  computer: real ? "" : Fake.computerName)
         _bar = State(initialValue: tabBar)
+        // The bar dials on the return (and follows its sessions again); its conversations show the quiet line meanwhile.
+        let keeper = LinkKeeper(client: c, grace: BackgroundGrace(), dial: { await tabBar.returnedToFront() })
+        tabBar.link = keeper
+        _link = State(initialValue: keeper)
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .code) : CardsModel(client: c, app: .code, now: { Fake.now }))
@@ -339,9 +359,9 @@ public struct MossCodeRoot: View {
     private func sceneChanged(_ phase: ScenePhase) {
         switch phase {
         // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
-        case .background: grace.begin()
+        case .background: link.wentToBackground()
         // Back: give the time back and dial at once; the core follows every bar session again from its last event.
-        case .active: grace.end(); Task { await bar.returnedToFront() }
+        case .active: Task { await link.returnedToFront() }
         default: break
         }
     }
@@ -391,6 +411,7 @@ public struct MossCodeRoot: View {
             }
         }
         .tint(Theme.accent)
+        .environment(\.linkReconnecting, link.reconnecting)
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -399,6 +420,7 @@ public struct MossCodeRoot: View {
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
+            link.start()
             await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
@@ -422,9 +444,11 @@ struct BotConversationView: View {
     @State private var model: ConversationModel
     let cards: CardsModel
     let bot: Bot
-    init(bot: Bot, client: EngineClient, cards: CardsModel, autoSend: String? = nil) {
+    init(bot: Bot, client: EngineClient, cards: CardsModel, link: LinkKeeper? = nil, autoSend: String? = nil) {
         self.bot = bot; self.cards = cards
-        _model = State(initialValue: ConversationModel(source: .bot(bot), client: client, autoSend: autoSend))
+        let m = ConversationModel(source: .bot(bot), client: client, autoSend: autoSend)
+        m.link = link
+        _model = State(initialValue: m)
     }
     var body: some View {
         // The bot's face and name are the conversation's top (`BotTopBar`), drawn by the conversation itself.
