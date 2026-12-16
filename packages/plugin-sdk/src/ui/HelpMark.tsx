@@ -43,7 +43,10 @@ export function HelpMark({ text, label = "More about this" }: HelpMarkProps) {
         onClick={() => setPressed((p) => !p)}
         onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setPressed(false); setHover(false); setFocus(false); } }}
       >
-        ?
+        <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.6 6.1a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1 .8-1 1.5" />
+          <path d="M8 12.2v.1" />
+        </svg>
       </button>
       {open ? <span role="tooltip" id={id} style={tip} data-help-text>{text}</span> : null}
     </span>

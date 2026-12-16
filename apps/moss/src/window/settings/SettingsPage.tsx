@@ -18,6 +18,7 @@ import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow,
 import type { Level } from "@waifucave/moss-protocol";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
   { value: "read-only", label: "Read only" },
@@ -60,10 +61,11 @@ export function SettingsPage(props: { bots: BotRow[]; strip?: ReactNode; bot?: s
   );
 }
 
-function Card(props: { title: string; children: ReactNode; note?: string; id?: string }) {
+/** `note`: a short line that stays visible (a warning: lost, cost, shared). `help`: what is useful but not needed, behind the question mark beside the title. */
+function Card(props: { title: string; children: ReactNode; note?: string; help?: string; id?: string }) {
   return (
     <section className="settings-section" {...(props.id !== undefined ? { "data-settings": props.id } : {})}>
-      <h2>{props.title}</h2>
+      <h2>{props.title}{props.help !== undefined ? <HelpMark text={props.help} /> : null}</h2>
       {props.note !== undefined ? <p className="muted small ma2-note">{props.note}</p> : null}
       {props.children}
     </section>
@@ -101,18 +103,18 @@ function General(props: { onSetupGuide?: () => void; onWatchScreen?: (computer: 
     <>
       <AccountCard account={s?.account} onChanged={load} />
       {props.onSetupGuide !== undefined ? (
-        <Card title="Setup guide" id="setup" note="Add a model provider and pick your default model, step by step.">
+        <Card title="Setup guide" id="setup" help="Add a model provider and pick your default model, step by step.">
           <button type="button" className="text-button" onClick={props.onSetupGuide} data-open-setup>Open the setup guide</button>
         </Card>
       ) : null}
-      <Card title="Keys and sign-ins" id="keys" note="For the models and voices your plugins bring. A key you paste here is kept by MOSS's engine and is never shown again.">
+      <Card title="Keys and sign-ins" id="keys" help="For the models and voices your plugins bring. A key you paste here is kept by MOSS's engine and is never shown again.">
         {s === undefined ? <Pending /> : s.signIns === "waiting" ? <Waiting what="sign-ins" /> : s.signIns.length === 0 ? <p className="muted">No model or voice needs a key yet.</p> : (
           <ul className="kv ma2-keys">
             {s.signIns.map((x) => <SignInRow key={`${x.pluginId}#${x.index}`} row={x} onChanged={load} />)}
           </ul>
         )}
       </Card>
-      <Card title="Approval level" id="level" note="How much a bot may do on each computer before it asks you. A change asks you on a card first.">
+      <Card title="Approval level" id="level" help="How much a bot may do on each computer before it asks you. A change asks you on a card first.">
         {s === undefined ? <Pending /> : s.computers === "waiting" ? <Waiting what="computers" /> : (
           <ul className="kv">
             {s.computers.map((c) => (
@@ -148,7 +150,7 @@ function General(props: { onSetupGuide?: () => void; onWatchScreen?: (computer: 
         {deviceNote !== undefined ? <p className="add__note" role="status">{deviceNote}</p> : null}
         {s === undefined || s.devices === "waiting" ? null : <PairDevice pairing={props.pairing} />}
       </Card>
-      <Card title="Relay" id="relay" note="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
+      <Card title="Relay" id="relay" help="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
         <RelayChoice />
       </Card>
       <ScreenCard />
@@ -259,7 +261,7 @@ function SandboxCard() {
   const [shown, setShown] = useState(false);
   return (
     <div hidden={!shown}>
-      <Card title="Bash for bots" id="sandbox" note="Bots run their commands inside a protected area of this computer.">
+      <Card title="Bash for bots" id="sandbox" help="Bots run their commands inside a protected area of this computer.">
         <SandboxPanel onRow={(r) => setShown(r.supported)} />
       </Card>
     </div>
@@ -476,7 +478,7 @@ function BotPage(props: { bot: BotRow }) {
         )}
       </Card>
       <PluginSettings bot={id} />
-      <Card title="Visual answers" id="visual-answers" note="Replies can include buttons, charts and forms.">
+      <Card title="Visual answers" id="visual-answers" help="Replies can include buttons, charts and forms.">
         <label className="ma2-switch">
           <input
             type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
@@ -485,17 +487,17 @@ function BotPage(props: { bot: BotRow }) {
           <span aria-hidden="true" />
         </label>
       </Card>
-      <Card title="Face" id="face" note="A face is made from the name. Pin any of its four traits to keep it.">
+      <Card title="Face" id="face" help="A face is made from the name. Pin any of its four traits to keep it.">
         <FacePicker name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} onPick={(face, said) => void edit({ face }, said)} />
       </Card>
-      <Card title="Instructions" id="instructions" note="Who the bot is, how it talks, what it cares about.">
+      <Card title="Instructions" id="instructions" help="Who the bot is, how it talks, what it cares about.">
         <Instructions bot={rec.id} name={rec.name} bytes={rec.instructionsBytes} onSave={(instructions) => edit({ instructions }, "Instructions saved.")} />
       </Card>
       <Memory bot={rec.id} name={rec.name} />
-      <Card title="Archive" id="archive" note={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
+      <Card title="Archive" id="archive" help={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
         <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
       </Card>
-      <Card title="Delete" id="delete" note={`Deleting is for good, on this computer. Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.`}>
+      <Card title="Delete" id="delete" note="Deleting is for good, on this computer." help="Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.">
         <div className="ma2-pair__row">
         <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
         <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
@@ -524,7 +526,7 @@ function Memory(props: { bot: string; name: string }) {
     setOpen((now) => now?.path !== path ? now : "text" in r ? { path, text: r.text } : { path, why: r.why });
   };
   return (
-    <Card title="Memory" id="memory" note={`What ${props.name} keeps in its memory folder, read only.`}>
+    <Card title="Memory" id="memory" help={`What ${props.name} keeps in its memory folder, read only.`}>
       {files === undefined ? <Pending /> : files === "waiting" ? <Waiting what="memory" />
         : files.length === 0 ? <p className="muted small" data-memory-empty>{props.name} hasn't written any memory yet.</p> : (
           <ul className="ma2-memory" data-memory-files>
@@ -608,7 +610,7 @@ export function AccountCard(props: { account: SettingsView["account"] | undefine
         </div>
       ) : (
         <>
-          <p className="muted">Not signed in. Signing in links your computers and phone.</p>
+          <p className="muted">Not signed in<HelpMark text="Signing in links your computers and phone." /></p>
           <div className="ma2-account__signin">
             <button type="button" className="text-button text-button--solid" data-account-sign-in="discord" disabled={busy} onClick={() => void signIn("discord")}>Sign in with Discord</button>
             <button type="button" className="text-button text-button--solid" data-account-sign-in="google" disabled={busy} onClick={() => void signIn("google")}>Sign in with Google</button>
@@ -637,7 +639,7 @@ function DeleteAccount() {
 function EraseEverything() {
   const [note, setNote] = useState<string | undefined>(undefined);
   return (
-    <Card title="Erase everything" id="erase" note="Deletes every conversation, bot, memory, setting, plugin and log MOSS keeps on this computer, and MOSS's saved keys and logins. The apps, your projects and files bots wrote elsewhere stay. You confirm on a card first; then MOSS quits and erases.">
+    <Card title="Erase everything" id="erase" note="Deletes everything MOSS keeps on this computer, keys too." help="Every conversation, bot, memory, setting, plugin and log, and MOSS's saved keys and logins. The apps, your projects and files bots wrote elsewhere stay. You confirm on a card first; then MOSS quits and erases.">
       <button type="button" className="text-button text-button--danger" data-erase-everything onClick={() => void bridge().eraseEverything().then((ok) => { if (!ok) setNote("The engine didn't take the ask to erase."); })}>Erase everything</button>
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
     </Card>
@@ -652,7 +654,7 @@ function Archived() {
   useEffect(load, []);
   if (bots === undefined) return <Pending />;
   return (
-    <Card title="Archived bots" id="archived" note="Bots you archived. Bringing one back brings its conversation, memory and routines with it.">
+    <Card title="Archived bots" id="archived" help="Bots you archived. Bringing one back brings its conversation, memory and routines with it.">
       {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="muted">None.</p> : (
         <ul className="kv">
           {bots.map((b) => (

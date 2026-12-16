@@ -338,7 +338,7 @@ describe("Settings", () => {
     const card = r.container.querySelector("[data-settings=account]")!;
     expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
     expect(card.textContent?.toLowerCase()).not.toContain("email");
-    expect(card.querySelector("p")?.textContent).toBe("Not signed in. Signing in links your computers and phone.");
+    expect(card.querySelector("p")?.textContent).toBe("Not signed in");
     expect(card.querySelector("[data-account-waiting]")).toBeNull();
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
     await until(() => card.querySelector("[data-account-waiting]") !== null);
@@ -455,7 +455,7 @@ describe("Settings", () => {
     await until(() => card.querySelector("[data-account-sign-in=discord]") !== null);
     expect(card.querySelector("[data-account-sign-out]")).toBeNull();
     expect(card.querySelector("[data-delete-account]")).toBeNull();
-    expect(card.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(card.textContent).toContain("Not signed in");
     r.unmount();
   });
 
@@ -799,6 +799,7 @@ describe("Settings", () => {
     let r = await open();
     const card = r.container.querySelector("[data-settings=visual-answers]")!;
     expect(card.querySelector("h2")!.textContent).toBe("Visual answers");
+    fireEvent.focus(card.querySelector("[data-help-mark] button")!);
     expect(card.textContent).toContain("Replies can include buttons, charts and forms.");
     expect(r.container.querySelector("[data-settings=model] [data-visual-answers]")).toBeNull();
     let sw = r.container.querySelector("[data-visual-answers]") as HTMLInputElement;
