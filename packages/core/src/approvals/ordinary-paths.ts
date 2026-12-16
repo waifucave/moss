@@ -26,6 +26,7 @@
 import { blocking, count } from "../loop-watch";
 import { liveMounts } from "../fence/live-mounts";
 import { livePlaceOf } from "../fence/live-folder";
+import { pathWithin } from "../fence/fold";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
@@ -43,6 +44,8 @@ export interface OrdinaryPathsOptions {
    *  default) a git directory found by its content, whole; `hooks-config` only the `hooks` folder and the `config` (and
    *  `config.worktree`) of each repository it finds, which is what the person's own git runs later; `none` neither. */
   git?: "whole" | "hooks-config" | "none";
+  /** Every root the look is made over together (a `.git` file's `gitdir:` target is read only inside the root being walked or one of these). */
+  roots?: readonly string[];
 }
 
 /** What a change to a path is at ask for risky actions: see the head of this file. */
@@ -368,6 +371,11 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
     }
     return found;
   };
+  const gitdirReadable = (target: string): boolean => {
+    if (placeOf(target) !== undefined) return false;
+    if (liveMounts.holding(target, o.os) !== undefined) return false;
+    return [root, ...(o.roots ?? [])].some((r) => pathWithin(target, r, o.os));
+  };
   const walk = (dir: string, depth: number) => {
     if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
     if (placeOf(dir) !== undefined) return;
@@ -395,7 +403,12 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
       if (e.name === ".git") {
         const gitDir = e.dir ? at : (() => {
           const m = /^gitdir:\s*(.+?)\s*$/m.exec(readGitConfigFile(at) ?? "");
-          return m === null ? undefined : p.resolve(dir, m[1]!);
+          if (m === null) return undefined;
+          const target = p.resolve(dir, m[1]!);
+          // A `.git` file is the bot's to write: its target is read only where the look itself may go (never into a live folder or a mount, nor
+          // outside the roots it is made over); anywhere else it is a place not looked at (an incomplete look: every `.git` held whole).
+          if (!gitdirReadable(target)) { complete = false; return undefined; }
+          return target;
         })();
         const cfg = gitDir === undefined ? undefined : repoConfigPaths(gitDir, dir, o);
         if (cfg === undefined) complete = false;

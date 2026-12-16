@@ -713,7 +713,7 @@ function configNamed(roots: readonly string[], o: { userHome: string; mossHome: 
   blocking("bot sandbox: repository look", () => {
     for (const root of roots) {
       // A folder a person's decision or the level handed the shell (`ownBudgetRoots`: the granted folders) is looked through on a budget of its own: a huge home can't cut its look short.
-      const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os, git: o.git }, own.has(root) ? { left: SCAN_BUDGET } : budget);
+      const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os, git: o.git, roots }, own.has(root) ? { left: SCAN_BUDGET } : budget);
       places.push(...r.places);
       if (!r.complete) complete = false;
     }
