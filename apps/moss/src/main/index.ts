@@ -1049,6 +1049,7 @@ function wireBridge(): void {
     pushPresence();
   });
   engine.onMessage((bot, m) => mainWindow?.webContents.send("moss:message", bot, m));
+  engine.onConversationReset((bot) => mainWindow?.webContents.send("moss:conversation-reset", bot));
   // Never nowhere: a bot's card no window or island draws (no host, MOSS not in front) is told with one notification;
   // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
   engine.onElsewhere((card) => {

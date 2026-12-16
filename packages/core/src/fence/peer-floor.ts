@@ -20,8 +20,8 @@
 //     the agent runtime's own sandbox instead, which holds the names by identity as for a local bot
 //     (fence/peer-folder-linux.ts). On Windows the fence stamps what exists, and the folder is checked by identity before
 //     and after the run (fence/peer-folder-windows.ts, docs/windows-peer-folder.md), as Linux's rule.
-//   Inside it, exactly the local bot sandbox's denies (`shellRunLaterDenies`: every `.git`/`*.git` whole, at any depth
-//   and in any case, the run-later names, `*.app`, the PATH folders, what the repos' configs name) and the user's
+//   Inside it, exactly the local bot sandbox's denies (`shellRunLaterDenies`: `.git` by the level the call was let through at,
+//   the hooks and config of the repositories there below fully automatic and none at it, the run-later names, `*.app`, the PATH folders, what the repos' configs name) and the user's
 //   secret places, read and write, as globs from `/` (Seatbelt's on macOS, the runtime's walk on Linux).
 //   Nothing the asking computer sends widens it: its level, its answer and its bot are the holder's to judge.
 import { join, posix, win32 } from "node:path";
@@ -141,8 +141,9 @@ export function peerFolderFor(o: {
 /** What a peer's command under `folder` may not write, as `denyWrite` entries (macOS: Seatbelt holds them by pattern
  *  as each path opens; Linux: the agent runtime's sandbox, `peerFolderSpawnerLinux`): the local bot sandbox's own (`shellRunLaterDenies` for the folder, globs from `/`) and the
  *  user's secret places. */
-export function peerFolderDenies(folder: string, f: PeerFolderOptions): string[] {
-  const local = shellRunLaterDenies([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, pathFolders: f.pathFolders });
+export function peerFolderDenies(folder: string, f: PeerFolderOptions, level?: Level): string[] {
+  // The level the call was let through at decides `.git` as it does for a local bot's command (`shellRunLaterDenies`).
+  const local = shellRunLaterDenies([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, pathFolders: f.pathFolders, ...(level === undefined ? {} : { level }) });
   const secrets = secretReadPlaces(f.os, f.userHome).map((p) => p.path);
   return [...new Set([...local, ...secrets])];
 }
