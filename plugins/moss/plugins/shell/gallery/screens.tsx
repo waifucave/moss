@@ -246,6 +246,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-tab-too-long": ".cl-tabs__scroll",
   "polish-names": [".cl-sidebar", ".cl-tabs__scroll"],
   "polish-compact": ".cl-window__panel .cl-panel-tabs",
+  "polish-compact-narrow": ".cl-window__panel .cl-panel-tabs",
   "polish-sidebar-default": ".cl-sidebar",
   "polish-long-names": ".cl-session",
   "polish-long-names-files": ".cl-files",
