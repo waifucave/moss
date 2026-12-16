@@ -9,7 +9,7 @@
 //   * no level given: every `.git` whole, as before.
 // Everything else in the list is unchanged. The real shells (Seatbelt, bubblewrap) run these in shell-denies.e2e.test.ts (CI).
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
@@ -282,4 +282,48 @@ describe("a `.git` file's gitdir is read only where the look itself may go", () 
     expect(ok.complete).toBe(true);
     expect(ok.places.some((p) => p.includes("evilhooks"))).toBe(true);
   });
+});
+
+describe("the scan reads nothing a bot-writable repository leads into a live folder", () => {
+  /** A root `work4` with a link `lnk` to a live mount's point (its `proj/.git` holds a config naming `evilhooks`): one repository by `kind`
+   *  whose gitdir, commondir, include, hooks folder or `.git` itself goes through the link. */
+  function through(kind: "gitdir" | "commondir" | "include" | "hooksPath" | "dotgit-link") {
+    const w = world();
+    const mnt = join(w.home, "mnt");
+    mkdirSync(join(mnt, "proj", ".git", "hooks"), { recursive: true });
+    writeFileSync(join(mnt, "proj", ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(mnt, "proj", ".git", "config"), "[core]\n\thooksPath = evilhooks\n");
+    writeFileSync(join(mnt, "gitfile"), `gitdir: ${join(w.home, "work4", "real.git")}\n`);
+    const work = join(w.home, "work4");
+    mkdirSync(join(work, "a"), { recursive: true });
+    symlinkSync(mnt, join(work, "lnk"));
+    const via = join(work, "lnk", "proj", ".git");
+    if (kind === "gitdir") writeFileSync(join(work, "a", ".git"), `gitdir: ${via}\n`);
+    else if (kind === "dotgit-link") symlinkSync(join(work, "lnk", "gitfile"), join(work, "a", ".git"));
+    else {
+      mkdirSync(join(work, "a", ".git", "hooks"), { recursive: true });
+      writeFileSync(join(work, "a", ".git", "HEAD"), "ref: refs/heads/main\n");
+      if (kind === "commondir") { writeFileSync(join(work, "a", ".git", "config"), "[core]\n"); writeFileSync(join(work, "a", ".git", "commondir"), `${via}\n`); }
+      if (kind === "include") writeFileSync(join(work, "a", ".git", "config"), `[include]\n\tpath = ${join(via, "config")}\n`);
+      if (kind === "hooksPath") writeFileSync(join(work, "a", ".git", "config"), `[core]\n\thooksPath = ${join(work, "lnk", "hooks")}\n`);
+    }
+    liveMounts.add({ point: mnt, computer: "Beta", session: "s1" } as never);
+    const look = () => gitRunLaterPlaces(work, { home: w.home, mossHome: w.moss, os: hostOs(), git: "hooks-config", roots: [work] });
+    return { w, work, look, done: () => liveMounts.remove(mnt) };
+  }
+
+  for (const kind of ["gitdir", "commondir", "include", "hooksPath", "dotgit-link"] as const) {
+    posixTest(`${kind}: a path that leads through a link into a live mount is not read, the look is incomplete, and every .git is held whole below fully automatic`, () => {
+      const t = through(kind);
+      try {
+        const r = t.look();
+        expect([kind, r.complete]).toEqual([kind, false]);
+        expect(r.places.some((p) => p.includes("evilhooks"))).toBe(false);
+        const draw = shellRunLaterDenies([t.work], { userHome: t.w.home, mossHome: t.w.moss, os: hostOs(), pathFolders: [], level: "ask-risky" });
+        expect([kind, draw.some(isGitGlob)]).toEqual([kind, true]);
+      } finally {
+        t.done();
+      }
+    });
+  }
 });

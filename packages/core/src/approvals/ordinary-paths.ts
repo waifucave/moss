@@ -221,9 +221,11 @@ function repositoryOf(path: string, o: OrdinaryPathsOptions): { kind: "git-dir" 
     const dotGit = p.join(dir, ".git");
     if (isDir(dotGit)) return { kind: "repo", config: repoConfigPaths(dotGit, dir, o) };
     if (isFile(dotGit)) {
+      if (!scanReach(dotGit, o, true)) return { kind: "repo", config: undefined };
       const text = readGitConfigFile(dotGit);
       const m = text === undefined ? null : /^gitdir:\s*(.+?)\s*$/m.exec(text);
-      return { kind: "repo", config: m === null ? undefined : repoConfigPaths(p.resolve(dir, m[1]!), dir, o) };
+      const target = m === null ? undefined : p.resolve(dir, m[1]!);
+      return { kind: "repo", config: target === undefined || !scanReach(target, o, true) ? undefined : repoConfigPaths(target, dir, o) };
     }
     const up = p.dirname(dir);
     if (up === dir) break;
@@ -312,6 +314,23 @@ function trimListings(now: number): void {
   if (LISTINGS.size > LISTINGS_MAX) LISTINGS.clear();
 }
 
+/** Whether the scan may read `path` (a path a bot-writable repository names: a `.git` file's target, `commondir`, an included file, a hooks
+ *  folder), judged by where it REALLY leads, never by its text alone: not into a live folder's place, not under a live mount (the walk follows
+ *  links component by component and stops at a mount point without touching it, `LiveMounts.treePathOf`), and, with `within`, inside one of the
+ *  roots the look is made over (as written and as it really is). A path that isn't there is fine: nothing is read of it. */
+function scanReach(path: string, o: OrdinaryPathsOptions, within: boolean): boolean {
+  if (o.mossHome !== undefined && livePlaceOf(path, o.mossHome, o.os) !== undefined) return false;
+  if (liveMounts.holding(path, o.os) !== undefined) return false;
+  try { if (liveMounts.treePathOf(path, o.os) !== undefined) return false; } catch { return false; }
+  if (!within || o.roots === undefined) return true;
+  const roots = o.roots;
+  if (!roots.some((r) => pathWithin(path, r, o.os))) return false;
+  let real: string;
+  try { real = realpathSync.native(path); } catch { return true; }
+  // Where it really is must still be inside a root (a link in the root that leads out is out).
+  return roots.some((r) => { let rr = r; try { rr = realpathSync.native(r); } catch { /* as written */ } return pathWithin(real, rr, o.os) || pathWithin(real, r, o.os); });
+}
+
 /** What git would run later for a write root's repositories (the adversarial review on stage 2): every git directory
  *  found by its content (`HEAD`, `objects`, and `config` or `refs`) whatever its name, whole; and the places the
  *  config of the repository `root` is in, or of any repository found under it (a `.git` folder or file, or such a git
@@ -322,7 +341,7 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
   return blocking("bot sandbox: repository walk", () => {
     const before = budget.left;
     count("bot sandbox: walk roots");
-    try { return walkRoot(root, o, budget); }
+    try { return walkRoot(root, { ...o, roots: [root, ...(o.roots ?? [])] }, budget); }
     // The entries this root's walk looked at (each one takes one of the shared budget), never a path.
     finally { const n = before - budget.left; if (n > 0) count("bot sandbox: walk entries looked at", n); }
   });
@@ -371,11 +390,6 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
     }
     return found;
   };
-  const gitdirReadable = (target: string): boolean => {
-    if (placeOf(target) !== undefined) return false;
-    if (liveMounts.holding(target, o.os) !== undefined) return false;
-    return [root, ...(o.roots ?? [])].some((r) => pathWithin(target, r, o.os));
-  };
   const walk = (dir: string, depth: number) => {
     if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
     if (placeOf(dir) !== undefined) return;
@@ -402,12 +416,13 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
       const at = p.join(dir, e.name);
       if (e.name === ".git") {
         const gitDir = e.dir ? at : (() => {
+          // A `.git` file is the bot's to write, and may itself be a link: it is read (and its target followed) only where the look itself may go,
+          // judged by where the path really leads (`scanReach`); anywhere else it is a place not looked at (an incomplete look: every `.git` held whole).
+          if (!scanReach(at, o, true)) { complete = false; return undefined; }
           const m = /^gitdir:\s*(.+?)\s*$/m.exec(readGitConfigFile(at) ?? "");
           if (m === null) return undefined;
           const target = p.resolve(dir, m[1]!);
-          // A `.git` file is the bot's to write: its target is read only where the look itself may go (never into a live folder or a mount, nor
-          // outside the roots it is made over); anywhere else it is a place not looked at (an incomplete look: every `.git` held whole).
-          if (!gitdirReadable(target)) { complete = false; return undefined; }
+          if (!scanReach(target, o, true)) { complete = false; return undefined; }
           return target;
         })();
         const cfg = gitDir === undefined ? undefined : repoConfigPaths(gitDir, dir, o);
@@ -453,7 +468,7 @@ function gitHeldPaths(gitDir: string, o: OrdinaryPathsOptions): string[] {
   const p = o.os === "windows" ? win32 : posix;
   let common = gitDir;
   const named = readGitConfigFile(p.join(gitDir, "commondir"))?.trim();
-  if (named !== undefined && named !== "") common = p.resolve(gitDir, named);
+  if (named !== undefined && named !== "" && scanReach(p.resolve(gitDir, named), o, true)) common = p.resolve(gitDir, named);
   const out: string[] = [];
   for (const dir of new Set([gitDir, common])) out.push(p.join(dir, "hooks"), p.join(dir, "config"), p.join(dir, "config.worktree"));
   return out;
@@ -471,6 +486,8 @@ function repoConfigPaths(gitDir: string, worktree: string, o: OrdinaryPathsOptio
     const named = readGitConfigFile(commondir)?.trim();
     if (named === undefined || named === "") return undefined;
     common = p.resolve(gitDir, named);
+    // `commondir` is the repository's own (bot-writable) word for where the rest lives: followed only where the look may go.
+    if (!scanReach(common, o, true)) return undefined;
   }
   const first = p.join(common, "config");
   const out: string[] = [];
@@ -488,12 +505,16 @@ function repoConfigPaths(gitDir: string, worktree: string, o: OrdinaryPathsOptio
     out.push(...hooksPathsIn(text, o, worktree));
     for (const inc of gitIncludedFiles(text, o.os, o.home, p.dirname(file))) {
       out.push(inc);
+      // An included file into a live folder or a mount (by where it really leads) is not read: the look is incomplete.
+      if (!scanReach(inc, o, false)) { unreadable = true; continue; }
       visit(inc, depth + 1);
     }
   };
   visit(first, 0);
   for (const own of new Set([p.join(gitDir, "config.worktree"), p.join(common, "config.worktree")])) visit(own, 0);
   if (unreadable) return undefined;
+  // A hooks folder (or an include) that leads into a live folder or a mount is not resolved either (its link would be followed there).
+  if (out.some((x) => !scanReach(x, o, false))) return undefined;
   // As the paths they are compared with: each with its links followed where it is there.
   return out.flatMap((x) => { try { count("bot sandbox: links resolved"); const r = realpathSync.native(x); return r === x ? [x] : [x, r]; } catch { return [x]; } });
 }
