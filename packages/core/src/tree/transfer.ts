@@ -36,7 +36,7 @@ import { transferChange, transferEndsHold } from "../contracts/tree";
 import { checkActFence, fenceParam, type ActFence } from "./fencing";
 import type { HolderCall, LocalHolder } from "./holder";
 import { atOps } from "./at";
-import { answerNeeded, type AnswerAsker, type NeedsAnswer } from "./judge";
+import { answerNeeded, askWithNotice, type AnswerAsker, type CardNotice, type NeedsAnswer } from "./judge";
 import type { HereJudge } from "./here-judge";
 import type { BulkSlots } from "./service";
 import { offlineAs } from "./remote";
@@ -760,6 +760,8 @@ export async function transferAsking(o: {
   origin?: TurnOrigin;
   /** Run after the user's answer, before the operation goes with it (`AskContext.afterAnswer`). */
   afterAnswer?: () => Promise<void>;
+  /** Told when the card goes up and comes down (`tree/judge.ts` `askWithNotice`). */
+  cardNotice?: CardNotice;
   ask?: AnswerAsker;
   /** This computer's fencing token, on the `tree.judge` and `tree.receive` it asks. */
   fence?: ActFence;
@@ -780,7 +782,7 @@ export async function transferAsking(o: {
 
 async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Promise<TransferResult> {
   const p: ReceiveParams = { ...o.params, ...fenceParam(o.fence) };
-  const askCtx = { as: o.as, ...(o.origin === undefined ? {} : { origin: o.origin }), ...(o.afterAnswer === undefined ? {} : { afterAnswer: o.afterAnswer }) };
+  const askCtx = { as: o.as, ...(o.origin === undefined ? {} : { origin: o.origin }), ...(o.afterAnswer === undefined ? {} : { afterAnswer: o.afterAnswer }), ...(o.cardNotice === undefined ? {} : { cardNotice: o.cardNotice }) };
   // One card for the whole operation, whichever holders ask: the same signed answer goes to both.
   const put = (answer: SignedCardAnswer) => {
     p.answer = answer;
@@ -801,7 +803,7 @@ async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Prom
       need ??= n;
     }
     if (need) {
-      const answer = await o.ask(need, askCtx);
+      const answer = await askWithNotice(o.ask, need, askCtx);
       if (!answer) throw new ContractError("refused", "the user didn't approve this");
       await askCtx.afterAnswer?.();
       put(answer);
@@ -813,7 +815,7 @@ async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Prom
     } catch (e) {
       const need = answerNeeded(e);
       if (!need || !o.ask || attempt >= 1) throw e;
-      const answer = await o.ask(need, askCtx);
+      const answer = await askWithNotice(o.ask, need, askCtx);
       if (!answer) throw e;
       await askCtx.afterAnswer?.();
       put(answer);

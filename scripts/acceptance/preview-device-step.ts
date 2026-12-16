@@ -287,7 +287,7 @@ export async function previewDownloadStep(ctx: ExampleCtx): Promise<string> {
 async function diagnose(ctx: ExampleCtx): Promise<string> {
   const docs = (await ctx.cdp.documents().catch(() => [])).map((d) => d.url.slice(0, 90)).join(" | ");
   const toggles: string[] = [];
-  for (const d of await treeDocs(ctx.cdp)) toggles.push(String(await ctx.cdp.evaluate(d.session, "[...document.querySelectorAll('[data-own-panel],[data-view]')].map((e) => (e.getAttribute('data-own-panel') || 'view:' + e.getAttribute('data-view')) + '=' + (e.getAttribute('aria-pressed') || '')).join(',')").catch(() => "?")));
+  for (const d of await treeDocs(ctx.cdp)) toggles.push(String(await ctx.cdp.evaluate(d.session, "[...document.querySelectorAll('[data-panel-option],[data-view]')].map((e) => (e.getAttribute('data-panel-option') || 'view:' + e.getAttribute('data-view')) + '=' + (e.getAttribute('aria-pressed') || '')).join(',')").catch(() => "?")));
   const plugin = async (id: string) => {
     const r = await ctx.rpc.request<{ plugin: { state?: string; enabled?: boolean; reason?: string } }>("plugin.get", { id }).catch((e: unknown): { plugin: { state?: string; enabled?: boolean; reason?: string } } => ({ plugin: { reason: String((e as Error).message ?? e) } }));
     return `state=${r.plugin.state ?? "?"} enabled=${String(r.plugin.enabled)} reason=${(r.plugin.reason ?? "none").slice(0, 200)}`;
@@ -299,17 +299,13 @@ async function diagnose(ctx: ExampleCtx): Promise<string> {
 
 /** The panel open in the coding session's tab: its toggle by the exact id (the bar's button or the menu's item), else by its title; the plugin's own document is the proof. */
 async function openPanel(ctx: ExampleCtx, title: string, key: string): Promise<PanelState> {
-  const toggle = `[data-own-panel="${COPY_ID}#${key}"]`;
   const view = `[data-view="${COPY_ID}#${key}"]`;
   const inTree = async (sel: string): Promise<boolean> => {
     for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(sel)})`).catch(() => false)) === true) return true;
     return false;
   };
   if (!(await inTree(view))) {
-    let how = "its toggle by id";
-    await pressInTree(ctx, `the ${title} panel's toggle (${COPY_ID}#${key})`, toggle, undefined, 20_000).catch(async () => {
-      how = `its title (${await openOwnPanel(ctx.cdp, title, 45_000).catch((e: unknown) => `failed: ${String((e as Error).message ?? e).slice(0, 200)}`)})`;
-    });
+    const how = `the options page (${await openOwnPanel(ctx.cdp, title, 45_000).catch((e: unknown) => `failed: ${String((e as Error).message ?? e).slice(0, 200)}`)})`;
     row(`panel opened_by=${how}`);
   }
   return until("the preview panel's own document, showing a state", 90_000, async () => {

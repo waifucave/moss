@@ -174,3 +174,12 @@ describe("the handles a shown bot's own frames offer (shell.provide)", () => {
     expect([...provides.keys()]).toEqual(["alpha:7:1", "luna:9:1"]);
   });
 });
+
+describe("the report's tab counts (what the close chord asks)", () => {
+  const base = { state: { tab: { kind: "agent" }, sidebar: { collapsed: false, side: "code" }, panels: { open: [], available: [] }, safeArea: { left: 0, top: 0 } }, apps: [] };
+  test("the counts pass as whole numbers; a bad one is 0; a report with none says none", () => {
+    expect(cleanReport({ ...base, tabs: { panel: 2, sessions: 3 } })?.tabs).toEqual({ panel: 2, sessions: 3 });
+    expect(cleanReport({ ...base, tabs: { panel: -1, sessions: "3" } })?.tabs).toEqual({ panel: 0, sessions: 0 });
+    expect(cleanReport(base)?.tabs).toBeUndefined();
+  });
+});

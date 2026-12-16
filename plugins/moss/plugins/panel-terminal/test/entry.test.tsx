@@ -56,6 +56,38 @@ describe("the terminal entry", () => {
     header.remove();
   });
 
+  test("as a host's tab (the side panel draws each terminal as a tab): one terminal, no strip of its own, and the host's handle ends its shell", async () => {
+    const closed: string[] = [];
+    let n = 0;
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      terminal: {
+        open: async () => ({ terminalId: `t${++n}` }),
+        input: async () => undefined,
+        onData: () => () => undefined,
+        resize: async () => undefined,
+        close: async (id: string) => void closed.push(id),
+      },
+    });
+    const header = document.createElement("div");
+    document.body.append(header);
+    const control: { current: { close(): void } | null } = { current: null };
+    const view = render(
+      <TestLayer runtime={runtimeWith({ api: () => api })}>
+        <TerminalEntry props={{ session: "code-1", header, single: { control } }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    expect(n).toBe(1);
+    expect(header.querySelector('[role="tab"]')).toBeNull();
+    expect(control.current).not.toBeNull();
+    act(() => control.current!.close());
+    expect(closed).toEqual(["t1"]);
+    view.unmount();
+    expect(control.current).toBeNull();
+    header.remove();
+  });
+
   test("a terminal whose shell runs on pipes says so in one line, once, and a console's doesn't", async () => {
     const feeds = new Map<string, (data: string, exited?: { code: number | null }, pipes?: boolean) => void>();
     let n = 0;
