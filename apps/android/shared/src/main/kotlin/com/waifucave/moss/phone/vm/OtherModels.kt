@@ -113,9 +113,11 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
 }
 
 /** The first-run pairing: scan the code on the computer, show the four words, confirm. */
-class PairingModel(private val client: EngineClient, step: Step = Step.Scanning) {
+class PairingModel(private val client: EngineClient, val app: PhoneApp, step: Step = Step.Scanning) {
     sealed class Step {
         data object Scanning : Step()
+        /** A link opened the app: asking the person first. Nothing is dialled until they go on. */
+        data object AskingLink : Step()
         data object Checking : Step()
         data class Confirming(val proposal: PairingProposal) : Step()
         data class Paired(val computer: PairedComputer) : Step()
@@ -124,8 +126,56 @@ class PairingModel(private val client: EngineClient, step: Step = Step.Scanning)
     var step by mutableStateOf(step)
         private set
 
-    suspend fun scanned(code: String) {
+    /** The code a link carried, held in memory while the person is asked. Never in [step], so no printout of the model can show it. */
+    private var heldCode: String? = null
+
+    /**
+     * A code the person scanned inside the app or pasted: the raw code an older computer shows, or the link its QR is now
+     * ([PairingLink]). Both reach the engine as the same code and go through the same steps from there.
+     */
+    suspend fun scanned(text: String) {
         if (step != Step.Scanning) return
+        when (val input = PairingLink.resolve(text, app)) {
+            PairingInput.Unreadable -> step = Step.Failed(PairingError.unreadableCode)
+            is PairingInput.OtherApp -> step = Step.Failed(if (input.app == PhoneApp.moss) PairingError.openInMoss else PairingError.openInMossCode)
+            is PairingInput.Code -> dial(input.text)
+        }
+    }
+
+    /**
+     * A link the system opened (the phone's own Camera): it starts nothing. It is read by the same reader as a scan, and a good
+     * one for this app is held while the screen asks "Pair this phone with a computer?". Only [goOn] dials. A failed earlier try
+     * gives way to it; words being checked or shown are not interrupted.
+     */
+    fun opened(link: String) {
+        when (step) {
+            Step.Checking, is Step.Confirming, is Step.Paired -> return
+            is Step.Failed -> retry()
+            Step.Scanning, Step.AskingLink -> {}
+        }
+        when (val input = PairingLink.resolveOpened(link, app)) {
+            PairingInput.Unreadable -> { heldCode = null; step = Step.Failed(PairingError.unreadableCode) }
+            is PairingInput.OtherApp -> { heldCode = null; step = Step.Failed(if (input.app == PhoneApp.moss) PairingError.openInMoss else PairingError.openInMossCode) }
+            is PairingInput.Code -> { heldCode = input.text; step = Step.AskingLink }
+        }
+    }
+
+    /** The person said yes to "Pair this phone with a computer?": the same steps as a scan from here. */
+    suspend fun goOn() {
+        val code = heldCode ?: return
+        if (step != Step.AskingLink) return
+        heldCode = null
+        dial(code)
+    }
+
+    /** The person said no: the held code is dropped and the scanner is back. */
+    fun declineLink() {
+        if (step != Step.AskingLink) return
+        heldCode = null
+        step = Step.Scanning
+    }
+
+    private suspend fun dial(code: String) {
         step = Step.Checking
         step = try { Step.Confirming(client.beginPairing(code)) }
         catch (e: PairingException) { Step.Failed(e.error) }
@@ -145,7 +195,7 @@ class PairingModel(private val client: EngineClient, step: Step = Step.Scanning)
         (step as? Step.Confirming)?.let { client.cancelPairing(it.proposal) }
         step = Step.Scanning
     }
-    fun retry() { step = Step.Scanning }
+    fun retry() { heldCode = null; step = Step.Scanning }
 }
 
 val PairingError.message: String
@@ -154,6 +204,8 @@ val PairingError.message: String
         PairingError.expired -> "That code has expired. Show a new one on your computer."
         PairingError.wordsDoNotMatch -> "The words didn't match, so nothing was paired."
         PairingError.unreachable -> "Can't reach your computer. Is it on and nearby?"
+        PairingError.openInMoss -> "That code is for MOSS. Open MOSS on this phone to pair it."
+        PairingError.openInMossCode -> "That code is for MOSS Code. Open MOSS Code on this phone to pair it."
     }
 
 /** The Settings screen: the paired computer, Unpair behind a confirmation, and the app's version. */

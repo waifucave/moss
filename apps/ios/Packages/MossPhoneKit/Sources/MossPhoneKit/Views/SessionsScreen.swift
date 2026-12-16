@@ -11,14 +11,16 @@ public struct SessionsScreen: View {
     let onNew: () -> Void
     let notices: NoticesModel?
     let onNotices: () -> Void
+    /// MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar).
+    let bar: TabBarModel?
     @Environment(\.nowMs) private var nowOverride
     @State private var searching = false
     @State private var query = ""
 
     public init(model: SessionsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {}, onNew: @escaping () -> Void = {},
-                notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {}) {
+                notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {}, bar: TabBarModel? = nil) {
         self.model = model; self.cards = cards; self.computer = computer; self.onSettings = onSettings; self.onBell = onBell; self.onNew = onNew
-        self.notices = notices; self.onNotices = onNotices
+        self.notices = notices; self.onNotices = onNotices; self.bar = bar
     }
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var now: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
@@ -52,6 +54,16 @@ public struct SessionsScreen: View {
                             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
+                            .contextMenu {
+                                if let bar {
+                                    if bar.isOnBar(s.id) {
+                                        Button(role: .destructive) { bar.remove(s.id) } label: { Label("Remove from bar", systemImage: "minus.circle") }
+                                    } else {
+                                        Button { bar.add(s.id) } label: { Label("Add to bar", systemImage: "plus.circle") }
+                                            .disabled(bar.isFull)
+                                    }
+                                }
+                            }
                     }
                 } header: {
                     Text(group.project).font(.footnote).foregroundStyle(Theme.subtle).textCase(nil)

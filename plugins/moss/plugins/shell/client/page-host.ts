@@ -33,6 +33,9 @@ export interface PageHost {
   onList(pages: readonly string[]): void;
   onInfo(info: Readonly<Record<string, PageInfo>>): void;
   control: MutableRefObject<PageControl | null>;
+  /** The person just opened this tab: its address line takes the focus once, then says so (`onFocused`). */
+  focus: boolean;
+  onFocused(): void;
 }
 
 export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel: (f: (m: T.PanelTabs) => T.PanelTabs) => void; kind?: unknown }) {
@@ -51,6 +54,8 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
   const onList = useCallback((list: readonly string[]) => setModelRef.current((m) => T.dropPages(T.adoptPages(m, list), list)), []);
   const onInfo = useCallback((next: Readonly<Record<string, PageInfo>>) => setInfo((cur) => (sameInfo(cur, next) ? cur : { ...next })), []);
 
+  const shownId = shownTab?.id;
+  const onFocused = useCallback(() => { if (shownId !== undefined) setModelRef.current((m) => T.clearAsk(m, shownId)); }, [shownId]);
   const host: PageHost = {
     tab: shownTab?.id,
     page: shownTab?.page,
@@ -59,10 +64,12 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
     onList,
     onInfo,
     control,
+    focus: shownTab?.ask === true && shownTab.page === undefined,
+    onFocused,
   };
   // While no browser tab draws the pages (none exists, or the panel is hidden), a hidden browser view only watches: it asks nothing of a page,
   // and every page the session's browser holds, a bot's among them, joins the row as a tab (never fronted by this).
-  const watching: PageHost = { tab: undefined, page: undefined, taken: [], onPage: () => undefined, onList, onInfo, control: watchControl };
+  const watching: PageHost = { tab: undefined, page: undefined, taken: [], onPage: () => undefined, onList, onInfo, control: watchControl, focus: false, onFocused: () => undefined };
   return {
     info,
     watchHost: watching,

@@ -508,10 +508,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   const pressShortcut = (id: PanelViewId) => {
     setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } }));
-    openPanelTab(id);
+    openPanelTab(id, { person: true });
   };
   // The row: no shortcuts of its own (the bar draws them only while the panel is closed); + lists the same types the options page does.
-  const openFromPicker = (id: string) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true }); };
+  const openFromPicker = (id: string) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true, person: true }); };
   const row = <PanelTabRow model={model} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))} />;
   const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 
@@ -521,6 +521,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       shortcuts={[...filled] as PanelViewId[]}
       shown={model.shown}
       onShortcut={pressShortcut}
+      loading={!(settled && answers.every(Boolean))}
+      roomKey={key}
       {...(VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})}
       onPanel={() => {
         setNote((p) => ({ n: p.n + 1, press: { id: "panel", to: model.shown ? "closed" : "open" }, ...(model.shown ? { why: "press" as const } : {}) }));

@@ -40,7 +40,7 @@ describe("the kept test twin", () => {
   test("a folder with no apps and no BUILD-COMMIT reads as nothing, and is refused", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-kept-twin-"));
     try {
-      expect(readKeptTwin(dir)).toEqual({ buildCommit: undefined, teams: { "MOSS Code.app": undefined, "MOSS.app": undefined } });
+      expect(readKeptTwin(dir)).toEqual({ buildCommit: undefined, teams: { "MOSS Code.app": undefined, "MOSS.app": undefined }, privateKeys: [] });
       writeFileSync(join(dir, "BUILD-COMMIT"), `${WANT}\n`);
       const facts = readKeptTwin(dir);
       expect(facts.buildCommit).toBe(`${WANT}\n`);

@@ -6,9 +6,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPackage } from "@electron/asar";
-import { asarFiles } from "../test-build";
+import { asarFiles, TEST_TWIN_IDENTIFIERS } from "../test-build";
 import { FEED_NAME } from "../../packages/update-feed/src/index";
-import { releaseBuilderArgs } from "./build";
+import { MOSS_APP_REQUIREMENT, releaseBuilderArgs, twinIdentifierOf, twinRequirementOf } from "./build";
 import { RELEASE_OSES } from "./publish";
 import {
   asarHeaderHash, CODE_APP, helperIntegrityProblems, MOSS_APP, mossArtifacts, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts,
@@ -57,6 +57,21 @@ describe("MOSS's names in the one release", () => {
     const env = { MOSS_MAC_IDENTITY: "Developer ID Application: X (ABCDE12345)" };
     expect(releaseBuilderArgs(a, env, undefined, MOSS_APP)).toContain("-c.dmg.artifactName=MOSS-${version}-TEST.${ext}");
     expect(releaseBuilderArgs(a, env, undefined, CODE_APP)).toContain("-c.dmg.artifactName=MOSS-Code-${version}-TEST.${ext}");
+  });
+
+  test("a test twin carries its own bundle id in each app, never the installed apps'; a real or sign-only build its own", () => {
+    const a = { os: "mac" as const, channel: "beta" as const, sign: true, signDev: false, testBuild: true, dryRun: true };
+    const env = { MOSS_MAC_IDENTITY: "Developer ID Application: X (ABCDE12345)" };
+    expect(releaseBuilderArgs(a, env, undefined, CODE_APP)).toContain(`-c.appId=${TEST_TWIN_IDENTIFIERS.code}`);
+    expect(releaseBuilderArgs(a, env, undefined, MOSS_APP)).toContain(`-c.appId=${TEST_TWIN_IDENTIFIERS.moss}`);
+    for (const app of [CODE_APP, MOSS_APP]) {
+      expect(releaseBuilderArgs({ ...a, testBuild: false }, env, undefined, app).some((x) => x.startsWith("-c.appId="))).toBe(false);
+      // The signature check of a twin: the app's own requirement under the twin's id, the rest the same.
+      const twin = twinRequirementOf(app);
+      expect(twin).toContain(`identifier "${twinIdentifierOf(app)}" and `);
+      expect(twin).not.toContain("com.waifucave.moss.code\"");
+    }
+    expect(twinRequirementOf(CODE_APP).replace(TEST_TWIN_IDENTIFIERS.code, "com.waifucave.moss.code")).toBe(MOSS_APP_REQUIREMENT);
   });
 
   test("MOSS's outputs move beside MOSS Code's, its update files renamed; MOSS Code's are never touched", () => {

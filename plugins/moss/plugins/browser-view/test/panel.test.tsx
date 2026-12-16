@@ -618,7 +618,7 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     expect(log.info.at(-1)).toMatchObject({ a: { title: "Docs preview" }, b: { title: "Plugin index" } });
   });
 
-  test("a tab with no page takes a page no other tab shows; with none free it opens a new one", async () => {
+  test("a tab with no page takes a page no other tab shows; with none free it opens nothing of its own, and the address typed opens the page", async () => {
     const api = fakeBrowser([A, B]);
     const first = hostFor({ taken: ["a"] });
     const view = await mount(api, { app: "browser", bot: "alpha", pages: first.host });
@@ -628,7 +628,29 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     const second = hostFor({ taken: ["a"] });
     await mount(api2, { app: "browser", bot: "alpha", pages: second.host });
     await flush();
+    // No page of its own: nothing opened, nothing claimed, and the address line is ready.
+    expect(api2.of("open")).toEqual([]);
+    expect(second.log.took).toEqual([]);
+    expect(address().disabled).toBe(false);
+    await type("example.org");
+    await flush();
+    expect(api2.of("open")).toHaveLength(1);
+    // (the host in this test never gives the page back as `page`, so the tab claims it again: only the page matters)
+    expect(second.log.took.length).toBeGreaterThan(0);
     expect(second.log.took[0]![1]).not.toBe("a");
+  });
+
+  test("a person's new browser tab focuses its address line, once; a bot's or a restored one does not", async () => {
+    const asked = hostFor({ focus: true });
+    let told = 0;
+    asked.host.onFocused = () => { told++; };
+    const first = await mount(fakeBrowser([A]), { app: "browser", bot: "alpha", pages: { ...asked.host, taken: ["a"] } });
+    expect(document.activeElement).toBe(address());
+    expect(told).toBe(1);
+    first.unmount();
+    const quiet = hostFor({ focus: false, taken: ["a"] });
+    await mount(fakeBrowser([A]), { app: "browser", bot: "alpha", pages: quiet.host });
+    expect(document.activeElement).not.toBe(address());
   });
 
   test("the host closes a page through the handle the panel gives while it is mounted, and the handle goes with the panel", async () => {

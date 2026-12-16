@@ -11764,7 +11764,7 @@
       }
     },
     "tool.run": {
-      "doc": "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`.",
+      "doc": "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops).",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -12282,6 +12282,57 @@
         "required": [
           "output",
           "isError"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tool.input": {
+      "doc": "Gives a running `tool.run` call that was started with `stdin: true` more input (or ends its input); only the computer and session that started the call can.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "callId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 87384
+          },
+          "eof": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session",
+          "callId",
+          "data"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }

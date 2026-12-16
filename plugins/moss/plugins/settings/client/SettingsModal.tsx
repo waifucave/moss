@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Key
 import type { AccountControls } from "./account";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
 import { OpenSourceRow } from "./OpenSource";
+import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
 import { SandboxRow } from "./SandboxRow";
 import { ScreenRow } from "./ScreenRow";
@@ -264,7 +265,7 @@ function QrPicture({ text, label }: { text: string; label: string }) {
   }
   if (!drawn) return null;
   return (
-    <svg className="cl-settings__qr" role="img" aria-label={label} viewBox={drawn.viewBox} shapeRendering="crispEdges">
+    <svg className="cl-settings__qr" role="img" aria-label={label} viewBox={drawn.viewBox} shapeRendering="crispEdges" data-qr-text={text}>
       <rect width="100%" height="100%" fill="#fff" />
       <path d={drawn.d} fill="#000" />
     </svg>
@@ -278,6 +279,8 @@ const clock = (ms: number): string => new Date(ms).toLocaleTimeString(undefined,
  *  compares them with the other screen and presses it there. */
 function Pairing({ props }: { props: SettingsModalProps }) {
   const [code, setCode] = useState("");
+  // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
+  const [phoneApp, setPhoneApp] = useState<PairApp>("moss");
   const p = props.pairing;
   // The code's own clock: it stops working at its expiry whether or not the engine has said so.
   const [now, setNow] = useState(() => Date.now());
@@ -338,7 +341,15 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                 {p.qr && (
                   <>
                     <p className="cl-settings__note">{S.pairQrNote}</p>
-                    <QrPicture text={p.qr} label={S.pairQrNote} />
+                    <div className="cl-settings__segmented" role="radiogroup" aria-label={S.pairAppLabel} data-pairing-app={phoneApp}>
+                      {PAIR_APPS.map((a) => (
+                        <button key={a.app} type="button" role="radio" aria-checked={a.app === phoneApp} className="cl-settings__segment" onClick={() => setPhoneApp(a.app)}>
+                          {a.name}
+                        </button>
+                      ))}
+                    </div>
+                    <QrPicture text={pairingQrText(phoneApp, p.qr)} label={S.pairQrNote} />
+                    <p className="cl-settings__note">{S.pairPhoneNote}</p>
                     <details className="cl-settings__pair-text">
                       <summary>{S.pairTextNote}</summary>
                       <p className="cl-settings__pair-qrtext">{p.qr}</p>

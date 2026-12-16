@@ -66,6 +66,9 @@ val PICTURES = listOf(
     moss("23-file-chip", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     moss("24-files-row", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
     moss("26-new-bot-refused", FakeLaunch.of(Screen.newBot, scenario = Scenario.botLimit, newBotName = "Hazel"), press = "Create"),
+    // The app opened by the phone's own Camera link (the screen that asks first), and the other app's link (told to open there).
+    moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
+    moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
     moss("29-card-scroll", FakeLaunch.of(Screen.cards, scenario = Scenario.tallCard)),
     moss("31-several-questions", FakeLaunch.of(Screen.conversation, scenario = Scenario.severalQuestions, openID = "luna")),
@@ -92,6 +95,10 @@ val PICTURES = listOf(
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
     moss("42-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
+    // Scrolled under the conversation's top at the largest text (the bot's face and name; a session's title and agent).
+    moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
+    moss("45-conversation-largest", FakeLaunch.of(Screen.conversation), fontScale = 2f),
+    code("25-session-largest", FakeLaunch.of(Screen.session), fontScale = 2f),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),
@@ -118,7 +125,18 @@ val PICTURES = listOf(
     code("22-delivery", FakeLaunch.of(Screen.session, scenario = Scenario.delivery, openID = "c2")),
     code("23-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
     code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
+    code("25-pair-link", FakeLaunch.of(Screen.pairLink)),
+    code("26-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
+    // MOSS Code's tab bar: four running sessions; seven on a bar the person made (the last one shown, so the bar is scrolled to it);
+    // the icon picker; Edit bar with a search; and the session list with the bar under it.
+    code("30-bar-four", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar)),
+    code("31-bar-seven-scrolled", FakeLaunch.of(Screen.session, scenario = Scenario.tabBarMany, openID = "m2")),
+    code("32-bar-icons", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar)),
+    code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
+    code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
+    code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
+    code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
 )
 
 /**
@@ -165,7 +183,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
 
 /** The phone in light or dark (so resources such as a mark's dark file follow), at a text scale. */
 @Composable
-private fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
+internal fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
     val base = LocalContext.current
     val context = remember(dark) {
         val config = Configuration(base.resources.configuration)

@@ -4,7 +4,7 @@
 // shows (lane B's `SessionKind`): a coding session has its column, the terminal, the changes, the browser and the
 // files; a bot's tab has its slim column and the browser; an agent's has its column and the browser. The terminal,
 // the changes and the files work on a coding session's folder, so no other tab offers them, whatever the host asks.
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { IconAgent, IconDiff, IconFolder, IconGlobe, IconPanel, IconSession, IconTerminal } from "./icons";
 import { S } from "./strings";
 import type { PanelTogglesProps, PanelView, PanelViewId, SessionKind } from "./panel-types";
@@ -67,12 +67,22 @@ export function ShortcutButton({ id, pressed, onPress }: { id: PanelViewId; pres
 /** The shortcuts a kind offers, of those something fills, in the bar's order. */
 export const offeredShortcuts = (kind: SessionKind, shortcuts: readonly PanelViewId[]): PanelViewId[] => SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id) && shortcuts.includes(id));
 
-export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column }: PanelTogglesProps) {
+/** A button's room, held while its panel has not said yet whether anything fills it. */
+const Slot = ({ what }: { what: string }) => <span className="cl-panel-toggle cl-panel-toggle--slot" data-slot={what} aria-hidden="true" />;
+
+export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column, loading = false, roomKey = "" }: PanelTogglesProps) {
+  const have = offeredShortcuts(kind, shortcuts);
+  // The room held while loading stays held for a button that never comes, until the session changes: a gap closing later would move every button to its right.
+  const held = useRef<{ key: string; ids: Set<string> }>({ key: roomKey, ids: new Set() });
+  if (held.current.key !== roomKey) held.current = { key: roomKey, ids: new Set() };
+  if (loading) for (const id of SHORTCUTS) if (!have.includes(id)) held.current.ids.add(id);
+  if (loading && column === undefined) held.current.ids.add("session");
   return (
     <div className="cl-panel-toggles" data-kind={kind}>
-      {column !== undefined && <PanelToggleButton id="session" kind={kind} open={column.open ? ["session"] : []} onToggle={column.onToggle} />}
-      {/* The shortcuts show only while the panel is closed; with it open they are not drawn (its + offers every tab type). */}
-      {!shown && offeredShortcuts(kind, shortcuts).map((id) => <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} />)}
+      {/* A button that arrives late takes the room held for it, in its own place: nothing drawn moves under the pointer. */}
+      {column !== undefined ? <PanelToggleButton id="session" kind={kind} open={column.open ? ["session"] : []} onToggle={column.onToggle} /> : (loading || held.current.ids.has("session")) && VIEWS_BY_KIND[kind].includes("session") ? <Slot what="session" /> : null}
+      {/* With the panel closed the shortcuts show in full; open, they are not drawn (the panel's + offers every tab type). */}
+      {!shown && SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id)).map((id) => (have.includes(id) ? <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} /> : loading || held.current.ids.has(id) ? <Slot key={id} what={id} /> : null))}
       <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={S.panelButton(shown)} onClick={onPanel}>
         <IconPanel />
       </button>

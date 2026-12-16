@@ -150,3 +150,9 @@
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
 }
+
+/* The room of a bar button whose panel has not said yet whether anything fills it. */
+.cl-panel-toggle--slot {
+  visibility: hidden;
+  pointer-events: none;
+}

@@ -35,6 +35,8 @@ If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't
 
 **The adapters.** Claude Code and Codex don't speak the protocol MOSS uses to talk to agents (ACP) themselves, so MOSS runs a small adapter for each, from npm. The first time, it asks on a card that names the package, its version, where it comes from and its size, and says plainly that it is code from npm that MOSS will run on your computer. Nothing is downloaded unless you say yes, and every file is checked against a fingerprint the agent's plugin names before anything is unpacked or run.
 
+**Codex on Linux.** Codex runs its own shell in bubblewrap: the first `bwrap` on your PATH, or one of its own if there is none. On Ubuntu 24.04 and later, AppArmor must allow that bubblewrap's user namespaces, or Codex's sandbox fails (`bwrap: loopback: Failed RTM_NEWADDR`). That is Codex's own requirement: MOSS starts Codex as a plain program and doesn't wrap it. Codex's own documentation on its sandbox says how to allow them.
+
 ## Starting a session
 
 Press **+**, then pick the agent, its model and effort, and the folder it works in. Each is already set to what you used last, or to the default. The session opens in a tab of its own.

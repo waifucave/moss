@@ -1,6 +1,6 @@
 // The side panel's tab model: opening, fronting, closing, reordering and what a kept value may be.
 import { describe, expect, test } from "bun:test";
-import { EMPTY_TABS, adoptPages, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
+import { EMPTY_TABS, adoptPages, clearAsk, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
 
 const ids = (s: PanelTabs) => s.tabs.map((t) => t.id);
 
@@ -101,6 +101,21 @@ describe("several terminals", () => {
     s = front(s, "terminal");
     expect(sanitize(JSON.parse(JSON.stringify(s)))).toEqual(s);
     expect(sanitize(JSON.parse(JSON.stringify(s))).last?.terminal).toBe("terminal");
+  });
+});
+
+describe("a new browser tab and the address line's focus", () => {
+  test("a person's new browser tab asks for the focus once; a bot's page, a page opened by address, a restored tab and other kinds do not", () => {
+    const person = openTab(EMPTY_TABS, "browser", { person: true });
+    expect(person.tabs[0]!.ask).toBe(true);
+    expect(clearAsk(person, person.tabs[0]!.id).tabs[0]!.ask).toBeUndefined();
+    expect(openTab(EMPTY_TABS, "browser").tabs[0]!.ask).toBeUndefined();
+    expect(openTab(EMPTY_TABS, "browser", { person: true, page: "p" }).tabs[0]!.ask).toBeUndefined();
+    expect(openTab(EMPTY_TABS, "files", { person: true }).tabs[0]!.ask).toBeUndefined();
+    expect(adoptPages(EMPTY_TABS, ["p1"]).tabs[0]!.ask).toBeUndefined();
+    // Restored from a kept value: never asks.
+    expect(sanitize(JSON.parse(JSON.stringify(person))).tabs[0]!.ask).toBeUndefined();
+    expect(fromKinds(["browser"]).tabs[0]!.ask).toBeUndefined();
   });
 });
 
