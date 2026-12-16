@@ -349,11 +349,27 @@ async function checkSealed(page, id, theme) {
   const n = await frames.count();
   if (n === 0) return [`${theme}/${id}: no sealed frame on the waiting card to check`];
   const seen = { fields: 0, buttons: 0 };
+  // One picture serves every button frame that is in view together (a pinned stack of cards is): it was one screenshot per button, about two seconds
+  // each in this page. A frame outside the view (or one that comes after the page scrolled) is shot on its own, as before.
+  await frames.first().scrollIntoViewIfNeeded();
+  const view = page.viewportSize() ?? { width: 1600, height: 1100 };
+  const boxes = [];
+  for (let i = 0; i < n; i++) boxes.push(await frames.nth(i).boundingBox());
+  const inView = (b) => b && b.x >= 4 && b.y >= 4 && b.x + b.width + 4 <= view.width && b.y + b.height + 4 <= view.height;
+  const buttons = [];
+  for (let i = 0; i < n; i++) if (boxes[i] && boxes[i].width >= 8 && boxes[i].height >= 8 && ((await frames.nth(i).getAttribute("data-moss-sealed")) ?? "").startsWith("button:") && inView(boxes[i])) buttons.push(i);
+  let shared;
+  if (buttons.length > 1) {
+    const x0 = Math.min(...buttons.map((i) => boxes[i].x)) - 4, y0 = Math.min(...buttons.map((i) => boxes[i].y)) - 4;
+    const x1 = Math.max(...buttons.map((i) => boxes[i].x + boxes[i].width)) + 4, y1 = Math.max(...buttons.map((i) => boxes[i].y + boxes[i].height)) + 4;
+    shared = { x0, y0, width: x1 - x0, shot: (await page.screenshot({ clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } })).toString("base64"), has: new Set(buttons) };
+  }
   for (let i = 0; i < n; i++) {
     const el = frames.nth(i);
-    await el.scrollIntoViewIfNeeded();
     const what = (await el.getAttribute("data-moss-sealed")) ?? "";
-    const box = await el.boundingBox();
+    const own = !(shared && shared.has.has(i));
+    if (own) await el.scrollIntoViewIfNeeded();
+    const box = own ? await el.boundingBox() : boxes[i];
     if (!box || box.width < 8 || box.height < 8) continue;
     if (what.startsWith("field:")) {
       seen.fields++;
@@ -364,18 +380,21 @@ async function checkSealed(page, id, theme) {
       if (box.height > most) out.push(`${theme}/${id}: the sealed field ${what} is ${box.height.toFixed(1)} px tall for about ${lines} line(s) of words (at most ${most.toFixed(1)} px)`);
     } else if (what.startsWith("button:")) {
       seen.buttons++;
-      const shot = await page.screenshot({ clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 } });
-      const px = await page.evaluate(async ([b64, w, h]) => {
+      // The picture and where the button sits in it (the clip's own corner and width): shared, or this button's alone.
+      const pic = own
+        ? { x0: box.x - 4, y0: box.y - 4, width: box.width + 8, shot: (await page.screenshot({ clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 } })).toString("base64") }
+        : shared;
+      const px = await page.evaluate(async ([b64, clipW, around, inside]) => {
         const img = new Image();
         await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
         const c = document.createElement("canvas");
         c.width = img.width; c.height = img.height;
         const g = c.getContext("2d");
         g.drawImage(img, 0, 0);
-        const k = img.width / (w + 8);
-        const at = (x, y) => [...g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data].slice(0, 3);
-        return { around: at(1, 1), inside: at(4 + 6, 4 + h / 2) };
-      }, [shot.toString("base64"), box.width, box.height]);
+        const k = img.width / clipW;
+        const at = ([x, y]) => [...g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data].slice(0, 3);
+        return { around: at(around), inside: at(inside) };
+      }, [pic.shot, pic.width, [box.x - 3 - pic.x0, box.y - 3 - pic.y0], [box.x + 6 - pic.x0, box.y + box.height / 2 - pic.y0]]);
       const differs = Math.abs(px.around[0] - px.inside[0]) + Math.abs(px.around[1] - px.inside[1]) + Math.abs(px.around[2] - px.inside[2]) > 24;
       if (!differs) out.push(`${theme}/${id}: the sealed button ${what} shows no button shape (its colour ${px.inside} is the card's ${px.around})`);
     }
