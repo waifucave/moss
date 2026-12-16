@@ -23,12 +23,19 @@ final class ListTopUITests: XCTestCase {
         XCTAssertTrue(top.exists, "the top is still there after the scroll")
         XCTAssertEqual(top1.minY, top0.minY, accuracy: 0.5, "the top did not move")
         XCTAssertEqual(top1.height, top0.height, accuracy: 0.5, "the top kept its size")
-        XCTAssertTrue(app.buttons["Settings"].isHittable, "Settings can still be tapped")
         // Back at the top, the first row starts below the top.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)), withVelocity: .fast, thenHoldForDuration: 0.2)
         sleep(2)
         XCTAssertGreaterThanOrEqual(row.frame.minY, top.frame.maxY - 1, "scrolled back, the row is below the top")
+        // Scrolled again, a tap on Settings (where the top draws it) opens Settings.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        sleep(2)
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.exists, "Settings is still in the top")
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: settings.frame.midX, dy: settings.frame.midY)).tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10), "a tap on Settings opens Settings while the list is scrolled")
         app.terminate()
     }
 }
