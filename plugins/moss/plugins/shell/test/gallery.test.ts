@@ -136,9 +136,8 @@ describe("the gallery", () => {
     const frame = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
     expect(frame("terminal").querySelector(".cl-panel .cl-term")).toBeTruthy();
     expect(frame("diff").querySelector(".cl-panel .cl-diff")).toBeTruthy();
-    // No browser plugin is in this build: no toggle for it, and a browser panel asked for is not left open on the placeholder.
-    expect(frame("browser").querySelector(".cl-panel .cl-panel__view")).toBeNull();
-    expect(frame("browser").querySelector('.cl-panel-toggle[aria-label="Browser"]')).toBeNull();
+    // The browser screen has the Browser plugin on: its toggle, and its panel open with the tab row and the address line.
+    expect(frame("browser").querySelector(".cl-panel .cl-browser-panel .cl-browser")).toBeTruthy();
     expect(frame("files").querySelector(".cl-panel .cl-files")).toBeTruthy();
     expect(frame("two-panels").querySelectorAll(".cl-panel__view")).toHaveLength(2);
     expect(frame("code").querySelector(".cl-window__side .cl-session")).toBeTruthy();
@@ -174,7 +173,7 @@ describe("the gallery", () => {
       } else {
         const open = frame.querySelector(".cl-window__panel .cl-panel") !== null;
         // The polish screens have the browser plugin too (its Browser shortcut joins the bar's).
-        const browser = story.id.startsWith("screen/polish-") ? ["Browser"] : [];
+        const browser = story.id.startsWith("screen/polish-") || story.id.startsWith("screen/browser-") ? ["Browser"] : [];
         expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", ...browser, "Panel"]]);
         // The shortcuts are the bar's while the panel is closed; the panel's row draws none.
         if (open) expect([story.id, frame.querySelectorAll(".cl-panel-tabs [data-shortcut]").length]).toEqual([story.id, 0]);
@@ -186,7 +185,10 @@ describe("the gallery", () => {
     expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(8);
     expect(root!.querySelector('[data-story="screen/panel-tabs-1440"]')!.querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
     // Every story that names a subject draws it (the picture-taker fails the run otherwise).
-    for (const el of root!.querySelectorAll("[data-subject]")) expect([el.getAttribute("data-story"), el.querySelector(el.getAttribute("data-subject")!) !== null]).toEqual([el.getAttribute("data-story"), true]);
+    // A subject is a selector or a list of them (JSON on the section).
+    for (const el of root!.querySelectorAll("[data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
+    // Every screen names one.
+    for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
     expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 105]); // with the Files header at 460 px and the three-card stack's two, the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });

@@ -222,6 +222,12 @@
   text-overflow: clip;
 }
 
+/* The hint of an empty tab: plain grey text where to type, no box or background. */
+.cl-browser__address::placeholder {
+  color: var(--moss-color-text-placeholder);
+  opacity: 1;
+}
+
 .cl-browser__address:disabled {
   color: var(--moss-color-text-placeholder);
 }

@@ -42,6 +42,7 @@ async function checkCard(page, id) {
     const failures = [];
     let inView = 0;
     let pinned = false;
+    let reached = 0;
     const max = viewport.scrollHeight - viewport.clientHeight;
     for (const at of [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))) {
       viewport.scrollTop = at;
@@ -53,13 +54,15 @@ async function checkCard(page, id) {
       inView++;
       if (box.top < barBottom - 0.5) failures.push(`scrolled to ${at}: the card's top (${box.top.toFixed(1)}) is above the bar's bottom (${barBottom.toFixed(1)})`);
       if (at === max && box.top - barBottom < 12 && viewport.scrollTop > 0) pinned = true;
-      for (const button of card.querySelectorAll("[data-sealed-button]")) {
+      // A sealed button is a frame of the app's own (`iframe[data-moss-sealed="button:<name>"]`): a click at its centre must reach that frame.
+      for (const button of card.querySelectorAll('iframe[data-moss-sealed^="button:"]')) {
         const r = button.getBoundingClientRect();
         const x = r.left + r.width / 2;
         const y = r.top + r.height / 2;
         if (y <= barBottom || y >= view.bottom) continue;
         const hit = document.elementFromPoint(x, y);
-        if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-sealed-button")} button's centre reaches ${name(hit)}`);
+        reached++;
+        if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-moss-sealed")} button's centre reaches ${name(hit)}`);
       }
     }
     viewport.scrollTop = max;
@@ -67,7 +70,7 @@ async function checkCard(page, id) {
     // What the pinned card's room is made of, said with a failure: the viewport, the card, the bar, the composer and the status line (heights, px).
     const h = (el) => (el ? Math.round(el.getBoundingClientRect().height * 10) / 10 : null);
     const diag = { max, viewport: h(viewport), viewportTop: Math.round((viewport.getBoundingClientRect().top - bar.getBoundingClientRect().top) * 10) / 10, card: h(card), bar: h(bar), composer: h(story.querySelector(".cl-bot-tab__composer")), status: h(story.querySelector(".cl-agent-tab__status")), inset: getComputedStyle(viewport).getPropertyValue("--cl-inset-top") || getComputedStyle(viewport.parentElement).getPropertyValue("--cl-inset-top"), padBottom: getComputedStyle(card.parentElement).paddingBottom, parent: card.parentElement.className };
-    return { has: true, inView, pinned, failures, diag };
+    return { has: true, inView, pinned, failures, diag, reached };
   }, id);
 }
 
@@ -174,6 +177,13 @@ async function checkLayers(page, id) {
         } else {
           const ob = openBtn?.getBoundingClientRect();
           if (!ob || ob.height === 0) failures.push("a folded card draws no press that opens it");
+          // A folded card's title stays on one line where it fits: the press is small enough that the title has its room (a one-line title frame is about one line high).
+          const tf = unit.querySelector(".cl-conv-approval__title iframe, .cl-conv-approval__title");
+          const hh = head.getBoundingClientRect();
+          const lineH = Number.parseFloat(getComputedStyle(unit.querySelector(".cl-conv-approval__title")).lineHeight) || (Number.parseFloat(getComputedStyle(unit.querySelector(".cl-conv-approval__title")).fontSize) || 14) * 1.38;
+          const th = tf ? tf.getBoundingClientRect().height : 0;
+          if (th > lineH * 1.6) failures.push(`a folded card's title wraps (${th.toFixed(1)} px tall for a ${lineH.toFixed(1)} px line) with ${hh.width.toFixed(0)} px of header: the press leaves it too little room`);
+          if (ob && getComputedStyle(openBtn).fontWeight !== "400") failures.push(`the press that opens a folded card is weight ${getComputedStyle(openBtn).fontWeight}, not the quiet regular 400`);
         }
       }
       // The lines of the transcript that the card's bottom edge passes through.
@@ -413,6 +423,48 @@ async function checkSealed(page, id, theme) {
   return out;
 }
 
+/** A screen's subject (`Story.subject`, named on the story's section as `data-subject`): each selector must find an element that has a size and draws something.
+ *  "Draws something": in its own picture, at least 0.4% of the pixels differ from the picture's most common colour (a blank page is one colour). */
+async function checkSubject(page, id, theme) {
+  const raw = await page.locator(`[data-story="${id}"]`).first().getAttribute("data-subject");
+  if (raw === null) return id.startsWith("screen/") ? [`${theme}/${id}: the screen names no subject`] : [];
+  const selectors = [].concat(JSON.parse(raw));
+  const out = [];
+  for (const sel of selectors) {
+    const el = page.locator(`[data-story="${id}"] ${sel}`).first();
+    if ((await el.count()) === 0) { out.push(`${theme}/${id}: the subject ${sel} is not there`); continue; }
+    // Read the box from the layout itself: an element that is not drawn (display none, no size) must fail here, not hang a wait for it to show.
+    const size = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { width: r.width, height: r.height, hidden: cs.display === "none" || cs.visibility === "hidden" }; });
+    if (size.hidden || size.width < 1 || size.height < 1) { out.push(`${theme}/${id}: the subject ${sel} has no size or is not shown (${Math.round(size.width)} x ${Math.round(size.height)}${size.hidden ? ", hidden" : ""})`); continue; }
+    const box = size;
+    let shot;
+    try {
+      await el.scrollIntoViewIfNeeded({ timeout: 5000 });
+      shot = await el.screenshot({ animations: "disabled", caret: "hide", timeout: 10000 });
+    } catch (e) {
+      out.push(`${theme}/${id}: the subject ${sel} could not be pictured (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      continue;
+    }
+    const inked = await page.evaluate(async (b64) => {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      const counts = new Map();
+      for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 3) * 1024 + (d[i + 1] >> 3) * 32 + (d[i + 2] >> 3); counts.set(k, (counts.get(k) ?? 0) + 1); }
+      let top = 0;
+      for (const n of counts.values()) if (n > top) top = n;
+      return 1 - top / (d.length / 4);
+    }, shot.toString("base64"));
+    console.log(`  ${theme}/${id}: subject ${sel} ${Math.round(box.width)} x ${Math.round(box.height)}, ${(inked * 100).toFixed(2)}% drawn`);
+    if (inked < 0.004) out.push(`${theme}/${id}: the subject ${sel} draws nothing (${(inked * 100).toFixed(2)}% of its ${Math.round(box.width)} x ${Math.round(box.height)} differs from its one colour)`);
+  }
+  return out;
+}
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
 const problems = [];
@@ -451,9 +503,6 @@ for (const [id, label] of presses) {
     problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
   }
 }
-// A story that names its subject (`data-subject`, a selector) must DRAW it: a story whose subject is missing fails the run instead of being shot.
-const subjects = await page.$$eval("[data-subject]", (els) => els.map((e) => [e.getAttribute("data-story"), e.getAttribute("data-subject"), e.querySelector(e.getAttribute("data-subject")) !== null]));
-for (const [id, selector, drawn] of subjects) if (!drawn) problems.push(`${id}: its subject (${selector}) is not drawn`);
 // A screen whose panel edge must show focused names it (`data-focus-edge`): the edge is focused with the keyboard's own focus just before that
 // screen's shot, in each theme (a page has one focus), so the focus line shows as a person's Tab would draw it.
 const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
@@ -519,7 +568,8 @@ for (const theme of ["light", "dark"]) {
         for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
         if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: at the transcript's end the card isn't pinned below the bar`);
-        console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}`);
+        if (card.reached === 0) problems.push(`${theme}/${id}: no sealed button's centre was in view to click at`);
+        console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}; ${card.reached} sealed button centre(s) reached`);
         for (const f of await checkSealed(page, id, theme)) problems.push(f);
         console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", pinned at the end" : ", NOT pinned") : ""}`);
       } else if (PINNED.has(id)) {
@@ -593,6 +643,7 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
+    for (const f of await checkSubject(page, id, theme)) problems.push(f);
     // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
     const still = await readStill(page, id);
     for (const p of still.problems) problems.push(`${theme}/${id}: ${p}`);
@@ -705,7 +756,7 @@ for (const theme of ["light", "dark"]) {
         const w = where.getBoundingClientRect();
         const t = title.getBoundingClientRect();
         const h = head.getBoundingClientRect();
-        const buttons = [...head.querySelectorAll("button")].map((b) => {
+        const buttons = [...head.querySelectorAll("button"), ...(story.querySelector(".cl-window__panel .cl-panel-tabs")?.querySelectorAll("button") ?? [])].map((b) => {
           const r = b.getBoundingClientRect();
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           return { label: b.getAttribute("aria-label") ?? b.textContent, ok: r.width > 0 && !!hit && (hit === b || b.contains(hit)) };
@@ -722,6 +773,30 @@ for (const theme of ["light", "dark"]) {
         if (g.nameOverflow === "ellipsis" || g.whereOverflow === "ellipsis") problems.push(`${theme}/${id}: a part of the header ends in "..." (text-overflow: ${g.nameOverflow} / ${g.whereOverflow})`);
         for (const b of g.buttons) if (!b.ok) problems.push(`${theme}/${id}: the header's ${b.label} button is covered or has no box`);
         console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer ${g.dropped ? "dropped whole" : "whole"}, ${g.buttons.length} header button(s) uncovered`);
+      }
+    }
+    if (id === "screen/browser-1440") {
+      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (no box or background brought back), and the
+      // words under the frame say no page is coming until one is asked for.
+      const g = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const input = story?.querySelector("input.cl-browser__address");
+        if (!input) return { missing: true };
+        const probe = document.createElement("i");
+        probe.style.cssText = "position:absolute;visibility:hidden;color:var(--moss-color-text-placeholder)";
+        story.append(probe);
+        const want = getComputedStyle(probe).color;
+        probe.remove();
+        const cs = getComputedStyle(input);
+        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, border: cs.borderTopStyle, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
+      }, id);
+      if (g.missing) problems.push(`${theme}/${id}: no address line is drawn`);
+      else {
+        if (!g.placeholder) problems.push(`${theme}/${id}: the empty tab's address line has no hint`);
+        else if (g.hintColour !== g.want) problems.push(`${theme}/${id}: the hint is ${g.hintColour}, not the hint colour ${g.want}`);
+        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "none") problems.push(`${theme}/${id}: the address line has a box again (${g.background}, border ${g.border})`);
+        if (!/Type an address/.test(g.words)) problems.push(`${theme}/${id}: the words under the frame do not say to type an address ("${g.words}")`);
+        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, no box; the frame says "${g.words}"`);
       }
     }
     if (id.startsWith("screen/cards-three-")) {

@@ -173,6 +173,10 @@
   display: none;
   flex: none;
   margin-left: auto;
+  /* The standard quiet text button: regular weight (not the head's bold), the secondary text colour, on one line. */
+  color: var(--moss-color-text-secondary);
+  font-weight: var(--moss-font-weight-regular);
+  white-space: nowrap;
 }
 
 .cl-conv__stack > .cl-conv__unit + .cl-conv__unit {
