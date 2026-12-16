@@ -141,9 +141,23 @@ $e2e = @(
 $null = Invoke-AsUser 'rows' $e2e 3600
 $text = Get-Content (Join-Path $ci 'rows.log') -Raw
 
-# 5b. The first run again, WinFsp there now at the pinned version: left as it is (the version read from its own uninstall entry).
+# 5b. The first run again (the app's Repair), WinFsp there now at the pinned version: it is left exactly as it was. Read from the
+#     machine, not from a line the setup prints (the first run no longer touches WinFsp): the version in WinFsp's own uninstall
+#     entry, its driver library (present, same bytes), and the repair's output naming no WinFsp install or removal.
+function WinFsp-State {
+  $versions = @(foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
+    Get-ChildItem $k -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'WinFsp*' } | ForEach-Object { "$($_.DisplayVersion)" }
+  })
+  $dllPath = 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
+  $sha = if (Test-Path -LiteralPath $dllPath) { (Get-FileHash -Algorithm SHA256 -LiteralPath $dllPath).Hash } else { 'missing' }
+  return @{ versions = (@($versions | Sort-Object -Unique) -join ','); dll = $sha }
+}
+$winfspBefore = WinFsp-State
 $again = Invoke-Captured "first run again for $name (the app's Repair)" $icore @('sandbox', 'first-run', '--owner', $ownerSid) 1200
-$leftAlone = $again.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) is already installed; left as it is"
+$winfspAfter = WinFsp-State
+$namesWinFspChange = $again.out -match '(?i)msiexec|installed for live folders|(install|remov|uninstall)\w*[^\r\n]{0,40}WinFsp|WinFsp[^\r\n]{0,40}(install|remov|uninstall)'
+$leftAlone = ($winfspBefore.versions -eq $WinFspVersion) -and ($winfspAfter.versions -eq $WinFspVersion) -and ($winfspAfter.dll -ne 'missing') -and ($winfspAfter.dll -eq $winfspBefore.dll) -and (-not $namesWinFspChange)
+Write-Output "[wme] setup.again.winfsp before=$($winfspBefore.versions) after=$($winfspAfter.versions) dllSame=$($winfspAfter.dll -eq $winfspBefore.dll) namesChange=$namesWinFspChange"
 Write-Output "[wme] setup.again.leftAlone=$leftAlone exit=$($again.code)"
 
 # 6. The uninstaller's order: the user forgets its grants, the administrator removes the rest.
