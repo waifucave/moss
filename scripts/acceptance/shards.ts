@@ -67,6 +67,7 @@ import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
 import { CREATIVE_STEPS } from "./creative-step";
 import { MEDIA_STEPS } from "./media-step";
+import { EDITOR_STEPS } from "./editor-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
 import { SETUP_STEPS } from "./setup-step";
 import { CANVAS_STEPS } from "./canvas-step";
@@ -78,7 +79,7 @@ import { MOUNT_STEPS } from "./mount-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
 
-export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app" | "office" | "creative" | "media" | "preview-device";
+export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app" | "office" | "creative" | "media" | "editor" | "preview-device";
 
 export interface Unit {
   id: UnitId;
@@ -161,6 +162,9 @@ const OTHERS: readonly Unit[] = [
   // The Media plugin (media-step.ts): its Video panel and its Motion panel, each editor downloaded by the engine on the runner (the three Motion
   // rows add a second download of 28 MB, two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
   { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 900 },
+  // MOSS Editor (editor-step.ts): its panel opens with the server the build ships (no fetch), a file is edited and saved, and the server's folder is unchanged. The server's
+  // start is the long part (a cold open is printed; the limit is 120 s), the rest about a minute.
+  { id: "editor", rows: EDITOR_STEPS, phase: "parallel", estimate: 240 },
   // The device preview plugin against the real tool (preview-device-step.ts): its OK card and the engine's fetch of the tool, on a runner's macOS only (its own CI job).
   { id: "preview-device", rows: PREVIEW_DEVICE_STEPS, phase: "parallel", estimate: 240 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },

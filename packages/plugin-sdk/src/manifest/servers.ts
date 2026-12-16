@@ -8,10 +8,11 @@
 // * `staged:<path>` names a file the build staged for the plugin's TREE, a plain relative path from the tree's top folder
 //   as the release staged it (`bin/<helper>/<file>`): only a plugin of the app's own trees may name one (`bundled`), and
 //   the engine starts it only for a plugin of the build's verified copy, from that copy, while every file of the
-//   program's own folder still has the digest staging measured.
+//   program's own folder still has the digest staging measured. A server or a spawn may name one too (the same rule);
+//   it then runs with its program's folder as its working directory, and writes nothing there (it is the signed app's).
 // * `servers` lists each long-running program its host half starts with `api.outside.serve`: a `name` (lower-case
 //   letters, digits and `-`, unique in the list) and a `program`, named as in `programs` (a name on the PATH, an absolute
-//   path, or a download's file). A server not listed doesn't start.
+//   path, a download's file, or a staged file). A server not listed doesn't start.
 // * `spawns` lists each program its host half talks to through its standard input and output with `api.outside.spawn`: a
 //   `name` (as a server's, and unique across `servers` and `spawns`, so one `outside.stop(name)` covers both) and a
 //   `program`, named exactly as a server's is. A spawn not listed doesn't start.
@@ -83,10 +84,13 @@ export function outsideServerProblems(
   o: { bundled?: boolean } = {},
 ): OutsideServerProblem[] {
   const out: OutsideServerProblem[] = [];
+  // A staged file is named the same way in `programs`, `servers` and `spawns`, and only a plugin MOSS ships may.
+  const stagedProblem = (p: string, at: (string | number)[]): void => {
+    if (parseStagedProgram(p) === undefined) out.push({ path: at, code: "staged_program_invalid", message: `"${p}" isn't a file the build staged: "staged:" and a plain path from the tree's top folder (no "..", no empty part)` });
+    else if (o.bundled !== true) out.push({ path: at, code: "staged_program_bundled_only", message: `"${p}" names a file MOSS's build stages, which only the plugins MOSS ships have` });
+  };
   (outside?.programs ?? []).forEach((p, i) => {
-    if (typeof p !== "string" || !p.startsWith(STAGED_PROGRAM_PREFIX)) return;
-    if (parseStagedProgram(p) === undefined) out.push({ path: ["programs", i], code: "staged_program_invalid", message: `"${p}" isn't a file the build staged: "staged:" and a plain path from the tree's top folder (no "..", no empty part)` });
-    else if (o.bundled !== true) out.push({ path: ["programs", i], code: "staged_program_bundled_only", message: `"${p}" names a file MOSS's build stages, which only the plugins MOSS ships have` });
+    if (typeof p === "string" && p.startsWith(STAGED_PROGRAM_PREFIX)) stagedProblem(p, ["programs", i]);
   });
   const downloadProblem = (p: string, at: (string | number)[]): void => {
     const parsed = parseDownloadProgram(p);
@@ -109,6 +113,7 @@ export function outsideServerProblems(
     }
     if (typeof program !== "string") return;
     if (program.startsWith(DOWNLOAD_PROGRAM_PREFIX)) downloadProblem(program, ["servers", i, "program"]);
+    else if (program.startsWith(STAGED_PROGRAM_PREFIX)) stagedProblem(program, ["servers", i, "program"]);
     else if (!programOk(program)) out.push({ path: ["servers", i, "program"], code: "server_program_invalid", message: `"${program}" isn't a program: a name found on the PATH, an absolute path with no "..", or "download:" and a file of one of its downloads` });
   });
   // A spawn's name is also unique across the servers' (`outside.stop(name)` covers both); its program is checked as a server's.
@@ -121,6 +126,7 @@ export function outsideServerProblems(
     }
     if (typeof program !== "string") return;
     if (program.startsWith(DOWNLOAD_PROGRAM_PREFIX)) downloadProblem(program, ["spawns", i, "program"]);
+    else if (program.startsWith(STAGED_PROGRAM_PREFIX)) stagedProblem(program, ["spawns", i, "program"]);
     else if (!programOk(program)) out.push({ path: ["spawns", i, "program"], code: "spawn_program_invalid", message: `"${program}" isn't a program: a name found on the PATH, an absolute path with no "..", or "download:" and a file of one of its downloads` });
   });
   return out;

@@ -409,6 +409,7 @@ describe("settings on the runtime", () => {
     expect(screen.getByText("KQ7-M2P")).toBeTruthy();
     // What a phone scans, and the time the code stops working.
     expect(screen.getByRole("img", { name: /scan this/i })).toBeTruthy();
+    for (const el of document.querySelectorAll("svg.cl-settings__qr > *")) expect(el.getAttribute("stroke")).toBe("none");
     // The picture holds a link the phone's own Camera opens (the engine's code as its fragment), in the app the person picks; the text under it is the bare code.
     const qrText = () => document.querySelector("svg.cl-settings__qr")?.getAttribute("data-qr-text");
     expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");

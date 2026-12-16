@@ -168,6 +168,12 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(rules.some((r) => r.prelude.includes(".cl-tab[data-selected] .cl-tab__close") && r.declarations.some((d) => d.property === "visibility" && d.value === "visible"))).toBe(true);
   });
 
+  test("the side panel's + is a tab's height, square, with a tab's corner", () => {
+    const panel = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+    const of = (property: string) => panel.find((r) => r.prelude === ".cl-panel-tabs__new")?.declarations.find((d) => d.property === property)?.value;
+    expect([of("width"), of("height"), of("border-radius")]).toEqual([decl(".cl-tab", "height"), decl(".cl-tab", "height"), decl(".cl-tab", "border-radius")]);
+  });
+
   test("the strip is not part of the window's drag area; the bar around it still is", () => {
     expect(decl(".cl-tabs", "-webkit-app-region")).toBe("no-drag");
     expect(decl(".cl-window__bar", "-webkit-app-region")).toBe("drag");

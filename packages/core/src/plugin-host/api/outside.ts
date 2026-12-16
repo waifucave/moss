@@ -32,10 +32,11 @@
 //   covers a server or a spawn: a name is unique across both.
 // * Everything else the plugin does stays fenced as before.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
+import { inPlaced } from "../../registry/placed";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
 import type { HostProcess } from "@waifucave/moss-protocol";
@@ -64,8 +65,38 @@ export interface StagedPrograms {
   built: (pluginId: string) => boolean;
   /** The staged copy's folder (`stagedBundledDir`: `<MOSS home>/run/bundled-plugins`). */
   dir: string;
-  /** Every staged file's SHA-256, by its path in the staged copy, as staging measured it (`stageBundledPlugins`). */
+  /** Every staged file's SHA-256, by its path in the staged copy, as staging measured it (`stageBundledPlugins`); a placed
+   *  folder's files by their path where they are used, with the compiled-in manifest's digests. */
   digests: ReadonlyMap<string, string>;
+  /** By top plugin: the folders used in place (registry/placed.ts) and the tree they are in (`StageResult.inPlace`). */
+  inPlace?: ReadonlyMap<string, { tree: string; folders: readonly string[] }>;
+}
+
+function stagedSite(program: string, path: string, pluginId: string, staged: StagedPrograms | undefined): { at: string; folder: string; tree: string } {
+  if (staged === undefined || !staged.built(pluginId)) {
+    throw new ContractError("refused", `${program} is a file MOSS's build stages, and ${pluginId} isn't of MOSS's verified build here, so it doesn't run`);
+  }
+  let copy: string;
+  let tree: string;
+  // A program of a placed folder runs where the build's copy keeps it (never copied into the staged copy): its tree is there.
+  const placed = staged.inPlace?.get(topPluginIdOf(pluginId));
+  const inPlace = placed !== undefined && inPlaced(placed.folders, path);
+  try {
+    copy = realpathSync(inPlace ? dirname(placed.tree) : staged.dir);
+    tree = realpathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
+  } catch {
+    throw new ContractError("refused", `${program} isn't staged on this computer, so it doesn't run`);
+  }
+  if (tree === copy || !inside(tree, copy)) throw new ContractError("refused", `${program} isn't in MOSS's verified build, so it doesn't run`);
+  let at = join(tree, ...path.split("/"));
+  // On Windows a program is named without its extension, as a bare program name is found (`node` is `node.exe`): the staged file is the one the build staged under that name.
+  if (process.platform === "win32" && !staged.digests.has(at) && staged.digests.has(`${at}.exe`)) at = `${at}.exe`;
+  const folder = dirname(at);
+  const notStaged = () => new ContractError("refused", `${program} isn't a file MOSS's build staged, so it doesn't run`);
+  if (!staged.digests.has(at)) throw notStaged();
+  // A program sits in a folder of its own (`bin/<helper>/`): that folder is what is checked at each start.
+  if (folder === tree) throw new ContractError("refused", `${program} isn't in a folder of its own in MOSS's build (bin/<helper>/), so it doesn't run`);
+  return { at, folder, tree };
 }
 
 /** Where a staged program is: `path` (from the tree's top folder) in the build's verified copy of `pluginId`'s tree,
@@ -73,24 +104,7 @@ export interface StagedPrograms {
  *  why not: not a plugin of the build's copy, not a staged file, a folder of its own missing, a link, a file changed,
  *  missing or added. */
 export function resolveStagedProgram(program: string, path: string, pluginId: string, staged: StagedPrograms | undefined): string {
-  if (staged === undefined || !staged.built(pluginId)) {
-    throw new ContractError("refused", `${program} is a file MOSS's build stages, and ${pluginId} isn't of MOSS's verified build here, so it doesn't run`);
-  }
-  let copy: string;
-  let tree: string;
-  try {
-    copy = realpathSync(staged.dir);
-    tree = realpathSync(join(staged.dir, topPluginIdOf(pluginId)));
-  } catch {
-    throw new ContractError("refused", `${program} isn't staged on this computer, so it doesn't run`);
-  }
-  if (tree === copy || !inside(tree, copy)) throw new ContractError("refused", `${program} isn't in MOSS's verified build, so it doesn't run`);
-  const at = join(tree, ...path.split("/"));
-  const folder = dirname(at);
-  const notStaged = () => new ContractError("refused", `${program} isn't a file MOSS's build staged, so it doesn't run`);
-  if (!staged.digests.has(at)) throw notStaged();
-  // A program sits in a folder of its own (`bin/<helper>/`): that folder is what is checked at each start.
-  if (folder === tree) throw new ContractError("refused", `${program} isn't in a folder of its own in MOSS's build (bin/<helper>/), so it doesn't run`);
+  const { at, folder, tree } = stagedSite(program, path, pluginId, staged);
   const changed = (rel: string) => new ContractError("refused", `${program} was changed after MOSS staged it (${rel} isn't what the build shipped), so it doesn't run`);
   const prefix = folder + sep;
   const seen = new Set<string>();
@@ -101,7 +115,7 @@ export function resolveStagedProgram(program: string, path: string, pluginId: st
       const rel = relative(tree, p).split(sep).join("/");
       if (st.isDirectory()) { walk(p); continue; }
       // No link, nothing but a plain file the build staged, with the bytes it measured.
-      const want = st.isFile() ? staged.digests.get(p) : undefined;
+      const want = st.isFile() ? staged!.digests.get(p) : undefined;
       if (want === undefined || createHash("sha256").update(readFileSync(p)).digest("hex") !== want) throw changed(rel);
       seen.add(p);
     }
@@ -113,8 +127,88 @@ export function resolveStagedProgram(program: string, path: string, pluginId: st
     throw changed(relative(tree, folder).split(sep).join("/"));
   }
   // A staged file of that folder that is gone is a change too.
-  for (const p of staged.digests.keys()) if (p.startsWith(prefix) && !seen.has(p)) throw changed(relative(tree, p).split(sep).join("/"));
+  for (const p of staged!.digests.keys()) if (p.startsWith(prefix) && !seen.has(p)) throw changed(relative(tree, p).split(sep).join("/"));
   return at;
+}
+
+/** What the engine has already hashed this run, by the digests map staging made (one per engine run): a staged file's path to
+ *  `<size>:<mtimeMs>:<sha256 it matched>`. Kept in memory only, never in a file: a start finds a file with the same size, time
+ *  and digest already checked and doesn't read it again; any other (a file changed, or not seen yet) is hashed. */
+const checkedStaged = new WeakMap<ReadonlyMap<string, string>, Map<string, string>>();
+
+/** A file's SHA-256, read in pieces (the event loop is free between them: a 90 MB tree never holds it for a second). */
+function sha256OfFile(path: string): Promise<string> {
+  return new Promise((done, bad) => {
+    const h = createHash("sha256");
+    createReadStream(path, { highWaterMark: 1 << 20 }).on("data", (c) => h.update(c)).on("error", bad).on("end", () => done(h.digest("hex")));
+  });
+}
+
+/** `resolveStagedProgram` for a program the engine starts and keeps running (a server, a spawn): the same checks, the same
+ *  answers, but each file is read asynchronously in pieces, and a file already checked this run (the same size, modification
+ *  time and digest) is not read again, so a start after the first costs a listing, not a hash of the whole folder. */
+export async function resolveStagedProgramAsync(
+  program: string, path: string, pluginId: string, staged: StagedPrograms | undefined, measured?: (m: StagedCheck) => void,
+): Promise<string> {
+  const from = performance.now();
+  const m = { files: 0, hashed: 0, bytes: 0 };
+  const site = stagedSite(program, path, pluginId, staged);
+  const { at, folder, tree } = site;
+  const digests = staged!.digests;
+  let seenBefore = checkedStaged.get(digests);
+  if (seenBefore === undefined) checkedStaged.set(digests, (seenBefore = new Map()));
+  const changed = (rel: string) => new ContractError("refused", `${program} was changed after MOSS staged it (${rel} isn't what the build shipped), so it doesn't run`);
+  const prefix = folder + sep;
+  const seen = new Set<string>();
+  const walk = async (dir: string): Promise<void> => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      const st = lstatSync(p);
+      const rel = relative(tree, p).split(sep).join("/");
+      if (st.isDirectory()) { await walk(p); continue; }
+      const want = st.isFile() ? digests.get(p) : undefined;
+      if (want === undefined) throw changed(rel);
+      const stamp = `${st.size}:${st.mtimeMs}:${want}`;
+      m.files++;
+      if (seenBefore!.get(p) !== stamp) {
+        if ((await sha256OfFile(p)) !== want) throw changed(rel);
+        seenBefore!.set(p, stamp);
+        m.hashed++;
+        m.bytes += st.size;
+      }
+      seen.add(p);
+    }
+  };
+  try {
+    await walk(folder);
+  } catch (err) {
+    if (err instanceof ContractError) throw err;
+    throw changed(relative(tree, folder).split(sep).join("/"));
+  }
+  for (const p of digests.keys()) if (p.startsWith(prefix) && !seen.has(p)) throw changed(relative(tree, p).split(sep).join("/"));
+  measured?.({ ms: Math.round(performance.now() - from), ...m });
+  return at;
+}
+
+/** What a staged program's check cost: its time, the files of its folder, and the ones read and hashed (not already checked this run). */
+export interface StagedCheck { readonly ms: number; readonly files: number; readonly hashed: number; readonly bytes: number }
+
+/** One phrase for a log line: what the check of a staged program's folder cost. */
+export const stagedCheckText = (c: StagedCheck): string =>
+  `its folder checked in ${c.ms} ms (${c.files} files, ${c.hashed} read and hashed, ${(c.bytes / 1_048_576).toFixed(1)} MB)`;
+
+/** `resolveOutsideProgram` for a server or a spawn: a staged file is checked by `resolveStagedProgramAsync`, and its folder is the
+ *  `cwd` the program runs in (the signed app's own files: it is given nothing to write there). Anything else as `resolveOutsideProgram`. */
+export async function resolveOutsideProgramAsync(
+  program: string,
+  ctx: { pluginId: string; record: Pick<PluginRecord, "manifest" | "folder"> | undefined },
+  o: { mossHome: string; path: string | undefined; writable: readonly string[]; downloads?: Pick<PluginDownloads, "program">; staged?: StagedPrograms },
+): Promise<{ at: string; downloadDir?: string; cwd?: string; check?: StagedCheck }> {
+  const s = parseStagedProgram(program);
+  if (s === undefined) return resolveOutsideProgram(program, ctx, o);
+  let check: StagedCheck | undefined;
+  const at = await resolveStagedProgramAsync(program, s.path, ctx.pluginId, o.staged, (c) => { check = c; });
+  return { at, cwd: dirname(at), ...(check !== undefined ? { check } : {}) };
 }
 
 /** Where a program named in `host.outside` is, for the engine to start it as the person: a file of one of the plugin's

@@ -259,15 +259,15 @@ function Choice<T extends string>({ label, value, options, labels, onChange, pat
 function QrPicture({ text, label }: { text: string; label: string }) {
   let drawn: { viewBox: string; d: string } | undefined;
   try {
-    drawn = qrPath(qrEncode(text), 2);
+    drawn = qrPath(qrEncode(text), 4);
   } catch {
     drawn = undefined;
   }
   if (!drawn) return null;
   return (
     <svg className="cl-settings__qr" role="img" aria-label={label} viewBox={drawn.viewBox} shapeRendering="crispEdges" data-qr-text={text}>
-      <rect width="100%" height="100%" fill="#fff" />
-      <path d={drawn.d} fill="#000" />
+      <rect width="100%" height="100%" fill="#fff" stroke="none" />
+      <path d={drawn.d} fill="#000" stroke="none" />
     </svg>
   );
 }

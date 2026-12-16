@@ -102,6 +102,13 @@ describe("a folder the release staged", () => {
     expect((e as PluginBuildError).problems).toEqual(["runtime/src/bad.mjs: imports left-pad, which nothing in the shipped tree provides"]);
   });
 
+  test("a staged folder that is not a botCode runtime is another project's program: its scripts are not read for imports", async () => {
+    const dir = plugin({ "server/extensions/x/main.js": "import \"vscode\";\nimport(`./${process.argv[2]}`);\n" });
+    const out = join(dirname(dir), "out");
+    const built = await buildPluginForShipping(dir, { target: "linux-x64", out, include: (rel) => committed(rel) && !rel.startsWith("server/"), staged: [{ folder: "runtime", kind: "fetch" }, { folder: "server", kind: "fetch" }] });
+    expect(built.files).toContain("server/extensions/x/main.js");
+  });
+
   test("a symlink in a staged folder fails the build", async () => {
     const dir = plugin();
     symlinkSync("../notes.md", join(dir, "runtime", "linked.md"));
