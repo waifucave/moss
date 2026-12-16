@@ -20,10 +20,11 @@
 // seam), so it can keep its state; a tree whose daemon has no fake web seam runs with --skip-web-turns, so nothing
 // reaches the real web. Both tables are printed; the exit code is the upgrade run's.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { holdMachine } from "./exclusive";
+import { copyHarness } from "./harness-copy";
 import { oldHalfMissed } from "./state";
 import { nameLeftovers, reap } from "./reaper";
 
@@ -118,8 +119,17 @@ try {
       oldEnv = { ...process.env, CLOVER_HEAVY_EXCLUSIVE: process.env.MOSS_HEAVY_EXCLUSIVE ?? "" };
       ownHarness = false;
     } else {
-      // This checkout's harness over the old tree's, but the old core's own daemon seam.
-      for (const f of readdirSync(HARNESS)) if (f !== "daemon.ts") cpSync(join(HARNESS, f), join(into, f), { recursive: true });
+      // This checkout's harness over the old tree's, but the old core's own daemon seam: the scripts/acceptance folder and
+      // every other file under scripts/ that run.ts reaches through its imports (harness-copy.ts).
+      const copy = copyHarness(REPO, tree);
+      if (copy.outside.length > 0) console.error(`upgrade: the harness brings ${copy.outside.length} file(s) from outside scripts/acceptance: ${copy.outside.join(", ")}`);
+      if (copy.replaced.length > 0) console.error(`upgrade: this checkout's ${copy.replaced.join(", ")} replace(s) the old tree's`);
+      const notCarried = copy.missing.filter((e) => e.to.startsWith("scripts/"));
+      if (notCarried.length > 0) throw new Error(`the harness copy doesn't carry ${notCarried.map((e) => `${e.to} (imported by ${e.from})`).join(", ")}`);
+      for (const e of copy.missing) {
+        console.error(`upgrade: note: the old tree has no ${e.to}, which ${e.from} imports${e.dynamic ? " when it is used" : ""}: the old half fails there if it loads it`);
+      }
+      for (const u of copy.closure.unresolved) console.error(`upgrade: note: ${u.from} imports ${u.spec}, which resolves to no file in this checkout`);
       if (!readFileSync(join(into, "daemon.ts"), "utf8").includes("pluginFetch")) {
         console.error("upgrade: the old tree's daemon has no fake web seam: its run skips the web turns");
         oldArgs.push("--skip-web-turns");
