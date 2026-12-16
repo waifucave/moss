@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BACKUP_MARK, filesHolding, portOf, STATE_KEY, STATE_SETTING, trustPageSays, widthKept } from "./editor-state-step";
+import { BACKUP_MARK, FACTS_JS, filesHolding, portOf, STATE_KEY, STATE_SETTING, trustPageSays, widthKept } from "./editor-state-step";
 import { EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, EDITOR_STEPS } from "./editor-step";
 
 test("the state rows are the editor unit's last three: set, back, then the backup read after the same restart", () => {
@@ -44,4 +44,8 @@ test("a backup is found by its text under a folder, nested, and nothing else is"
     expect(filesHolding(root, BACKUP_MARK)).toEqual([join(root, "ws1", "file", "abc")]);
     expect(filesHolding(join(root, "none"), BACKUP_MARK)).toEqual([]);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("the page script the rows read facts with is valid JavaScript (a raw newline in one of its strings once made every read fail)", () => {
+  expect(() => new Function(`return ${FACTS_JS};`)).not.toThrow();
 });

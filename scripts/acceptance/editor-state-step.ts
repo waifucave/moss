@@ -67,7 +67,7 @@ const userDir = (ctx: ExampleCtx): string => join(ctx.home, "plugin-data", PLUGI
 
 /** The page's facts the rows read: trust as the page shows it, and the parts a person sees. */
 interface PageFacts { ready: boolean; restrictedBadge: boolean; restrictedBanner: boolean; tabs: string[]; dirty: string[]; text: string; breadcrumbs: boolean; minimap: boolean; panel: boolean; sidebar: number }
-const FACTS_JS = `JSON.stringify((() => {
+export const FACTS_JS = `JSON.stringify((() => {
   const shown = (e) => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
   const status = document.querySelector('.monaco-workbench .part.statusbar');
   const rows = document.querySelectorAll('.explorer-folders-view .monaco-list-row').length;
@@ -80,7 +80,7 @@ const FACTS_JS = `JSON.stringify((() => {
     restrictedBanner: shown(banner) && /restricted mode/i.test(banner.innerText || ''),
     tabs: [...document.querySelectorAll('.monaco-workbench .tabs-container .tab')].map((t) => (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80)),
     dirty: [...document.querySelectorAll('.monaco-workbench .tabs-container .tab.dirty')].map((t) => (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80)),
-    text: [...document.querySelectorAll('.monaco-workbench .editor-instance .view-lines')].map((v) => v.innerText || '').join('\n').slice(0, 2000),
+    text: [...document.querySelectorAll('.monaco-workbench .editor-instance .view-lines')].map((v) => v.innerText || '').join('\\n').slice(0, 2000),
     breadcrumbs: [...document.querySelectorAll('.monaco-workbench .editor-group-container .monaco-breadcrumbs')].some(shown),
     minimap: [...document.querySelectorAll('.monaco-workbench .editor-instance .minimap')].some(shown),
     panel: shown(document.querySelector('.monaco-workbench .part.panel')),
