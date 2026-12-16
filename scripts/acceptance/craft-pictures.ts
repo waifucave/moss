@@ -226,7 +226,7 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
   await waitReady(ctx, e, 8 * 60_000, (g) => { if (g !== progress) { progress = g; say(`${e.key} progress=${g}`); } });
   const ms = Date.now() - t0;
   say(`${e.key} ready_after_ms=${ms}`);
-  if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), staged from craft-build; look ${SHEETS_ROUTE ?? "default (MOSS's toolbar)"}`, ms, pressed, initial };
+  if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), from the moss-craft release; look ${SHEETS_ROUTE ?? "default (MOSS's toolbar)"}`, ms, pressed, initial };
   return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
 }
 

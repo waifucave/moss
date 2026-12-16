@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assetNames, buildOf, sha256sums, versionOf } from "./package-release";
-import { craftEntryOf, parseSums, pinBuildFile, pinnedEntry, type ReleaseAsset } from "./pin-release";
+import { craftEntryOf, parseSums, pinBuildFile, pinnedEntry, provenanceProblem, type ReleaseAsset } from "./pin-release";
 import { parseBuildFile } from "../release/plugin-staging";
 import { ROOT } from "./prepare";
 
@@ -62,4 +62,28 @@ describe("pinning a published release into the build files", () => {
     expect(() => pinBuildFile(build(), { editors, assets, sums: new Map() })).toThrow("SHA256SUMS does not name");
     expect(pinnedEntry({ into: "x" }, "https://u", H("c"))).toEqual({ url: "https://u", sha256: H("c"), format: "zip", strip: 0, into: "x" });
   });
+
+  test("a file's provenance: an SLSA statement naming its SHA-256 and the release workflow at the tag; anything else is refused, saying why", () => {
+    const st = (o: { type?: string; sha?: string; repo?: string; path?: string; ref?: string } = {}) => ({
+      predicateType: o.type ?? "https://slsa.dev/provenance/v1",
+      subject: [{ name: "x.zip", digest: { sha256: o.sha ?? H("a") } }],
+      predicate: { buildDefinition: { externalParameters: { workflow: { repository: o.repo ?? "https://github.com/waifucave/moss-craft", path: o.path ?? ".github/workflows/release.yml", ref: o.ref ?? "refs/tags/v1.0.0" } } } },
+    });
+    expect(provenanceProblem(st(), H("a"), "waifucave/moss-craft", "v1.0.0")).toBeUndefined();
+    expect(provenanceProblem(st({ type: "https://spdx.dev/Document" }), H("a"), "waifucave/moss-craft", "v1.0.0")).toContain("not an SLSA provenance");
+    expect(provenanceProblem(st({ sha: H("b") }), H("a"), "waifucave/moss-craft", "v1.0.0")).toContain("do not include");
+    expect(provenanceProblem(st({ ref: "refs/heads/main" }), H("a"), "waifucave/moss-craft", "v1.0.0")).toContain("at refs/heads/main");
+    expect(provenanceProblem(st({ repo: "https://github.com/someone/fork" }), H("a"), "waifucave/moss-craft", "v1.0.0")).toContain("someone/fork");
+    expect(provenanceProblem(st({ path: ".github/workflows/other.yml" }), H("a"), "waifucave/moss-craft", "v1.0.0")).toContain("other.yml");
+    expect(provenanceProblem(null, H("a"), "waifucave/moss-craft", "v1.0.0")).toContain("not an SLSA");
+  });
+
+  test("the office plugin's build file pins every Craft build from a moss-craft release: no CI artifact is left", () => {
+    const build = parseBuildFile(readFileSync(join(ROOT, "plugins", "office", "moss.build.json"), "utf8"), "office");
+    expect(Object.values(build.ci).flat()).toEqual([]);
+    const craft = Object.values(build.fetch).flat().filter((d) => d.into.startsWith("editors/gridcraft"));
+    expect(craft.length).toBe(5);
+    for (const d of craft) expect(d.url).toStartWith("https://github.com/waifucave/moss-craft/releases/download/");
+  });
 });
+

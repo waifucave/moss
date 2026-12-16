@@ -1,15 +1,17 @@
 // Pins a published release of MOSS's Craft builds (github.com/waifucave/moss-craft) into the plugins' build files, with
-// nothing typed by hand: the release's SHA256SUMS and asset sizes are read through GitHub's API, every file's build
-// provenance is checked (each file is fetched from the release and handed to `gh attestation verify`, which checks its
-// signature and that the repository's release workflow at that tag made it), and each Craft entry of a plugin's
-// moss.build.json becomes a `url` + `sha256` fetch of the matching release file.
+// nothing typed by hand and no build downloaded here: everything is read through GitHub's API.
+//   - The release's SHA256SUMS (a text file) is fetched and checked against the SHA-256 GitHub records for it.
+//   - Every file SHA256SUMS names is in the release, not empty, and GitHub's own SHA-256 of it is the one SHA256SUMS gives.
+//   - Every such file has build provenance: an attestation GitHub keeps for that SHA-256, an SLSA provenance statement whose
+//     subjects include it and whose workflow is the repository's release workflow at that tag.
+// Then each Craft entry of a plugin's moss.build.json becomes a `url` + `sha256` fetch of the matching release file. MOSS's
+// release staging checks each file against that hash again when it fetches it.
 //
 //   bun scripts/craft/pin-release.ts --tag <tag> [--repo waifucave/moss-craft] [--write]
 //
 // Without --write it prints what it would change and writes nothing.
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assetNames, versionOf, type Target } from "./package-release";
 import { readPins, ROOT } from "./prepare";
@@ -17,7 +19,7 @@ import { readPins, ROOT } from "./prepare";
 export const DEFAULT_REPO = "waifucave/moss-craft";
 export const RELEASE_WORKFLOW = ".github/workflows/release.yml";
 
-export interface ReleaseAsset { name: string; size: number; url: string }
+export interface ReleaseAsset { name: string; size: number; url: string; digest?: string }
 
 /** `SHA256SUMS` read back: file name -> hash. A malformed line is an error, never skipped. */
 export function parseSums(text: string): Map<string, string> {
@@ -30,6 +32,18 @@ export function parseSums(text: string): Map<string, string> {
     out.set(m[2]!, m[1]!);
   }
   return out;
+}
+
+/** What is wrong with an attestation's statement (an in-toto statement, decoded from its DSSE envelope) as the provenance of the
+ *  file with SHA-256 `sha` made by `repo`'s release workflow at `tag`; undefined when nothing is. */
+export function provenanceProblem(statement: unknown, sha: string, repo: string, tag: string): string | undefined {
+  const s = statement as { predicateType?: unknown; subject?: { digest?: { sha256?: unknown } }[]; predicate?: { buildDefinition?: { externalParameters?: { workflow?: { repository?: unknown; path?: unknown; ref?: unknown } } } } };
+  if (s?.predicateType !== "https://slsa.dev/provenance/v1") return `not an SLSA provenance statement (${String(s?.predicateType)})`;
+  if (!(s.subject ?? []).some((x) => x.digest?.sha256 === sha)) return "its subjects do not include this file's SHA-256";
+  const w = s.predicate?.buildDefinition?.externalParameters?.workflow;
+  const want = { repository: `https://github.com/${repo}`, path: RELEASE_WORKFLOW, ref: `refs/tags/${tag}` };
+  if (w?.repository !== want.repository || w?.path !== want.path || w?.ref !== want.ref) return `made by ${String(w?.repository)} ${String(w?.path)} at ${String(w?.ref)}, not ${want.repository} ${want.path} at ${want.ref}`;
+  return undefined;
 }
 
 /** A Craft entry of a build file: the editor and target it is for, from its CI artifact name or its release file name. */
@@ -101,27 +115,29 @@ async function main(argv: string[]): Promise<void> {
   const tag = flag("--tag") ?? (() => { throw new Error("--tag is required"); })();
   const repo = flag("--repo") ?? DEFAULT_REPO;
   const write = argv.includes("--write");
-  const release = JSON.parse(gh(["api", `repos/${repo}/releases/tags/${tag}`])) as { draft: boolean; assets: { name: string; size: number; browser_download_url: string }[] };
+  const release = JSON.parse(gh(["api", `repos/${repo}/releases/tags/${tag}`])) as { draft: boolean; assets: { name: string; size: number; browser_download_url: string; digest?: string | null }[] };
   if (release.draft) throw new Error(`${repo} ${tag} is a draft`);
-  const assets: ReleaseAsset[] = release.assets.map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url }));
+  const assets: ReleaseAsset[] = release.assets.map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url, ...(a.digest ? { digest: a.digest } : {}) }));
   const sumsAsset = assets.find((a) => a.name === "SHA256SUMS") ?? (() => { throw new Error(`${repo} ${tag} has no SHA256SUMS`); })();
-  const sums = parseSums(new TextDecoder().decode(await bytesOf(sumsAsset.url)));
-  // Every file the sums name is in the release at the size GitHub reports, has that hash, and carries the workflow's provenance.
-  const dir = mkdtempSync(join(tmpdir(), "moss-craft-pin-"));
-  try {
-    for (const [name, sha] of sums) {
-      const asset = assets.find((a) => a.name === name) ?? (() => { throw new Error(`SHA256SUMS names ${name}, which the release lacks`); })();
-      const bytes = await bytesOf(asset.url);
-      if (bytes.byteLength !== asset.size) throw new Error(`${name}: ${bytes.byteLength} bytes, the release says ${asset.size}`);
-      const got = createHash("sha256").update(bytes).digest("hex");
-      if (got !== sha) throw new Error(`${name}: sha256 ${got}, SHA256SUMS says ${sha}`);
-      const file = join(dir, name);
-      writeFileSync(file, bytes);
-      gh(["attestation", "verify", file, "--repo", repo, "--signer-workflow", `${repo}/${RELEASE_WORKFLOW}`, "--source-ref", `refs/tags/${tag}`]);
-      console.log(`[pin] ${name}: ${asset.size} bytes, sha256 ${sha}, provenance: ${repo}'s release workflow at ${tag}`);
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  const sumsBytes = await bytesOf(sumsAsset.url);
+  const sumsSha = createHash("sha256").update(sumsBytes).digest("hex");
+  if (sumsBytes.byteLength !== sumsAsset.size || sumsAsset.digest !== `sha256:${sumsSha}`) throw new Error(`SHA256SUMS: ${sumsBytes.byteLength} bytes, sha256 ${sumsSha}; the release says ${sumsAsset.size} bytes, ${sumsAsset.digest ?? "no digest"}`);
+  const sums = parseSums(new TextDecoder().decode(sumsBytes));
+  for (const [name, sha] of sums) {
+    const asset = assets.find((a) => a.name === name) ?? (() => { throw new Error(`SHA256SUMS names ${name}, which the release lacks`); })();
+    if (!(asset.size > 0)) throw new Error(`${name} is empty in the release`);
+    if (asset.digest !== `sha256:${sha}`) throw new Error(`${name}: GitHub records ${asset.digest ?? "no digest"}, SHA256SUMS says sha256:${sha}`);
+    const found = JSON.parse(gh(["api", `repos/${repo}/attestations/sha256:${sha}`])) as { attestations?: { bundle?: { dsseEnvelope?: { payload?: string } } }[] };
+    const why: string[] = [];
+    const ok = (found.attestations ?? []).some((a) => {
+      let statement: unknown;
+      try { statement = JSON.parse(Buffer.from(a.bundle?.dsseEnvelope?.payload ?? "", "base64").toString("utf8")); } catch { why.push("an unreadable statement"); return false; }
+      const p = provenanceProblem(statement, sha, repo, tag);
+      if (p !== undefined) why.push(p);
+      return p === undefined;
+    });
+    if (!ok) throw new Error(`${name}: no build provenance from ${repo}'s release workflow at ${tag}${why.length > 0 ? ` (${why.join("; ")})` : " (no attestation)"}`);
+    console.log(`[pin] ${name}: ${asset.size} bytes, sha256 ${sha} (GitHub's and SHA256SUMS' agree), provenance: ${repo} ${RELEASE_WORKFLOW} at ${tag}`);
   }
   const pins = readPins();
   const plugins = join(ROOT, "plugins");

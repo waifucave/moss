@@ -46,8 +46,6 @@ on:
 permissions:
   contents: read
   packages: read
-  # Sheets' editor is MOSS's own build, read from a craft-build run's artifact with this token (scripts/ci/stage-ci-artifacts.ts).
-  actions: read
 
 concurrency:
   group: picture-craft-${{ github.ref }}-${{ inputs.os }}
@@ -125,12 +123,10 @@ jobs:
         run: scripts/ci/windows-fence/setup.ps1
 
       # THE PLACE for locally built editor files. Sheets runs MOSS's own GridCraft build (vendor/craft): the office plugin's build file pins it
-      # from a craft-build run, put in plugins/office/editors/ here; every other editor is the pinned upstream build the engine fetches when
+      # from a release of github.com/waifucave/moss-craft (url + SHA-256), put in plugins/office/editors/ here; every other editor is the pinned upstream build the engine fetches when
       # the panel's "Get the editor" is pressed. The code side of the same seam is `getEditor` in scripts/acceptance/craft-pictures.ts.
-      - name: Sheets' editor, MOSS's own build (the office plugin's build file's CI artifact)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bun scripts/ci/stage-ci-artifacts.ts plugins/office
+      - name: Sheets' editor, MOSS's own build (the office plugin's build file's moss-craft release)
+        run: bun scripts/ci/stage-source-builds.ts plugins/office
 
       - name: The pictures
         id: pictures

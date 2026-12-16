@@ -200,7 +200,7 @@ jobs:
           exe=""; [ "${{ matrix.target }}" = windows-x64 ] && exe=".exe"
           cp ".craft-work/$EDITOR_ID/target/release/$EDITOR_ID-cli$exe" "$out/"
           for f in LICENSE-MIT LICENSE-APACHE NOTICE; do cp ".craft-work/$EDITOR_ID/$f" "$out/"; done
-          printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of the MOSS repository.\n' > "$out/MOSS-NOTICE.txt"
+          printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft.\n' > "$out/MOSS-NOTICE.txt"
           ls -la "$out"
           "$out/$EDITOR_ID-cli$exe" --help | head -5 || true
       - name: Names out
