@@ -11,7 +11,7 @@
  * where a parsable page sees only its own). */
 
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
-import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
+import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { SIZE_SCRIPT, esc, sealedPage as page } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
@@ -437,6 +437,10 @@ export function ownCardPage(input: {
     ? `<details class="all"><summary>Show everything this approves</summary>\n${bits}\n</details>`
     : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n")}\n</details>`;
   const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
+  // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
+  // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
+  const pair = pairCardOf(input.fields);
+  const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(REVIEW_BUTTON_TEXT)}</button><span class="review-note">${esc(REVIEW_NOTE_TEXT)}</span></div><h3 class="review-head" hidden>${esc(REVIEW_HEAD_TEXT)}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
@@ -585,9 +589,8 @@ export function ownCardPage(input: {
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
-<header class="own-head">${SHIELD}<div class="own-words">${head}</div></header>
-${preview}
-${all}
+<header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
+${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids)}
 ${review}
 <div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>
