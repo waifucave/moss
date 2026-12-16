@@ -1,0 +1,78 @@
+# moss-craft
+
+MOSS's builds of the Craft editors, made for the editor panels of the [MOSS](https://github.com/waifucave/moss) app.
+Each release holds, for each editor, its browser build (the one MOSS's panel loads) and its command-line program for every
+system MOSS ships on (what MOSS's bots use while the panel is closed), all built by this repository's release workflow on
+GitHub's runners.
+
+These are modified builds. They are not the upstream projects' official builds and are not made, endorsed or supported by
+their authors. Problems with them belong here, or in MOSS, not upstream.
+
+## What is built, and from what
+
+| Editor | Original project | Built from | Licence |
+|---|---|---|---|
+| GridCraft (MOSS's Sheets) | [storytold/gridcraft](https://github.com/storytold/gridcraft) | tag `v0.20.0`, commit [`fc9fd456b70041e7beced6d295085b83349c3ea3`](https://github.com/storytold/gridcraft/tree/fc9fd456b70041e7beced6d295085b83349c3ea3) | MIT or Apache-2.0 |
+| (shared crates) | [storytold/craft-libs](https://github.com/storytold/craft-libs) | commit [`8fa4db64a9bb943520259ea95331a303ba788f21`](https://github.com/storytold/craft-libs/tree/8fa4db64a9bb943520259ea95331a303ba788f21) | MIT or Apache-2.0 |
+
+Based on GridCraft by the ArtCraft team. The builds carry none of the ArtCraft marks, and no link to the upstream's site,
+chat or update service: the build fails if any output names them outside its licence and notice files (`scripts/craft/names.ts`).
+
+`vendor/craft/pins.json` holds every input: the upstream commits and each patch's SHA-256. A patch that doesn't match its pin
+stops the build.
+
+## What the patches change
+
+`vendor/craft/libs/patches/` (craft-libs):
+
+- `0001-web-host-theme-message.patch`: the browser host takes a theme from the page that embeds it (a `theme` message), so
+  the editor draws in the app's colours.
+- `0002-theme-name.patch`: the theme a host sends has a name of its own.
+
+`vendor/craft/gridcraft/patches/` (GridCraft):
+
+- `0001-host-theme-and-canvas-chrome.patch`: the embedding page sets the theme and which of the editor's own title row and
+  file tab it shows (the canvas's `data-chrome`).
+- `0002-names-out.patch`: no upstream marks, window icon, site or chat links, or launcher name in the build.
+- `0003-moss-command-bar.patch`: the ribbon can be left out (the app draws its own toolbar); the editor tells the page the
+  active cell's format; the sheet tabs and status row in the app's type and spacing.
+- `0004-web-cell-faces-and-quiet-corner.patch`: the browser build draws bold, italic and bold italic cells in real faces
+  (Carlito, SIL Open Font License 1.1, fetched at build time from a pinned commit of
+  [google/fonts](https://github.com/google/fonts/tree/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl/carlito) and checked
+  by its git blob hash); the freeze handles show only near the pointer.
+
+`vendor/craft/README.md` describes each change in full.
+
+## How a release is made
+
+Only by `.github/workflows/release.yml`, from a tag:
+
+1. A tag `v*` is pushed. The workflow checks out that tagged commit and checks every patch against its pin.
+2. It builds on GitHub's runners: the browser build with Trunk on Linux, and the command-line program on macOS (arm64),
+   Windows (x64) and Linux (x64, arm64). Nothing is built anywhere else, and no file comes from anyone's computer.
+3. Each build carries the editor's licence and notice files and `NOTICE-THIRD-PARTY.txt`, the licences of every crate
+   compiled in (cargo-about; a licence not on `vendor/craft/release/about.toml`'s list fails the build).
+4. Each build is zipped (`<editor>-<version>-<target>.zip`), its notices are attached beside it, and `SHA256SUMS` lists
+   every file's SHA-256.
+5. Every file gets build provenance (GitHub artifact attestations), and the release is published with the files.
+
+No secret is used and nothing is signed here; MOSS signs the macOS programs when it packages them.
+A dispatch of the workflow (no tag) builds and packs the same files as a run artifact and publishes nothing.
+
+To check a file: `gh attestation verify <file> --repo waifucave/moss-craft`, and `sha256sum --check SHA256SUMS`.
+
+## How MOSS pins a release
+
+MOSS's plugins declare these files in their `moss.build.json` as a URL and its SHA-256. MOSS's
+`scripts/craft/pin-release.ts --tag <tag> --write` writes those entries: it reads the release's `SHA256SUMS` and file sizes
+through GitHub's API, fetches each file, checks its hash, size and build provenance (made by this repository's release
+workflow at that tag), and only then writes the URL and hash. Nothing is typed by hand. MOSS's own release checks each file
+against its pinned hash again before it unpacks it.
+
+## Licences
+
+- The scripts and the workflow in this repository: Apache-2.0 (`LICENSE`), as MOSS.
+- The patches change MIT-or-Apache-2.0 code and are offered under the same terms (MIT or Apache-2.0).
+- `LICENSES/<upstream>/` holds each upstream's licence and notice files as they are at the pinned commit, including the
+  upstream's brand terms (`LICENSES/gridcraft/LICENSE-brand.txt`), which these builds follow by carrying no ArtCraft marks.
+- Each release file carries its own licence, notice and third-party notice files.
