@@ -6464,7 +6464,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       stopLoginShellRefresh?.(); // the person's shell is asked no more
       for (const w of sdkWatchers) w.stop();
       routineScheduler.stop(); routineStore.close(); // no orphan tick timer past drain
-      dreamer?.stop(); // no orphan dream tick timer past shutdown (unref'd already, but never left running)
+      dreamer?.stop(); // no orphan dream tick timer past shutdown, and a dream under way applies nothing
+      roleHealth.close(); // an internal job ending after the stop writes no role-health note
       consoleBroker.stopRefresher(); // Winter Phase 10a (fix round 1 item 2): no orphan bearer-refresh timer past shutdown (unref'd already, belt-and-braces)
       consoleBroker.stopWatcher(); // Winter Phase 10a fix wave (F2): closes the fs.watch handle + cancels its own debounce/poll timers past shutdown
       // The engine's records of its scratch entries go with it: nothing is drawn from a stopped engine's records.
