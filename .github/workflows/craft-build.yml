@@ -53,20 +53,22 @@ jobs:
           cd design
           git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
           git checkout -q FETCH_HEAD
-          echo "== Design"
+          echo "== contexts"
           cd crates/ui-egui/src
-          git grep -nE '::(home|tabs|toolbar)::|home::|tabs::|toolbar::|library_theme|fn (logic|ui|update)\(|[Dd]iscord|[Aa]rt[Cc]raft|[Ss]how_home|home_open|home_visible|[Tt]itle[Bb]ar|tab_strip|[Ss]how_tabs' -- '*.rs' ':!*test*' ':!i18n/*' | cut -c1-190 | head -150 || true
-          echo "== colours"
-          grep -nE 'fn |struct |pub [a-z_]+:|const ' theme.rs | head -185
-          grep -nE 'theme|[Cc]olor32|fill|background' canvas/background.rs | head -40
-          echo "== framework"
-          grep -nE 'fn |theme|brand|home|title|sample|icon|tabs|menu_bar' framework.rs | head -110
-          echo "== host"
+          for spec in app.rs:250,315 framework.rs:77,83 framework.rs:138,145 theme.rs:73,88 theme.rs:198,203 theme.rs:218,242 theme.rs:251,286 toolbar.rs:1,5 canvas/background.rs:30,66; do
+            echo "== $spec"
+            sed -n "${spec#*:}p" "${spec%:*}" | grep -vE '^ *//' || true
+          done
+          echo "== switches"
+          git grep -nE 'fn pretty_shortcut|theme::apply|Tokens::(light|dark)\(|self.ui.dark =|fn new_doc|fn new_file|fn new_design|mod theme;|show_home|brand::|paint_wordmark|paint_app_icon|fn (top_bar|menu_bar)|target_os = "macos"' -- '*.rs' ':!*test*' | grep -vE 'tests|^theme.rs' | cut -c1-170 | head -85 || true
+          grep -A18 'fn pretty_shortcut' toolbar.rs
+          echo "== web"
           cd ../../../apps/figcraft-web/src
-          grep -nE 'Message::|fn |theme|[Hh]ome|[Ss]ample|[Cc]hrome|[Tt]abs|[Dd]ark|[Bb]ridge' host.rs web.rs hostmode.rs | head -140
+          sed -n '119,145p' host.rs
+          sed -n '25,45p;80,109p;277,300p' web.rs
+          echo "== brand"
           cd ../../..
-          grep -nE 'serde_json|craft-theme|craft-web-host|egui' crates/ui-egui/Cargo.toml apps/figcraft-web/Cargo.toml | head -40
-          grep -inE 'craft|discord|loading' apps/figcraft-web/index.html | cut -c1-180 | head -35
+          git grep -nE 'Discord|ArtCraft|getartcraft|craft-launcher' -- 'crates/ui-egui/src/*.rs' 'apps/figcraft-web/src/*.rs' | grep -vE '://[^ ]+//|: *//|tests.rs' | cut -c1-165 | head -48 || true
           rev=$(grep -m1 'storytold/craft-libs' Cargo.toml | grep -oE '[a-f0-9]{40}' | head -1)
           git init -q ../libs
           cd ../libs
