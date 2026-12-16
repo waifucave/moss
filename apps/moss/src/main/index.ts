@@ -1229,11 +1229,10 @@ function wireSealed(): void {
     missWatch.heard(s.windowId);
     log(`sealed: press on ${sealed.cardOf(s.token) ?? "?"}: ${a.what.slice(0, 20)}`);
   });
-  ipcMain.on("moss:sealed-size", (event, a: { token?: unknown; height?: unknown; width?: unknown }) => {
+  ipcMain.on("moss:sealed-size", (event, a: { token?: unknown; height?: unknown }) => {
     const s = sealedSender(event, a?.token);
     const cardId = s === undefined ? undefined : sealed.cardOf(s.token);
     if (cardId === undefined || typeof a.height !== "number" || !Number.isFinite(a.height)) return;
-    if (typeof __MOSS_TEST_BUILD__ === "string") log(`sealed: size ${cardId} reports ${Math.round(a.height)} px in a frame ${typeof a.width === "number" ? Math.round(a.width) : "?"} px wide`);
     const next = cardHeight(cardHeights.get(cardId), a.height);
     if (next === undefined) return;
     cardHeights.set(cardId, next);
