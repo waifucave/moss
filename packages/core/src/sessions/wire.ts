@@ -297,42 +297,38 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
   return undefined;
 }
 
-/** An agent's reply text record: a whole reply or a piece of one (`reply` names it). */
-function textPiece(r: SessionRecord): { reply: string | undefined; text: string } | undefined {
+/** An agent's reply text record written before pieces had a reply id (or a whole short reply). */
+function legacyText(r: SessionRecord): string | undefined {
   if (r.type !== "driver" || r.event.type !== "agent_text" || typeof r.event["text"] !== "string" || r.event["text"] === "") return undefined;
   const reply = r.event["reply"];
-  return { reply: typeof reply === "string" && reply !== "" ? reply : undefined, text: r.event["text"] };
+  return typeof reply === "string" && reply !== "" ? undefined : r.event["text"];
 }
 
-/** The events of some records, in order; records with no event are left out. An agent's reply is ONE message: the pieces of
- *  a reply that has its end are left out (the end holds the whole text); pieces of one that has none (the daemon stopped
- *  mid-reply), and records written before pieces had a reply (consecutive `agent_text` with nothing between), are joined,
- *  their text as it was said. Pieces at the very end of the records are left out too: the reply is still being said (its
- *  streaming text shows it) or its end is on the next page. Nothing is rewritten. */
+/** The events of some records, in order; records with no event are left out. An agent's reply is ONE message: a reply said
+ *  in pieces (each with its `reply`) is shown by its `agent_text_end` alone, whatever lies between the pieces and wherever a
+ *  page cuts (the core closes a reply a stop or a crash left open, `durable-host`); the pieces are its live streaming text
+ *  and never an event of their own here. Records written before pieces had a reply (consecutive `agent_text`, nothing
+ *  between) are joined, their text as it was said. Nothing is rewritten. */
 export function projectRecords(records: readonly SessionRecord[], opts: ProjectOptions): WireEvent[] {
   const out: WireEvent[] = [];
   const acp = opts.kind === "agent" || opts.kind === "coding";
-  const ended = new Set<string>();
-  if (acp) for (const r of records) if (r.type === "driver" && r.event.type === "agent_text_end" && typeof r.event["reply"] === "string") ended.add(r.event["reply"]);
   for (let i = 0; i < records.length; i++) {
     const r = records[i]!;
-    const piece = acp ? textPiece(r) : undefined;
-    if (piece !== undefined) {
-      if (piece.reply !== undefined && ended.has(piece.reply)) continue;
-      let text = "";
-      let j = i;
+    if (acp && r.type === "driver" && r.event.type === "agent_text" && typeof r.event["reply"] === "string" && r.event["reply"] !== "") continue;
+    const first = acp ? legacyText(r) : undefined;
+    if (first !== undefined) {
+      let text = first;
+      let j = i + 1;
       for (; j < records.length; j++) {
         const next = records[j]!;
         if (next.type === "status") continue;
-        const more = textPiece(next);
-        if (more === undefined || more.reply !== piece.reply) break;
-        text += more.text;
+        const more = legacyText(next);
+        if (more === undefined) break;
+        text += more;
       }
-      const last = j - 1;
-      if (piece.reply !== undefined && j >= records.length) break;
       const joined = projectRecord({ ...r, event: { type: "agent_text", text } } as SessionRecord, opts);
       if (joined !== undefined) out.push(joined);
-      i = last;
+      i = j - 1;
       continue;
     }
     const e = projectRecord(r, opts);

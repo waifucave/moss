@@ -458,6 +458,9 @@ export class AgentDriver implements SessionDriver {
   }
 }
 
+/** The most one reply's message holds. */
+const REPLY_MAX = 200_000;
+
 /** Coalesces text and thinking chunks into runs, so the log isn't one record per word. */
 class TextRuns {
   #kind: "agent_text" | "agent_thought" | undefined;
@@ -515,7 +518,9 @@ class TextRuns {
       this.#reply ??= { id: `acp-r-${Date.now().toString(36)}-${++this.#repliesMade}`, pieces: 0, whole: "" };
       this.#reply.whole += e.text;
       this.#text += e.text;
-      if (this.#text.length >= 4096) this.#piece();
+      // A reply is one message of at most this much (then the next words are a new one), so what the host keeps stays bounded.
+      if (this.#reply.whole.length >= REPLY_MAX) this.flush();
+      else if (this.#text.length >= 4096) this.#piece();
       else this.#timer ??= setTimeout(() => this.#piece(), this.ms);
       return;
     }

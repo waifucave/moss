@@ -60,11 +60,27 @@ describe("an ACP agent's reply", () => {
     expect(wire.filter((e) => e.type === "assistant_message").map((e) => e["text"])).toEqual(["One.", "Two parts."]);
   });
 
-  test("records written before pieces had a reply join on read; a reply cut off before its end still shows", () => {
+  test("pieces, usage, a note, more pieces, the end: one message wherever a page cuts, never two and never none", () => {
+    const rec = (seq: number, event: Record<string, unknown>) => ({ type: "driver", seq, sessionId: "s_code", ts: 1, event }) as unknown as SessionRecord;
+    const log = [
+      rec(0, { type: "agent_text", text: "bother", reply: "r" }),
+      rec(1, { type: "agent_usage", inputTokens: 1, outputTokens: 1 }),
+      rec(2, { type: "agent_notice", text: "A note." }),
+      rec(3, { type: "agent_text", text: "ing /", reply: "r" }),
+      rec(4, { type: "agent_text", text: " you", reply: "r" }),
+      rec(5, { type: "agent_text_end", reply: "r", text: "bothering / you" }),
+    ];
+    const said = (events: { type: string; [k: string]: unknown }[]) => events.filter((e) => e.type === "assistant_message").map((e) => e["text"]);
+    expect(said(projectRecords(log, { kind: "coding" }))).toEqual(["bothering / you"]);
+    for (let cut = 0; cut <= log.length; cut++) {
+      const both = [...projectRecords(log.slice(0, cut), { kind: "coding" }), ...projectRecords(log.slice(cut), { kind: "coding" })];
+      expect(said(both)).toEqual(["bothering / you"]);
+    }
+  });
+
+  test("records written before pieces had a reply join on read", () => {
     const rec = (seq: number, event: Record<string, unknown>) => ({ type: "driver", seq, sessionId: "s_code", ts: 1, event }) as unknown as SessionRecord;
     const old = projectRecords([rec(1, { type: "agent_text", text: "bothering " }), rec(2, { type: "agent_text", text: "you" }), rec(3, { type: "agent_tool_call", id: "t", kind: "other", title: "x", status: "pending" }), rec(4, { type: "agent_text", text: "Done." })], { kind: "coding" });
     expect(old.filter((e) => e.type === "assistant_message").map((e) => [e["text"], e.seq])).toEqual([["bothering you", 1], ["Done.", 4]]);
-    const cut = projectRecords([rec(1, { type: "agent_text", text: "half ", reply: "r" }), rec(2, { type: "agent_text", text: "a reply", reply: "r" }), rec(3, { type: "agent_usage", inputTokens: 1, outputTokens: 1 })], { kind: "coding" });
-    expect(cut.map(words)).toEqual([["assistant_message", "half a reply"]]);
   });
 });
