@@ -1167,7 +1167,7 @@ export class UiRuntime {
     for (const m of this.mounts.values()) {
       if (m.kind !== "frame" || m.held !== true) continue;
       const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
-      out.push(String((entry as { title?: unknown } | undefined)?.title ?? m.plugin?.name ?? ""));
+      out.push(String(entry?.fields.title ?? m.plugin?.name ?? ""));
     }
     return out;
   }

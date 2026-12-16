@@ -11,7 +11,7 @@ export const IDLE_STOP_MS = 15 * 60_000;
 export const BEAT_MS = 30_000;
 export const LEASE_MS = 3 * BEAT_MS;
 /** A shown panel asks whether the editor holds unsaved work this often. */
-export const DIRTY_MS = 5_000;
+export const DIRTY_MS = 1_000;
 
 /** What the host half answers a panel's `open`. */
 export type OpenAnswer =

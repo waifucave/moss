@@ -287,6 +287,8 @@ let tray: { show(state: TrayState): void; destroy(): void } | undefined;
 let mainWindow: BrowserWindow | undefined;
 let leaving = false;
 let shuttingDown = false;
+/** A TERM, INT or HUP arrived: nobody is at a card (`mayLeave` never asks for source `signal`). */
+let signalled = false;
 let updater: Updater | undefined;
 // One release for everything (spec §3.1; release.ts). This app's release, its bundle (what its record names), and the two
 // things it can be told: it is behind the engine (it updates itself before it connects), or ahead of it (it asks for its
@@ -448,8 +450,21 @@ async function ready(): Promise<void> {
     else if (devIcon.dock !== undefined) app.dock?.setIcon(join(here, "icons", devIcon.dock));
   }
   powerMonitor.on("shutdown", () => {
+    // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
+    // open stops it, and the system says the app stopped the logout). The question is shown even with no window (the native dialog).
+    // Linux: the system gives a delay lock of seconds, not time to answer, so no block there: it goes through as before.
+    if (process.platform === "darwin" && unsavedPanels().length > 0) return;
     shuttingDown = true;
   });
+  // A plain TERM or INT (a kill, a terminal) is no person at a card: it quits through the same path and never asks.
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+    process.on(sig, () => {
+      // A second one while the first is still being handled ends the app at once, as a TERM would have.
+      if (signalled) { app.exit(0); return; }
+      signalled = true;
+      void requestQuit("signal");
+    });
+  }
   // A laptop suspends: the lease goes without leaving, so the bots are taken while this computer sleeps (§6.4,
   // lane H's ask). The daemon decides who takes them; on a wake this machine takes them back itself.
   powerMonitor.on("suspend", () => {
@@ -995,6 +1010,21 @@ async function ready(): Promise<void> {
   // `display-metrics-changed` emit those events, `suspend`, `resume` and `unlock-screen` the power monitor's; `front` and `back` are
   // the engine's word that a window is or is no longer in front (the host's island steps aside and comes back). Each is emitted on
   // the real module, so every listener the program has runs as it would.
+  // The quit seam (test and acceptance builds, headless): a file the harness writes `cancel` or `quit` to asks for one Quit with that answer
+  // to the unsaved-work question (a Keep open or a Quit anyway press); the app's log says what it asked and what came of it.
+  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUIT_FILE) {
+    const file = process.env.MOSS_TEST_QUIT_FILE;
+    let last = "";
+    watchFile(file, { interval: 100 }, () => {
+      let text = "";
+      try { text = readFileSync(file, "utf8").trim(); } catch { return; }
+      if (text === last || (text !== "cancel" && text !== "quit")) return;
+      last = text;
+      testQuitAnswer = text;
+      log(`test: quit seam asks for a Quit (${text})`);
+      void requestQuit("menu").finally(() => { testQuitAnswer = undefined; });
+    });
+  }
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_SCREEN_FILE) {
     const file = process.env.MOSS_TEST_SCREEN_FILE;
     let seen = 0;
@@ -2291,6 +2321,8 @@ async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
 /** Quit (§3.1): says what would stop, offers Hand over and quit, then stops both halves. */
 /** The panels (in every window) that hold work the person has not saved, by the title they show: the ONE source of that fact in the app
  *  (`UiRuntime.heldTitles`, from each frame's `useHoldAwake`). What Quit and the app's own restart ask about, and what an install's gate reads. */
+/** A test's one answer to the unsaved-work question (the quit seam below): set for the one quit it asks for. */
+let testQuitAnswer: QuitChoice | undefined;
 const unsavedPanels = (): string[] => runtime.heldTitles();
 
 /** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
@@ -2298,9 +2330,10 @@ const unsavedPanels = (): string[] => runtime.heldTitles();
  *  a card), and a headless run answers from MOSS_TEST_QUIT_CHOICE (cancel keeps the app; anything else quits). True: go on. */
 async function unsavedAllowed(source: string): Promise<boolean> {
   return mayLeave({
-    shuttingDown, source, titles: unsavedPanels(), log,
+    shuttingDown: shuttingDown || signalled, source, titles: unsavedPanels(), log,
     ask: async (q) => {
       if (preview) return "quit";
+      if (testQuitAnswer !== undefined) return testQuitAnswer;
       if (headless) return process.env.MOSS_TEST_QUIT_CHOICE === "cancel" ? "cancel" : "quit";
       const r = await dialog.showMessageBox({ type: "question", message: q.message, detail: q.detail, buttons: q.buttons.map((b) => b.label), defaultId: 0, cancelId: 0, noLink: true });
       return q.buttons[r.response]?.id ?? "cancel";
@@ -2525,6 +2558,14 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   // The pill steps aside while this window is in front, and comes back when it isn't.
   for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "closed"] as const) win.on(ev as "focus", followFront);
   // Windows ends the session (logoff, shutdown): let the app go without asking.
+  // Windows: with unsaved work in a panel the shutdown is delayed (`query-session-end`, Electron's own door for an app that would lose data),
+  // the question shows, and Windows lists MOSS as the app preventing it; Keep open leaves that to the person's choice there. Without
+  // unsaved work nothing is delayed. (Electron takes no reason text for that list.)
+  win.on("query-session-end", (event) => {
+    if (unsavedPanels().length === 0) return;
+    event.preventDefault();
+    void unsavedAllowed("session").then((go) => { if (go) { shuttingDown = true; app.quit(); } });
+  });
   win.on("session-end", () => {
     shuttingDown = true;
   });

@@ -579,6 +579,7 @@ describe("quit with unsaved work", () => {
     expect(asked[1]).toBe("Sheets and MOSS Editor have changes that aren't saved. Quitting loses them.");
     expect(await run({ titles: ["Sheets"], answer: "cancel", shuttingDown: true })).toBe(true);
     expect(await run({ titles: ["Sheets"], answer: "cancel", source: "launcher" })).toBe(true);
+    expect(await run({ titles: ["Sheets"], answer: "cancel", source: "signal" })).toBe(true);
     expect(asked).toHaveLength(2);
   });
 });

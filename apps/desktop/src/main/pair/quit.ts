@@ -64,7 +64,7 @@ export function unsavedQuitQuestion(titles: readonly string[]): QuitQuestion {
  *  dialog, or a test's answer) and answers the button's id. A logout or shutdown, and a quit another process asked for (`launcher`,
  *  `smoke`), never ask: no person is at a card, and a system waiting on one only kills the app. */
 export async function mayLeave(o: { shuttingDown: boolean; source: string; titles: readonly string[]; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
-  if (o.shuttingDown || o.source === "launcher" || o.source === "smoke") return true;
+  if (o.shuttingDown || o.source === "launcher" || o.source === "smoke" || o.source === "signal") return true;
   const q = unsavedQuitQuestion(o.titles);
   if (!q.ask) return true;
   const answer = await o.ask(q);

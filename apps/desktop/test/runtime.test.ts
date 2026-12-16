@@ -917,12 +917,15 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
   });
 
-  test("the panels that hold unsaved work are named for Quit, and none once they let go", () => {
+  test("the panels that hold unsaved work are named for Quit by the title they show, and none once they let go", () => {
     const { s, child } = withFixtureFrame();
     expect(s.rt.heldTitles()).toEqual([]);
     s.rt.holdAwake(child, true);
-    expect(s.rt.heldTitles()).toHaveLength(1);
-    expect(s.rt.heldTitles()[0]).not.toBe("");
+    const titles = s.rt.heldTitles();
+    expect(titles).toHaveLength(1);
+    // The fixture's own entry says its title; the name of the plugin is only the fallback.
+    const entry = s.rt.registry.flatMap((p) => p.entries).find((e) => e.pluginId === "fixture-composer" && e.fields.title !== undefined);
+    expect(titles[0]).toBe(String(entry?.fields.title ?? s.rt.registry.find((p) => p.id === "fixture-composer")?.name ?? ""));
     s.rt.holdAwake(child, false);
     expect(s.rt.heldTitles()).toEqual([]);
   });
