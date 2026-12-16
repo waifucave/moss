@@ -465,6 +465,7 @@ try {
   // Never quiet: name the world calls still in flight, so the hang names itself.
   const busy = await page.evaluate(() => (globalThis.__galleryInFlight ? globalThis.__galleryInFlight() : ["(no in-flight list)"])).catch(() => ["(page gone)"]);
   console.error(`the gallery never went quiet; the world's calls: ${busy.join(", ")}`);
+  for (const p of problems) console.error(`  ${p}`);
   throw e;
 }
 await page.evaluate(async () => {

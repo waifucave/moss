@@ -537,8 +537,10 @@ describe("removing MOSS, as the page says", () => {
     const src = (...p: string[]) => readFileSync(join(REPO_ROOT, ...p), "utf8");
     const archiving = readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8");
     const settings = src("apps", "moss", "src", "window", "settings", "SettingsPage.tsx");
-    expect(settings).toContain(">Delete the conversation with {rec.name}</button>");
-    expect(settings).toContain(">Delete {rec.name}</button>");
+    // A bot's own settings are its panel (bots/BotPanel.tsx); the archived bots are a tab of Settings.
+    const panel = src("apps", "moss", "src", "window", "bots", "BotPanel.tsx");
+    expect(panel).toContain(">Delete the conversation with {rec.name}</button>");
+    expect(panel).toContain(">Delete {rec.name}</button>");
     expect(settings).toContain('<Card title="Archived bots"');
     expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other computers keep their copies until you delete it there too. This computer never takes them back."');
     expect(archiving).toContain("Your other computers keep their copies until you delete it there too, and this computer never takes them back.");
