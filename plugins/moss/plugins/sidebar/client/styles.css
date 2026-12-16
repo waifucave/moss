@@ -30,11 +30,6 @@
   -webkit-app-region: no-drag;
 }
 
-.cl-sidebar :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 /* No specificity, so each list's own class sets its margins. */
 :where(.cl-sidebar) ul {
   margin: 0;

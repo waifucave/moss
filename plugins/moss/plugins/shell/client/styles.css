@@ -35,11 +35,6 @@
   font: inherit;
 }
 
-.cl-window :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 1px;
-}
-
 .cl-window__sidebar {
   position: relative;
   display: flex;
@@ -757,8 +752,8 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-new-session__agent:has(:focus-visible) {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
+  outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
+  outline-offset: var(--moss-focus-ring-offset);
 }
 
 .cl-new-session__agent input {
@@ -992,12 +987,6 @@ button.cl-tab--start[data-selected] {
 .cl-panel-toggle[aria-pressed="true"] {
   background: var(--moss-color-control);
   color: var(--moss-color-text);
-}
-
-.cl-panel-toggle:focus-visible,
-.cl-panel :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
 }
 
 /* The host: one view, or two one above the other. */
@@ -1252,6 +1241,7 @@ button.cl-tab--start[data-selected] {
 .cl-window[data-skin~="accent"] .cl-chrome-panels {
   --moss-color-accent: var(--cl-skin-accent);
   --moss-color-focus: var(--cl-skin-accent);
+  --moss-focus-ring-color: var(--cl-skin-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

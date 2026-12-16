@@ -217,6 +217,14 @@ describe("the gallery", () => {
     expect(missing).toEqual([]);
   });
 
+  test("the gallery's stand-in for the theme engine carries the base theme's two focus rules, word for word", () => {
+    const gallery = readFileSync(join(import.meta.dir, "../gallery/theme.css"), "utf8");
+    const theme = readFileSync(join(import.meta.dir, "../../base-theme/theme.css"), "utf8");
+    const rules = (css: string) => [...css.matchAll(/^(:focus-visible|:where\(textarea[^\n]*:focus-visible) \{[^}]*\}/gm)].map((m) => m[0].replace(/\s+/g, " "));
+    expect(rules(theme)).toHaveLength(2);
+    expect(rules(gallery)).toEqual(rules(theme));
+  });
+
   test("no part's source holds a raw hidden character (bidi controls, zero-width ones, tags, variation selectors): escapes only", () => {
     const parts = join(import.meta.dir, "../..");
     const hidden = /[\u00AD\u061C\u115F\u1160\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFE00-\uFE0F\uFEFF\uFFA0\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/u;

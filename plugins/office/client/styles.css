@@ -21,7 +21,6 @@
   cursor: pointer;
 }
 .office button:hover:not(:disabled) { background: var(--moss-color-hover, rgba(127, 127, 127, 0.12)); }
-.office button:focus-visible { outline: 2px solid var(--moss-color-focus, #888); outline-offset: 1px; }
 .office button:disabled { opacity: 0.5; cursor: default; }
 .office__primary { font-weight: 600; }
 .office__quiet { border-color: transparent !important; }
