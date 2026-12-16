@@ -38,7 +38,35 @@ env:
   TRUNK_VERSION: 0.21.14
 
 jobs:
+  design-inputs:
+    if: inputs.targets == 'design-inputs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Design integration points at v0.20.0
+        run: |
+          set -euo pipefail
+          git init -q design
+          cd design
+          git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
+          git checkout -q FETCH_HEAD
+          echo "== pins"
+          grep -m2 'storytold/craft-libs' Cargo.toml
+          grep -m1 'storytold/egui' Cargo.lock
+          ls apps crates apps/figcraft-web/src
+          git ls-files | grep -Ei '([/](theme|palette|chrome|home|top_bar|toolbar|tabs|framework|shortcuts|host|web|canvas|shell|brand|about|style|start)[./]|LICENSE|NOTICE|ATTRIBUTION)' | head -180 || true
+          echo "== entry points"
+          git grep -nE 'Message::Open|fn (update|logic|show_home|show_tabs|show_top_bar|apply_theme|draw_toolbar|show_toolbar|show_title_bar|show_start|draw_top_bar)|library_theme|discord.gg|edit.undo|history.undo' -- 'apps/*web/src/*.rs' 'crates/*/src/*.rs' | cut -c1-180 | head -160 || true
+          rev=$(grep -m1 'storytold/craft-libs' Cargo.toml | grep -oE '[a-f0-9]{40}' | head -1)
+          git init -q ../libs
+          cd ../libs
+          git fetch --depth 1 https://github.com/storytold/craft-libs.git "$rev"
+          git checkout -q FETCH_HEAD
+          echo "== shared"
+          git grep -nEi 'discord.gg|fn (title_bar|tab_strip|library_theme|show_logo|show_home|show_tabs|show_toolbar|shortcut_text)|struct (TitleBar|TabStrip|HomePage)' -- 'crates/*/src/*.rs' | cut -c1-180 | head -120 || true
+
   prepare:
+    if: inputs.targets != 'design-inputs'
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -215,6 +243,7 @@ jobs:
           if-no-files-found: error
 
   two-revs:
+    if: inputs.targets != 'design-inputs'
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
