@@ -5386,9 +5386,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The draw's look for repositories made ahead off the event loop (`botSandboxLookOffLoop`): an async caller awaits it,
         // and the synchronous draw right after finds it and walks nothing. A failure leaves the draw to look itself.
-        const sandboxLookOf = (ctx: BotSessionContext): Promise<void> => {
-          const [policy, o] = drawArgsOf(ctx);
-          return botSandboxLookOffLoop(policy, o).catch(() => undefined);
+        const sandboxLookOf = async (ctx: BotSessionContext): Promise<void> => {
+          // Never a throw, synchronous or not: what waits on it goes on, and the draw after it answers as it did before.
+          try {
+            const [policy, o] = drawArgsOf(ctx);
+            await botSandboxLookOffLoop(policy, o);
+          } catch { /* the draw looks itself */ }
         };
         // Windows (lane WS): a bot's Bash and PowerShell are the core's (fence/win-shell-tools.ts), run through the fence's
         // Windows leg and held to the same settings the runtime gets (`sandboxOf`, under the driver's floors), since the
