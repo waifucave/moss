@@ -251,7 +251,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-long-names-files": ".cl-files",
   "polish-sidebar-kept": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
-  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": [".cl-diff", ".cl-term"],
+  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
   "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
@@ -306,7 +306,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the computer that holds it.", config: code(["files"]) },
-  { id: "two-panels", title: "Two panels at once", notes: "The changes over the terminal, each with its own header.", config: code(["diff", "terminal"]) },
+  { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   {
     id: "settings-pending-card",
