@@ -24,7 +24,7 @@ function put(root: string, files: Record<string, string>): void {
 // A small checkout: run.ts reaches a step file, a module outside scripts/acceptance (which reaches another), product code,
 // and the daemon seam, whose own imports stay the old tree's.
 const CHECKOUT = {
-  "scripts/acceptance/run.ts": 'import { a } from "./step";\nimport { b } from "../try/ship-it";\nimport { d } from "./daemon";\nexport const x = a + b + d;\n',
+  "scripts/acceptance/run.ts": '#!/usr/bin/env bun\nimport { a } from "./step";\nimport { b } from "../try/ship-it";\nimport { d } from "./daemon";\nexport const x = a + b + d;\n',
   "scripts/acceptance/step.ts": 'import { c } from "../../packages/core/src/c";\nimport type { T } from "../types-only";\nexport const a: T = c;\nexport const late = () => import("../later/lazy");\n',
   "scripts/acceptance/daemon.ts": 'import { z } from "../xc/limits";\nexport const d = z;\n',
   "scripts/acceptance/fixtures/data.txt": "fixture\n",

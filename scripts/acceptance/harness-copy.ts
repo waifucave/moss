@@ -47,8 +47,10 @@ const tsxReader = new Bun.Transpiler({ loader: "tsx" });
 /** A file's relative imports (`./`, `../`), as Bun loads them. */
 export function localImports(src: string, file: string): { spec: string; dynamic: boolean }[] {
   const reader = file.endsWith(".tsx") ? tsxReader : tsReader;
+  // The scanner refuses a `#!` line (run.ts starts with one); Bun drops it when it runs the file.
+  const body = src.startsWith("#!") ? src.slice(src.indexOf("\n") + 1) : src;
   return reader
-    .scanImports(src)
+    .scanImports(body)
     // An installed package reached by a relative path is the tree's install, not one of its files.
     .filter((i) => (i.path.startsWith("./") || i.path.startsWith("../")) && !i.path.includes("/node_modules/"))
     .map((i) => ({ spec: i.path, dynamic: i.kind === "dynamic-import" }));
