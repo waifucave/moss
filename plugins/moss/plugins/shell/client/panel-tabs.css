@@ -120,13 +120,13 @@
   color: var(--moss-color-text-secondary);
 }
 
-/* Too narrow for readable titles: each tab is its icon alone (its name is on hover and for a screen reader). */
-.cl-panel-tabs[data-compact] .cl-tab {
+/* A tab with no room left for a readable name (layoutFor): its icon alone (its name is on hover and for a screen reader). */
+.cl-panel-tabs .cl-tab[data-compact] {
   flex: 0 0 auto;
   min-width: 44px;
 }
 
-.cl-panel-tabs[data-compact] .cl-tab__close {
+.cl-panel-tabs .cl-tab[data-compact] .cl-tab__close {
   margin: 0 2px 0 0;
   width: 14px;
 }
