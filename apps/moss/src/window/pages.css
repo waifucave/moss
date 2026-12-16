@@ -160,3 +160,15 @@
 .ma2-pair__app[aria-checked="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .ma2-relay { display: flex; flex-direction: column; gap: 8px; }
 .ma2-relay__option { display: flex; align-items: flex-start; gap: 8px; }
+
+/* ---- Settings and a bot's panel (2026-12-16): MOSS Code's settings dialog, over the window on a scrim ---- */
+.settings-layer { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 24px; background: var(--scrim); -webkit-app-region: no-drag; }
+.settings-layer[hidden] { display: none; }
+.ma2-bot-panel { width: min(100%, 720px); height: min(100%, 800px); }
+.ma2-bot-panel__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--moss-space-l) var(--moss-space-xl); }
+.cl-settings .settings-section { margin-bottom: var(--moss-space-l); }
+.cl-settings .settings-section h2 { font-size: var(--moss-font-size-body); font-weight: var(--moss-font-weight-medium); margin: 0 0 var(--moss-space-s); }
+/* A bot's menu: a small list at the pointer, its settings first. */
+.bot-menu { position: fixed; z-index: 45; display: flex; flex-direction: column; min-width: 200px; padding: var(--moss-space-xs); border: 1px solid var(--line-strong); border-radius: var(--moss-radius-medium); background: var(--float); box-shadow: var(--float-shadow); font-family: var(--moss-font-sans); }
+.bot-menu__item { display: block; width: 100%; padding: var(--moss-space-s) var(--moss-space-m); border: 0; border-radius: var(--moss-radius-small); background: transparent; color: var(--text); font-size: var(--moss-font-size-control); line-height: var(--moss-font-line-tight); text-align: start; cursor: default; }
+.bot-menu__item:hover { background: var(--hover); }

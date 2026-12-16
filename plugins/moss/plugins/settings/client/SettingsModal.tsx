@@ -74,7 +74,7 @@ function AccountRow({ account }: { account: AccountControls }) {
   if (account.signedIn) {
     return (
       <>
-        <Row label={S.section.account} detail={S.accountSignedIn}>
+        <Row label={S.section.account} detail={account.who !== undefined ? `${S.accountSignedIn} · ${account.who}` : S.accountSignedIn}>
           <button type="button" className="cl-settings__button" data-account-sign-out disabled={account.busy} onClick={account.onSignOut}>
             {S.signOut}
           </button>

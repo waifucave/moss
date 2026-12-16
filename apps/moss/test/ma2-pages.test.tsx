@@ -26,7 +26,8 @@ const { act, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
-const { SettingsPage, PluginSettings, AccountCard } = await import("../src/window/settings/SettingsPage");
+const { SettingsPage } = await import("../src/window/settings/SettingsPage");
+const { PluginSettings } = await import("../src/window/bots/BotPanel");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 
 /** A 1x1 PNG, the fixture picture's frame. */
@@ -261,9 +262,13 @@ describe("Settings", () => {
   test("a key typed into MOSS's field reaches the engine once and is never drawn back", async () => {
     const { e } = await setup();
     const KEY = "PROBE_SECRET_dummy123";
-    const r = render(h(SettingsPage, { bots: [] }));
-    await until(() => r.container.querySelector("[data-sign-in=\"fish-audio#0\"] [data-key-field]") !== null);
-    const field = r.container.querySelector("[data-sign-in=\"fish-audio#0\"] [data-key-field]") as HTMLInputElement;
+    const r = render(h(SettingsPage, { bots: [], section: "keys" }));
+    // Keys and sign-ins: the connected one listed; Fish Audio (no key yet) behind Add a provider, its field opened by its own press.
+    await until(() => r.container.querySelector("[data-keys-add-open]") !== null);
+    expect(r.container.querySelector("[data-key-row=\"fish-audio#0\"]")).toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-keys-add-open]")!); });
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-key-row=\"fish-audio#0\"] [data-key-edit]")!); });
+    const field = r.container.querySelector("[data-key-row=\"fish-audio#0\"] [data-key-field]") as HTMLInputElement;
     expect(field.type).toBe("password");
     expect(field.getAttribute("autocomplete")).toBe("off");
     fireEvent.change(field, { target: { value: KEY } });
@@ -274,11 +279,11 @@ describe("Settings", () => {
     const visible = (): boolean => r.container.innerHTML.includes(KEY) || [...r.container.querySelectorAll("input, textarea")].some((i) => (i as HTMLInputElement).value.includes(KEY));
     expect(visible()).toBe(false);
     // Nor when the person opens the field again to replace it.
-    const replace = [...r.container.querySelectorAll("[data-sign-in=\"fish-audio#0\"] button")].find((b) => b.textContent === "Replace key");
+    const replace = [...r.container.querySelectorAll("[data-key-row=\"fish-audio#0\"] button")].find((b) => b.textContent === "Replace key");
     if (replace !== undefined) { await act(async () => { fireEvent.click(replace); }); }
     expect(visible()).toBe(false);
     // The signed-in model provider offers sign-out, which the engine asks about on a card.
-    const out = [...r.container.querySelectorAll("[data-sign-in=\"moss/model-anthropic#0\"] button")].find((b) => b.textContent === "Remove key")!;
+    const out = [...r.container.querySelectorAll("[data-key-row=\"moss/model-anthropic#0\"] button")].find((b) => b.textContent === "Remove key")!;
     await act(async () => { fireEvent.click(out); });
     await until(() => callsOf(e, "plugin.auth.signOut").length === 1);
     expect(callsOf(e, "plugin.auth.signOut")[0]).toEqual({ id: "moss/model-anthropic", index: 0, card: true });
@@ -294,37 +299,40 @@ describe("Settings", () => {
     ];
     const out: string[] = [];
     (window as unknown as { moss: MossBridge }).moss = { ...bridge, settings: async () => ({ ...(await bridge.settings()), signIns: rows }), signOut: async (p: string) => { out.push(p); return true; } };
-    const r = render(h(SettingsPage, { bots: [] }));
-    await until(() => r.container.querySelector("[data-sign-in=\"p/key#0\"]") !== null);
-    const words = (id: string) => [...r.container.querySelectorAll(`[data-sign-in="${id}#0"] button`)].map((b) => b.textContent);
+    const r = render(h(SettingsPage, { bots: [], section: "keys" }));
+    await until(() => r.container.querySelector("[data-key-row=\"p/key#0\"]") !== null);
+    const words = (id: string) => [...r.container.querySelectorAll(`[data-key-row="${id}#0"] button`)].map((b) => b.textContent);
     expect(words("p/key")).toContain("Remove key");
     expect(words("p/key")).not.toContain("Sign out");
     for (const id of ["p/oauth", "p/custom"]) {
       expect(words(id)).toContain("Sign out");
       expect(words(id)).not.toContain("Remove key");
     }
-    const press = async (id: string, label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll(`[data-sign-in="${id}#0"] button`)].find((b) => b.textContent === label)!); }); await settle(); };
+    const press = async (id: string, label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll(`[data-key-row="${id}#0"] button`)].find((b) => b.textContent === label)!); }); await settle(); };
     await press("p/key", "Remove key");
-    expect(r.container.querySelector("[data-sign-in=\"p/key#0\"] .ma2-key__note")?.textContent).toBe("Look for the card to confirm removing the key.");
+    expect(r.container.querySelector("[data-key-row=\"p/key#0\"] [role=status]")?.textContent).toBe("Look for the card to confirm removing the key.");
     await press("p/oauth", "Sign out");
-    expect(r.container.querySelector("[data-sign-in=\"p/oauth#0\"] .ma2-key__note")?.textContent).toBe("Look for the card to confirm signing out.");
+    expect(r.container.querySelector("[data-key-row=\"p/oauth#0\"] [role=status]")?.textContent).toBe("Look for the card to confirm signing out.");
     expect(out).toEqual(["p/key", "p/oauth"]);
     r.unmount();
   });
 
-  test("the account, each computer's approval level as a choice, and the devices", async () => {
+  test("the account, each computer's approval level as a choice, and the devices, each on its own tab", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [] }));
-    await until(() => r.container.querySelector("[data-computer=Laptop] select") !== null);
-    expect(r.container.querySelector("[data-settings=account]")?.textContent).toContain("Sam");
-    expect(r.container.querySelector("[data-settings=devices]")?.textContent).toContain("Phone");
-    const laptop = r.container.querySelector("[data-computer=Laptop] select") as HTMLSelectElement;
-    expect(laptop.value).toBe("ask");
-    await act(async () => { fireEvent.change(laptop, { target: { value: "automatic" } }); });
-    // Choosing alone sends nothing (a native menu outlasts main's press); the button sends it.
-    await settle();
-    expect(callsOf(e, "computer.setLevel").length).toBe(0);
-    await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-computer=Laptop] button")].find((b) => b.textContent === "Change")!); });
+    await until(() => r.container.querySelector("[data-account-sign-out]") !== null);
+    expect(r.container.textContent).toContain("Signed in · Sam");
+    // The tabs MOSS has, in MOSS Code's words and order; no bot is listed.
+    const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Devices", "Approval level", "Archived bots"]);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
+    await until(() => r.container.querySelector("[data-settings=devices]")?.textContent?.includes("Phone") === true);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
+    await until(() => r.container.querySelector("[role=radiogroup][aria-label=\"Laptop's level\"]") !== null);
+    const laptop = r.container.querySelector("[role=radiogroup][aria-label=\"Laptop's level\"]")!;
+    expect(laptop.querySelector("[aria-checked=true]")?.textContent).toBe("Ask before every action");
+    // A pick is a press: it asks the engine at once, and the engine's card decides.
+    await act(async () => { fireEvent.click([...laptop.querySelectorAll("button")].find((b) => b.textContent === "Fully automatic")!); });
     await until(() => callsOf(e, "computer.setLevel").length === 1);
     expect(callsOf(e, "computer.setLevel")[0]).toEqual({ name: "Laptop", level: "automatic" });
     r.unmount();
@@ -335,10 +343,10 @@ describe("Settings", () => {
     e.setAccount({ signedIn: false });
     const r = render(h(SettingsPage, { bots: [] }));
     await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
-    const card = r.container.querySelector("[data-settings=account]")!;
-    expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
+    const card = r.container;
+    expect([...card.querySelectorAll("[data-account-sign-in]")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
     expect(card.textContent?.toLowerCase()).not.toContain("email");
-    expect(card.querySelector("p")?.textContent).toBe("Not signed in");
+    expect(card.textContent).toContain("Not signed in");
     expect(card.querySelector("[data-account-waiting]")).toBeNull();
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
     await until(() => card.querySelector("[data-account-waiting]") !== null);
@@ -354,13 +362,13 @@ describe("Settings", () => {
     e.setSignIn({ refuse: "accounts aren't set up on this computer" });
     const r = render(h(SettingsPage, { bots: [] }));
     await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
-    const card = r.container.querySelector("[data-settings=account]")!;
+    const card = r.container;
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
     await until(() => card.querySelector("[data-account-note]") !== null);
     expect(card.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this computer");
     expect(card.querySelector("[data-account-waiting]")).toBeNull();
     expect(opened).toEqual([]);
-    for (const b of card.querySelectorAll("button")) expect((b as HTMLButtonElement).disabled).toBe(false);
+    for (const b of card.querySelectorAll("[data-account-sign-in]")) expect((b as HTMLButtonElement).disabled).toBe(false);
     // A page that is not https is refused in a plain sentence and nothing is opened.
     e.setSignIn({ url: "http://accounts.example.test/start" });
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
@@ -379,9 +387,10 @@ describe("Settings", () => {
 
   test("a second press starts again, and the line goes after the engine's time limit", async () => {
     const { e, opened } = await setup();
-    const account = { signedIn: false } as const;
-    const r = render(h(AccountCard, { account, onChanged: () => {}, waitMs: 400 }));
-    const card = r.container.querySelector("[data-settings=account]")!;
+    e.setAccount({ signedIn: false });
+    const r = render(h(SettingsPage, { bots: [], accountWaitMs: 400 }));
+    await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
+    const card = r.container;
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
     await until(() => card.querySelector("[data-account-waiting]") !== null);
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
@@ -401,7 +410,7 @@ describe("Settings", () => {
     const draw = () => h(SettingsPage, { bots: [], devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
     await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
-    const card = r.container.querySelector("[data-settings=account]")!;
+    const card = r.container;
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
     await until(() => card.querySelector("[data-account-waiting]") !== null);
     // The browser came back to the engine: it signed in and said so.
@@ -417,9 +426,9 @@ describe("Settings", () => {
 
   test("a key written on another computer: the engine's plugin_auth_changed makes the open Settings row say Added on <Computer>, with no reopen (key sync)", async () => {
     const { e, engine } = await setup();
-    const draw = () => h(SettingsPage, { bots: [], devicesRev: engine.view().devicesRev ?? 0 });
+    const draw = () => h(SettingsPage, { bots: [], section: "keys", devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
-    const row = () => r.container.querySelector('[data-sign-in="moss/model-anthropic#0"]');
+    const row = () => r.container.querySelector('[data-key-row="moss/model-anthropic#0"]');
     await until(() => row() !== null);
     expect(row()!.querySelector("[data-key-from]")).toBeNull();
     // The keys stream took a key from the Studio and the engine, after its quiet moment, announced the sign-in (one event, however many records came).
@@ -447,7 +456,7 @@ describe("Settings", () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [] }));
     await until(() => r.container.querySelector("[data-account-sign-out]") !== null);
-    const card = r.container.querySelector("[data-settings=account]")!;
+    const card = r.container;
     expect(card.textContent).toContain("Sam");
     expect(card.querySelector("[data-delete-account]")).not.toBeNull();
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-out]")!); });
@@ -462,7 +471,7 @@ describe("Settings", () => {
   test("pairing a device in Settings: a code shown here with its picture and expiry, the engine's step (never its four words), the end; removing a device is the engine's card too", async () => {
     const { e, engine } = await setup();
     // The page as App draws it: the view's pairing and devices revision follow the engine's steps.
-    const draw = () => h(SettingsPage, { bots: [], pairing: engine.view().pairing, devicesRev: engine.view().devicesRev ?? 0 });
+    const draw = () => h(SettingsPage, { bots: [], section: "devices", pairing: engine.view().pairing, devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
     const redraw = async (): Promise<void> => { await act(async () => { r.rerender(draw()); }); };
     await until(() => r.container.querySelector("[data-device]") !== null);
@@ -541,12 +550,13 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("Settings: the relay is read, chosen and saved at once; a relay plugin is listed and not offered", async () => {
+  test("Settings: the relay is read, chosen and saved at once; a relay plugin the links don't take is not listed", async () => {
     const { e } = await setup();
-    const r = render(h(SettingsPage, { bots: [], devicesRev: 0 }));
+    const r = render(h(SettingsPage, { bots: [], section: "devices", devicesRev: 0 }));
     await until(() => r.container.querySelector("[data-relay=n0] input") !== null && (r.container.querySelector("[data-relay=n0] input") as HTMLInputElement).disabled === false);
     expect((r.container.querySelector("[data-relay=n0] input") as HTMLInputElement).checked).toBe(true);
-    expect(r.container.querySelector("[data-relay-plugin='moss/relay-cloudflare']")?.textContent).toContain("Cloudflare relay: Coming in a later version.");
+    expect(r.container.querySelector("[data-relay-plugin]")).toBeNull();
+    expect(r.container.textContent).not.toContain("Coming in a later version");
     expect((r.container.querySelector("[data-relay-save]") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-relay=custom] input")!); });
     await act(async () => { fireEvent.change(r.container.querySelector("[data-relay-url]")!, { target: { value: "http://not-https.example.test" } }); });
@@ -562,7 +572,7 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("the guide's relay page: what a relay is for, n0's public relays on by default, the person's own server, none; an installed relay plugin shown and not offered", async () => {
+  test("the guide's relay page: what a relay is for, n0's public relays on by default, the person's own server, none; a relay plugin the links don't take is not listed", async () => {
     const { e } = await setup();
     const r = render(h(SetupGuide, { setup: undefined, botName: "Alpha", initialStep: "relay", onClose: () => {}, onDone: () => {} }));
     await until(() => r.container.querySelector("[data-setup-relay=n0] input") !== null);
@@ -572,11 +582,10 @@ describe("Settings", () => {
     // n0's relays are the choice until another is saved; saving needs a change.
     expect((r.container.querySelector("[data-setup-relay=n0] input") as HTMLInputElement).checked).toBe(true);
     expect((r.container.querySelector("[data-setup=relay-save]") as HTMLButtonElement).disabled).toBe(true);
-    // An installed relay plugin the links don't take yet is shown and cannot be picked.
-    await until(() => r.container.querySelector("[data-setup-relay='plugin:moss/relay-cloudflare'] input") !== null);
-    expect((r.container.querySelector("[data-setup-relay='plugin:moss/relay-cloudflare'] input") as HTMLInputElement).disabled).toBe(true);
-    expect(r.container.textContent).toContain("Cloudflare relay");
-    expect(r.container.textContent).toContain("Coming in a later version.");
+    // An installed relay plugin the links don't take yet is not listed: no "coming later" line (the owner, 2026-12-16).
+    await settle(200);
+    expect(r.container.querySelector("[data-setup-relay='plugin:moss/relay-cloudflare']")).toBeNull();
+    expect(r.container.textContent).not.toContain("Coming in a later version");
     // The person's own server: its address, saved through the engine's relay method.
     await act(async () => { fireEvent.click(r.container.querySelector("[data-setup-relay=custom] input")!); });
     await act(async () => { fireEvent.change(r.container.querySelector("[data-setup-relay-url]")!, { target: { value: "http://not-https.example.test" } }); });

@@ -126,7 +126,6 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.relay-custom": "A server of your own",
   "moss.core.welcome.relay-custom-detail": "Your own relay server's address.",
   "moss.core.welcome.relay-custom-label": "Relay server's address",
-  "moss.core.welcome.relay-plugin-detail": "Coming in a later version.",
   "moss.core.welcome.relay-off": "No relay",
   "moss.core.welcome.relay-off-detail": "Devices that can't reach each other directly won't connect at all. A small share of pairs are like that.",
   "moss.core.welcome.relay-save": "Save",
