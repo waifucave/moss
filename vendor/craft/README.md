@@ -56,6 +56,11 @@ the previous complete palette.
 - `crates/ui-egui/src/framework.rs` gives dialogs the host theme and Design name. `shortcuts.rs` selects the host's
   command modifier for all keymap labels. `dialogs.rs` and `app/commands.rs` remove upstream promotional links.
 
+`figcraft/patches/0003-command-help.patch` changes the description of agent preferences in
+`crates/engine/src/cmd/view.rs` to omit the upstream launcher name. In `crates/ui-egui/src/toolbar.rs` the floating
+help menu retains the keyboard reference and removes standalone help, update and product links. The command's
+implementation and the file format stay unchanged.
+
 ### GridCraft
 
 `gridcraft/patches/0001-host-theme-and-canvas-chrome.patch`:

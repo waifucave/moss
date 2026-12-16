@@ -39,29 +39,7 @@ env:
   CARGO_ABOUT_VERSION: 0.9.3
 
 jobs:
-  design-copy:
-    if: inputs.targets == 'design-copy'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Review the exact command and panel labels
-        run: |
-          set -euo pipefail
-          git init -q design
-          cd design
-          git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
-          git checkout -q FETCH_HEAD
-          echo "== labels"
-          sed -n '639,643p' crates/engine/src/cmd/view.rs
-          sed -n '395,430p' crates/ui-egui/src/toolbar.rs
-          git grep -nE '"[^"]*FigCraft[^"]*"' -- crates/ui-egui/src/ | grep -vE 'tests|: *//|i18n|.json:|.ftl:' | cut -c1-160 | head -55 || true
-          git grep -nE 'RenderOptions|RenderOpts|RenderParams|render_bands_with|RenderSettings|\.background =' -- crates/ui-egui/src/canvas* | head -50 || true
-          sed -n '512,542p' crates/ui-egui/src/canvas.rs
-          echo "== attribution"
-          grep -inE 'modified|credit|based on|redistribut' docs/brand/LICENSE-brand.txt | head -18
-
   prepare:
-    if: inputs.targets != 'design-copy'
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -252,7 +230,6 @@ jobs:
           if-no-files-found: error
 
   two-revs:
-    if: inputs.targets != 'design-copy'
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60

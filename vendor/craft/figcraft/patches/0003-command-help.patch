@@ -1,0 +1,35 @@
+diff --git a/crates/engine/src/cmd/view.rs b/crates/engine/src/cmd/view.rs
+--- a/crates/engine/src/cmd/view.rs
++++ b/crates/engine/src/cmd/view.rs
+@@ -639,5 +639,5 @@
+             "pref.agents",
+             "Agent settings",
+-            "{controlPort?: 0-65535 (0: any free port), readRoot?: folder agents open files from (empty: the agent folder), writeRoot?: folder agents save to (empty: the agent folder), whenAppClosed?: launch|headless|error, allowedServers?: [ws://host:port/ or wss://host/path/ (no query or key; empty: agents reach no server)]} → the agent settings: what agents the ArtCraft Launcher's switch lets into the open window may do; only the person changes them, never a request confined to automation roots (an agent's)",
++            "{controlPort?: 0-65535 (0: any free port), readRoot?: folder agents open files from (empty: the agent folder), writeRoot?: folder agents save to (empty: the agent folder), whenAppClosed?: launch|headless|error, allowedServers?: [ws://host:port/ or wss://host/path/ (no query or key; empty: agents reach no server)]} → the agent settings: what agents allowed in the open window may do; only the person changes them, never a request confined to automation roots (an agent's)",
+             false,
+             pref_agents
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -411,20 +411,9 @@
+     crate::right::menu_popup(&hresp).show(|ui| {
+-        // The Nightly has no update check: the Launcher keeps it on the version it installed.
+-        let checks = !crate::channel::is_nightly();
+-        for (l, c) in [
+-            (tr("Getting started"), "help.gettingStarted"),
+-            (tr("Keyboard shortcuts"), "help.shortcuts"),
+-            (tr("Help page"), "help.page"),
+-            (tr("Check for updates…"), "help.checkForUpdates"),
+-            (tr("About FigCraft"), "help.about"),
+-        ] {
+-            if c == "help.checkForUpdates" && !checks {
+-                continue;
+-            }
++        for (l, c) in [(tr("Keyboard shortcuts"), "help.shortcuts")] {
+             if crate::right::menu_item(ui, l, crate::shortcuts::shortcut(c).unwrap_or("")) {
+                 crate::menus::invoke(app, c);
+                 ui.close();
+             }
+         }
+     });
+ }
