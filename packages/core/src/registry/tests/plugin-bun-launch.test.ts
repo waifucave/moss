@@ -2,9 +2,10 @@
 // the same answers and refusals as `checkPluginBun`, the loop turning while it reads, launches that ask together sharing
 // one read, and every launch path (the plugin host, a supervised host, a client build) waiting for one.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { copyFile as copyFileP } from "node:fs/promises";
 import { PLUGIN_BUN_IDENTIFIER } from "../../bundled-identities";
 import { checkPluginBun, ensurePluginRunFiles, guardedMcpServer, pluginBunForLaunch, setPluginBunOptionsForTests, setWholeFileReader, verifyPluginBun, type PluginBunOptions, type PluginRunFiles } from "../plugin-run";
 import { hostProcessLaunch } from "../../plugin-host/launch";
@@ -154,12 +155,35 @@ describe("verifyPluginBun on Windows: the plugin Bun and bin\\bun.exe judged for
     expect(await verifyPluginBun(f, { options: l.options, ops: noLinks })).toBe(l.plugin);
     const copy = join(f.bin, "bun.exe");
     expect(readFileSync(copy).equals(readFileSync(l.plugin))).toBe(true);
-    // The plugin Bun read once, for the check and the copy both; the copy read after it was written.
-    expect([reads.get(l.plugin), reads.get(copy)]).toEqual([1, 1]);
+    // The plugin Bun read once, for the check and the copy both; the copy read once after it was written (at its own
+    // name, before it was renamed into place).
+    const copyReads = [...reads.entries()].filter(([p]) => p.startsWith(`${copy}.`)).reduce((n, [, c]) => n + c, 0);
+    expect([reads.get(l.plugin), copyReads]).toEqual([1, 1]);
     // Changed in place, same size and times: the next launch replaces it.
     changeInPlace(copy);
     await verifyPluginBun(f, { options: l.options, ops: noLinks });
     expect(readFileSync(copy).equals(readFileSync(l.plugin))).toBe(true);
+  });
+
+  test("while a stale copy is replaced, bin\\bun.exe is the old file whole until the new one, whole, takes its place", async () => {
+    const l = layout();
+    const f = files(l);
+    await verifyPluginBun(f, { options: l.options, ops: noLinks });
+    const copy = join(f.bin, "bun.exe");
+    changeInPlace(copy);
+    const stale = readFileSync(copy);
+    const seen: { at: string; same: boolean }[] = [];
+    const copying = async (from: string, to: string): Promise<void> => {
+      // What a start by the PATH finds while the new copy is written: the old file, whole.
+      seen.push({ at: to, same: readFileSync(copy).equals(stale) });
+      await copyFileP(from, to);
+      seen.push({ at: to, same: readFileSync(copy).equals(stale) });
+    };
+    await verifyPluginBun(f, { options: l.options, ops: { ...noLinks, copy: copying } });
+    expect(seen.map((x) => x.same)).toEqual([true, true]);
+    expect(seen.every((x) => x.at !== copy && dirname(x.at) === f.bin)).toBe(true);
+    expect(readFileSync(copy).equals(readFileSync(l.plugin))).toBe(true);
+    expect(readdirSync(f.bin)).toEqual(["bun.exe"]);
   });
 
   test("a refusal at the launch says what it said before", async () => {

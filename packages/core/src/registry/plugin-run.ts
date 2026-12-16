@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
 import { ownerOnlyProblem } from "../platform/win-acl";
 import { currentUserSid } from "../platform/win-pipe";
 import { systemDirectory } from "../secrets/private-file";
-import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, type Stats } from "node:fs";
+import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, type Stats } from "node:fs";
 import { RESERVED_ENV } from "@waifucave/moss-plugin-sdk";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE, toolFence, type ProjectAccess } from "./plugin-fence";
 import type { PluginHelperAccess } from "./plugin-helper";
@@ -586,7 +586,7 @@ export function linkBunOnWindows(bunLink: string, bun: string, ops: { symlink: t
 
 /** `placeBunOnWindows` for a launch: the copy's bytes judged against the plugin Bun's SHA-256 this launch read (`programSha256`), each
  *  read streamed, the copy written off the loop and hashed after it is written. One placement at a time per link. */
-export function placeBunOnWindowsStreamed(bunLink: string, bun: string, programSha256: string | undefined, ops: { symlink: typeof symlinkSync; link: typeof linkSync } = { symlink: symlinkSync, link: linkSync }): Promise<void> {
+export function placeBunOnWindowsStreamed(bunLink: string, bun: string, programSha256: string | undefined, ops: StreamedPlaceOps = { symlink: symlinkSync, link: linkSync }): Promise<void> {
   const before = placing.get(bunLink) ?? Promise.resolve();
   const mine = before.catch(() => undefined).then(() => placeStreamed(bunLink, bun, programSha256, ops));
   const kept = mine.finally(() => { if (placing.get(bunLink) === kept) placing.delete(bunLink); });
@@ -594,8 +594,10 @@ export function placeBunOnWindowsStreamed(bunLink: string, bun: string, programS
   return mine;
 }
 const placing = new Map<string, Promise<void>>();
+/** The calls a streamed placement makes (tests): the links, and the copy (fs/promises' by default). */
+export type StreamedPlaceOps = { symlink: typeof symlinkSync; link: typeof linkSync; copy?: (from: string, to: string) => Promise<void> };
 
-async function placeStreamed(bunLink: string, bun: string, programSha256: string | undefined, ops: { symlink: typeof symlinkSync; link: typeof linkSync }): Promise<void> {
+async function placeStreamed(bunLink: string, bun: string, programSha256: string | undefined, ops: StreamedPlaceOps): Promise<void> {
   const program = (): Promise<string> => (programSha256 !== undefined ? Promise.resolve(programSha256) : sha256Streamed(bun));
   const current = async (): Promise<boolean> => {
     try {
@@ -611,30 +613,43 @@ async function placeStreamed(bunLink: string, bun: string, programSha256: string
     }
   };
   if (await current()) return;
-  try { unlinkSync(bunLink); } catch { /* none yet */ }
+  // Made at a name of its own in the same folder and renamed into place: a start by the PATH meanwhile finds the old file
+  // or the whole new one, never none and never part of a copy.
+  const next = `${bunLink}.${process.pid}-${Math.random().toString(36).slice(2)}.new`;
+  const place = (): void => {
+    try {
+      renameSync(next, bunLink);
+    } catch (err) {
+      rmSync(next, { force: true });
+      throw err;
+    }
+  };
   try {
-    ops.symlink(bun, bunLink);
-    return;
+    ops.symlink(bun, next);
+    return place();
   } catch (err) {
     if ((err as { code?: string }).code !== "EPERM" && (err as { code?: string }).code !== "EACCES") throw err;
   }
   try {
-    ops.link(bun, bunLink);
-    return;
+    ops.link(bun, next);
+    return place();
   } catch { /* another volume, or a file system with no hard links: a copy */ }
-  await during("plugin Bun: copy into the run folder", () => copyFile(bun, bunLink));
-  const t = statSync(bun);
-  utimesSync(bunLink, t.atime, t.mtime);
-  if ((await sha256Streamed(bunLink, { fresh: true })) !== (await program())) {
-    rmSync(bunLink, { force: true });
-    throw new Error("plugin processes can't start: the copy of the plugin Bun differs from the original");
+  try {
+    await during("plugin Bun: copy into the run folder", () => (ops.copy ?? copyFile)(bun, next));
+    const t = statSync(bun);
+    utimesSync(next, t.atime, t.mtime);
+    if ((await sha256Streamed(next, { fresh: true })) !== (await program())) throw new Error("plugin processes can't start: the copy of the plugin Bun differs from the original");
+  } catch (err) {
+    rmSync(next, { force: true });
+    throw err;
   }
+  place();
 }
 
 /** Before a plugin Bun starts: the plugin Bun checked for this launch (`pluginBunForLaunch`) and, on Windows, `bin\\bun.exe` judged
  *  against it (`placeBunOnWindowsStreamed`, the one read of the plugin Bun serving both); answers the plugin Bun's path. Off Windows it
  *  is `pluginBun`. Every launch of a plugin Bun waits for one that ended for it. */
-export async function verifyPluginBun(files: PluginRunFiles, o: { options?: PluginBunOptions; ops?: { symlink: typeof symlinkSync; link: typeof linkSync } } = {}): Promise<string> {
+export async function verifyPluginBun(files: PluginRunFiles, o: { options?: PluginBunOptions; ops?: StreamedPlaceOps } = {}): Promise<string> {
   const options = o.options ?? pluginBunOptionsHere(files.mossHome);
   const platform = options.platform ?? process.platform;
   const { path, sha256 } = await pluginBunForLaunch(options);
