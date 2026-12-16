@@ -3,7 +3,7 @@
 // §14 item 5); the computer refuses anything else. Everything is drawn with textContent: nothing from the computer or
 // the URL is ever parsed as HTML.
 
-import { Companion, type Connection, PairingError, type PairRecord } from "./app";
+import { Companion, connectFailureWords, type Connection, PairingError, type PairRecord } from "./app";
 import { DEFAULT_ICE_SERVERS, readInvite, type RtcEnvironment, type StreamCodec } from "../protocol";
 import { IndexedDbStore } from "./store";
 import { type BrowserTab, decodableCodecs, ownerLabel, TabList, TabStreamInbox, tabTitle, TabWatch, type WatchState } from "./tabs";
@@ -177,13 +177,13 @@ async function connect(record: PairRecord): Promise<void> {
   setStatus(`Connecting to ${record.computerName}…`);
   try {
     connection = await companion.connect(record, { onEnded: () => void home() });
-  } catch {
+  } catch (err) {
     setStatus(`${record.computerName} isn't reachable`);
     show(
       el(
         "div",
         { className: "card" },
-        el("p", { text: `Couldn't reach ${record.computerName}. It may be asleep or offline.` }),
+        el("p", { text: connectFailureWords(err, record.computerName) }),
         button("Try again", () => void connect(record), true),
         button("Forget this computer", () => void forget(record)),
       ),

@@ -2,9 +2,9 @@
 // script's own jq runs for real): the scoped start, `result`, `wait`'s fallback when the run's job list answers HTTP 502, and `rerun`'s
 // single retry. Nothing here reaches GitHub or the network.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const LANE = join(import.meta.dir, "lane");
 const FAKE_GH = `#!/bin/bash
@@ -44,10 +44,18 @@ const sh = (cmd: string[], cwd: string) => {
   return r.stdout.toString().trim();
 };
 
+// The pinned Bun's cache folder as scripts/pinned-bun works it out for the account's own HOME: a test under a throwaway HOME hands it on
+// (pinned-bun refuses a throwaway HOME with no MOSS_BUN_CACHE, and the gate runs it to read what a change needs).
+// (the account's own home from the user database, not $HOME, which a throwaway HOME replaces)
+const ACCOUNT_HOME = Bun.spawnSync(["bash", "-c", "eval echo ~$(id -un)"], { stdout: "pipe", env: { PATH: "/usr/bin:/bin" } }).stdout.toString().trim();
+const DEFAULT_BUN_CACHE = process.platform === "darwin" ? join(ACCOUNT_HOME, "Library", "Caches", "moss-bun") : join(process.env.XDG_CACHE_HOME ?? join(ACCOUNT_HOME, ".cache"), "moss-bun");
+// (the test preload points MOSS_BUN_CACHE at a throwaway folder: the account's own cache is the one that holds the pinned Bun; a runner with none uses what is set)
+const REAL_BUN_CACHE = existsSync(DEFAULT_BUN_CACHE) ? DEFAULT_BUN_CACHE : (process.env.MOSS_BUN_CACHE ?? DEFAULT_BUN_CACHE);
+
 function lane(args: string[], env: Record<string, string> = {}): { code: number; out: string; err: string } {
   const r = Bun.spawnSync(["bash", LANE, ...args], {
     cwd: repo, stdout: "pipe", stderr: "pipe",
-    env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, FAKE_FIX: fixDir, FAKE_SHA: sha, FAKE_LOG: join(dir, "gh.log"), LANE_TEST_POLL: "0", LANE_TEST_RETRY_SLEEP: "0", LANE_TEST_WAIT_POLL: "0", ...env },
+    env: { ...process.env, MOSS_BUN_CACHE: REAL_BUN_CACHE, PATH: `${join(dir, "bin")}:${process.env.PATH}`, FAKE_FIX: fixDir, FAKE_SHA: sha, FAKE_LOG: join(dir, "gh.log"), LANE_TEST_POLL: "0", LANE_TEST_RETRY_SLEEP: "0", LANE_TEST_WAIT_POLL: "0", ...env },
   });
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 }
@@ -75,7 +83,7 @@ beforeAll(() => {
   sh(["git", "checkout", "-b", "lane/x"], repo);
   writeFileSync(join(repo, "b.txt"), "2");
   sh(["git", "add", "b.txt"], repo);
-  sh(["git", "commit", "-m", "lane change"], repo);
+  sh(["git", "commit", "-m", "lane/g change"], repo);
   sha = sh(["git", "rev-parse", "HEAD"], repo);
   fixDir = join(dir, "fix");
   mkdirSync(fixDir);
@@ -364,5 +372,249 @@ describe("lane rerun", () => {
     fixtures({ attempt: 1 });
     writeFileSync(join(fixDir, "run.json"), JSON.stringify({ head_sha: sha, status: "in_progress", run_attempt: 1, conclusion: null }));
     expect(lane(["rerun"]).err).toContain("is in_progress");
+  });
+});
+
+describe("lane gate", () => {
+  const OWN = "CI · all · own";
+  const run = (id: number, headSha: string, status: string, conclusion: string | null, over: { event?: string; title?: string; createdAt?: string } = {}) => ({
+    databaseId: id, headSha, status, conclusion, event: over.event ?? "workflow_dispatch", displayTitle: over.title ?? OWN,
+    createdAt: over.createdAt ?? `2026-12-15T10:${String(id % 60).padStart(2, "0")}:00Z`, url: `https://github.com/o/r/actions/runs/${id}`,
+  });
+  const put = (runs: unknown[]) => writeFileSync(join(fixDir, "runlist.json"), JSON.stringify(runs));
+  let base: string;
+  let gsha: string; // lane/g: one commit of a note (no acceptance unit needed); lane/gp: one commit of a plugin's file (a scoped run picks every unit)
+  let gpsha: string;
+  let gssha: string; // lane/gs: one commit of the shell plugin's code (the `moss` unit and the window units press on it, on macOS, Linux and Windows)
+  beforeAll(() => {
+    base = sh(["git", "merge-base", "HEAD", "origin/lane-int/moss"], repo);
+    for (const [br, file] of [["lane/g", "notes.md"], ["lane/gp", "plugins/zz/zz.ts"], ["lane/gs", "plugins/moss/plugins/shell/client/zz.ts"]] as const) {
+      sh(["git", "checkout", "-q", "-b", br, base], repo);
+      mkdirSync(join(repo, dirname(file)), { recursive: true });
+      writeFileSync(join(repo, file), "x");
+      sh(["git", "add", file], repo);
+      sh(["git", "commit", "-q", "-m", `${br} change`], repo);
+      sh(["git", "push", "-q", "-f", "origin", br], repo);
+      const head = sh(["git", "rev-parse", "HEAD"], repo);
+      if (br === "lane/g") gsha = head; else if (br === "lane/gp") gpsha = head; else gssha = head;
+    }
+    sh(["git", "checkout", "-q", "lane/x"], repo);
+    sh(["git", "fetch", "-q", "origin"], repo);
+  });
+  const gate = (args: string[] = [], branch = "lane/g") => lane(["gate", ...args, branch]);
+  // The fixtures of a finished own run whose lane gate job annotated the acceptance units it ran (ci.yml's "scope units" notice).
+  const fx = (over: { conclusion?: string; scope?: string }, units: string[] | "none" | "unreported" = "none") => {
+    fixtures(over);
+    const anns: unknown[] = [{ title: "scope", message: over.scope ?? SCOPE }];
+    if (units !== "unreported") anns.push({ title: "scope units", message: `acceptance units: ${units === "none" ? "none" : JSON.stringify(units)}` });
+    writeFileSync(join(fixDir, "annotations.json"), JSON.stringify(anns));
+  };
+
+  test("no own run at all: non-zero, and it says so", () => {
+    fx({}); put([]);
+    const r = gate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("own run: NONE on this head");
+    expect(r.out).toContain("no green own run");
+  });
+
+  test("a queued, an in-progress and a cancelled own run are not a finished run: non-zero", () => {
+    fx({ conclusion: "cancelled" });
+    for (const [st, con] of [["queued", null], ["in_progress", null], ["completed", "cancelled"]] as const) {
+      put([run(100, gsha, st, con)]);
+      const r = gate();
+      expect(r.code, st).not.toBe(0);
+      expect(r.out, st).toContain("no finished own run on this head");
+    }
+  });
+
+  test("an own run on an older head is named with the commits since, and is not taken as the run of the head", () => {
+    fx({}); put([run(90, base, "completed", "success")]);
+    const r = gate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain(`own run on an older head: 90 on ${base.slice(0, 10)} (1 commit(s) since)`);
+    expect(r.out).toContain("lane/g change"); // the commits after the last green own run
+  });
+
+  test("an own run finished red: exit 0, the red jobs and the scope are listed, skipped jobs are not", () => {
+    fx({ conclusion: "failure", scope: SCOPE }); put([run(100, gsha, "completed", "failure")]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("own run 100: completed / failure");
+    expect(r.out).toContain("red: acceptance · examples  (job 4)");
+    expect(r.out).toContain("red: lane gate  (job 7)");
+    expect(r.out).not.toContain("swift (WinterBrowserHost)");
+    expect(r.out).toContain("scope: SCOPED RUN");
+    expect(r.out).toContain("no green own run");
+  });
+
+  test("a finished green own run on the head: exit 0 and nothing after it", () => {
+    fx({ conclusion: "success" }); put([run(100, gsha, "completed", "success")]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("no red job, none cut off, none cancelled or never started");
+    expect(r.out).toContain("none, it is on this head");
+  });
+
+  test("cancelled and never-started jobs are listed; the commits after the last green own run are listed", () => {
+    fx({ conclusion: "failure" });
+    const jobs = [check("100", 1, "typecheck", "success"), check("100", 2, "macos", "cancelled"), check("100", 3, "link", null, "queued"), check("100", 4, "lane gate", "failure")];
+    writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs }));
+    put([run(100, gsha, "completed", "failure", { createdAt: "2026-12-15T11:00:00Z" }), run(90, base, "completed", "success", { createdAt: "2026-12-15T09:00:00Z" })]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("cut off (started, then stopped: its time limit, or a cancel): macos  (job 2, ran 7m)");
+    expect(r.out).toContain("not run (queued): link  (job 3)");
+    expect(r.out).toContain(`commits after the last green own run (90 on ${base.slice(0, 10)})`);
+    expect(r.out).toContain("lane/g change");
+  });
+
+  test("a push run, a scoped or full run and an acceptance run on the head are never taken as the own run", () => {
+    fx({ conclusion: "success" });
+    put([run(100, gsha, "completed", "success", { event: "push", title: "" }), run(101, gsha, "completed", "success", { title: "CI · all · scoped" }),
+      run(102, gsha, "completed", "success", { title: "CI · all · all" }), run(103, gsha, "completed", "success", { title: "CI · acceptance-windows · all" })]);
+    const r = gate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("own run: NONE on this head");
+    expect(r.out).not.toContain("own run 10");
+  });
+
+  test("the newest finished own run of the head is the one read", () => {
+    fx({ conclusion: "cancelled" }); // (a run cancelled by hand: its lane gate job did not run)
+    put([run(105, gsha, "completed", "cancelled", { createdAt: "2026-12-15T12:00:00Z" }), run(104, gsha, "completed", "success", { createdAt: "2026-12-15T11:00:00Z" }), run(103, gsha, "completed", "failure", { createdAt: "2026-12-15T10:00:00Z" })]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("own run 104: completed / success");
+  });
+
+  test("a cancelled own run reads cancelled, in gate and in wait", () => {
+    fx({ conclusion: "cancelled" });
+    put([run(100, gsha, "completed", "cancelled")]);
+    expect(gate().out).toContain("own run 100: cancelled  ");
+    expect(lane(["wait", "100"]).out).toContain("lane gate: cancelled (a newer");
+  });
+
+  const SHELL_OWN = ["window-1", "window-2", "window-3", "cards", "moss"];
+  const winRun = (sha: string) => run(101, sha, "completed", "failure", { title: "CI · acceptance-windows · all" });
+
+  test("a shell change whose own run skipped the moss unit fails the gate and names it", () => {
+    fx({ conclusion: "success" }, ["window-1", "window-2", "window-3", "cards"]); put([run(100, gssha, "completed", "success"), winRun(gssha)]);
+    const r = gate([], "lane/gs");
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("NOT RUN though the change needs them: moss");
+  });
+
+  test("a gate over missing units passes with --why, and says so in its first line", () => {
+    fx({ conclusion: "success" }, ["chain"]); put([run(100, gssha, "completed", "success"), winRun(gssha)]);
+    const r = gate(["--why", "the merge queue's run covers them"], "lane/gs");
+    expect(r.code).toBe(0);
+    expect(r.out.split("\n")[0]).toContain("the merge queue's run covers them");
+    expect(r.out).toContain("NOT RUN though the change needs them:");
+  });
+
+  test("a plugin change whose only extra units come from the scoped run's fail-closed pick passes, with a note", () => {
+    fx({ conclusion: "success" }, ["chain"]); put([run(100, gpsha, "completed", "success")]);
+    const r = gate([], "lane/gp");
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("NOT RUN");
+    expect(r.out).toContain("note: a full scoped run would also pick:");
+  });
+
+  test("a shell change that ran every unit it presses on, on Windows too, passes; a note's diff needs none", () => {
+    fx({ conclusion: "success" }, SHELL_OWN); put([run(100, gssha, "completed", "success"), winRun(gssha)]);
+    const all = gate([], "lane/gs");
+    expect(all.code).toBe(0);
+    expect(all.out).toContain("every unit the change needs was run by the own run");
+    expect(all.out).toContain("acceptance-windows (moss): run 101 finished");
+    fx({ conclusion: "success" }, "none"); put([run(100, gsha, "completed", "success")]);
+    const note = gate();
+    expect(note.code).toBe(0);
+    expect(note.out).toContain("the units whose own sources it touches): none");
+  });
+
+  test("a shell change with no Windows acceptance run of the moss unit on its head fails the gate; --why passes it", () => {
+    fx({ conclusion: "success" }, SHELL_OWN); put([run(100, gssha, "completed", "success")]);
+    const r = gate([], "lane/gs");
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("NOT RUN on Windows though the change needs them: moss");
+    expect(gate(["--why", "windows run is red for another reason"], "lane/gs").code).toBe(0);
+  });
+
+  test("an own run that does not report the units it ran cannot show them: non-zero", () => {
+    fx({ conclusion: "success" }, "unreported"); put([run(100, gssha, "completed", "success")]);
+    const r = gate([], "lane/gs");
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("the own run does not report which it ran");
+  });
+
+  test("gate works from a detached checkout (a merge tree): it reads the named branch, not the checked-out one", () => {
+    fx({ conclusion: "success" }, "none"); put([run(100, gsha, "completed", "success")]);
+    sh(["git", "checkout", "-q", "--detach"], repo);
+    try {
+      const r = gate();
+      expect(r.err).not.toContain("detached HEAD");
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("own run 100: completed / success");
+    } finally { sh(["git", "checkout", "-q", "lane/x"], repo); }
+  });
+
+  // A job cut off by its own time limit makes the whole run read "cancelled" (run 49812140955: the gallery hit its limit, the lane gate job still ran).
+  const cutOffRun = (gateConclusion: string | null) => [
+    check("100", 1, "typecheck", "success"), check("100", 2, "gallery", "cancelled"), check("100", 3, "acceptance · media", "failure"),
+    check("100", 4, "computers unit · windows", "failure"),
+    { ...check("100", 5, "link · linux", null), conclusion: "cancelled", started_at: null, completed_at: null },
+    check("100", 6, "lane gate", gateConclusion), check("100", 7, "gate", gateConclusion),
+  ];
+
+  test("a run that reads cancelled only because a job hit its time limit is finished: reds, cut off and not run are listed in three groups", () => {
+    fx({ conclusion: "cancelled" });
+    writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs: cutOffRun("failure") }));
+    put([run(100, gsha, "completed", "cancelled")]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("own run 100: completed / cancelled (a job hit its time limit");
+    expect(r.out).toContain("red: acceptance · media  (job 3)");
+    expect(r.out).toContain("red: computers unit · windows  (job 4)");
+    expect(r.out).toContain("cut off (started, then stopped: its time limit, or a cancel): gallery  (job 2, ran 7m)");
+    expect(r.out).toContain("not run (cancelled): link · linux  (job 5)");
+    expect(r.out).not.toContain("no finished own run");
+    // wait reads it the same way: not "a newer run superseded it"
+    const w = lane(["wait", "100"]);
+    expect(w.out).toContain("its lane gate ran");
+    expect(w.out).not.toContain("cancelled (a newer");
+  });
+
+  test("a run somebody cancelled (its lane gate did not run) is still not a finished run", () => {
+    fx({ conclusion: "cancelled" });
+    writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs: cutOffRun("cancelled") }));
+    put([run(100, gsha, "completed", "cancelled")]);
+    const r = gate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("no finished own run on this head");
+  });
+
+  test("when the unit list cannot be read, the gate prints the error and stays non-zero", () => {
+    fx({ conclusion: "success" }, "none"); put([run(100, gsha, "completed", "success")]);
+    const r = lane(["gate", "lane/g"], { MOSS_BUN_CACHE: join(dir, "no-such-cache"), MOSS_BUN_RELEASES: "http://127.0.0.1:1" });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("could not be worked out here");
+    expect(r.out).toContain("The error:");
+  });
+
+  test("--why passes anyway with the reason in the first line", () => {
+    fx({}); put([]);
+    const r = gate(["--why", "docs only, no run needed"]);
+    expect(r.code).toBe(0);
+    expect(r.out.split("\n")[0]).toContain("docs only, no run needed");
+  });
+
+  test("a branch that is not on origin, and no branch at all, are refused", () => {
+    fx({});
+    expect(lane(["gate", "lane/none"]).code).not.toBe(0);
+    expect(lane(["gate"]).code).not.toBe(0);
+  });
+
+  test("the usage names gate", () => {
+    expect(lane([]).err).toContain("scripts/ci/lane gate");
   });
 });

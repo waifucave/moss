@@ -10,11 +10,14 @@ export const IDLE_STOP_MS = 15 * 60_000;
  *  that went away without its panel unmounting). */
 export const BEAT_MS = 30_000;
 export const LEASE_MS = 3 * BEAT_MS;
+/** A shown panel asks whether the editor holds unsaved work this often. */
+export const DIRTY_MS = 1_000;
 
 /** What the host half answers a panel's `open`. */
 export type OpenAnswer =
-  /** The page to frame: the server's address with the connection token and the session's folder. */
-  | { kind: "ready"; src: string; server: string }
+  /** `src`: the server's address with the connection token and the session's folder, which the server answers by setting its token cookie and sending
+   *  the person on; `page`: where it sends them, the page to frame once that cookie is set (the app's frames can't follow the redirect). */
+  | { kind: "ready"; src: string; page: string; server: string }
   /** The session is on another computer: its panel shows a line, never a frame. */
   | { kind: "elsewhere"; computer: string }
   /** No editor server is built for this computer's system. */
@@ -28,6 +31,8 @@ export interface OpenArgs {
   /** The session's computer and its folder as the tree names it (`home/<computer>/…`). */
   computer?: string;
   root?: string;
+  /** The editor's settings in MOSS's look (`shared/look.ts`), kept as the server's machine settings before it is served. */
+  look?: Record<string, unknown>;
 }
 
 /** The line a session on another computer shows in place of a frame. */

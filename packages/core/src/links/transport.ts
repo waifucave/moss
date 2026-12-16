@@ -20,6 +20,7 @@
 //   failed within `failFastMs`; a request in flight when its connection drops fails `offline` (§9.1).
 // * A link re-dials by itself with backoff after a loss, and at once on `networkChanged` (S1: re-dial on every
 //   network change and wake, keep whichever connection answers first).
+import { pathLabel, viewPath } from "./path-label";
 import { peerTakesTreeCall, treeFeature, treeProtocolOf } from "@waifucave/moss-protocol";
 import { type LinkPath, type LinkView, PEER_PROTOCOL_VERSION_RANGE } from "./versions";
 import type { Clock, TimerHandle } from "../contracts/clock";
@@ -439,6 +440,10 @@ class PeerLink implements Link {
   #lastDialFailedAt = Number.NEGATIVE_INFINITY;
   #redialTimer: TimerHandle | undefined;
   #attempt = 0;
+  /** The path last written to the log while the link was up (undefined while down), when it last went down, and whether it was ever up. */
+  #loggedPath: string | undefined;
+  #downAt: number | undefined;
+  #everUp = false;
   #since: number | undefined;
   #lastView = "";
   /** The start mark of the last session adopted that carried one: what the peer's engine said of its start. */
@@ -475,7 +480,7 @@ class PeerLink implements Link {
     const p = best.conn.path();
     const relay = p.kind === "relay" && p.relay !== undefined ? (this.#t.opts.relayLabel?.(p.relay) ?? p.relay) : undefined;
     return {
-      peer: this.peer, up: true, path: p.kind as LinkPath,
+      peer: this.peer, up: true, path: viewPath(p) as LinkPath,
       ...(relay === undefined ? {} : { relay }),
       ...(p.rttMs === undefined ? {} : { rttMs: p.rttMs }),
       ...(this.#since === undefined ? {} : { since: this.#since }),
@@ -628,7 +633,30 @@ class PeerLink implements Link {
     const key = JSON.stringify({ up: v.up, path: v.path, relay: v.relay, rttMs: v.rttMs });
     if (key === this.#lastView) return;
     this.#lastView = key;
+    this.#logPath(v.up);
     this.#t.emitView(v);
+  }
+
+  /** One line in the log each time the link comes up or changes the path it takes (never per ping or round trip): who, how, and whether it is the
+   *  first time or back after how long. Names a computer and a path kind only. */
+  #logPath(up: boolean): void {
+    const now = this.#t.opts.clock.monotonic();
+    if (!up) {
+      if (this.#loggedPath !== undefined) this.#downAt = now;
+      this.#loggedPath = undefined;
+      return;
+    }
+    const p = this.#best?.conn.path();
+    if (p === undefined) return;
+    const label = pathLabel(p);
+    if (label === this.#loggedPath) return;
+    const changed = this.#loggedPath !== undefined;
+    this.#loggedPath = label;
+    const d = this.#t.opts.registry.get(this.peer);
+    const name = d?.computer ?? d?.name ?? "a paired device";
+    const how = changed ? "path changed" : !this.#everUp ? "first up" : `back after ${this.#downAt === undefined ? "?" : Math.round((now - this.#downAt) / 1000)} s`;
+    this.#everUp = true;
+    this.#t.opts.log?.(`links: link up with ${name} via ${label} (${how})`);
   }
 
   /** The peer's engine started again under a link held as up: the link reads down now (the view a drop gives, with the
