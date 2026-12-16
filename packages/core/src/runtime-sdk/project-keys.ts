@@ -19,10 +19,12 @@ import { compatibilityKeys, transcriptProjectKey } from "@waifucave/clover-agent
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { knowRepoRoot, repoRootFor } from "../agent/memory-dir";
+import { knowRepoRoot, repoRootFor, setLiveFolderRoot } from "../agent/memory-dir";
 import { inCompiledBinary } from "../fence/linux-fence-args";
 import { liveMounts, type LiveMounts } from "../fence/live-mounts";
 import { during } from "../loop-watch";
+import { askGitTop } from "./git-top";
+import { knowGitRoot } from "./run-home-input";
 import { windowsMountTreePath } from "../mount/windows-mounts";
 import { hostOs } from "../tree/names";
 import type { ProjectKeysAnswer } from "./project-keys-worker";
@@ -33,6 +35,8 @@ export interface ProjectKeys {
   tempProjectKey: string;
   /** The folder MOSS files the session's memory under (`memoryProjectKeyFor`'s root). */
   mossMemoryRoot: string;
+  /** The folder's own git top (`gitRootFor`'s answer: the project tier's and the local scope's root), null outside git. */
+  gitTop: string | null;
 }
 
 /** The `compile:core` entry the Worker is reached by in a compiled engine (packages/cli/src/project-keys-worker.ts). */
@@ -101,10 +105,31 @@ function askWorker(cwd: string): Promise<ProjectKeys> {
   });
 }
 
+/** A Worker's answer, asked once more in a fresh one after any failure (one that died while loading too). What the
+ *  second failure was decides: a Worker that couldn't be made or loaded again is a build fault (worked out here, one
+ *  error line), any other failure is the start's refusal. */
+async function askWorkerTwice(cwd: string, said: (line: string) => void): Promise<ProjectKeys> {
+  const fallBack = (err: ProjectKeysWorkerUnavailable): ProjectKeys => {
+    console.error(`[project keys] ${err.message}: worked out on the engine's thread instead (a build fault)`);
+    return keysHere(cwd);
+  };
+  try {
+    return await during("project keys: worked out off the loop", () => askWorker(cwd));
+  } catch (first) {
+    said(`[project keys] ${cwd}: the thread working them out failed (${(first as Error).message}); asking a fresh one`);
+    try {
+      return await during("project keys: worked out off the loop", () => askWorker(cwd));
+    } catch (second) {
+      if (second instanceof ProjectKeysWorkerUnavailable) return fallBack(second);
+      throw new ProjectKeysRefusal(cwd, (second as Error).message);
+    }
+  }
+}
+
 /** Today's direct answer, on this thread. */
 function keysHere(cwd: string): ProjectKeys {
   const k = compatibilityKeys(cwd);
-  return { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(cwd) };
+  return { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(cwd), gitTop: askGitTop(cwd) };
 }
 
 /** A cwd in a live folder: its keys from its path alone, spelled as the live folder's own path (the mount point and the
@@ -120,8 +145,22 @@ export function liveFolderKeys(cwd: string, live: Pick<LiveMounts, "treePathOf" 
   const point = live.points().find((p) => fold(p.split(/[\\/]/).at(-1) ?? "") === fold(computer ?? ""));
   const own = point === undefined ? resolve(cwd) : rest.length === 0 ? point : join(point, ...rest);
   const key = transcriptProjectKey(own);
-  return { transcriptProjectKey: key, memoryProjectKey: key, tempProjectKey: key, mossMemoryRoot: own };
+  return { transcriptProjectKey: key, memoryProjectKey: key, tempProjectKey: key, mossMemoryRoot: own, gitTop: own };
 }
+
+// Every project root the engine reads (repoRootFor, gitRootFor, projectScopeRootFor: the saved rules' key, the project
+// tier, the fence's project paths) takes a live folder's from its path too: git is never asked through a mount. The
+// answer is kept per folder until a live folder is added or removed (the walk that finds it reads the disk here).
+const liveRoots = new Map<string, string | undefined>();
+let liveRootsAt = -1;
+setLiveFolderRoot((cwd) => {
+  if (liveMounts.points().length === 0) return undefined;
+  if (liveRootsAt !== liveMounts.revision) { liveRoots.clear(); liveRootsAt = liveMounts.revision; }
+  if (liveRoots.has(cwd)) return liveRoots.get(cwd);
+  const root = liveFolderKeys(cwd)?.mossMemoryRoot;
+  liveRoots.set(cwd, root);
+  return root;
+});
 
 /** What each child's start worked out, by session; and the newest for each folder, for a caller that names no session. */
 const bySession = new Map<string, { cwd: string; keys: ProjectKeys }>();
@@ -139,6 +178,12 @@ export function forgetProjectKeys(): void {
   bySession.clear();
   byCwd.clear();
   toldHere.clear();
+  liveRoots.clear();
+}
+
+/** Forgets what a session's child started with (the session's driver left the table: its next start works them out). */
+export function forgetSessionProjectKeys(sessionId: string): void {
+  bySession.delete(sessionId);
 }
 
 /** For a caller that can't wait: the keys this session's child started with, else the newest start's for the folder.
@@ -190,46 +235,33 @@ export async function projectKeysForStart(cwd: string, o: { sessionId?: string; 
     timer = setTimeout(say, every);
   };
   timer = setTimeout(say, every);
-  const fallBack = (err: ProjectKeysWorkerUnavailable): ProjectKeys => {
-    console.error(`[project keys] ${err.message}: worked out on the engine's thread instead (a build fault)`);
-    return keysHere(cwd);
-  };
   try {
-    let keys: ProjectKeys;
-    try {
-      keys = await during("project keys: worked out off the loop", () => askWorker(cwd));
-    } catch (first) {
-      if (first instanceof ProjectKeysWorkerUnavailable) keys = fallBack(first);
-      else {
-        log(`[project keys] ${cwd}: the thread working them out failed (${(first as Error).message}); asking a fresh one`);
-        try {
-          keys = await during("project keys: worked out off the loop", () => askWorker(cwd));
-        } catch (second) {
-          if (second instanceof ProjectKeysWorkerUnavailable) keys = fallBack(second);
-          else throw new ProjectKeysRefusal(cwd, (second as Error).message);
-        }
-      }
-    }
+    const keys = await askWorkerTwice(cwd, log);
     keepProjectKeys(o.sessionId, cwd, keys);
-    try { knowRepoRoot(cwd, keys.mossMemoryRoot); } catch { /* its folder can't be resolved: repoRootFor answers for itself */ }
+    seedRoots(cwd, keys);
     return keys;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
 
-/** Keys for a list of folders, off the loop, each once (the memory-key migration): nothing kept. */
-export async function projectKeysOffLoop(cwds: Iterable<string>): Promise<Map<string, ProjectKeys>> {
+/** A start's answers kept as `repoRootFor`'s and `gitRootFor`'s, so the engine's thread asks git nothing for the folder. */
+function seedRoots(cwd: string, keys: ProjectKeys): void {
+  try { knowRepoRoot(cwd, keys.mossMemoryRoot); } catch { /* its folder can't be resolved: repoRootFor answers for itself */ }
+  knowGitRoot(cwd, keys.gitTop);
+}
+
+/** Keys for a list of folders, off the loop, each once (the memory-key migration, the boot's record backfill): no
+ *  session keeps them, and each folder's repository root is seeded so `repoRootFor` on the engine's thread asks git
+ *  nothing for it afterwards. A folder the Worker fails twice for throws (`ProjectKeysRefusal`). */
+export async function projectKeysOffLoop(cwds: Iterable<string>, said: (line: string) => void = (line) => console.error(line)): Promise<Map<string, ProjectKeys>> {
   const out = new Map<string, ProjectKeys>();
   for (const cwd of new Set(cwds)) {
     const live = liveFolderKeys(cwd);
     if (live !== undefined) { out.set(cwd, live); continue; }
-    try {
-      out.set(cwd, await during("project keys: worked out off the loop", () => askWorker(cwd)));
-    } catch (err) {
-      if (err instanceof ProjectKeysWorkerUnavailable) out.set(cwd, keysHere(cwd));
-      else throw err;
-    }
+    const keys = await askWorkerTwice(cwd, said);
+    seedRoots(cwd, keys);
+    out.set(cwd, keys);
   }
   return out;
 }

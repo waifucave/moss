@@ -25,7 +25,7 @@ import { ChildProfiles, RuntimeChildren } from "./children";
 import { openRuntimeStateDb, type RuntimeStateDb } from "./db";
 import { createSqliteRuntimeDirectoryStore } from "./directory-store";
 import { RuntimeLeases, processStartedAt, type LeaseProbe } from "./leases";
-import { backfillNativeSessions, type BackfillReport } from "./migrations/backfill";
+import { backfillCwds, backfillNativeSessions, type BackfillReport } from "./migrations/backfill";
 import { migrateModelRefsToTags } from "./migrations/tags";
 import { splitTag } from "../runtime-sdk/model-tag";
 import { projectKeysOffLoop } from "../runtime-sdk/project-keys";
@@ -248,6 +248,10 @@ export async function startRuntimeState(deps: DaemonRuntimeStateDeps): Promise<D
       log("runtime backfill skipped: settings.json names no provider (it re-runs at the next boot)");
     } else {
       try {
+        // Each new record's memory key names its repository root: worked out off the loop first, so the backfill's own
+        // reads of it ask git nothing on the engine's thread.
+        // A folder its thread failed twice for: said, and the backfill works that one out itself.
+        await projectKeysOffLoop(backfillCwds({ rs, store, home }), log).catch((e: unknown) => log(`runtime backfill: a project's keys weren't worked out off the loop (${e instanceof Error ? e.message : String(e)})`));
         lastBackfill = backfillNativeSessions({ rs, store, home, providerId });
         if (lastBackfill.created.length > 0 || lastBackfill.errors.length > 0) {
           log(`runtime backfill: ${lastBackfill.created.length} created, ${lastBackfill.skipped.length} phone-owned, ${lastBackfill.errors.length} failed`);

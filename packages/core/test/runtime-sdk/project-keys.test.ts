@@ -10,7 +10,9 @@ import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { _clearRepoRootCacheForTests, repoRootFor } from "../../src/agent/memory-dir";
 import { liveMounts } from "../../src/fence/live-mounts";
 import { codeSessionProjectKeys } from "../../src/runtime-sdk/mode-options";
-import { ProjectKeysRefusal, forgetProjectKeys, keptProjectKeys, projectKeysForStart, setProjectKeysWorkerEntryForTests, tempProjectKeyFor } from "../../src/runtime-sdk/project-keys";
+import { ProjectKeysRefusal, forgetProjectKeys, keptProjectKeys, projectKeysForStart, projectKeysOffLoop, setProjectKeysWorkerEntryForTests, tempProjectKeyFor } from "../../src/runtime-sdk/project-keys";
+import { askGitTop } from "../../src/runtime-sdk/git-top";
+import { _clearGitRootCacheForTests, gitRootFor, projectScopeRootFor } from "../../src/runtime-sdk/run-home-input";
 
 const REAL_WORKER = fileURLToPath(new URL("../../src/runtime-sdk/project-keys-worker.ts", import.meta.url));
 const dirs: string[] = [];
@@ -18,6 +20,7 @@ afterEach(() => {
   setProjectKeysWorkerEntryForTests();
   forgetProjectKeys();
   _clearRepoRootCacheForTests();
+  _clearGitRootCacheForTests();
   for (const d of dirs.splice(0)) {
     try { chmodSync(d, 0o755); } catch { /* gone */ }
     rmSync(d, { recursive: true, force: true });
@@ -45,7 +48,19 @@ const repo = (dir: string): string => {
 const direct = (cwd: string) => {
   _clearRepoRootCacheForTests();
   const k = compatibilityKeys(cwd);
-  return { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(cwd) };
+  return { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(cwd), gitTop: askGitTop(cwd) };
+};
+/** Runs `f` and says whether it started git on this thread (every engine-side git question goes through Bun.spawnSync). */
+const gitRunIn = async (_root: string, f: () => unknown): Promise<boolean> => {
+  const real = Bun.spawnSync;
+  let ran = false;
+  (Bun as { spawnSync: unknown }).spawnSync = ((cmd: unknown, ...rest: unknown[]) => {
+    const argv = Array.isArray(cmd) ? cmd : (cmd as { cmd?: unknown[] }).cmd;
+    if (Array.isArray(argv) && String(argv[0]).endsWith("git")) ran = true;
+    return (real as (...a: unknown[]) => unknown)(cmd, ...rest);
+  }) as typeof Bun.spawnSync;
+  try { await f(); } finally { (Bun as { spawnSync: unknown }).spawnSync = real; }
+  return ran;
 };
 /** A Worker entry of the test's own, beside the real one's imports. */
 const fixture = (dir: string, body: string): string => {
@@ -121,6 +136,47 @@ describe("a live folder's keys come from its path alone", () => {
   });
 });
 
+describe("the engine's project roots for a live folder", () => {
+  test("a live-folder cwd never reaches git through repoRootFor, gitRootFor or projectScopeRootFor, and its rules key is one for every spelling", async () => {
+    const root = temp();
+    const point = join(root, "scratch", "home", "Beta");
+    mkdirSync(point, { recursive: true });
+    symlinkSync(join(root, "scratch"), join(root, "link"));
+    liveMounts.add({ point, computer: "Beta", session: "s" });
+    try {
+      const spellings = [join(point, "proj"), join(root, "link", "home", "Beta", "proj"), `${join(root, "scratch", "home", "other")}/../Beta/proj`];
+      const roots: string[] = [];
+      const ran = await gitRunIn(root, () => {
+        for (const cwd of spellings) roots.push(repoRootFor(cwd), gitRootFor(cwd) ?? "none", projectScopeRootFor(cwd));
+      });
+      expect(ran).toBe(false);
+      expect(new Set(roots)).toEqual(new Set([join(point, "proj")]));
+      // The same git is reached for a folder that isn't in one.
+      const plain = join(root, "plain");
+      mkdirSync(plain);
+      expect(await gitRunIn(root, () => repoRootFor(plain))).toBe(true);
+    } finally {
+      liveMounts.remove(point);
+    }
+  });
+
+  test("folders worked out off the loop (the memory-key migration, the boot's backfill) ask git nothing on the engine's thread afterwards", async () => {
+    const root = temp();
+    const main = repo(join(root, "main"));
+    mkdirSync(join(main, "sub"));
+    const linked = join(root, "linked");
+    git(main, "worktree", "add", "-q", linked);
+    const cwds = [join(main, "sub"), linked];
+    const want = cwds.map((cwd) => direct(cwd));
+    _clearRepoRootCacheForTests();
+    _clearGitRootCacheForTests();
+    await projectKeysOffLoop(cwds);
+    const got: (string | null)[] = [];
+    expect(await gitRunIn(root, () => { for (const cwd of cwds) got.push(repoRootFor(cwd), gitRootFor(cwd)); })).toBe(false);
+    expect(got).toEqual(want.flatMap((k) => [k.mossMemoryRoot, k.gitTop]));
+  }, 30_000);
+});
+
 describe("a slow or failing thread", () => {
   test("a thread that answers after 5 s: the start waits with the loop turning, says what it waits for, and gets the right keys", async () => {
     const root = temp();
@@ -153,6 +209,24 @@ describe("a slow or failing thread", () => {
     const lines: string[] = [];
     expect(await projectKeysForStart(cwd, { sessionId: "once", log: (l) => lines.push(l) })).toEqual(direct(cwd));
     expect(lines.some((l) => l.includes("asking a fresh one"))).toBe(true);
+  }, 30_000);
+
+  test("a thread that dies while loading, once: a fresh one gives the right keys, and it isn't taken for a build fault", async () => {
+    const root = temp();
+    const cwd = repo(join(root, "r"));
+    const mark = join(root, "died-loading");
+    setProjectKeysWorkerEntryForTests(fixture(root, [
+      `const fs = require("node:fs");`,
+      `if (!fs.existsSync(${JSON.stringify(mark)})) { fs.writeFileSync(${JSON.stringify(mark)}, ""); throw new Error("it crashed while loading"); }`,
+      `await import(${JSON.stringify(REAL_WORKER)});`,
+    ].join("\n")));
+    const errors: string[] = [];
+    const was = console.error;
+    console.error = (l: unknown) => { errors.push(String(l)); };
+    let keys;
+    try { keys = await projectKeysForStart(cwd, { sessionId: "loading", log: () => {} }); } finally { console.error = was; }
+    expect(keys).toEqual(direct(cwd));
+    expect(errors.some((l) => l.includes("a build fault"))).toBe(false);
   }, 30_000);
 
   test("a thread that dies twice: one plain refusal, nothing kept under any key, and the next start works", async () => {

@@ -44,6 +44,16 @@ export function _clearRepoRootCacheForTests(): void {
   repoRootCache.clear();
 }
 
+/** A cwd in a live folder (another computer's, mounted here): its root is its own path, spelled as the live folder's own
+ *  (`runtime-sdk/project-keys.ts` registers it), and git is never asked through the mount. Undefined: not in one. */
+let liveFolderRoot: (cwd: string) => string | undefined = () => undefined;
+export function setLiveFolderRoot(of: (cwd: string) => string | undefined): void {
+  liveFolderRoot = of;
+}
+export function liveFolderRootOf(cwd: string): string | undefined {
+  return liveFolderRoot(cwd);
+}
+
 /** What a session start worked out off the loop (`runtime-sdk/project-keys.ts`) for `cwd`, kept as `repoRootFor`'s answer
  *  unless it already has one, so a later `repoRootFor(cwd)` on the engine's thread asks git nothing. */
 export function knowRepoRoot(cwd: string, root: string): void {
@@ -74,6 +84,8 @@ export function knowRepoRoot(cwd: string, root: string): void {
  * to the cwd, with one log line (memoized with the answer).
  */
 export function repoRootFor(cwd: string): string {
+  const live = liveFolderRoot(cwd);
+  if (live !== undefined) return live;
   const key = canon(cwd);
   const cached = repoRootCache.get(key);
   if (cached !== undefined) return cached;
