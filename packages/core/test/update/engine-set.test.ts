@@ -980,7 +980,8 @@ describe("an update while a program runs from the installed tree (a placed folde
         expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
         expect(readEngineMarker(home)?.release).toBe("1.0.0");
         expect(children.length).toBe(2);
-        await new Promise<void>((resolve, reject) => { children[1]!.once("spawn", () => resolve()); children[1]!.once("error", reject); });
+        // Started again (its spawn event may have come and gone while the swap's error was answered): it has a pid and runs.
+        expect(children[1]!.pid).toBeGreaterThan(0);
         expect(children[1]!.exitCode).toBeNull();
       } else {
         // A POSIX rename moves a folder a program runs from: the swap lands, and nothing is started again.
