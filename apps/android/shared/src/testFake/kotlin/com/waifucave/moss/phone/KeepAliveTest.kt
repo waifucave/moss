@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.FakeEngineClient
@@ -67,9 +68,11 @@ class KeepAliveTest {
         return fake
     }
 
-    private fun assertReconnectingThenLive(fake: FakeEngineClient, stillShown: () -> Boolean) {
+    /** `fixedBar`: a conversation, where the line stands in a fixed place under the top (not a row of the list). */
+    private fun assertReconnectingThenLive(fake: FakeEngineClient, fixedBar: Boolean = false, stillShown: () -> Boolean) {
         assertEquals("dialled once, at once, on the return", 1, fake.networkChangedCount)
         compose.waitUntil(5_000) { showsText(RECONNECTING_TEXT) }
+        if (fixedBar) assertTrue("the line is in its fixed place under the top", shows(hasTestTag("reconnecting")))
         assertTrue("what was shown stays", stillShown())
         assertFalse("no Can't reach notice while it comes back", showsText("Can't reach"))
         // The computer answers: the quiet line goes, and the screen is as it was.
@@ -85,11 +88,9 @@ class KeepAliveTest {
     }
 
     @Test fun mossConversationBackFromTheBackgroundDialsAtOnceAndKeepsTheConversation() {
-        // Juniper's conversation is one short reply: it and the status line under it are both on screen (the list draws only
-        // what is on screen, and the status line is its last row).
-        val reply = "Hello, I am Juniper."
-        val fake = awayAndBack(false, FakeLaunch.of(Screen.conversation, openID = "juniper").still()) { showsText(reply) }
-        assertReconnectingThenLive(fake) { showsText(reply) }
+        // The long conversation, read from its top: the newest message is far below, and the line is still seen.
+        val fake = awayAndBack(false, FakeLaunch.of(Screen.conversation, scrollTop = true).still()) { shows(aMessageOfYours) }
+        assertReconnectingThenLive(fake, fixedBar = true) { shows(aMessageOfYours) }
     }
 
     @Test fun codeSessionsListBackFromTheBackgroundDialsAtOnceAndKeepsTheSessions() {
@@ -99,7 +100,7 @@ class KeepAliveTest {
 
     @Test fun codeConversationBackFromTheBackgroundDialsAtOnceAndKeepsTheConversation() {
         val fake = awayAndBack(true, FakeLaunch.of(Screen.session, openID = "c1").still()) { shows(aMessageOfYours) }
-        assertReconnectingThenLive(fake) { shows(aMessageOfYours) }
+        assertReconnectingThenLive(fake, fixedBar = true) { shows(aMessageOfYours) }
     }
 
     /** The quiet line stands in for the notice only for a while: a link still down after the window shows the notice again. */

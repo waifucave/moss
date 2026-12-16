@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.ui
 
+import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
@@ -139,7 +140,7 @@ fun ConversationScreen(
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (model.statusLine != null) add(Item.Status)
+        if (model.turnLine != null) add(Item.Status)
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -204,6 +205,8 @@ fun ConversationScreen(
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
         if (bot == null) ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+        // The link coming back: one quiet line under the header, wherever the person is in the conversation.
+        if (bot == null && model.reconnecting) ReconnectingBar()
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
@@ -241,7 +244,7 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.padding(top = 6.dp))
-                            Item.Status -> StatusLine(model.statusLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
+                            Item.Status -> StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
                         }
                     }
                 }
@@ -291,7 +294,20 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
+    if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
     }
+    }
+}
+
+/**
+ * "Reconnecting…" while the link comes back, in a fixed place under the conversation's top: seen however far up the person
+ * has scrolled, and never over the newest message. The status line's own look, on the page's colour.
+ */
+@Composable
+internal fun ReconnectingBar(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().background(MossTheme.colors.background).testTag("reconnecting")) {
+        StatusLine(RECONNECTING_TEXT, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
     }
 }
 

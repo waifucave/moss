@@ -15,6 +15,8 @@ public final class ConversationModel {
     public private(set) var turnLine: String?
     /// The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it.
     @ObservationIgnored public var link: LinkKeeper?
+    /// The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top.
+    public var reconnecting: Bool { link?.reconnecting == true }
     /// The one status line under the conversation: the turn's, or "Reconnecting…" while the link comes back.
     public var statusLine: String? { turnLine ?? (link?.reconnecting == true ? reconnectingText : nil) }
     public private(set) var hasEarlier = false

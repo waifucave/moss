@@ -117,3 +117,15 @@ struct LinkReconnectingKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     public var linkReconnecting: Bool { get { self[LinkReconnectingKey.self] } set { self[LinkReconnectingKey.self] = newValue } }
 }
+
+/// "Reconnecting…" while the link comes back, in a fixed place under a conversation's top: seen however far up the person has
+/// scrolled. The status line's own look, on the page's colour.
+struct ReconnectingBar: View {
+    var body: some View {
+        StatusLineView(reconnectingText)
+            .padding(.horizontal, 20).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .systemBackground))
+            .accessibilityIdentifier("reconnecting")
+    }
+}

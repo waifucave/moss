@@ -31,7 +31,9 @@ class ConversationModel(
         private set
     /** The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it. */
     var link: LinkKeeper? = null
-    /** The one status line under the conversation: the turn's, or "Reconnecting…" while the link comes back. */
+    /** The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top. */
+    val reconnecting: Boolean get() = link?.reconnecting == true
+    /** The turn's line, or "Reconnecting…" while the link comes back (the conversation draws the two apart). */
     val statusLine: String? get() = turnLine ?: if (link?.reconnecting == true) RECONNECTING_TEXT else null
     var hasEarlier by mutableStateOf(false)
         private set

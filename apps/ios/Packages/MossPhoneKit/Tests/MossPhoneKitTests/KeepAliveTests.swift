@@ -50,6 +50,7 @@ final class KeepAliveTests: XCTestCase {
         XCTAssertEqual(bots.rows.map(\.id), rows, "the bots as they were")
         XCTAssertEqual(conversation.messages.map(\.id), messages, "the conversation as it was")
         XCTAssertEqual(conversation.statusLine, reconnectingText)
+        XCTAssertTrue(conversation.reconnecting, "shown in the fixed bar under the top, wherever the person is")
         XCTAssertNil(conversation.errorText, "no error under it")
         XCTAssertFalse(conversation.isRunning, "the quiet line is not a turn")
 
@@ -87,6 +88,7 @@ final class KeepAliveTests: XCTestCase {
         XCTAssertEqual(list.sessions.map(\.id), sessions, "the sessions as they were")
         XCTAssertEqual(conversation.messages.map(\.id), messages, "the conversation as it was")
         XCTAssertEqual(conversation.statusLine, reconnectingText)
+        XCTAssertTrue(conversation.reconnecting, "shown in the fixed bar under the top, wherever the person is")
         XCTAssertNil(conversation.errorText)
 
         await c.comeBack()
