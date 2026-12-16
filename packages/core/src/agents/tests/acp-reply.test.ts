@@ -60,6 +60,16 @@ describe("an ACP agent's reply", () => {
     expect(wire.filter((e) => e.type === "assistant_message").map((e) => e["text"])).toEqual(["One.", "Two parts."]);
   });
 
+  test("a reply over the cap is two messages, with every word of it", async () => {
+    const a = "a".repeat(120_000);
+    const b = "b".repeat(120_000);
+    const c = "c".repeat(50);
+    const { wire } = await run([say(a), say(b), say(c)]);
+    const messages = wire.filter((e) => e.type === "assistant_message").map((e) => e["text"] as string);
+    expect(messages).toHaveLength(2);
+    expect(messages.join("")).toBe(a + b + c);
+  });
+
   test("pieces, usage, a note, more pieces, the end: one message wherever a page cuts, never two and never none", () => {
     const rec = (seq: number, event: Record<string, unknown>) => ({ type: "driver", seq, sessionId: "s_code", ts: 1, event }) as unknown as SessionRecord;
     const log = [

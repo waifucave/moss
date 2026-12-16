@@ -475,6 +475,63 @@ describe("calls that never ended", () => {
     expect(projectRecords(records, { kind: "coding" })[0]).toMatchObject({ type: "tool_result", callId: "c", isError: true, interrupted: true });
   });
 
+  // An agent's reply said in pieces is open until its end; whatever ends the turn closes it with what was said, once.
+  const piece = (text: string) => ({ type: "agent_text", text, reply: "r1" });
+  const sayings = (host: DurableSessionHost, kind = "coding" as const) => projectRecords(host.history("s_code"), { kind }).filter((e) => e.type === "assistant_message").map((e) => e["text"]);
+
+  test("a stop mid-reply closes it with the text so far, and the history shows it once", async () => {
+    const { host } = hostOn();
+    const d = codeSession(host);
+    await host.sendUser("s_code", user("go"));
+    await flush();
+    d.emit(piece("bother"));
+    d.emit(piece("ing you"));
+    await host.stop("s_code");
+    const ends = driverEvents(host.history("s_code"), "agent_text_end");
+    expect(ends).toEqual([{ type: "agent_text_end", reply: "r1", text: "bothering you" }]);
+    expect(sayings(host)).toEqual(["bothering you"]);
+  });
+
+  test("a restart with pieces open in the log closes them into one message", async () => {
+    const home = tempHome();
+    const clock = new FakeClock();
+    const first = hostOn(home, clock);
+    const d = codeSession(first.host);
+    await first.host.sendUser("s_code", user("go"));
+    await flush();
+    d.emit(piece("half a "));
+    d.emit(piece("reply"));
+    const again = hostOn(home, clock);
+    codeSession(again.host);
+    expect(driverEvents(again.host.history("s_code"), "agent_text_end")).toEqual([{ type: "agent_text_end", reply: "r1", text: "half a reply" }]);
+    expect(sayings(again.host)).toEqual(["half a reply"]);
+    // A third start finds it closed and adds nothing.
+    const third = hostOn(home, clock);
+    codeSession(third.host);
+    expect(driverEvents(third.host.history("s_code"), "agent_text_end")).toHaveLength(1);
+  });
+
+  test("a takeover of another computer's session cut off mid-reply gives one message and no result for the reply", async () => {
+    const laptopHome = tempHome();
+    const clock = new FakeClock();
+    const laptop = new DurableSessionHost({ home: laptopHome, clock, computer: "Laptop" });
+    const ld = codeSession(laptop);
+    await laptop.sendUser("s_code", user("go"));
+    await flush();
+    ld.emit(piece("on the "));
+    ld.emit(piece("laptop"));
+    const studioHome = tempHome();
+    cpSync(join(laptopHome, "transcripts"), join(studioHome, "transcripts"), { recursive: true });
+    const studio = new DurableSessionHost({ home: studioHome, clock, computer: "Studio" });
+    codeSession(studio);
+    await flush();
+    studio.catchUp("s_code");
+    const records = studio.history("s_code");
+    expect(driverEvents(records, "agent_text_end")).toEqual([{ type: "agent_text_end", reply: "r1", text: "on the laptop" }]);
+    expect(driverEvents(records, "tool_result")).toEqual([]);
+    expect(sayings(studio)).toEqual(["on the laptop"]);
+  });
+
   test("a turn another computer left open waits; a takeover ends it, saying where its calls may have run", async () => {
     // Laptop ran the bot and stopped answering mid-turn; its log reached Studio as it was (lane H's sync).
     const laptopHome = tempHome();

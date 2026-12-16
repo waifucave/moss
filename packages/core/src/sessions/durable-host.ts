@@ -776,6 +776,11 @@ class Replay {
 const REPLY_KEY = "reply:";
 const REPLY_KEPT_MAX = 400_000;
 
+/** The end of a reply a stop, a restart or a takeover left open: what was said of it. */
+function openReplyEnd(key: string, said: string): { type: string; [key: string]: unknown } {
+  return { type: "agent_text_end", reply: key.slice(REPLY_KEY.length), text: said };
+}
+
 /** Keeps a turn's tool calls that have no result yet (the runtime's `tool_call` and `tool_result` events). */
 function trackCall(open: Map<string, string>, event: { type: string; [key: string]: unknown }): void {
   // An agent's reply said in pieces is open until its end, the text so far kept (at most `REPLY_KEPT_MAX`) so a stop or a crash
@@ -2192,7 +2197,11 @@ export class DurableSessionHost implements SessionHost {
     }
     const open = new Map<string, string>();
     if (start >= 0) for (const r of tail.slice(start + 1)) if (r.type === "driver") trackCall(open, r.event);
-    for (const callId of open.keys()) {
+    for (const [callId, said] of open) {
+      if (callId.startsWith(REPLY_KEY)) {
+        if (!this.#tryRecord(s, { type: "driver", event: openReplyEnd(callId, said) })) return 0;
+        continue;
+      }
       if (!this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, output: interruptedCallOutput(foreign.on), isError: true, interrupted: true } })) return 0;
       s.closedCalls.add(callId);
     }
@@ -2432,7 +2441,7 @@ export class DurableSessionHost implements SessionHost {
   #closeOpenCalls(s: Hosted, open: Map<string, string>): void {
     for (const [callId, said] of open) {
       if (callId.startsWith(REPLY_KEY)) {
-        this.#tryRecord(s, { type: "driver", event: { type: "agent_text_end", reply: callId.slice(REPLY_KEY.length), text: said } });
+        this.#tryRecord(s, { type: "driver", event: openReplyEnd(callId, said) });
         continue;
       }
       this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, output: interruptedCallOutput(), isError: true, interrupted: true } });
