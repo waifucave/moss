@@ -24,7 +24,7 @@ const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const bundled = (folder: string): AgentQuirks => quirksWithCommand(readQuirksFile(join(PLUGINS, folder), "quirks.json").quirks, { program: "agent", acpArgs: ["acp"] });
 
 const SERVER = "moss_0123456789abcdef";
-const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the computers the person owns. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act on the attached computer. Your built-in tools always act on the computer you run on. Work meant for the attached computer goes through the MOSS tools; use your built-in tools for work meant for the computer you run on.`;
+const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the computers the person owns. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act on the attached computer. Your built-in tools (shell, file reading and editing, search, images) always act on the computer you run on. Work meant for the attached computer goes through the MOSS tools; use your built-in tools for work meant for the computer you run on.`;
 
 describe("the instruction, written once with the names the group really exposes", () => {
   test("exec_command and apply_patch; Bash, Edit and Write; none when the group has no shell or edit tool", () => {
@@ -109,18 +109,34 @@ describe("the attach and detach results, for a harness", () => {
     return (name: string) => defs.find((d) => d.name === name)!;
   }
 
-  test("a harness's attach says its built-in tools still act on this computer; detaching says they act here too; a bot's or MOSS Code's say nothing of the kind", async () => {
+  test("a harness's attach and detach results are their own text: this server's tools act on the attached computer, ALL its built-in tools (file tools too) stay on this one; a bot's and MOSS Code's results say nothing of the kind", async () => {
     const t = tools(true);
-    const attach = await t("attach_computer").run({ computer: "Beta" });
-    expect(attach.text.endsWith(` ${ATTACH_BUILTINS_CLAUSE}`)).toBe(true);
-    expect(attach.text).toContain("Attached to Beta");
-    expect(ATTACH_BUILTINS_CLAUSE).toBe("Your own built-in shell, patch and image tools still act on the computer you run on; this server's tools act on the attached one, until you attach another.");
-    const back = await t("attach_computer").run({ computer: "Alpha" });
-    expect(back.text.endsWith(` ${DETACH_BUILTINS_CLAUSE}`)).toBe(true);
+    expect(ATTACH_BUILTINS_CLAUSE).toBe("All your own built-in tools (shell, file reading and editing, search, images) still act on the computer you run on; this server's tools act on the attached one, until you attach another.");
     expect(DETACH_BUILTINS_CLAUSE).toBe("Your own built-in tools act here too.");
+    const attach = await t("attach_computer").run({ computer: "Beta" });
+    expect(attach.text).toBe(
+      "Attached to Beta (macOS). exec_command, apply_patch and view_image act on Beta now, starting in home/Beta (its home folder).\n"
+      + `A path you give them (/…, ~, C:\\… or a relative one) is Beta's, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
+      + 'To run exec_command, apply_patch or view_image on Alpha for one call, pass computer: "Alpha"; transfer_files moves files between the two.',
+    );
+    // The file tools of Claude Code have these names and act on the computer it runs on: the result never says they act on Beta.
+    for (const name of ["Read, Write, Edit, Glob, Grep", "file tools act there", "your file tools"]) expect(attach.text).not.toContain(name);
+    const back = await t("attach_computer").run({ computer: "Alpha" });
+    expect(back.text).toBe(
+      "Attached to Alpha (this computer, macOS). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this computer's.\n"
+      + `Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${DETACH_BUILTINS_CLAUSE}`,
+    );
+    expect(back.text).not.toContain("file tools");
+    // A bot's and MOSS Code's own agent's results (no built-ins): byte for byte what they were.
     const plain = tools(false);
-    expect((await plain("attach_computer").run({ computer: "Beta" })).text).not.toContain("built-in");
-    expect((await plain("attach_computer").run({ computer: "Alpha" })).text).not.toContain("built-in");
+    expect((await plain("attach_computer").run({ computer: "Beta" })).text).toBe(
+      "Attached to Beta (macOS). Your shell commands run there, starting in home/Beta (its home folder), and your file tools act there.\n"
+      + "A path you give (/…, ~, C:\\… or a relative one) is Beta's; this computer's own files are home/Alpha/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here. "
+      + "Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between computers.",
+    );
+    expect((await plain("attach_computer").run({ computer: "Alpha" })).text).toBe(
+      "Attached to Alpha (this computer, macOS). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this computer's.\nBeta's files are home/Beta/…, and a path you give is no longer Beta's.",
+    );
   });
 });
 

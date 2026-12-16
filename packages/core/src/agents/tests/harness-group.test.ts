@@ -125,7 +125,7 @@ describe("the group a harness is fed", () => {
     const attach = await t.call("attach_computer", { computer: "Beta" });
     expect(attach.isError).toBe(false);
     expect(t.textOf(attach)).toContain("Attached to Beta");
-    expect(t.textOf(attach)).toContain("Your own built-in shell, patch and image tools still act on the computer you run on");
+    expect(t.textOf(attach)).toContain("All your own built-in tools (shell, file reading and editing, search, images) still act on the computer you run on");
     // ONE attachment: the host's record of the session is the same state, and the guard's source.
     expect(t.w.host.get(t.r.sessionId)!.attachedComputer).toBe(t.beta.node.registry.self().device);
 

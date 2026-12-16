@@ -380,7 +380,7 @@ export class TreeDoor {
     const resolve = (cwd: string, path: string): string => {
       const at = this.#router.route("Write", { file_path: path, content: "" }, { computer: route.computer });
       if (at.kind === "refused") throw new Error(at.reason);
-      if (at.kind !== "other") throw new Error(`this patch is for ${route.computer}; ${path} is on this computer`);
+      if (at.kind !== "other") throw new Error(`this patch is for ${route.computer}; ${path} is on this computer: to patch it, pass computer: "${this.#tree.directory.self()}" for that call`);
       if (typeof at.input?.file_path === "string") return posix.normalize(at.input.file_path);
       return at.cwd === undefined ? posix.normalize(path) : posix.normalize(posix.join(cwd, path));
     };

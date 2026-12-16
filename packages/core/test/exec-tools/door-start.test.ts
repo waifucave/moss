@@ -174,6 +174,8 @@ describe("patchFiles", () => {
     expect(got.resolve("home/Beta/proj", "sub/a.txt")).toBe("home/Beta/proj/sub/a.txt");
     expect(got.resolve("home/Beta/proj", "home/Beta/other/b.txt")).toBe("home/Beta/other/b.txt");
     expect(got.resolve("home/Beta/proj", "disk/Beta/var/log/c")).toBe("disk/Beta/var/log/c");
+    // This computer's own file: refused, and the way to do it is said.
+    expect(() => got.resolve("home/Beta/proj", "home/Alpha/x.txt")).toThrow('this patch is for Beta; home/Alpha/x.txt is on this computer: to patch it, pass computer: "Alpha" for that call');
   });
 
   test("without tree files, or for this computer, it says so", async () => {

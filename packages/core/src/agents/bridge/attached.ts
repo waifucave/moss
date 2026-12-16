@@ -2,7 +2,7 @@
 // session, written ONCE here, and the door each harness takes it through.
 //
 // The point: while the session is attached to another of the person's computers, the harness can work on both at once: MOSS's own
-// tools (the group the bridge serves) act on the attached computer, and its built-in shell, patch and image tools always act on
+// tools (the group the bridge serves) act on the attached computer, and all of its built-in tools (shell, file reading and editing, search, images) always act on
 // the computer it runs on. Work meant for the attached computer goes through the MOSS tools. The wording is the one checked on a
 // real Codex (3 of 3 attached tasks, 2 of 2 with work on both computers at once), with the server's real name and tool names. Nothing of the harness's is hidden,
 // disabled or rerouted: it is told, and the one note (`ownCallNote`) names the computer a built-in call ran on, as information.
@@ -38,13 +38,13 @@ export function attachedInstruction(a: { server: string; tools: readonly string[
     "You are running inside MOSS.",
     "This session can be attached to another of the computers the person owns.",
     `The MOSS tools (${names} of the "${a.server}" server) act on the attached computer.`,
-    "Your built-in tools always act on the computer you run on.",
+    "Your built-in tools (shell, file reading and editing, search, images) always act on the computer you run on.",
     "Work meant for the attached computer goes through the MOSS tools; use your built-in tools for work meant for the computer you run on.",
   ].join(" ");
 }
 
 /** One clause the attach result adds for a harness: its own tools stay on the computer it runs on. */
-export const ATTACH_BUILTINS_CLAUSE = "Your own built-in shell, patch and image tools still act on the computer you run on; this server's tools act on the attached one, until you attach another.";
+export const ATTACH_BUILTINS_CLAUSE = "All your own built-in tools (shell, file reading and editing, search, images) still act on the computer you run on; this server's tools act on the attached one, until you attach another.";
 /** And the reverse, once detached. */
 export const DETACH_BUILTINS_CLAUSE = "Your own built-in tools act here too.";
 

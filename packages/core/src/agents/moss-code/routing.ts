@@ -121,8 +121,8 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     const door = new TreeDoor({
       sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer, ...(s.level === undefined ? {} : { level: s.level }),
       gate: async (signal) => ((await s.hold(signal)) ? undefined : PAUSED),
-      // This computer's judgement of what a call does on its own disk is not given to a coding session yet: a transfer that
-      // would read or write this disk is refused with that reason, one between other computers goes.
+      // This computer's judgement of what a call does on its own disk (the session's own, `AgentRoutingSession.here`): a transfer that reads or
+      // writes this disk is judged by it; a session given none has such a transfer refused, one between other computers goes.
       here: (command, signal) => s.here?.(command, signal),
       origin: () => undefined,
       log: (line) => d.log?.(line),
