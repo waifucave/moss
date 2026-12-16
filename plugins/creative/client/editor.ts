@@ -22,7 +22,7 @@ export interface EditorLike {
   readonly dirty: boolean;
   readonly name?: string;
   setTheme?(theme: EditorTheme): void;
-  start(base: string, load?: GlueLoader): Promise<void>;
+  start(base: string, load?: GlueLoader, files?: { glue: string; wasm: string }): Promise<void>;
   attach(el: HTMLElement): void;
   call(method: CallMethod, args: unknown[]): Promise<unknown>;
   /** Hands the editor a file and answers only once the editor's own report shows it as a new document it shows. Until then
@@ -186,7 +186,7 @@ export abstract class BaseEditor implements EditorLike {
   }
 
   // ---- what each editor supplies
-  abstract start(base: string, load?: GlueLoader): Promise<void>;
+  abstract start(base: string, load?: GlueLoader, files?: { glue: string; wasm: string }): Promise<void>;
   /** The editor's own report of its documents. `full`: the list too (an open reads it), else the shown one. */
   protected abstract read(ms: number, full: boolean): Promise<Snapshot>;
   protected abstract sendOpen(name: string, bytes: Uint8Array): Promise<void>;
@@ -871,7 +871,7 @@ export class FigEditor extends BaseEditor {
     }
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
     this.set("loading");
     this.starting = (async () => {
@@ -885,8 +885,8 @@ export class FigEditor extends BaseEditor {
           u.searchParams.set("save", "managed");
           history.replaceState(history.state, "", `${u.pathname}${u.search}${u.hash}`);
         }
-        const mod = await load(this.app.glue);
-        await mod.default({ module_or_path: new URL(this.app.wasm, root).href });
+        const mod = await load(files.glue);
+        await mod.default({ module_or_path: new URL(files.wasm, root).href });
         const deadline = Date.now() + (this.o.startMs ?? FIG_START_MS);
         while (this.status === "loading" && !(this.#readySeen && this.#raw() !== undefined) && Date.now() < deadline) await sleep(100);
         if (this.status === "loading") {

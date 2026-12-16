@@ -37,9 +37,9 @@ export interface Assets {
 
 export interface Pins {
   pins: 1;
-  libs: PatchSet & { rev: string };
+  libs: PatchSet & { rev: string; revisions?: Record<string, string> };
   egui: { repo: string; rev: string };
-  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; assets?: Assets }>;
+  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets }>;
   twoRevs: { rev: string; from: string };
 }
 
@@ -96,7 +96,9 @@ export function pinProblems(pins: Pins, root = ROOT): string[] {
   for (const [id, editor] of Object.entries(pins.editors ?? {})) {
     if (!SHA1.test(editor.commit ?? "")) out.push(`editors.${id}.commit is not a full commit sha`);
     if (editor.assets !== undefined) out.push(...assetProblems(id, editor.assets));
-    if (editor.libsRev !== pins.libs?.rev) out.push(`editors.${id}.libsRev (${editor.libsRev}) is not libs.rev: the patched craft-libs must be the rev the editor pins`);
+    const expected = pins.libs?.revisions?.[id] ?? pins.libs?.rev;
+    if (editor.eguiRev !== undefined && !SHA1.test(editor.eguiRev)) out.push(`editors.${id}.eguiRev is not a full commit sha`);
+    if (!SHA1.test(editor.libsRev) || editor.libsRev !== expected) out.push(`editors.${id}.libsRev (${editor.libsRev}) is not the expected rev: the patched craft-libs must be the rev the editor pins`);
   }
   for (const [set, p] of sets) {
     const dir = patchDir(set, root);
@@ -197,16 +199,22 @@ async function main(argv: string[]): Promise<void> {
   if (cmd === "verify") return;
   if (cmd !== "fetch") throw new Error(`unknown command ${cmd ?? "(none)"}`);
   const into = resolve(flag("--into") ?? ".craft-work");
-  const libsRev = flag("--libs-rev") ?? pins.libs.rev;
+  const id = flag("--editor") ?? "";
+  const editor = pins.editors[id];
+  const libsRev = rest.includes("--libs-only") ? flag("--libs-rev") ?? pins.libs.rev : editor?.libsRev;
+  if (!libsRev) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const libsDir = join(into, "libs");
   checkout(pins.libs.repo, libsRev, libsDir);
   applyAll(libsDir, orderedPatches(pins.libs).map((n) => join(patchDir("libs"), n)));
   if (rest.includes("--libs-only")) return;
-  const id = flag("--editor") ?? "";
-  const editor = pins.editors[id];
   if (editor === undefined) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const dir = join(into, id);
   checkout(editor.repo, editor.commit, dir);
+  const lock = readFileSync(join(dir, "Cargo.lock"), "utf8");
+  for (const [repo, rev] of [[pins.libs.repo, libsRev], [pins.egui.repo, editor.eguiRev ?? pins.egui.rev]] as const) {
+    const sources = lock.split("\n").filter((line) => line.startsWith(`source = "git+https://github.com/${repo}`) && /[.?#]/.test(line.slice(line.indexOf(repo) + repo.length, line.indexOf(repo) + repo.length + 1)));
+    if (!sources.length || sources.some((line) => !line.trimEnd().endsWith(`#${rev}"`))) throw new Error(`${id} Cargo.lock disagrees with ${repo}@${rev}`);
+  }
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   mkdirSync(join(dir, ".cargo"), { recursive: true });

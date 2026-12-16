@@ -1,6 +1,6 @@
 // The panels with the SDK's fakes: the download card ("Get the editor" until the pinned zip is on disk), the starting state,
 // the header per editor, the unsaved dot (and the hold it puts on the shell's close prompt), the .svg sheet, the preview.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -225,8 +225,12 @@ describe("Design commands", () => {
     const calls: unknown[] = [];
     Object.assign(editor, { call: async (...args: unknown[]) => { calls.push(args); } });
     const a = api(app, { state: "ready", size: app.size, base: "/_x/creative/figcraft/" });
+    const manifest = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ editor: app.id, version: app.version, boot: "moss-boot.js", glue: "design.js", wasm: "design.wasm" }));
     const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
-    await act(() => settle());
+    try {
+      await act(() => settle());
+      expect(editor.started).toEqual(["/_p/creative/editors/figcraft-web/"]);
+    } finally { manifest.mockRestore(); }
     await act(async () => { editor.status = "ready"; editor.name = "Board.figcraft"; editor.dirty = true; editor.tell(); await settle(); });
     expect(container.querySelectorAll("header")).toHaveLength(1);
     expect(container.querySelector("[data-creative-toolbar] .creative__name")?.textContent).toBe("Board.figcraft");

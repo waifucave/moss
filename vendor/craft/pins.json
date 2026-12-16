@@ -7,6 +7,9 @@
       "0001-web-host-theme-message.patch": "e8d1256d09a754e102104288e2bff8b1c1207c15c90b4486be7e10282c525a5d",
       "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2",
       "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8"
+    },
+    "revisions": {
+      "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0"
     }
   },
   "egui": {
@@ -54,6 +57,14 @@
           "OFL-Carlito.txt": "crates/ui-egui/moss-fonts/OFL.txt"
         }
       }
+    },
+    "figcraft": {
+      "repo": "storytold/figcraft",
+      "tag": "v0.20.0",
+      "commit": "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
+      "libsRev": "d45308b704a4c60e3538c38294b911ba6fa514f0",
+      "eguiRev": "6121fec2a54fbbb50246b27a59cfcb818e6921f9",
+      "patches": {}
     }
   },
   "twoRevs": {

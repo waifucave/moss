@@ -40,7 +40,7 @@ export function assetNotice(a: Assets | undefined): string {
   return `The cell faces ${faces.join(", ")} are embedded from github.com/${a.repo} (${a.commit}) under the SIL Open Font License 1.1 (${Object.keys(a.notices ?? {}).join(", ")}).\n`;
 }
 
-export const BASED_ON: Record<string, string> = { gridcraft: "Based on GridCraft by the ArtCraft team" };
+export const BASED_ON: Record<string, string> = { figcraft: "Based on FigCraft by the ArtCraft team", gridcraft: "Based on GridCraft by the ArtCraft team" };
 
 function main(argv: string[]): void {
   const flag = (n: string): string => {

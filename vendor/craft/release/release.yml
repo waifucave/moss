@@ -75,7 +75,13 @@ jobs:
           [ "${{ steps.targets.outputs.web }}" = true ] && [ "$(echo '${{ steps.targets.outputs.cli }}' | grep -o target | wc -l)" = 4 ]
 
   web:
-    name: web (Trunk)
+    strategy:
+      fail-fast: false
+      matrix:
+        editor: [gridcraft, figcraft]
+    env:
+      EDITOR_ID: ${{ matrix.editor }}
+    name: web (Trunk) · ${{ matrix.editor }}
     needs: prepare
     if: needs.prepare.outputs.web == 'true'
     runs-on: ubuntu-24.04

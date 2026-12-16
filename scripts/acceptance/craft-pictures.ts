@@ -203,8 +203,8 @@ const SHEETS_ROUTE = process.env.MOSS_CRAFT_SHEETS_ROUTE === "toolbar" ? "toolba
  *  workflow before the run (its build file's CI artifact), which the panel starts with no press, in the look `SHEETS_ROUTE` sets. */
 async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number } & CraftOpen> {
   const s = selectorsOf(e);
-  const bundled = e.key === "sheets";
-  if (bundled && SHEETS_ROUTE !== undefined) {
+  const bundled = e.key === "sheets" || e.key === "design";
+  if (e.key === "sheets" && SHEETS_ROUTE !== undefined) {
     await ctx.rpc.request("plugin.settings.set", { id: "office", key: "sheetsLook", value: SHEETS_ROUTE }, 20_000);
     say(`${e.key} route=${SHEETS_ROUTE}`);
   }
@@ -219,7 +219,7 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
     return v !== undefined && v !== "download-checking" ? v : undefined;
   });
   let pressed = false;
-  if (bundled && state === "download-unbundled") throw new DidNotOpen("MOSS's own GridCraft build isn't staged in plugins/office/editors/ (download-unbundled)");
+  if (bundled && state === "download-unbundled") throw new DidNotOpen(`MOSS's ${e.title} build isn't staged in plugins/${e.plugin}/editors/ (download-unbundled)`);
   if (!bundled && (state === "download-absent" || state === "download-failed")) {
     await pressInLayer(ctx, e.plugin, "Get the editor", `${s.root} ${s.primary}`);
     pressed = true;
@@ -229,6 +229,7 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
   await waitReady(ctx, e, 8 * 60_000, (g) => { if (g !== progress) { progress = g; say(`${e.key} progress=${g}`); } });
   const ms = Date.now() - t0;
   say(`${e.key} ready_after_ms=${ms}`);
+  if (e.key === "design") return { source: "MOSS's own FigCraft build (vendor/craft)", ms, pressed, initial };
   if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), from the moss-craft release; look ${SHEETS_ROUTE ?? "default (MOSS's toolbar)"}`, ms, pressed, initial };
   return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
 }
@@ -725,6 +726,10 @@ async function setFiles(ctx: ExampleCtx, open: boolean): Promise<void> {
 
 /** The manifest's pinned download title for a panel (`WordCraft 0.21.0 (word processor)`); for a plugin with none, its own version. */
 function pinnedTitle(e: EditorSpec): string {
+  if (e.key === "design" || e.key === "sheets") {
+    const build = JSON.parse(readFileSync(join(REPO, "plugins", e.plugin, "editors", `${e.app}-web`, "moss-editor.json"), "utf8"));
+    return `${e.title} ${build.version}`;
+  }
   try {
     const m = JSON.parse(readFileSync(join(REPO, "plugins", e.plugin, "moss.json"), "utf8")) as { version?: string; downloads?: Record<string, { title?: string }> };
     const keys = Object.keys(m.downloads ?? {});

@@ -26,7 +26,7 @@ export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel'
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
 export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview); the .ai's way in, \"Open in Vector\", opens it in the Vector panel";
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
-export const CREATIVE_DESIGN_STEP = "creative: the Design panel's editor fetched by the engine and started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
+export const CREATIVE_DESIGN_STEP = "creative: the Design panel's bundled editor started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
@@ -239,6 +239,7 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
+  if (p === DESIGN && first.startsWith("download-")) fail(`Design expected the bundled editor, got ${first}`);
   if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.creative__primary`);
     out(`${p.key} pressed=Get the editor`);
@@ -710,7 +711,7 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     const holds = names.includes("Added box");
     out(`reopened_layer_names=${names.join(" | ").slice(0, 400)} holds_shape=${holds}`);
     if (!holds) fail(`the re-opened .figcraft doesn't hold the added shape (its layers: ${names.join(", ").slice(0, 300)}; the inspect starts ${inspected.text.replace(/\s+/g, " ").slice(0, 200)})`);
-    return `creative ${osName()}: the Design panel's editor fetched through the engine and started (ready in ${ms} ms); ${DESIGN_JSON} opened, refused a save in place (byte-identical), saved as ${DESIGN_FIGCRAFT} (a ZIP), a shape added and saved in place (${sha(made)} → ${sha(after)}), no unsaved dot after, and the re-opened file holds the shape`;
+    return `creative ${osName()}: the Design panel's bundled editor started (ready in ${ms} ms); ${DESIGN_JSON} opened, refused a save in place (byte-identical), saved as ${DESIGN_FIGCRAFT} (a ZIP), a shape added, its name undone and redone, then saved in place (${sha(made)} → ${sha(after)}), no unsaved dot after, and the re-opened file holds the shape`;
   })();
 }
 

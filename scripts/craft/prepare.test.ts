@@ -30,6 +30,14 @@ describe("the pins", () => {
     expect(pins.editors.gridcraft?.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
+  test("Design uses its own pinned library revision and rejects a swap to the Sheets revision", () => {
+    const pins = readPins();
+    const design = pins.editors.figcraft!;
+    expect(design.libsRev).toBe("d45308b704a4c60e3538c38294b911ba6fa514f0");
+    expect(design.eguiRev).toBe("6121fec2a54fbbb50246b27a59cfcb818e6921f9");
+    expect(pinProblems({ ...pins, editors: { ...pins.editors, figcraft: { ...design, libsRev: pins.libs.rev } } }).some((p) => p.startsWith("editors.figcraft.libsRev"))).toBe(true);
+  });
+
   test("a patch changed by one byte is refused, naming it", () => {
     const root = copy("changed");
     const pins = readPins(root);
