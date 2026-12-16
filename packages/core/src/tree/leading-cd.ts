@@ -6,6 +6,17 @@
 // or a new line and the rest of the command. The folder is one word: bare, 'single-quoted' or "double-quoted".
 const LEADING_CD = /^\s*cd\s+("([^"]+)"|'([^']+)'|([^\s;&|]+))[ \t]*(?:(&&|;|\r?\n)\s*([\s\S]*))?\s*$/;
 
+import { splitTreePath } from "../contracts/tree";
+
+/** A Bash call's `workdir` (the nested `exec_command`'s, G4's) when it is a tree path `home/<Computer>/…` in by-folder mode: the
+ *  call is routed and run exactly as if its command began with `cd <workdir> &&`, so there is one reading of where a command
+ *  runs. Any other `workdir` (a real path, a relative one) is the shell's own and leaves the command as it is. The ONE place
+ *  this is decided: the router and the dispatch both ask it. */
+export function withWorkdir(command: string, workdir: unknown): string {
+  if (typeof workdir !== "string" || workdir === "" || /['"\n\r]/.test(workdir) || splitTreePath(workdir) === null) return command;
+  return `cd '${workdir}' && ${command}`;
+}
+
 export interface LeadingCd {
   /** The folder as written (a tree path, or a path relative to the session's folder). */
   folder: string;
