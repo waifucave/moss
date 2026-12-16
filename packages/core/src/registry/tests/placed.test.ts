@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { measureBundledTree } from "../../bundled-plugins-dir";
 import { placedViewOf, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
 import { inPlaced, parsePlacedList, PLACED_FILE } from "../placed";
-import { placedListProblems } from "../ship";
+import { buildPluginForShipping, placedListProblems } from "../ship";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "..", "..", "..", "plugins");
 const bytes = (v: unknown) => new TextEncoder().encode(typeof v === "string" ? v : JSON.stringify(v));
@@ -130,6 +130,21 @@ describe("the build's rule", () => {
     expect(placedListProblems(src)).toEqual([]);
     writeFileSync(join(src, PLACED_FILE), "{");
     expect(placedListProblems(src).length).toBe(1);
+  });
+
+  test("a listed folder this build doesn't stage (an earlier staging's leftover in the checkout) isn't copied; one it stages is", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-placed-left-")));
+    const src = join(root, "ed");
+    mkdirSync(join(src, "server"), { recursive: true });
+    writeFileSync(join(src, "moss.json"), JSON.stringify({ manifest: 1, id: "ed", name: "Ed" }));
+    writeFileSync(join(src, PLACED_FILE), JSON.stringify({ placed: ["server"] }));
+    writeFileSync(join(src, "notes.md"), "mine\n");
+    writeFileSync(join(src, "server", "main.js"), "import vscode from \"vscode\";\n");
+    const left = await buildPluginForShipping(src, { target: "linux-x64", out: join(root, "out-a") });
+    expect(left.files).toEqual(["moss.json", PLACED_FILE, "notes.md"]);
+    const staged = await buildPluginForShipping(src, { target: "linux-x64", out: join(root, "out-b"), staged: [{ folder: "server", kind: "fetch" }] });
+    expect(staged.files).toEqual(["moss.json", PLACED_FILE, "notes.md", "server/main.js"]);
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("every plugin of this repository that stages folders (moss.build.json) ships its list; it reads, names only folders the build file stages, and none holds a committed file", () => {
