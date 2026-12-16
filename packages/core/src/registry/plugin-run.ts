@@ -643,10 +643,13 @@ export async function verifyPluginBun(files: PluginRunFiles, o: { options?: Plug
 }
 
 /** Writes MOSS's bunfig and guard for plugin processes into `dir` (the daemon's run folder), and returns their paths.
+ *  On Windows it checks the plugin Bun and places `bin\\bun.exe` before it returns, throwing on a refusal; `verifyAtLaunch`
+ *  leaves the whole-file part to `verifyPluginBun`, and only a caller that waits for that verify before every start of the
+ *  plugin Bun may pass it (the plugin host, a supervised host, a client build). `bunOps`: the link calls (tests).
  *  `BUN_OPTIONS` splits on spaces and takes no quotes (measured on Bun 1.4.4), so the run folder's path may have none:
  *  a MOSS home whose path has a space starts no plugin process, and says why. Never a folder in the shared temp
  *  folder, where one plugin's process could rewrite the guard the others load (#345's review). */
-export function ensurePluginRunFiles(dir: string, o: { mossHome: string }): PluginRunFiles {
+export function ensurePluginRunFiles(dir: string, o: { mossHome: string; verifyAtLaunch?: boolean; bunOps?: { symlink: typeof symlinkSync; link: typeof linkSync } }): PluginRunFiles {
   const folder = join(dir, "plugin-run");
   if (/\s/.test(folder)) throw new Error(`plugin processes can't start: the MOSS home's run folder (${folder}) has a space in its path, which Bun's options can't carry`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -673,14 +676,17 @@ export function ensurePluginRunFiles(dir: string, o: { mossHome: string }): Plug
   mkdirSync(files.bin, { recursive: true, mode: 0o700 });
   const bunWindows = (pluginBunOptionsHere(mossHome).platform ?? process.platform) === "win32";
   const bunLink = join(files.bin, bunWindows ? "bun.exe" : "bun");
-  if (bunWindows) {
-    // The plugin Bun's checks that read no whole file, here; its SHA-256 and the copy's are read by `verifyPluginBun`, which every
-    // launch of a plugin Bun waits for, and by one started now for what reaches `bun` by the PATH (hooks, a stdio server's own script).
+  if (bunWindows && o.verifyAtLaunch === true) {
+    // The caller waits for `verifyPluginBun` for its launch before it starts the plugin Bun: here only the checks that read
+    // no whole file, and the links (a copy is judged, or made, by that verify).
     const options = pluginBunOptionsHere(mossHome);
     const check = pluginBunCheckOf(options);
     if (check !== undefined) lookAtPluginBun(check);
-    linkBunOnWindows(bunLink, check?.path ?? options.execPath);
-    void verifyPluginBun(files).catch((err: unknown) => console.error(`[plugins] the plugin Bun in ${files.bin} wasn't confirmed: ${err instanceof Error ? err.message : String(err)}`));
+    linkBunOnWindows(bunLink, check?.path ?? options.execPath, o.bunOps);
+  } else if (bunWindows) {
+    // Everything before it returns, refusing (throwing) as a launch would: what reaches `bun` from here (a hook, a stdio
+    // server's own script by the PATH) is the plugin Bun, judged.
+    placeBunOnWindows(bunLink, pluginBun(mossHome), o.bunOps);
   } else {
     const bun = pluginBun(mossHome);
     let linked: string | undefined;

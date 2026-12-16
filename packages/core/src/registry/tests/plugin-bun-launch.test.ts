@@ -2,14 +2,15 @@
 // the same answers and refusals as `checkPluginBun`, the loop turning while it reads, launches that ask together sharing
 // one read, and every launch path (the plugin host, a supervised host, a client build) waiting for one.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_BUN_IDENTIFIER } from "../../bundled-identities";
-import { checkPluginBun, ensurePluginRunFiles, pluginBunForLaunch, setPluginBunOptionsForTests, setWholeFileReader, verifyPluginBun, type PluginBunOptions, type PluginRunFiles } from "../plugin-run";
+import { checkPluginBun, ensurePluginRunFiles, guardedMcpServer, pluginBunForLaunch, setPluginBunOptionsForTests, setWholeFileReader, verifyPluginBun, type PluginBunOptions, type PluginRunFiles } from "../plugin-run";
 import { hostProcessLaunch } from "../../plugin-host/launch";
 import { PluginSupervisor, type SpawnFn } from "../../plugins/supervisor";
 import { childRunner } from "../client-builds";
+import { HookRunner } from "../../plugins/hook-runner";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -136,13 +137,14 @@ describe("a launch's check of the plugin Bun, streamed", () => {
   });
 });
 
+const eperm = (): never => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); };
+
 describe("verifyPluginBun on Windows: the plugin Bun and bin\\bun.exe judged for the launch", () => {
   const files = (l: ReturnType<typeof layout>): PluginRunFiles => {
     const bin = join(l.base, "bin");
     mkdirSync(bin, { recursive: true });
     return { bunfig: "", guard: "", hostGuard: "", bin, mossHome: l.home };
   };
-  const eperm = (): never => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); };
   const noLinks = { symlink: eperm as never, link: eperm as never };
 
   test("with no link possible the copy is made and judged by the one read of the plugin Bun; a changed copy is replaced", async () => {
@@ -201,7 +203,7 @@ describe("every launch path waits for the check: the plugin Bun changed after th
       runDir: join(l.home, "run"), socketPath: "/tmp/moss-test.sock", mintToken: () => "tok", spawn, now: () => Date.now(),
       settings: { registrationTimeoutMs: 5000, backoffCapMs: 60_000, circuitFailures: 5, circuitWindowMs: 600_000, invokeTimeoutMs: 5000, killGraceMs: 10 },
       onLog: (m) => logs.push(m), isAlivePid: () => false, signalPid: () => {}, processStartedAt: () => "x",
-      pluginRun: { files: ensurePluginRunFiles(join(l.home, "run"), { mossHome: l.home }), fence: false },
+      pluginRun: { files: ensurePluginRunFiles(join(l.home, "run"), { mossHome: l.home, verifyAtLaunch: true }), fence: false },
     });
     supervisor.startAll([{ id: "demo", dir: l.base, entry: { command: "bun", args: ["index.ts"] } }]);
     for (let i = 0; i < 100 && !logs.some((m) => /spawn failed/.test(m)); i++) await new Promise((r) => setTimeout(r, 10));
@@ -215,5 +217,54 @@ describe("every launch path waits for the check: the plugin Bun changed after th
     const run = childRunner({ mossHome: l.home, fence: false });
     const said = await run({ root: l.base, outDir: join(l.base, "out") } as never, new AbortController().signal).then((r) => JSON.stringify(r), (e: Error) => e.message);
     expect(said).toMatch(/changed since this process first accepted it; plugin code can't run/);
+  });
+});
+
+describe("on Windows, what reaches bun from the run folder's PATH is judged before ensurePluginRunFiles returns", () => {
+  /** A dev layout judged by Windows' rules: the plugin Bun in the MOSS home's bin, with the digest dev:daemon records. */
+  const devLayout = (o: { digest: "right" | "wrong" }) => {
+    const l = layout();
+    const plugin = join(l.home, "bin", "moss-plugin-bun.exe");
+    mkdirSync(join(l.home, "bin"), { recursive: true });
+    writeFileSync(plugin, Buffer.concat([readFileSync(tiny), Buffer.from([0, 1])]));
+    const right = new Bun.CryptoHasher("sha256").update(readFileSync(plugin)).digest("hex");
+    writeFileSync(`${plugin}.digest`, `sha256:${o.digest === "right" ? right : "0".repeat(64)}\n`);
+    const options: PluginBunOptions = { compiled: true, execPath: l.core, profile: "dev", mossHome: l.home, requirement, platform: "win32" };
+    return { ...l, plugin, options };
+  };
+
+  test("a hook whose plugin Bun has the wrong digest is refused before anything is spawned", async () => {
+    const l = devLayout({ digest: "wrong" });
+    setPluginBunOptionsForTests(l.options);
+    const mark = join(l.base, "hook-ran");
+    const result = await new HookRunner().run(
+      { pluginId: "demo", command: `touch ${JSON.stringify(mark)}`, cwd: l.base } as never,
+      { event: "PreToolUse", sessionId: "s" } as never,
+    );
+    expect(result.status).not.toBe("ok");
+    expect(String(result.reason)).toMatch(/digest doesn't match the one recorded/);
+    expect(existsSync(mark)).toBe(false);
+  });
+
+  test("a stale bin\\bun.exe copy of the same size is replaced before it returns", () => {
+    const l = layout();
+    setPluginBunOptionsForTests(l.options);
+    const run = join(l.home, "run");
+    // Made once (a copy: no link can be made), then changed in place, same size and times.
+    const files = ensurePluginRunFiles(run, { mossHome: l.home, bunOps: { symlink: eperm as never, link: eperm as never } });
+    const copy = join(files.bin, "bun.exe");
+    expect(readFileSync(copy).equals(readFileSync(l.plugin))).toBe(true);
+    changeInPlace(copy);
+    expect(readFileSync(copy).equals(readFileSync(l.plugin))).toBe(false);
+    ensurePluginRunFiles(run, { mossHome: l.home, bunOps: { symlink: eperm as never, link: eperm as never } });
+    expect(readFileSync(copy).equals(readFileSync(l.plugin))).toBe(true);
+  });
+
+  test("a stdio MCP server whose plugin Bun has the wrong digest is refused when its config is built", () => {
+    const l = devLayout({ digest: "right" });
+    setPluginBunOptionsForTests(l.options);
+    const files = ensurePluginRunFiles(join(l.home, "run"), { mossHome: l.home });
+    writeFileSync(`${l.plugin}.digest`, `sha256:${"0".repeat(64)}\n`);
+    expect(() => guardedMcpServer({ command: "bun", args: ["server.ts"] }, l.base, { files, fence: false })).toThrow(/digest doesn't match the one recorded/);
   });
 });

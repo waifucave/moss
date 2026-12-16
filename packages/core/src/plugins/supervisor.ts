@@ -775,7 +775,8 @@ export class PluginSupervisor {
     if (this.deps.bun === undefined && pluginBunCheckReads()) {
       let files: PluginRunFiles;
       try {
-        this.pluginRun ??= this.deps.pluginRun ?? { files: ensurePluginRunFiles(this.deps.runDir, { mossHome: dirname(this.deps.runDir) }) };
+        // Its own run files leave the whole-file check to the verify below, which every start here waits for.
+        this.pluginRun ??= this.deps.pluginRun ?? { files: ensurePluginRunFiles(this.deps.runDir, { mossHome: dirname(this.deps.runDir), verifyAtLaunch: true }) };
         files = this.pluginRun.files;
       } catch (err) {
         this.failAttempt(config.id, gen, `spawn failed: ${(err as Error).message}`);

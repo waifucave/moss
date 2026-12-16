@@ -25,7 +25,8 @@ export const HOST_PROCESS_ENTRY = fileURLToPath(new URL("./process-main.ts", imp
  *  unpinned while every worker it starts gets the plugin guard, pinned to its own plugin's folder (`mossPluginRoot`),
  *  and the worker bundle beside the guard. No environment variable makes a process a host (#322's review, B1). */
 export async function hostProcessLaunch(o: { runDir: string; computer: string; base: Readonly<Record<string, string | undefined>>; shared?: readonly string[]; mossHome: string; onOutput?: (line: string) => void }): Promise<HostProcessLaunch> {
-  const files = ensurePluginRunFiles(o.runDir, { mossHome: o.mossHome });
+  // The plugin Bun's whole-file check is this launch's own `verifyPluginBun` below, waited for before the host starts.
+  const files = ensurePluginRunFiles(o.runDir, { mossHome: o.mossHome, verifyAtLaunch: true });
   const bundles = await writeHostBundles(dirname(files.guard));
   const env = guardedPluginEnv(o.base, { pluginRoot: dirname(files.guard), files, shared: o.shared ?? mossSharedRoots() });
   delete env.MOSS_PLUGIN_ROOT;
