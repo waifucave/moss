@@ -4881,20 +4881,23 @@ async function computersRun(): Promise<void> {
     const mossInFrontReport = () => mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
     /** Reported again every `PRESENCE_REFRESH_MS` like the app's main process does: a report is dropped after
      *  `PRESENCE_TTL_MS`, and a card raised after a slow stretch on a loaded runner was placed on the island, where the
-     *  step's press from MOSS's window was refused ("this card is on the island now"). Cleared in the unit's `finally`, and when a report is refused. */
+     *  step's press from MOSS's window was refused ("this card is on the island now"). One refresh that fails (a slow or dropped
+     *  call on a loaded runner) is no reason to stop: the next tick sends it again, as the app's main process does; before, the
+     *  first failure cleared the timer and `??=` kept the dead handle, so every later step ran with no refresh and its card
+     *  went to the island once the last report was 20 s old. Cleared in the unit's `finally`. */
     const mossInFront = async () => {
       await mossInFrontReport();
-      mossInFrontTimer ??= setInterval(() => {
-        mossInFrontReport().catch(() => {
-          clearInterval(mossInFrontTimer);
-        });
-      }, PRESENCE_REFRESH_MS);
+      if (mossInFrontTimer !== undefined) return;
+      mossInFrontTimer = setInterval(() => { mossInFrontReport().catch(() => undefined); }, PRESENCE_REFRESH_MS);
       mossInFrontTimer.unref();
     };
     const carded = (kind: "approve" | "deny") => {
       const shown: Card[] = [];
       const answer = async (card: Card) => {
         shown.push(card);
+        // MOSS's window reports itself in front right before its press (a new report places every pending card again), as the
+        // app's main process does on focus; a report that fails leaves the press to say what the router did.
+        if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         const names = namesBeta(card);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
