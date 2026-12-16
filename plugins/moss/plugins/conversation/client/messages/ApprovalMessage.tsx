@@ -93,6 +93,9 @@ const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool")
 export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
   const moreId = useId();
+  // The same container rules that show the open button decide when the sealed title gets one line.
+  const openRef = useRef<HTMLButtonElement>(null);
+  const [folded, setFolded] = useState(false);
   // A capped card's words scroll in their own box; while more of them lie above or below the box, it says so (`data-more`), and the
   // stylesheet fades that edge. A card whose words fit never has the mark.
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -111,8 +114,13 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
     let watcher: ResizeObserver | undefined;
     if (typeof ResizeObserver !== "undefined") {
       // The box itself (a window resize) and what is in it (a sealed frame sizing itself as it loads).
-      watcher = new ResizeObserver(update);
+      const open = openRef.current;
+      watcher = new ResizeObserver(() => {
+        update();
+        if (open) setFolded(open.offsetHeight > 0);
+      });
       watcher.observe(el);
+      if (open) watcher.observe(open);
       for (const child of Array.from(el.children)) watcher.observe(child);
     }
     return () => {
@@ -157,13 +165,8 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <div className="cl-conv-approval__head">
             <IconShield />
             <div className="cl-conv-approval__title">
-              <Card.Field name="title" />
+              <Card.Field name="title" lines={folded ? 1 : undefined} />
             </div>
-            {/* Drawn only while the card is folded to this row and its buttons (the stack's room is short, and an older card keeps its words):
-                the stack takes the press (`data-open-card`) and gives this card the words. */}
-            <button type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
-              {S.approvalOpen}
-            </button>
           </div>
           <div className="cl-conv-approval__body" ref={bodyRef}>
           {tool ? (
@@ -204,12 +207,16 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           </div>
           <Buttons
             options={item.options}
-            lead={tool || withDetail ? (
-              // On the buttons' own row, at its start: the card stays as tall as it was.
-              <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
-                {all ? S.showLess : S.approvalShowAll}
+            lead={<>
+              <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
+                {S.approvalOpen}
               </button>
-            ) : null}
+              {tool || withDetail ? (
+                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
+                  {all ? S.showLess : S.approvalShowAll}
+                </button>
+              ) : null}
+            </>}
           />
         </div>
       </Card>

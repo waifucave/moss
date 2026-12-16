@@ -180,7 +180,7 @@ describe("the window's title bar over the view", () => {
     const body = rules.find((r) => r.prelude.includes('.cl-conv__stack:not([data-count="1"]') && r.prelude.includes(".cl-conv-approval__body"));
     expect(body?.declarations.find((d) => d.property === "display")?.value).toBe("none");
     // Six or more fold at any size; the press that opens one is drawn only while it is folded.
-    expect(decl(".cl-conv-approval__head .cl-conv-approval__open", "display")).toBe("none");
+    expect(decl(".cl-conv-approval__buttons .cl-conv-approval__open", "display")).toBe("none");
     expect(rules.some((r) => r.prelude.includes(".cl-conv-approval__open") && r.prelude.includes(":not([data-keeps])") && r.declarations.some((d) => d.property === "display" && d.value === "inline-flex"))).toBe(true);
     // The press is the button's own, never a card's frame: the stack reads it by `data-open-card`.
     expect(readFileSync(join(import.meta.dir, "../client/messages/ApprovalMessage.tsx"), "utf8")).toContain("data-open-card");

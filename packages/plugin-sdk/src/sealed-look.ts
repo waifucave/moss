@@ -244,6 +244,26 @@ body:has(.seal-button.glyph) .state { display: none }
 .own:has(.kids[data-cut="yes"]:not([data-read="yes"])) .seal-button[data-kind="approve"] { background: var(--seal-control); color: var(--seal-muted); cursor: not-allowed }
 `;
 
+// Only the sealed page knows the title. Keep reporting its natural height so opening the card restores
+// every line, even after the one-line frame has been resized.
+const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
+  const title = document.querySelector("p.text");
+  if (!title) return;
+  const fit = () => {
+    title.style.whiteSpace = "";
+    const height = title.getBoundingClientRect().height;
+    const folded = innerHeight > 0 && innerHeight < height && innerHeight < 2 * parseFloat(getComputedStyle(title).lineHeight);
+    document.body.style.height = folded ? height + "px" : "";
+    document.documentElement.style.overflow = folded ? "hidden" : "";
+    if (folded) title.style.whiteSpace = "nowrap";
+  };
+  title.style.overflow = "hidden";
+  title.style.textOverflow = "ellipsis";
+  title.title = title.textContent;
+  addEventListener("resize", fit);
+  fit();
+});`;
+
 export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>> }, body: string, extraClass: string, script = false, extra = ""): string {
   const style = tokenCss(input.tokens);
   return `<!doctype html>
@@ -254,6 +274,7 @@ export function sealedPage(input: { cardId: string; token: string; tokens?: Read
 ${style === "" ? "" : `<style>${style}</style>`}
 <style>${PAGE_CSS}</style>
 ${script ? `<script>${extra}</script>` : ""}
+${script && extraClass === "seal-title" ? `<script>${TITLE_SCRIPT}</script>` : ""}
 </head>
 <body data-token="${esc(input.token)}">
 ${body}
