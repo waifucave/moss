@@ -634,9 +634,16 @@ async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, n
   if (v === undefined) return "the editor's canvas is not in the panel";
   const c = JSON.parse(v) as { x: number; y: number; vw: number; vh: number };
   const view = await viewRect(ctx, panel);
-  // The panel's frame is its view's box, or (when the plugin's page fills the window) the window itself.
+  // The panel's frame is its view's box, or the part of it under the view's own header row (same width, bottom-aligned),
+  // or (when the plugin's page fills the window) the window itself.
   const near = (a: number, b: number) => Math.abs(a - b) <= 2;
-  const off = view !== undefined && near(c.vw, view.width) && near(c.vh, view.height) ? { x: view.x, y: view.y } : near(c.vw, inner[0]) ? { x: 0, y: 0 } : undefined;
+  const off =
+    view !== undefined && near(c.vw, view.width) && c.vh <= view.height + 2
+      ? { x: view.x, y: view.y + Math.max(0, view.height - c.vh) }
+      : near(c.vw, inner[0]) && near(c.vh, inner[1])
+        ? { x: 0, y: 0 }
+        : undefined;
+  say(`sample strip: frame ${c.vw}x${c.vh}, view ${view === undefined ? "none" : `${view.x},${view.y} ${view.width}x${view.height}`}, window ${inner[0]}x${inner[1]}, canvas at ${c.x},${c.y}, grid ${gl},${gt} h${gh}`);
   if (off === undefined) return `the panel's frame (${c.vw}x${c.vh}) is neither its view nor the window`;
   return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! };
 }
