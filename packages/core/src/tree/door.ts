@@ -17,6 +17,12 @@ import type { TreeToolResult, TreeTools } from "./tools";
 /** The tree tools the door uses. */
 export type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally" | "transferFiles" | "checkFolder">>;
 
+/** THE CARD HOOK: a holder's card for a call goes `up` (shown to the user) or `down` (answered, refused or dropped, always), with
+ *  the call's id and the computer whose card it is, and nothing else: no card text, no file names, no tool input. The
+ *  calling computer shows the holder's card itself (R1), so it knows this first-hand and nothing crosses a link. G4's
+ *  `exec_card` takes `callId` and `state`; the transcript's "waiting for you on <computer>" takes `computer` too. */
+export type CardNoticeHook = (n: { callId: string; state: "up" | "down"; computer: string }) => void;
+
 /** What a session gives the door about the tree (`BotDriverDeps.tree` is this plus the driver's own). */
 export type DoorTreeDeps = TreeRouteDeps & {
   /** The node's tree tools: a call on another computer's path runs there, fenced and judged by that computer. */
@@ -29,6 +35,8 @@ export type DoorTreeDeps = TreeRouteDeps & {
   deviceOf?(computer: string): string | undefined;
   nameOfDevice?(device: string): string | undefined;
   runtimeHints?: RuntimeComputerHintsSink;
+  /** THE CARD HOOK (`CardNoticeHook`): told for every call of the door, a direct one and a hook's. */
+  onCard?: CardNoticeHook;
 };
 
 /** A call through THE DOOR: one of the tree's tools (Bash, Read, Write, Edit, Glob, Grep) with its input; `computer`, for this
@@ -127,6 +135,8 @@ export class TreeDoor {
       // This computer's judgement for what the call does on this disk (lane XC's C), made here, never sent.
       ...((here) => (here === undefined ? {} : { here }))(this.#h.here(o.judged, o.signal)),
       ...(this.#h.origin() === undefined ? {} : { origin: this.#h.origin()! }),
+      // A holder's card for this call going up or down on this computer: the one hook, never sent over a link.
+      ...(this.#tree.onCard === undefined ? {} : { cardNotice: (n: { state: "up" | "down"; computer: string }) => this.#tree.onCard!({ callId: o.callId, state: n.state, computer: n.computer }) }),
       ...(this.#h.epoch === undefined ? {} : { epoch: this.#h.epoch() }),
       // After the user's answer on the holder's card, before the call goes with it: the pause and the lease again.
       afterAnswer: async () => {

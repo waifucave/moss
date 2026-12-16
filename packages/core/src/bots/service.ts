@@ -634,6 +634,15 @@ export class BotService {
   async sendUserTo(id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
     const live = this.#must(id);
     const runner = this.#remoteRunner();
+    // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
+    // that tell the person what to do, never a refusal naming a code.
+    if (runner === undefined && !this.#o.gate.main.runsHere() && this.#o.gate.main.noHandshake?.() === true) {
+      const next = this.#o.gate.main.expectedRunner?.();
+      const press = `open Settings > Devices and press "Make main" on ${this.#o.computer} to run ${id} here`;
+      const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;
+      // `detail.runHere` marks the refusal for an app that offers the same takeover as a button, so it never reads the words.
+      throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
+    }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
@@ -654,10 +663,11 @@ export class BotService {
 
   /** Hands the bots back to the main, which is back (§6.4 "When the main returns"): no new turn starts here, each
    *  bot's running turn ends where it is, and then the lease goes, so the main takes each bot between its turns. */
-  async handBack(): Promise<void> {
+  async handBack(o: { to?: string } = {}): Promise<void> {
     const gate = this.#o.gate;
-    const main = gate.main.main();
-    if (!gate.main.runsHere() || main === undefined || main === gate.main.self || gate.handingBack) return;
+    // `to`: a computer that keeps the bots by an earlier automatic start (lease/coordinator.ts `link.lease.runner`), named by the lease.
+    const main = o.to ?? gate.main.main();
+    if (!gate.main.runsHere() || main === undefined || (o.to === undefined && main === gate.main.self) || gate.handingBack) return;
     gate.setHandingBack(true);
     try {
       const idle = await Promise.race([
@@ -1120,7 +1130,6 @@ export class BotService {
 
   /** The runner when it is another computer. */
   #remoteRunner(): string | undefined {
-    if (this.#o.gate.main.runsHere()) return undefined;
     const runner = this.#o.gate.main.runner();
     return runner === undefined || runner === this.#o.computer ? undefined : runner;
   }

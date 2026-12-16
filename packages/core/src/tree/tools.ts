@@ -17,7 +17,8 @@ import { basename, dirname, join } from "node:path";
 import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
 import { pathWithin } from "../fence/fold";
-import type { Caller, Level, SessionKind, SignedCardAnswer } from "@waifucave/moss-protocol";
+import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer } from "@waifucave/moss-protocol";
+import { TOOL_INPUT_CLOSED } from "./tool-input";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -26,7 +27,7 @@ import { notText, strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
 import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
-import { withAnswer, type AnswerAsker } from "./judge";
+import { withAnswer, type AnswerAsker, type CardNotice } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
 
@@ -49,14 +50,25 @@ export interface TreeToolContext {
   answer?: SignedCardAnswer;
   /** Run after the user answered a holder's card, before the call goes again with the answer; it throws to stop it. */
   afterAnswer?: () => Promise<void>;
+  /** Told when a holder's card for this call goes up and comes down on this computer (`tree/judge.ts` `CardNotice`): the state and the computer whose card it is, nothing else. */
+  cardNotice?: CardNotice;
   /** The lease epoch the call was made under (§6.4). */
   epoch?: number;
   /** What started the session's turn, for a card shown here when another computer needs the user's answer; left
    *  out, the card is taken as unattended (it expires). */
   origin?: TurnOrigin;
   signal?: AbortSignal;
-  /** A running Bash call's output, as it comes. */
+  /** A running Bash call's output, as it comes, in arrival order. THIS SINK IS WHERE THE OUTPUT LIVES: the carrier keeps no
+   *  copy of what it hands over (the consumer writes it to the session's task output file); the call's result carries only
+   *  what the holder's own capped copy holds. */
   onOutput?(chunk: string, stream: "stdout" | "stderr"): void;
+  /** Bash on another computer: keep the command's stdin open for `input` (`tool.run`'s `stdin: true`). An older holder
+   *  ignores it, and its `tool.input` is then answered with the one-line update message. */
+  stdin?: boolean;
+  /** Bash on another computer: no default timeout (`tool.run`'s `background: true`); it runs until it ends, is cancelled,
+   *  its session ends, or the link drops. An older holder runs it under its default timeout, and when that ends it the
+   *  result says so (`TIMED_OUT_OLDER_HOLDER`). */
+  background?: boolean;
   /** In-process only: this computer's own bot check for the call (`here-judge.ts`, the driver's). Without it nothing
    *  of a session's call touches this computer's files. */
   here?: HereJudge;
@@ -90,6 +102,17 @@ export interface TreeToolsOptions {
   /** This computer's fencing token, on every call it asks of another (`fencing.ts`). */
   fence?: ActFence;
   ask?: AnswerAsker;
+}
+
+/** What a caller says when an older holder's default timeout ended a command that asked to run in the background. */
+export const TIMED_OUT_OLDER_HOLDER = "this command was ended by the other computer's default time limit: its MOSS is older and runs a background command under it";
+
+/** A call running on another computer, for `TreeTools.input`. */
+interface RemoteCall {
+  link: Awaited<ReturnType<LinkTransport["connect"]>>;
+  computer: string;
+  /** Pieces of one call's input go out one after another, in the order they were asked. */
+  chain: Promise<void>;
 }
 
 const READ_LIMIT = 2000;
@@ -273,6 +296,8 @@ export class TreeTools {
   /** Output listeners for remote calls, by `runKey(device, session, callId)`. */
   readonly #outputs = new Map<string, (chunk: string, stream: "stdout" | "stderr") => void>();
   readonly #offOutput: Unsubscribe;
+  /** Calls running on another computer, by session and call id. */
+  readonly #calls = new Map<string, RemoteCall>();
 
   constructor(opts: TreeToolsOptions) {
     this.#o = opts;
@@ -285,6 +310,33 @@ export class TreeTools {
 
   close(): void {
     this.#offOutput();
+  }
+
+  /** Gives a command still running on another computer (started with `stdin: true`) input, in order, in pieces of at most
+   *  `TOOL_INPUT_MAX_BYTES`; `eof` closes its stdin after them. Refused in one line when no such call is running here, and
+   *  when the other computer's MOSS is too old to take input. */
+  async input(session: string, callId: string, data: Uint8Array | string, eof = false): Promise<void> {
+    const call = this.#calls.get(`${session}\0${callId}`);
+    if (call === undefined) throw new ContractError("refused", TOOL_INPUT_CLOSED);
+    const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+    const pieces: Uint8Array[] = [];
+    for (let at = 0; at < bytes.length; at += TOOL_INPUT_MAX_BYTES) pieces.push(bytes.subarray(at, at + TOOL_INPUT_MAX_BYTES));
+    if (pieces.length === 0 && eof) pieces.push(new Uint8Array(0));
+    const send = async () => {
+      for (let i = 0; i < pieces.length; i++) {
+        try {
+          await call.link.request("tool.input", { session, callId, data: Buffer.from(pieces[i]!).toString("base64"), ...(eof && i === pieces.length - 1 ? { eof: true } : {}), ...fenceParam(this.#o.fence) }, { priority: "control" });
+        } catch (e) {
+          if (e instanceof ContractError && e.code === "not_found" && e.message.includes("`tool.input`")) {
+            throw new ContractError("not_installed", `${call.computer}'s MOSS needs an update for input to a running command`, { computer: call.computer });
+          }
+          throw offlineAs(call.computer, e);
+        }
+      }
+    };
+    const mine = call.chain.then(send);
+    call.chain = mine.catch(() => {});
+    return mine;
   }
 
   /** Whether this layer runs the call: a tree tool whose path (or, for Bash, folder) is in the tree. */
@@ -309,7 +361,7 @@ export class TreeTools {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }),
       // In-process only: this computer's judgement for what the call does on this disk (never sent to a holder elsewhere).
       ...(ctx.here === undefined ? {} : { here: ctx.here }),
     };
@@ -437,7 +489,7 @@ export class TreeTools {
     const opts = {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }),
     };
     const tree = this.#o.tree;
     const computer = tree.computersFor([path])[0]!;
@@ -509,7 +561,7 @@ export class TreeTools {
       if (ends.some((e) => e !== loc.computer)) return this.#transfer(direct, ctx, as, loc.computer, cwd);
     }
     const timeoutMs = num(i.timeout);
-    const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
+    const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(ctx.stdin === true ? { stdin: true } : {}), ...(ctx.background === true ? { background: true } : {}) };
     const output = ctx.onOutput ?? (() => {});
     // A command in this computer's folders is never run here for a session: it runs in the session's own shell, under
     // the runtime's sandbox and the approval check (tree/route.ts routes it there). The node's executor serves only
@@ -532,17 +584,26 @@ export class TreeTools {
       throw offlineAs(loc.computer, e);
     }
     const off = ctx.signal ? onAbort(ctx.signal, () => { void link.request("tool.cancel", { session: ctx.session, callId: ctx.callId, ...fenceParam(this.#o.fence) }).catch(() => {}); }) : () => {};
+    const callKey = `${ctx.session}\0${ctx.callId}`;
+    this.#calls.set(callKey, { link, computer: loc.computer, chain: Promise.resolve() });
     try {
-      const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }) };
+      const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }) };
       const r = await withAnswer(ctx.answer === undefined ? this.#o.ask : undefined, askCtx, (answer) => link.request<{ output: unknown; isError: boolean }>("tool.run", {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
       }, { priority: "control" }));
-      return { ...r, computer: loc.computer, cwd, ...(movesFolder(command) ? { movedInside: true as const } : {}) };
+      const older = ctx.background === true && (r.output as { timedOut?: unknown } | null)?.timedOut === true;
+      return { ...r, computer: loc.computer, cwd, ...(older ? { output: { ...(r.output as object), note: TIMED_OUT_OLDER_HOLDER } } : {}), ...(movesFolder(command) ? { movedInside: true as const } : {}) };
     } catch (e) {
+      // A command that asked to stay open or run long is stopped by its holder when the link drops (service.ts): said so.
+      // Here the call was already sent (a computer that was off, or a connection that failed, ended above): whatever way the link dropped under it, the holder ends the command.
+      if ((ctx.stdin === true || ctx.background === true) && e instanceof ContractError && (e.code === "offline" || e.code === "closed" || e.code === "computer_offline")) {
+        throw new ContractError("computer_offline", `the link to ${loc.computer} was lost; its command was stopped there`, { computer: loc.computer, lost: true });
+      }
       throw offlineAs(loc.computer, e);
     } finally {
       off();
+      this.#calls.delete(callKey);
       this.#outputs.delete(key);
     }
   }
@@ -561,7 +622,7 @@ export class TreeTools {
     await this.#o.tree.list(cwd, {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.here === undefined ? {} : { here: ctx.here }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }), ...(ctx.here === undefined ? {} : { here: ctx.here }),
     });
   }
 
@@ -614,7 +675,7 @@ export class TreeTools {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }),
       ...(ctx.here === undefined ? {} : { here: ctx.here }),
     };
     const verb = d.move ? "mv" : "cp";

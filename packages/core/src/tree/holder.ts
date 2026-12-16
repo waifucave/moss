@@ -125,6 +125,8 @@ export interface HolderCall {
   signal?: AbortSignal;
   /** In-process only, never sent: run after the user's answer to such a card, before the call goes again (`withAnswer`). */
   afterAnswer?: () => Promise<void>;
+  /** In-process only, never sent: told when the card for this call goes up and comes down on this computer (`tree/judge.ts` `CardNotice`). */
+  cardNotice?: (n: { state: "up" | "down"; computer: string }) => void;
   /** In-process only, never sent: this computer's own bot check for a session's call (`here-judge.ts`). A session's call
    *  without one is refused at every operation (lane XC's C). */
   here?: HereJudge;
