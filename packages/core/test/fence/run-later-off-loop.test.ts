@@ -30,7 +30,7 @@ function fixture(dirs: number): string {
   const root = temp("moss-off-loop-scan-");
   for (let i = 0; i < dirs; i++) mkdirSync(join(root, `t${i}`, "work"), { recursive: true });
   repo(join(root, "t1", "work"), "[core]\n\thooksPath = tools/hooks\n[include]\n\tpath = ../shared.gitconfig\n");
-  writeFileSync(join(root, "t1", "shared.gitconfig"), "[core]\n\thooksPath = shared-hooks\n");
+  writeFileSync(join(root, "t1", "work", "shared.gitconfig"), "[user]\n\tname = probe\n"); // the include, beside the work tree
   // A linked worktree: a `.git` file naming its git directory, whose config names a hooks folder.
   mkdirSync(join(root, "gitdirs", "wt"), { recursive: true });
   writeFileSync(join(root, "gitdirs", "wt", "config"), "[core]\n\thooksPath = wt-hooks\n");
@@ -90,7 +90,7 @@ describe("the repository look off the event loop", () => {
     const denies = shellRunLaterDenies([root], { userHome: home, mossHome, os, pathFolders: [] });
     expect(scanFolderReads()).toBe(readsAtDraw);
     expect(denies).toContain(join(root, "t1", "work", "tools", "hooks"));
-    expect(denies).toContain(join(root, "t1", "work", "shared-hooks"));
+    expect(denies).toContain(join(root, "t1", "work", "shared.gitconfig"));
     expect(denies).toContain(join(root, "t3", "bare"));
     expect(scanComplete()).toBe(true);
     // A draw over roots no look was made for looks itself, as before (what the sandbox holds is decided the same way).
