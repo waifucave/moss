@@ -90,6 +90,20 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("Settings opened while a card waits is shown; a card that comes while it is open moves it aside until answered", async () => {
+    viewTo = [];
+    const waiting = { id: "k0", bot: "juniper", kind: "approval", place: "conversation" } as const;
+    const r = await draw(view({ cards: [waiting] }), { bot: "kite", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    const layer = () => r.container.querySelector("[data-settings-layer]") as HTMLElement | null;
+    expect(layer()?.hidden).toBe(false);
+    await act(async () => { for (const f of viewTo) f(view({ cards: [waiting, { id: "k1", bot: "juniper", kind: "approval", place: "conversation" }] })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(layer()?.hidden).toBe(true);
+    await act(async () => { for (const f of viewTo) f(view({ cards: [waiting] })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(layer()?.hidden).toBe(false);
+    r.unmount();
+  });
+
   test("a bot's markup is text: no element, no script runs", async () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "bot", text: EVIL, at: Date.now() }, { id: "2", from: "user", text: "<i>me</i>", at: Date.now() }] });
     const bubbles = [...r.container.querySelectorAll("[data-bubble]")];

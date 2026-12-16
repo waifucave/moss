@@ -2,7 +2,7 @@
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
 import { autoOpenBot } from "./auto-open";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { bridge } from "./bridge";
 import { BotList, type Page } from "./list/BotList";
@@ -43,6 +43,8 @@ export function App() {
   const [settings, setSettings] = useState<{ section?: string; item?: string } | undefined>(undefined);
   /** The bot whose own settings panel is open (its menu in the list, the top of its conversation, the side panel), if any. */
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
+  /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
+  const cardsAtOpen = useRef<Set<string> | undefined>(undefined);
   const openPage = (p: Page): void => {
     if ("page" in p && p.page === "settings") { setBotPanel(undefined); setSettings({}); return; }
     setPage(p);
@@ -107,6 +109,12 @@ export function App() {
   // The strip: every card the router placed in this window that this conversation doesn't draw.
   const stripCards = view.cards.filter((c) => !inConversation.includes(c));
   const guideAside = view.cards.length > 0 || view.setupWaits === true;
+  // Settings and a bot's panel step aside only for a card that arrived while they were open (most often one they asked
+  // for: a level, a device, a deletion), never for the cards already waiting when the person opened them.
+  const dialogOpen = settings !== undefined || botPanel !== undefined;
+  if (!dialogOpen) cardsAtOpen.current = undefined;
+  else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(view.cards.map((c) => c.id));
+  const dialogAside = dialogOpen && view.cards.some((c) => !cardsAtOpen.current!.has(c.id));
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
   const banner = CONNECTION_WORDS[view.connection.kind];
   const panelShown = watching !== undefined || (bot !== undefined && panel);
@@ -145,7 +153,7 @@ export function App() {
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (
         <SettingsPage
-          bots={view.bots} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} aside={view.cards.length > 0}
+          bots={view.bots} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} aside={dialogAside}
           {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
           onClose={() => setSettings(undefined)}
           onSetupGuide={() => { setSettings(undefined); setGuideStep("providers"); setGuide("open"); }}
@@ -153,7 +161,7 @@ export function App() {
         />
       ) : null}
       {botPanel !== undefined && settings === undefined && view.bots.some((b) => b.id === botPanel) ? (
-        <BotPanel bot={view.bots.find((b) => b.id === botPanel)!} aside={view.cards.length > 0} onClose={() => { const id = botPanel; setBotPanel(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }} />
+        <BotPanel bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} onClose={() => { const id = botPanel; setBotPanel(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }} />
       ) : null}
     </div>
   );
