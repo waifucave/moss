@@ -62,7 +62,7 @@ function metaWithAgent(b: Block): string {
 export function BlockView(p: BlockViewProps) {
   const { block: b, rect, open } = p;
   // Open, it grows a little to the right; its points stay where its lines meet it (`--bw`, `--bh`: its closed size).
-  const grow = open ? OPEN_GROW[b.type] : 0;
+  const grow = open ? Math.min(OPEN_GROW[b.type], p.room?.grow ?? Infinity) : 0;
   // The agent's colour(s) at full hue: `--brand` (and `--brand2` for a two-colour mark); none for a black-and-white brand,
   // whose mark and motion then wear the theme's text colour (styles.css).
   const style = {
@@ -79,6 +79,7 @@ export function BlockView(p: BlockViewProps) {
   const [fit, setFit] = useState<{ shift: number; maxH: number } | undefined>(undefined);
   const roomDown = p.room?.down;
   const roomUp = p.room?.up;
+  const roomGrow = p.room?.grow;
   useLayoutEffect(() => {
     const el = card.current;
     if (!open || el === null || p.room === undefined) { setFit(undefined); return; }
@@ -88,7 +89,7 @@ export function BlockView(p: BlockViewProps) {
     el.style.maxHeight = prev;
     const next = fitOpenCard(natural, rect.h, p.room);
     setFit((cur) => (cur !== undefined && cur.shift === next.shift && cur.maxH === next.maxH ? cur : next));
-  }, [open, roomDown, roomUp, rect.h, p.line]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, roomDown, roomUp, roomGrow, rect.h, p.line]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => {
     p.onClose();
     head.current?.focus();

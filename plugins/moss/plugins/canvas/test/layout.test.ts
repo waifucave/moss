@@ -100,6 +100,7 @@ describe("the layout is stable", () => {
   });
 });
 
+const SIZE_MAIN_W = 252;
 describe("an open block's card fits the room that is free", () => {
   const B = (slot: { col: number; row: number }, type: BlockType = "main") => slotRect(slot, type);
   const NATURAL = 205;
@@ -147,8 +148,31 @@ describe("an open block's card fits the room that is free", () => {
   test("a block in another column is no neighbour; with nothing around, the card is as tall as it wants", () => {
     const me = B({ col: 0, row: 0 });
     const far = B({ col: 2, row: 0 });
-    expect(openRoom(me, me.w + OPEN_GROW.main, [far])).toEqual({ down: Infinity, up: Infinity });
+    expect(openRoom(me, me.w + OPEN_GROW.main, [far])).toEqual({ down: Infinity, up: Infinity, grow: OPEN_GROW.main });
     expect(fitOpenCard(NATURAL, me.h, { down: Infinity, up: Infinity })).toEqual({ shift: 0, maxH: NATURAL });
+  });
+
+  test("an open block's wider card does not reach its right-hand neighbour's head: on the real grid the next column is far enough, and a block the person put close beside it cuts the widening", () => {
+    // The grid: every block of each type, with the next column's block at the same height.
+    for (const type of ["main", "sub", "bot"] as const) {
+      const me = slotRect({ col: 0, row: 0 }, type);
+      const right = slotRect({ col: 1, row: 0 }, "main");
+      const room = openRoom(me, me.w + OPEN_GROW[type], [right]);
+      expect(room.grow).toBe(OPEN_GROW[type]);
+      const card = { x: me.x, y: me.y, w: me.w + room.grow, h: 205 };
+      expect(overlaps(card, right)).toBe(false);
+    }
+    // And the slot spacing itself: the open width and a gap fit inside one column.
+    expect(SIZE_MAIN_W + OPEN_GROW.main + 12).toBeLessThanOrEqual(COL_W);
+    // A dragged block right beside it, at the same height, 30 px off its right edge: the card widens only to the free part.
+    const me = slotRect({ col: 0, row: 0 }, "main");
+    const near = { x: me.x + me.w + 30, y: me.y, w: 252, h: 86 };
+    const room = openRoom(me, me.w + OPEN_GROW.main, [near]);
+    expect(room.grow).toBe(30 - 12);
+    expect(overlaps({ x: me.x, y: me.y, w: me.w + room.grow, h: 205 }, near)).toBe(false);
+    // A side neighbour is not "above" and takes no room away above or below.
+    expect(room.up).toBe(Infinity);
+    expect(room.down).toBe(Infinity);
   });
 
   test("opening a block moves no other block: the layout's slots are the same with or without anything open (the room is read, never written)", () => {
