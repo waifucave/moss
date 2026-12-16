@@ -48,7 +48,7 @@ import type { PluginPartsSource } from "./placement";
 import { contributedBackends, ContributedBackendCache, type ContributedBackend } from "./plugin-backends";
 import { AdapterStore } from "./adapter/store";
 import type { IndexFetch } from "../registry/indexes/client";
-import { pluginBun } from "../registry/plugin-run";
+import { pluginBunForStart } from "../registry/plugin-run";
 import { BackendModelLists, reportedModels } from "./model-list";
 import { ADMISSIONS } from "./sandbox/admission";
 import type { PluginRegistry } from "../contracts/plugin-registry";
@@ -259,7 +259,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
-    ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBun(o.home) } : {}),
+    ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),
   });
   const cache = new ContributedBackendCache(build);
   // Core backends: MOSS's own coding agent and lane A's in-process subagents.

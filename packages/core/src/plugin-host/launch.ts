@@ -6,7 +6,7 @@ import { noteSpawned } from "../auth/moss-caller";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { writeHostBundles } from "./bundles";
-import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, pluginBun, pluginHostBunFlags, pluginRunFileChecks, type PluginRunFiles } from "../registry/plugin-run";
+import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, verifyPluginBun, pluginHostBunFlags, pluginRunFileChecks, type PluginRunFiles } from "../registry/plugin-run";
 import { checkRunFiles, runCheckArgs, type RunFileCheck } from "./run-file";
 import { randomBytes } from "node:crypto";
 import { WINDOWS_PIPE_PREFIX } from "../platform/transport";
@@ -39,7 +39,7 @@ export async function hostProcessLaunch(o: { runDir: string; computer: string; b
   // before every Worker (in its arguments, never its environment).
   const workerChecks: RunFileCheck[] = [{ path: bundles.worker, sha256: bundles.sha256.worker }, ...pluginRunFileChecks(files)];
   const checks: RunFileCheck[] = [{ path: bundles.host, sha256: bundles.sha256.host }, ...pluginRunFileChecks(files, { host: true })];
-  const bun = pluginBun(files.mossHome);
+  const bun = await verifyPluginBun(files);
   const shared = o.shared ?? mossSharedRoots();
   return {
     cmd: [bun, ...pluginHostBunFlags(files), bundles.host, ...runCheckArgs(workerChecks)],

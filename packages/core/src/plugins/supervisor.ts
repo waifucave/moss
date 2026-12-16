@@ -2,7 +2,7 @@ import { noteSpawned } from "../auth/moss-caller";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { mossSharedRoots, ensurePluginRunFiles, isBunCommand, pluginBunLaunch, pluginRunFileChecks, type PluginRunGuard } from "../registry/plugin-run";
+import { mossSharedRoots, ensurePluginRunFiles, isBunCommand, pluginBunCheckReads, pluginBunLaunch, pluginRunFileChecks, verifyPluginBun, type PluginRunFiles, type PluginRunGuard } from "../registry/plugin-run";
 import { fencedSpawn, pluginFenceAvailable, realOrResolved, toolFence } from "../registry/plugin-fence";
 import { checkRunFiles } from "../plugin-host/run-file";
 import type { NewSessionEvent } from "@waifucave/moss-protocol";
@@ -770,6 +770,34 @@ export class PluginSupervisor {
     this.runtimes.set(config.id, rt);
     const gen = rt.generation;
 
+    // Windows: the plugin Bun's bytes are read for this launch (`verifyPluginBun`, streamed, the loop turning) and the host starts
+    // once that check has answered, unless the attempt was stopped or replaced meanwhile. Elsewhere the check reads no whole file.
+    if (this.deps.bun === undefined && pluginBunCheckReads()) {
+      let files: PluginRunFiles;
+      try {
+        this.pluginRun ??= this.deps.pluginRun ?? { files: ensurePluginRunFiles(this.deps.runDir, { mossHome: dirname(this.deps.runDir) }) };
+        files = this.pluginRun.files;
+      } catch (err) {
+        this.failAttempt(config.id, gen, `spawn failed: ${(err as Error).message}`);
+        return;
+      }
+      const current = (): boolean => this.runtimes.get(config.id) === rt && rt.generation === gen && rt.settledGeneration !== gen;
+      verifyPluginBun(files).then(
+        (bun) => { if (current()) this.spawnChecked(config, rt, gen, bun); },
+        (err: unknown) => {
+          if (!current()) return;
+          rt.pid = undefined;
+          rt.proc = undefined;
+          this.failAttempt(config.id, gen, `spawn failed: ${err instanceof Error ? err.message : String(err)}`);
+        },
+      );
+      return;
+    }
+    this.spawnChecked(config, rt, gen, this.deps.bun);
+  }
+
+  /** `spawnFresh`'s start, with the plugin Bun checked for it (`bun`; none: `pluginBun`'s own check). */
+  private spawnChecked(config: EligiblePlugin, rt: PluginRuntime, gen: number, bun: string | undefined): void {
     let proc: SupervisedProcess;
     try {
       // A plugin host runs under Bun only, where MOSS's load guard holds it to its folder (#234's check 3); a program
@@ -785,9 +813,9 @@ export class PluginSupervisor {
       const launch = pluginBunLaunch(
         config.entry.args ?? [],
         { ...process.env, MOSS_PLUGIN_TOKEN: token, MOSS_SOCKET: this.deps.socketPath, MOSS_PLUGIN_ID: config.id, MOSS_PLUGIN_DIR: dir },
-        { pluginRoot: dir, ...this.pluginRun },
+        { pluginRoot: dir, ...this.pluginRun, ...(bun !== undefined ? { bun } : {}) },
       );
-      const bunCmd = this.deps.bun === undefined ? launch.cmd : [this.deps.bun, ...launch.cmd.slice(1)];
+      const bunCmd = launch.cmd;
       // Under the fence (2f): a host is Bun and starts no process (`fork: false`, #345's review S3: nothing it starts
       // could leave its process group, and a plugin's own programs are a stdio server or a helper, which the manifest
       // declares); it reaches the daemon through its socket alone.
