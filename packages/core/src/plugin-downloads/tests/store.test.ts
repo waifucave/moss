@@ -11,7 +11,7 @@ import type { Download } from "@waifucave/moss-plugin-sdk";
 import { tgz } from "../../registry/indexes/tests/tar-fixture";
 import { downloadsApi, programDownloadFolders } from "../api";
 import { DOWNLOAD_STAMP, downloadFolder, downloadsTmp, pluginDownloadsFolder } from "../paths";
-import { PluginDownloads } from "../store";
+import { declaredDownloadNames, PluginDownloads } from "../store";
 import { unpackDownload, UnpackRefused } from "../unpack";
 import { streamDownload } from "../fetch";
 import { uiPluginViews } from "../../plugin-host/ui";
@@ -280,6 +280,23 @@ describe("downloads a manifest no longer declares", () => {
     expect(readFileSync(join(outside, "precious"), "utf8")).toBe("mine");
     expect(readdirSync(outside)).toEqual(["precious"]);
     expect(lstatSync(join(base, "linked-name")).isSymbolicLink()).toBe(true);
+  });
+
+  test("a name something still runs from is left; a manifest that did not load names nothing, so nothing is dropped", async () => {
+    const home = homeOf();
+    const { s } = withLog(home);
+    const base = pluginDownloadsFolder(home, "vscode");
+    put(base, "running/abc/f", "x");
+    put(base, "idle/abc/f", "x");
+    await s.dropUndeclared("vscode", [], (name) => name === "running");
+    expect(existsSync(join(base, "running"))).toBe(true);
+    expect(existsSync(join(base, "idle"))).toBe(false);
+    // The guard the engine applies to a record: no manifest, or a refused plugin, drops nothing; a loaded one names every platform's download.
+    expect(declaredDownloadNames(undefined)).toBeUndefined();
+    expect(declaredDownloadNames({ manifest: undefined, state: "invalid" })).toBeUndefined();
+    expect(declaredDownloadNames({ manifest: { downloads: { a: {} } }, state: "invalid" })).toBeUndefined();
+    expect(declaredDownloadNames({ manifest: { downloads: { a: {}, b: {} } }, state: "running" })).toEqual(["a", "b"]);
+    expect(declaredDownloadNames({ manifest: {}, state: "running" })).toEqual([]);
   });
 
   test("no folder for the plugin is no error", async () => {

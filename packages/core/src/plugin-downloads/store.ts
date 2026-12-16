@@ -11,7 +11,7 @@
 //   longer declares is an orphan: `dropUndeclared` removes that name's folder (never anything outside the plugin's own).
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import { DOWNLOAD_READ_MAX_BYTES, type Download } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../contracts/common";
@@ -49,17 +49,24 @@ type Identity = Pick<Download, "sha256" | "unpack" | "root">;
 const layoutOf = (d: Identity) => `${d.unpack}\u0000${d.root ?? ""}`;
 const keyOf = (pluginId: string, name: string, d: Identity) => `${pluginId}\u0000${name}\u0000${d.sha256}\u0000${layoutOf(d)}`;
 
-/** The bytes of the files under a folder, links counted as links (never followed). */
-function folderBytes(dir: string): number {
+/** The bytes of the files under a folder, links counted as links (never followed); read off the engine's thread. */
+async function folderBytes(dir: string): Promise<number> {
   let total = 0;
   try {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
       const p = join(dir, e.name);
-      if (e.isDirectory()) total += folderBytes(p);
-      else total += lstatSync(p).size;
+      if (e.isDirectory()) total += await folderBytes(p);
+      else total += (await lstat(p)).size;
     }
   } catch { /* what cannot be read is not counted */ }
   return total;
+}
+
+/** The download names a plugin's manifest declares, from the record the registry holds: undefined when the manifest did not load or the
+ *  plugin was refused (nothing is dropped then), else every name it lists whatever the platform. */
+export function declaredDownloadNames(record: { manifest?: { downloads?: Record<string, unknown> } | undefined; state?: string } | undefined): string[] | undefined {
+  if (record === undefined || record.manifest === undefined || record.state === "invalid") return undefined;
+  return Object.keys(record.manifest.downloads ?? {});
 }
 
 export class PluginDownloads {
@@ -236,7 +243,7 @@ export class PluginDownloads {
    *  inside are removed as links, never followed. A name being fetched is left, and a folder that cannot be removed (a
    *  program still running from it, an open file on Windows) is left and tried again the next time this is called. Call it
    *  only with the names of a manifest that loaded and was accepted. */
-  async dropUndeclared(pluginId: string, declared: Iterable<string>): Promise<void> {
+  async dropUndeclared(pluginId: string, declared: Iterable<string>, inUse: (name: string) => boolean = () => false): Promise<void> {
     await this.#forgetting.get(pluginId);
     const keep = new Set(declared);
     const base = pluginDownloadsFolder(this.#o.home, pluginId);
@@ -248,11 +255,13 @@ export class PluginDownloads {
     }
     for (const name of names) {
       if (!/^[A-Za-z]/.test(name) || keep.has(name)) continue;
+      // Something still runs from it (a server or program the engine keeps): left, and looked at again at the next start.
+      if (inUse(name)) continue;
       if ([...this.#flights.keys()].some((k) => k.startsWith(`${pluginId}\u0000${name}\u0000`))) continue;
       const dir = join(base, name);
       try {
         if (!lstatSync(dir).isDirectory()) continue;
-        const size = folderBytes(dir);
+        const size = await folderBytes(dir);
         await rm(dir, { recursive: true, force: true });
         for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000${name}\u0000`)) this.#known.delete(key);
         this.#o.log?.(`downloads: dropped ${pluginId}'s ${name}, which its manifest no longer declares (${size} bytes)`);
