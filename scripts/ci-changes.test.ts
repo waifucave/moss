@@ -4,8 +4,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
+import { COVERED } from "./ci/lane-runs";
 import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -144,7 +145,7 @@ describe("ci-changes", () => {
     // What the merge queue takes besides what a pull request does: the acceptance runs, the CLI's and the mount's suites and the computers unit on Windows (the queue is the full run).
     const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
     // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design).
-    const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device"];
+    const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "transfer-speed"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
@@ -153,7 +154,7 @@ describe("ci-changes", () => {
       expect([id, on("merge_group").includes(id), on("workflow_dispatch").includes(id), on("push").includes(id), on("pull_request").includes(id)]).toEqual([id, true, true, true, false]);
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
-    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device"].includes(id)));
+    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device", "transfer-speed"].includes(id)));
     expect(["lane-gate", on("pull_request").includes("lane-gate"), on("merge_group").includes("lane-gate"), on("push").includes("lane-gate"), on("workflow_dispatch").includes("lane-gate")]).toEqual(["lane-gate", false, false, true, true]);
     // The queue is the full run: every acceptance run, the CLI's and the mount's suites and the computers unit on Windows run in it, on a push's and a manual run's job types too, never on a pull request, and `gate` waits for each.
     for (const id of QUEUE_FULL) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, true, true, true]);
@@ -163,6 +164,8 @@ describe("ci-changes", () => {
     expect(["win-peer-probe", on("pull_request").includes("win-peer-probe"), on("merge_group").includes("win-peer-probe"), on("push").includes("win-peer-probe"), on("workflow_dispatch").includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false, false, true]);
     // The device preview against the real tool: a manual run's (and a scoped run that changes the plugin), never a push, a pull request or a queue group; in no gate.
     expect(["preview-device", on("pull_request").includes("preview-device"), on("merge_group").includes("preview-device"), on("push").includes("preview-device"), on("workflow_dispatch").includes("preview-device")]).toEqual(["preview-device", false, false, false, true]);
+    // The file copy's speed table: a manual run's (`only=transfer-speed`), never a push, a pull request or a queue group; in no gate.
+    expect(["transfer-speed", on("pull_request").includes("transfer-speed"), on("merge_group").includes("transfer-speed"), on("push").includes("transfer-speed"), on("workflow_dispatch").includes("transfer-speed")]).toEqual(["transfer-speed", false, false, false, true]);
     // The machines: Windows is its own job, so the lane gate can leave it out.
     expect(runners(jobs.machine!).sort()).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
     expect(runners(jobs["machine-windows"]!)).toEqual(["windows-latest"]);
@@ -232,8 +235,8 @@ describe("ci-changes", () => {
   test("every CI step that runs the link tests requires the sidecar, so a missing build fails instead of skipping", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { steps?: Array<{ run?: string; env?: Record<string, string> }> }> }).jobs;
     const steps = Object.values(jobs).flatMap((j) => j.steps ?? []).filter((s) => /bun test\b.*\bsrc\/links\b/.test(s.run ?? ""));
-    // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor).
-    expect(steps.length).toBe(3);
+    // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor), and the transfer speed job's three (fast on Linux and macOS, fast on Windows, shaped on Linux).
+    expect(steps.length).toBe(6);
     for (const s of steps) expect(s.env?.MOSS_LINK_REQUIRE_BINARY).toBe("1");
   });
 
@@ -286,10 +289,11 @@ describe("ci-changes", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { if?: string; needs?: string | string[] }> }).jobs;
     // A job may serve several areas (`… == 'true' || … == 'true'`), each step taking its own.
     const gated = Object.values(jobs).flatMap((j) => [...(j.if ?? "").matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map((m) => m[1]!));
-    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES].sort());
+    // (and the two an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources)
+    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows"].sort());
     const gateNeeds = jobs.gate?.needs;
     // (computers-windows and its packaged twin: out of `gate` until lane LS is merged, see the comment above `gate` in ci.yml)
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "computers-windows", "computers-windows-packaged"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "transfer-speed", "computers-windows", "computers-windows-packaged"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -305,8 +309,8 @@ describe("CI on a merge-queue group", () => {
   test("the changes job hands on every area: its outputs are exactly the areas ci-changes.ts writes", () => {
     // A job keyed to an area the outputs leave out reads an empty string, is skipped every time, and the gate passes.
     const outputs = ci.jobs.changes?.outputs ?? {};
-    // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read.
-    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
+    // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read, and an own run's outputs.
+    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
     for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.areas.outputs.${name} }}`);
   });
 
@@ -351,9 +355,10 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
     // A re-run (attempt 2 on) is a group of its own, one per run: it never takes the branch's waiting place or cancels the newer run in it.
     expect(ci.concurrency.group).toEndWith("${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}");
-    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "base", "parked"]);
-    // The scope input defaults to everything: only `scripts/ci/lane start` asks for a scoped run, with the base it counts from.
+    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked", "why"]);
+    // The scope input defaults to everything: only `scripts/ci/lane start` asks for an own or a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
+    expect((ci.on.workflow_dispatch!.inputs!.scope as { options: string[] }).options).toEqual(["all", "scoped", "own"]);
   });
 
   test("a full run's lane gate names the merges it covers since the branch's last completed full run, read only, and never fails for it", () => {
@@ -409,26 +414,32 @@ describe("CI for the lanes", () => {
 
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {
     const windows = Object.keys(ci.jobs).filter((id) => runnersOf(ci.jobs[id]!).some((r) => r.startsWith("windows")));
-    expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows","link-windows", "machine-windows", "parity", "sealed-core-windows", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
+    expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows","link-windows", "machine-windows", "parity", "sealed-core-windows", "transfer-speed", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
     const gate = needsOf("gate");
     const lane = needsOf("lane-gate");
     // The one Windows job in the lane gate (lane WS11): the fence's end-to-end guard, for a change to the fence, the approval
     // checks or the Windows launcher's sources, so one that weakens the fence can't reach an integration branch green.
     // (the jobs the queue's full run adds to `gate` stay out of it: a lane reads its own scoped run through the lane gate as before; `acceptance` is in both)
     const queueOnly = ["cli-linux", "cli-windows", "mount-tests", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
-    expect(lane.sort()).toEqual([...gate.filter((id) => !windows.includes(id) && !queueOnly.includes(id) && id !== "acceptance"), "acceptance", "windows-fence-guard"].sort());
+    // The Linux ones of those the lane gate waits for too, and counts in an own run only (there they can be the lane's own checks): its last step drops them otherwise.
+    const ownOnly = ["cli-linux", "mount-tests", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged"];
+    expect(lane.sort()).toEqual([...gate.filter((id) => !windows.includes(id) && !queueOnly.includes(id) && id !== "acceptance"), "acceptance", "windows-fence-guard", ...ownOnly].sort());
+    const verdict = (ci.jobs["lane-gate"] as Job & { steps: Array<{ name?: string; run?: string; env?: Record<string, string> }> }).steps.find((st) => st.name === "Every job passed, or was not needed")!;
+    expect(verdict.env!.OWN).toBe("${{ needs.changes.outputs.own }}");
+    expect(verdict.run).toContain(`if [ "$OWN" != true ]; then NEEDS="$(echo "$NEEDS" | jq 'del(${ownOnly.map((id) => `.["${id}"]`).join(", ")})')"; fi`);
     expect(ci.jobs["windows-fence-guard"]!.if).toContain("needs.changes.outputs.fenceguard == 'true'");
     expect((ci.jobs["windows-fence-guard"] as { with?: Record<string, unknown> }).with).toEqual({ only: "e2e" });
     // Every job the full gate needs is a Windows job or the lane gate's too: nothing weakens `gate`.
     // (`acceptance-windows` is the one Windows job in neither gate: the Windows acceptance run is evidence, not a requirement, until its rows are classed)
     // (the two computers-windows jobs are out of `gate` until lane LS, the Windows engine stall, is merged: see the comment above `gate` in ci.yml)
     const outOfGateForNow = ["computers-windows", "computers-windows-packaged"];
-    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && !outOfGateForNow.includes(x))) expect([id, gate.includes(id)]).toEqual([id, true]);
+    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && x !== "transfer-speed" && !outOfGateForNow.includes(x))) expect([id, gate.includes(id)]).toEqual([id, true]);
     expect(["acceptance-windows", gate.includes("acceptance-windows"), lane.includes("acceptance-windows")]).toEqual(["acceptance-windows", false, false]);
     expect(["cli-windows", gate.includes("cli-windows"), lane.includes("cli-windows")]).toEqual(["cli-windows", true, false]);
     expect(["computers-windows", gate.includes("computers-windows"), lane.includes("computers-windows")]).toEqual(["computers-windows", false, false]);
     expect(["computers-windows-packaged", gate.includes("computers-windows-packaged"), lane.includes("computers-windows-packaged")]).toEqual(["computers-windows-packaged", false, false]);
     expect(["win-peer-probe", gate.includes("win-peer-probe"), lane.includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false]);
+    expect(["transfer-speed", gate.includes("transfer-speed"), lane.includes("transfer-speed")]).toEqual(["transfer-speed", false, false]);
     expect(ci.jobs["lane-gate"]!.if).toContain("always()");
     expect(ci.jobs.gate!.if).toBe("always()");
   });
@@ -721,6 +732,12 @@ describe("the scope a run states", () => {
     expect(out).toContain("scope=SCOPED RUN: 1 of 27 areas ran");
   });
 
+  test("`--only-none` (a manual `only=transfer-speed`) runs no area and no acceptance unit", () => {
+    const out = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--only-none", "--why", "a manual run of only: transfer-speed"], { stdout: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }).stdout.toString();
+    for (const a of CI_AREA_NAMES) expect(out).toContain(`${a}=false\n`);
+    expect(out).toContain("acceptance_units=[]\n");
+  });
+
   test("a path no area maps says so in the scope: the run is full because it could not be sure", () => {
     const s = all(["apps/watch/x.kt"]).scope;
     expect(s).toContain("FULL RUN");
@@ -802,20 +819,134 @@ describe("the shape of the full run", () => {
     expect(nightly.on.workflow_dispatch.inputs.force!.default).toBe(false);
     const body = text("nightly-lane-int.yml");
     for (const cmd of ['start ci.yml "CI · all · all" -f only=all -f scope=all', 'start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows', 'start ios.yml ""', 'start ios-engine.yml ""', 'start phone-core.yml ""', 'start wm-win-mount-rows.yml ""']) expect(body).toContain(cmd);
-    for (const f of ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml"]) {
-      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; workflow_dispatch: unknown } };
-      expect([f, doc.on.push.branches.some((b) => b.startsWith("lane-int")), "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
+    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml"];
+    for (const f of left) {
+      expect(body).toContain(`start ${f} ""`);
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches?: string[]; "branches-ignore"?: string[] }; workflow_dispatch: unknown } };
+      const onLaneInt = doc.on.push.branches === undefined ? !(doc.on.push["branches-ignore"] ?? []).includes("lane-int/**") : doc.on.push.branches.some((b) => b.startsWith("lane-int"));
+      expect([f, onLaneInt, "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
     }
+    // The job-limits check runs here and fails on a job over 70% of its limit, so the committed table cannot go stale unseen.
+    expect(body).toContain("bun scripts/ci/job-limits.ts --rows \"$RUNNER_TEMP/rows.tsv\" --fail-on-flag");
     // ci.yml names a manual run, so the skip check can tell a full run from a scoped one.
     expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}', inputs.only, inputs.scope) || '' }}");
   });
 
-  test("the workflows that stay on a push to lane-int are path-filtered Linux ones", () => {
-    const stays = ["android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml"];
+  test("a push to lane-int starts ci.yml's quick checks and no other workflow (the rest run in the merge queue and twice a day)", () => {
     for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml")) {
-      const doc = Bun.YAML.parse(text(f)) as { on?: { push?: { branches?: string[]; paths?: string[] } } };
-      const lane = (doc.on?.push?.branches ?? []).some((b) => b.startsWith("lane-int"));
-      if (lane) expect([f, stays.includes(f), (doc.on?.push?.paths ?? []).length > 0]).toEqual([f, true, true]);
+      const doc = Bun.YAML.parse(text(f)) as { on?: string | string[] | { push?: { branches?: string[]; "branches-ignore"?: string[] } | null } };
+      // A bare `on: push` (or `on: [push, …]`, or `push:` with nothing under it) is every branch, lane-int too.
+      const bare = doc.on === "push" || (Array.isArray(doc.on) && doc.on.includes("push")) || (typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null && "push" in doc.on && doc.on.push === null);
+      const push = bare ? {} : typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null ? (doc.on.push ?? undefined) : undefined;
+      // `push:` with no branch list is every branch, lane-int too, unless branches-ignore names it.
+      const onLaneInt = push === undefined ? false
+        : push.branches !== undefined ? push.branches.some((b) => b.startsWith("lane-int") || b === "**" || b === "*")
+        : !(push["branches-ignore"] ?? []).includes("lane-int/**");
+      expect([f, onLaneInt]).toEqual([f, false]);
     }
+  });
+
+  // The workflows a lane's own run covers do not start on a push to a lane's branch: the own run's `changes` job dispatches them when the diff
+  // touches their paths (scripts/ci/lane-runs.ts COVERED). The two below still start on a push to a lane's branch, for their own files only: neither
+  // is on the default branch yet, so the own run cannot dispatch them (GitHub dispatches only a workflow the default branch has).
+  test("a push to a lane/** branch starts no workflow that its own run covers", () => {
+    const STILL_PUSH_ON_LANE = ["deno-notices.yml", "package-manifests.yml"];
+    const onLane = (f: string): boolean => {
+      const doc = Bun.YAML.parse(text(f)) as { on?: { push?: { branches?: string[] } | null } };
+      const push = doc.on?.push;
+      return push !== undefined && push !== null && (push.branches === undefined || push.branches.some((b) => b === "lane/**" || b === "**" || b === "lane/*"));
+    };
+    expect(COVERED).toEqual(["local-ports-apparmor.yml"]);
+    for (const f of COVERED) {
+      expect([f, onLane(f)]).toEqual([f, false]);
+      // ...and it still runs where it did: a push to main, the merge queue (its paths), the weekly schedule, by hand, and the twice-a-day run.
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; merge_group: { paths: string[] }; schedule: unknown[]; workflow_dispatch: unknown } };
+      expect(doc.on.push.branches).toEqual(["main"]);
+      expect(doc.on.merge_group.paths.length).toBeGreaterThan(0);
+      expect(doc.on.schedule.length).toBe(1);
+      expect("workflow_dispatch" in doc.on).toBe(true);
+      expect(text("nightly-lane-int.yml")).toContain(`start ${f} ""`);
+    }
+    for (const f of STILL_PUSH_ON_LANE) expect([f, onLane(f)]).toEqual([f, true]);
+  });
+
+  test("ci.yml's `changes` job alone can cancel and dispatch runs (actions: write), and the starter's reason is an input", () => {
+    const ci = Bun.YAML.parse(text("ci.yml")) as { permissions: Record<string, string>; on: { workflow_dispatch: { inputs: Record<string, { type: string; default: unknown }> } }; jobs: Record<string, { permissions?: Record<string, string>; steps?: Array<{ name?: string; if?: string; "continue-on-error"?: boolean; run?: string }> }> };
+    expect(ci.permissions).toEqual({ contents: "read", packages: "read", actions: "read" });
+    expect(ci.jobs.changes!.permissions).toEqual({ contents: "read", packages: "read", actions: "write" });
+    for (const [id, j] of Object.entries(ci.jobs)) if (id !== "changes") expect([id, j.permissions?.actions === "write"]).toEqual([id, false]);
+    expect(ci.on.workflow_dispatch.inputs.why).toEqual(expect.objectContaining({ type: "string", default: "" }));
+    const step = ci.jobs.changes!.steps!.find((st) => (st.name ?? "").startsWith("Older heads"))!;
+    expect(step["continue-on-error"]).toBe(true);
+    expect(step.if).toContain("startsWith(github.head_ref || github.ref_name, 'lane/')");
+    expect(step.run).toContain("lane-runs.ts cancel-older");
+    expect(step.run).toContain("|| true");
+  });
+});
+
+// Scoped becomes own unless said why: one decision (effectiveScope), read by ci.yml's `changes` job.
+describe("effectiveScope", () => {
+  const lane = { ref: "lane/l1-x", event: "workflow_dispatch", hasBase: true };
+  test("a scoped or full run by hand on a lane's branch is an own run unless a reason is given", () => {
+    expect(effectiveScope({ ...lane, asked: "scoped" })).toEqual({ scope: "own", lowered: "asked scoped, ran own: no reason given (why=)" });
+    expect(effectiveScope({ ...lane, asked: "all" })).toEqual({ scope: "own", lowered: "asked all, ran own: no reason given (why=)" });
+    expect(effectiveScope({ ...lane, asked: "scoped", why: "   " }).scope).toBe("own");
+    expect(effectiveScope({ ...lane, asked: "scoped", ref: "refs/heads/lane/l1-x" }).scope).toBe("own");
+  });
+  test("with a reason (why, or areas) it runs as asked; an own run stays own", () => {
+    expect(effectiveScope({ ...lane, asked: "scoped", why: "probe" })).toEqual({ scope: "scoped" });
+    expect(effectiveScope({ ...lane, asked: "all", why: "release check" })).toEqual({ scope: "all" });
+    expect(effectiveScope({ ...lane, asked: "scoped", areas: "packages" })).toEqual({ scope: "scoped" });
+    expect(effectiveScope({ ...lane, asked: "own" })).toEqual({ scope: "own" });
+  });
+  test("never on main, lane-int/**, a merge group, a push or the twice-a-day dispatch; no base commit already runs everything", () => {
+    for (const ref of ["main", "lane-int/moss", "lane-int/x", "gh-readonly-queue/main/pr-1-abc", "cowork/output-integration"]) expect([ref, effectiveScope({ ...lane, ref, asked: "all" }).scope]).toEqual([ref, "all"]);
+    for (const event of ["merge_group", "push", "schedule", "pull_request"]) expect([event, effectiveScope({ ...lane, event, asked: "all" }).scope]).toEqual([event, "all"]);
+    // (nightly-lane-int.yml dispatches `only=all scope=all` on lane-int/moss)
+    expect(effectiveScope({ asked: "all", ref: "lane-int/moss", event: "workflow_dispatch", hasBase: false })).toEqual({ scope: "all" });
+    expect(effectiveScope({ ...lane, asked: "scoped", hasBase: false })).toEqual({ scope: "scoped" });
+  });
+  test("the scope line of an own run says which scope really ran, when it was lowered", () => {
+    const out = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--own", "--refuse-empty", "--base", "HEAD", "--lowered", "asked scoped, ran own: no reason given (why=)", "--why", "a lane's own run"], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }).stdout.toString();
+    expect(out).toMatch(/^scope=asked scoped, ran own: no reason given \(why=\); OWN RUN, NOT A FULL RUN/m);
+    const cli = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--effective-scope", "scoped", "--ref", "lane/x", "--event", "workflow_dispatch", "--has-base", "--why-input", "", "--areas-input", ""], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" }).stdout.toString();
+    expect(cli).toBe("scope=own\nlowered=asked scoped, ran own: no reason given (why=)\n");
+  });
+});
+
+// A lane's own run (`--own`, ownAreasFor): what the script prints, and the lane gate's count of it.
+describe("own runs", () => {
+  const run = (args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), ...args], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } });
+  const keys = (out: string) => out.split("\n").map((l) => l.split("=")[0]!);
+
+  test("only an own run prints the own outputs; every other kind prints exactly what it did", () => {
+    for (const args of [["--all"], ["--tip"], ["--only-acceptance"], ["--refuse-empty", "--base", "HEAD"], ["--all", "--queue"]]) {
+      const out = run(args).stdout.toString();
+      for (const o of OWN_OUTPUTS) expect([args.join(" "), o, keys(out).includes(o)]).toEqual([args.join(" "), o, false]);
+    }
+    // A base that counts no file is every job (as a scoped run's), said as an own run that is not a full run, every leg on.
+    const out = run(["--own", "--refuse-empty", "--base", "HEAD", "--why", "a lane's own run"]).stdout.toString();
+    for (const o of OWN_OUTPUTS) expect(out).toContain(`${o}=${o !== "workspaceslinux" && o !== "corelinux_reads"}`);
+    expect(out).toMatch(/^scope=OWN RUN, NOT A FULL RUN, as big as a scoped run \(fail closed: no diff to go on\)/m);
+  });
+
+  test("an area or a unit the lane names that does not exist is refused before anything runs", () => {
+    const bad = run(["--own", "--base", "HEAD", "--areas", "nope"]);
+    expect(bad.exitCode).toBe(2);
+    expect(bad.stderr.toString()).toContain("--areas takes area names");
+    const units = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--own", "--base", "HEAD", "--refuse-empty"], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe", env: { ...process.env, GITHUB_OUTPUT: "", ACCEPT_UNITS: "cards,nope" } });
+    expect(units.exitCode).toBe(2);
+    expect(units.stderr.toString()).toContain("--units takes acceptance units");
+  });
+
+  test("the lane gate counts the Linux jobs the queue adds in an own run only", () => {
+    const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { steps?: Array<{ name?: string; run?: string }> }> };
+    const step = ci.jobs["lane-gate"]!.steps!.find((s) => s.name === "Every job passed, or was not needed")!;
+    const verdict = (own: string, needs: Record<string, string>) => Bun.spawnSync(["bash", "-c", step.run!], { stdout: "pipe", stderr: "pipe", env: { ...process.env, OWN: own, NEEDS: JSON.stringify(Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, { result: v }]))) } }).exitCode;
+    const red = { changes: "success", "core-linux": "success", "cli-linux": "failure" };
+    expect(verdict("true", red)).toBe(1);
+    expect(verdict("", red)).toBe(0);
+    expect(verdict("true", { ...red, "cli-linux": "skipped" })).toBe(0);
+    expect(verdict("", { ...red, "core-linux": "failure" })).toBe(1);
   });
 });

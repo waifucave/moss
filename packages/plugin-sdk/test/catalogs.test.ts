@@ -8,7 +8,7 @@ import {
   HOOK_RETURNS, MESSAGE_KINDS, PointDeclSchema, SPOTS, TOKENS, TOKEN_GROUPS, WELL_KNOWN_POINT_NAMES, apiCallAllowed, capabilityOkText, catalogJson,
   RETIRED_CAPABILITIES, RETIRED_POINTS, catalogPointDecl, cssProperty, cssVar, isAnyTokenValue, isValueForToken,
   fetchesCodeAtRunTime, hookMatchesTool, hookOrder, interpolate, isPluginTokenName, isSafeTokenValue, isTokenName, isTokenValue, keyMatches,
-  networkAllows, pluginTokenName, withImplied, SYSTEM_ACCENT_TOKENS,
+  networkAllows, pluginTokenName, withImplied, SYSTEM_ACCENT_TOKENS, resolveTokens, THEMEABLE_TOKEN_TYPES, TOKEN_TYPES,
   parseCapability,
   parseInterpolation, splitToolWireName, toolWireName, validateManifest, wrapperId, foldTitle, isReservedPluginName, CLIENT_BARE_IMPORTS,
   MAIN_ROUTES, reachesPublicNetwork, BOTS_OFFER, BOT_TAB_INSIDE, SAME_ON_EVERY_TAB, botsOffer, describeOk,
@@ -472,6 +472,38 @@ describe("tokens", () => {
       expect(t.default, `${name} light`).toBe(base.tokens[name]!);
       expect(t.dark ?? t.default, `${name} dark`).toBe(base.dark.tokens[name] ?? base.tokens[name]!);
     }
+  });
+
+  test("the look standard's groups (control, state, focus.ring, icon, line) are catalog tokens whose defaults are the base theme's values", () => {
+    const base = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "plugins", "moss", "plugins", "base-theme", "theme.json"), "utf8")) as { tokens: Record<string, string | number>; dark: { tokens: Record<string, string | number> } };
+    const group = TOKENS.filter((t) => /^(control|state|focus\.ring|icon|line)\./.test(t.name));
+    expect(new Set(group.map((t) => t.name.split(".")[0]))).toEqual(new Set(["control", "state", "focus", "icon", "line"]));
+    expect(group.length).toBe(27);
+    for (const t of group) {
+      expect(t.default, `${t.name} light`).toBe(base.tokens[t.name]!);
+      expect(t.dark ?? t.default, `${t.name} dark`).toBe(base.dark.tokens[t.name] ?? base.tokens[t.name]!);
+    }
+    expect(TOKENS.find((t) => t.name === "icon.size")).toMatchObject({ type: "dimension", default: "24px" });
+    expect(TOKENS.find((t) => t.name === "icon.stroke")).toMatchObject({ type: "number", default: 2 });
+  });
+
+  test("`keyword` is a type only the app sets: the generic any-token-value checks judge a value as they did before it existed", () => {
+    expect(THEMEABLE_TOKEN_TYPES).toEqual(TOKEN_TYPES.filter((type) => type !== "keyword"));
+    expect(THEMEABLE_TOKEN_TYPES).not.toContain("keyword");
+    for (const refused of ["red; x", "url(x)", "a{b}", "a".repeat(301)]) expect([refused, isAnyTokenValue(refused)]).toEqual([refused, false]);
+    // A plain word was already taken (as a colour name or a font family) before `keyword` existed, so the type widens nothing.
+    for (const taken of ["ab", "red", "light", "dark", "14px", '"Luna Sans", serif']) expect([taken, isAnyTokenValue(taken)]).toEqual([taken, true]);
+    expect(isValueForToken("plugin.luna.mode", "url(x)")).toBe(false);
+  });
+
+  test("appearance: resolution tells a part the appearance in effect, and no theme or override can set it", () => {
+    expect(resolveTokens("light", []).appearance).toBe("light");
+    expect(resolveTokens("dark", []).appearance).toBe("dark");
+    const lying = { appearance: "both" as const, tokens: { appearance: "light" }, dark: { tokens: { appearance: "system" } } };
+    expect(resolveTokens("dark", [lying]).appearance).toBe("dark");
+    expect(resolveTokens("light", [lying]).appearance).toBe("light");
+    expect(isValueForToken("appearance", "dark")).toBe(false);
+    expect(cssProperty("appearance")).toBe("--moss-appearance");
   });
 
   test("names: lowercase segments, a letter first; the property is --moss- and the name with hyphens", () => {

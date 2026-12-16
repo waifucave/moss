@@ -7,7 +7,10 @@ import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./cs
 const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
-const LEAVES: string[] = [];
+const LEAVES: string[] = [
+  // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
+  ".cl-archive__session-title",
+];
 
 /** None. */
 const POSITIONED: string[] = [];

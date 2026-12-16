@@ -684,8 +684,8 @@ describe("light and dark", () => {
     const colourProps = /^(color|background|background-color|border|border-color|border-left|border-left-color|border-top|border-bottom|fill|stroke|accent-color|outline)$/;
     // A colour is a theme token, the card's own variable, `color-mix` of those with the text's colour, or none/0/inherit/currentColor.
     const allowed = /^(?:var\(--(?:moss|cl-conv-ui)-[a-z0-9-]+\)|none|0|inherit|currentColor|color-mix\(in srgb, (?:currentColor|var\(--cl-conv-ui-accent\)) \d+%, var\(--moss-color-text\)\))$/;
-    // A shorthand border passes when its colour part is one of those: `1px solid <colour>`.
-    const ok = (property: string, value: string) => allowed.test(value) || (/^border(-left|-top|-bottom)?$/.test(property) && allowed.test(value.replace(/^\d+px solid /, "")));
+    // A shorthand border passes when its colour part is one of those: `1px solid <colour>`, or the theme's line (`var(--moss-line-width) solid <colour>`).
+    const ok = (property: string, value: string) => allowed.test(value) || (/^border(-left|-top|-bottom)?$/.test(property) && allowed.test(value.replace(/^(?:\d+px|var\(--moss-line-width\)) solid /, "")));
     const offenders = rules.flatMap((r) =>
       r.declarations
         .filter((d) => colourProps.test(d.property))

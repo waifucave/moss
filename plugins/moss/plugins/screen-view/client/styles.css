@@ -29,7 +29,7 @@
   align-items: center;
   height: var(--moss-plugin-moss-bar-height);
   padding: 0 var(--moss-space-m);
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-screen__title {

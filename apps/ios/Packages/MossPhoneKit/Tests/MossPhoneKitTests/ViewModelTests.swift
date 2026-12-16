@@ -4,6 +4,16 @@ import XCTest
 
 @MainActor
 final class ViewModelTests: XCTestCase {
+    /// Polls every 20 ms until the condition holds or the timeout passes; returns whether it held.
+    func waitUntil(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
     func fake(_ s: FakeEngineClient.Scenario = .idle) -> FakeEngineClient { FakeEngineClient(scenario: s) }
 
     func testBotsListPinsAndOrders() async {
@@ -224,7 +234,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingHappyPath() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("moss-pair:abc")
         guard case .confirming(let prop) = p.step else { return XCTFail("\(p.step)") }
         XCTAssertEqual(prop.words.count, 4)
@@ -236,7 +246,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingRejectsForeignCodeAndCanCancel() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("https://example.com")
         XCTAssertEqual(p.step, .failed(.unreadableCode))
         p.retry()
@@ -508,14 +518,16 @@ final class ViewModelTests: XCTestCase {
         let sessions = SessionsListModel(client: c)
         let cards = CardsModel(client: c, app: .moss)
         bots.start(); sessions.start(); cards.start()
-        try await Task.sleep(for: .milliseconds(200))
+        // Loaded means the listener has subscribed to the events and read the lists once, so the reconnect below cannot be missed.
+        let loaded = await waitUntil { bots.loaded && sessions.loaded && cards.loaded }
+        XCTAssertTrue(loaded, "the lists never finished their first read")
         let before = bots.rows.count
         await c.setMuted(true)
         _ = try await c.createBot(name: "Gap", model: nil)      // changes while the link is down: no event reaches the app
         await c.setConnection(.unreachable(since: nil))
         await c.setMuted(false)
         await c.setConnection(.connected)
-        try await Task.sleep(for: .milliseconds(300))
+        _ = await waitUntil { bots.rows.count == before + 1 }
         XCTAssertEqual(bots.rows.count, before + 1)
         bots.stop(); sessions.stopListening(); cards.stopListening()
     }

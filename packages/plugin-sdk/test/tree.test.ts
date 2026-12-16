@@ -159,6 +159,12 @@ describe("a bot plugin with a child", () => {
     ]);
   });
 
+  test("a plugin's own token value that no themeable token type takes is still refused (the `keyword` type changes nothing); `appearance` is the app's, never a manifest's", async () => {
+    const tokens = { "plugin.luna.mode": "url(x)", "plugin.luna.ok": "red", appearance: "dark" };
+    const r = await validateTree(folder({ ...LUNA, "tab/theme.json": { theme: 1, name: "Luna", tokens } }), { folderName: "luna" });
+    expect(r.issues.map((i) => `${i.code}:${i.path}`).sort()).toEqual(["token_value:/tokens/appearance", "token_value:/tokens/plugin.luna.mode"]);
+  });
+
   test("a child that fails is invalid alone, and the rest of its tree loads", async () => {
     const files = { ...LUNA, "plugins/tarot-panel/moss.json": { manifest: 1, id: "tarot-panel", name: "T" } };
     const r = await validateTree(folder(files), { folderName: "luna" });

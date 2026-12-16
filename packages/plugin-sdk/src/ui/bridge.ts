@@ -184,7 +184,7 @@ export type LayerMessage =
   | { type: "props"; mount: string; props: unknown }
   /** A child frame called one of the callbacks its parent handed it. */
   | { type: "callback"; child: string; id: string; args: unknown[] }
-  /** The tokens changed (appearance, accent, theme): by mount, every mount in this document. */
+  /** The tokens changed (appearance, accent, theme): by mount, every mount in this document. Each mount's tokens carry `appearance`, `"light"` or `"dark"`: the appearance in effect, never `"system"` (also the CSS variable `--moss-appearance`). */
   | { type: "tokens"; tokens: Readonly<Record<string, Readonly<Record<string, TokenValue>>>> }
   /** The registry or the user's choices changed: resolve every spot again. */
   | { type: "respot" }
@@ -322,6 +322,10 @@ export type ShellMethod = (typeof SHELL_READS)[number] | (typeof SHELL_ACTS)[num
 /** What the window's shell says to the app's log besides its state: the last bar press taken and why a panel last left (ids and fixed words only). */
 export interface ShellTrailView { readonly n: number; readonly kind?: string; readonly why?: "press" | "filler" | "pushed" | "plugin"; readonly press?: { readonly id: string; readonly to: "open" | "closed" } }
 
+/** How many tabs the window's shell could close now: the open panel's tabs and the session strip's. The app's key for "close" asks the shell to close one while
+ *  either is above 0, and closes the window itself only when both are 0. */
+export interface ShellTabCounts { readonly panel: number; readonly sessions: number }
+
 export interface LayerBridge {
   /** The mount token this document was loaded with, from its URL. */
   readonly token: string | undefined;
@@ -386,7 +390,7 @@ export interface LayerBridge {
    *  the plugin shows its tab, and for an act the user's own key press or click in this frame. */
   shell(mount: string, method: ShellMethod, args?: unknown): Promise<unknown>;
   /** The `moss` shell only: where the window is now (and its sidebar's app buttons); main keeps it for the plugin frames that read it. */
-  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView }): void;
+  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts }): void;
   /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;
   /** A key press or paste in a terminal's own element (`TerminalApi.input`): the core writes only what it derives

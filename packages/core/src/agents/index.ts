@@ -126,13 +126,17 @@ export interface AgentsOptions {
   glossary?: AgentManagerOptions["glossary"];
   /** A computer's level, for the read-only mode of an agent that acts without asking; read-only when unknown. */
   levelOf?: (computer: string) => Level | undefined;
+  /** The person's stored `computers.mode`, live (`AgentManagerOptions.shellMode`). */
+  shellMode?: () => string | undefined;
+  /** The device a delegating session is attached to now (`AgentManagerOptions.attachedOf`). */
+  attachedOf?: (session: string) => string | undefined;
   /** The levels changed (the computer registry's `watch`): running agents follow straight away (`levelsChanged`). */
   watchLevels?: (fn: () => void) => () => void;
   /** The pause switch (lane D's gate): paused, delegated agents are held. */
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions">;
+  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions" | "routing">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -211,6 +215,8 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
+    ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
+    ...(o.attachedOf === undefined ? {} : { attachedOf: o.attachedOf }),
     watchdog: new StallWatchdog({ clock: o.clock, ...(o.log ? { log: o.log } : {}) }),
     oks: new FileAgentOks(o.home),
     // Only an agent of the bundled tree has its name in a card's title; by its install record (`approvals/title-name.ts`).

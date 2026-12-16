@@ -8,11 +8,14 @@ name: Android engine
 # unpair. :shared's JVM tests and pictures (no native library) are android.yml's. Not gating: a separate workflow whose job may fail without holding a merge. No secret, no signing.
 on:
   push:
-    branches: ["lane/aw-**", "lane/an-**", "lane-int/**"]
+    branches: ["lane/aw-**", "lane/an-**"]
     paths:
       - apps/android/**
       - native/phone-core/**
       - .github/workflows/android-engine.yml
+  # In the merge queue and the twice-a-day run (nightly-lane-int.yml), not on a push to an integration branch (ci.yml's quick checks only).
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       write_verification_metadata:

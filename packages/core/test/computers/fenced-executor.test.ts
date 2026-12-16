@@ -215,3 +215,34 @@ describe("through the daemon's parts (startDaemonParts), as the daemon wires it"
     expect(readFileSync(join(home, "settings.json"), "utf8")).toBe("orig");
   }, 30_000)
 });
+
+describe("a command that keeps its input open or runs in the background", () => {
+  const done = (r: FencedRun): FencedRunResult => ({ kind: "exited", code: 0, stdout: "a", stderr: "", shell: "sh" });
+  const port = { attach: () => {} };
+
+  test("`stdin` hands the spawner the call's port, output streams live and is not given twice, and `background` runs under no default timeout", async () => {
+    const s = fake((r) => { r.onOutput?.("a", "stdout"); return done(r); });
+    const c = ctx({ as: PEER, stdin: port, background: true });
+    const r = await fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-bg-"), os: "macos", peerSpawner: () => s }).run("Bash", { command: "cat", stdin: true, background: true }, c);
+    expect(r.isError).toBe(false);
+    expect(s.runs[0]!.stdinPort).toBe(port);
+    expect(s.runs[0]!.timeoutMs).toBeGreaterThan(BASH_MAX_TIMEOUT_MS * 100);
+    expect(c.seen).toEqual(["stdout:a"]);
+  });
+
+  test("without them nothing changes: no port, no live output hook, the default timeout, the output once at the end", async () => {
+    const s = fake(done);
+    const c = ctx({ as: PEER });
+    await fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-plain-"), os: "macos", peerSpawner: () => s }).run("Bash", { command: "echo a" }, c);
+    expect(s.runs[0]!.stdinPort).toBeUndefined();
+    expect(s.runs[0]!.onOutput).toBeUndefined();
+    expect(s.runs[0]!.timeoutMs).toBe(BASH_DEFAULT_TIMEOUT_MS);
+    expect(c.seen).toEqual(["stdout:a"]);
+  });
+
+  test("`background` in the input alone (the service didn't confirm it) keeps the default timeout", async () => {
+    const s = fake(done);
+    await fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-bg2-"), os: "macos", peerSpawner: () => s }).run("Bash", { command: "echo a", background: true }, ctx({ as: PEER }));
+    expect(s.runs[0]!.timeoutMs).toBe(BASH_DEFAULT_TIMEOUT_MS);
+  });
+});

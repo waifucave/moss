@@ -34,6 +34,7 @@ export const CATALOG_TOKENS = [
   "font.size.caption",
   "font.size.control",
   "font.size.label",
+  "line.width",
   "radius.large",
   "radius.medium",
   "radius.round",
