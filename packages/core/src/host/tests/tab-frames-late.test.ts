@@ -71,4 +71,27 @@ describe("a tab's last picture", () => {
     w.frames.subscribe("t1", (f) => later.push(tagOf(f.data)));
     expect(later).toEqual([2]);
   });
+
+  test("a waiting picture goes with its stream: once the last reader has left it is delivered to nobody", async () => {
+    const w = world();
+    w.send(1);
+    w.advance(10);
+    w.send(2);
+    w.off();
+    w.advance(1000);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(w.got).toEqual([1]);
+  });
+
+  test("a newer picture replaces the waiting one: of three paints close together the readers end on the third", async () => {
+    const w = world();
+    w.send(1);
+    w.advance(5);
+    w.send(2);
+    w.advance(5);
+    w.send(3);
+    w.advance(1000);
+    expect(await within(500, () => w.got.at(-1) === 3)).toBe(true);
+    expect(w.got).not.toContain(2);
+  });
 });

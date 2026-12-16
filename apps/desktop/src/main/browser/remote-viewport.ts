@@ -56,6 +56,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
         wc.send(`${VIEWPORT_CHANNEL}:frame`, { seq: ++seq, fullW: width, fullH: height, x: 0, y: 0, w: width, h: height }, image.toBitmap());
       });
     },
+    setLoading(on: boolean) { void ready.then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:loading`, on); }); },
     onInput(fn) { listener = fn; },
     ...(o.testPress === true ? {
       press(x: number, y: number) {

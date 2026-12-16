@@ -115,6 +115,8 @@ interface HeldFrame { format: PictureFormat; width: number; height: number; data
 interface TabStream {
   id: string; tab: string; owner: number; width: number; height: number; lastAccepted: number; seq: number; latest?: TabFrame;
   held?: HeldFrame; heldLogged?: boolean;
+  /** The newest picture the rate limit held back, given to the readers once its gap has passed (a newer picture replaces it). */
+  rateHeld?: HeldFrame; rateTimer?: ReturnType<typeof setTimeout>; rateArmedAt?: number;
 }
 
 export type FrameVerdict = "taken" | "dropped" | "held" | "refused";
@@ -164,17 +166,58 @@ export class EngineTabFrames implements TabFrames {
     if (size === undefined || size.width !== frame.width || size.height !== frame.height) return "refused";
     if (size.width > PICTURE_MAX_WIDTH || size.height > PICTURE_MAX_HEIGHT) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over the picture limits ${PICTURE_MAX_WIDTH}x${PICTURE_MAX_HEIGHT}`); return "refused"; }
     this.#follow(s);
+    const picture = { format, width: size.width, height: size.height, data: frame.data, at: frame.at };
     if (size.width > s.width || size.height > s.height) {
       // The panel's size may not have reached the record yet: this picture waits for it (the newest only).
-      this.#hold(s, { format, width: size.width, height: size.height, data: frame.data, at: frame.at });
+      s.rateHeld = undefined;
+      this.#hold(s, picture);
       return "held";
     }
     const now = this.#now();
-    // A picture the rate limit drops leaves a waiting one where it is.
-    if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) return "dropped";
+    // Over the rate: the newest such picture waits for its turn and goes out on a timer, so a page that paints twice and then stops
+    // still ends on its last paint (a waiting one is replaced by a newer, never kept past it).
+    if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) {
+      s.rateHeld = picture;
+      this.#armRate(s, now);
+      return "dropped";
+    }
+    this.#clearRate(s);
     this.#unhold(s);
-    this.#give(s, { format, width: size.width, height: size.height, data: frame.data, at: frame.at }, now);
+    this.#give(s, picture, now);
     return "taken";
+  }
+
+  #armRate(s: TabStream, now: number): void {
+    if (s.rateTimer !== undefined) return;
+    s.rateArmedAt = now;
+    const wait = s.lastAccepted + 1000 / PICTURE_MAX_FPS - now;
+    const timer = setTimeout(() => this.#flushRate(s), Math.max(1, Math.ceil(wait)) + 1);
+    (timer as { unref?: () => void }).unref?.();
+    s.rateTimer = timer;
+  }
+
+  /** The held picture goes out once its gap has passed on the engine's clock (a clock that has not moved since the timer was set
+   *  leaves it for the next picture or reader: a test's frozen clock must not spin a timer). */
+  #flushRate(s: TabStream): void {
+    s.rateTimer = undefined;
+    const p = s.rateHeld;
+    if (p === undefined || this.#streams.get(s.id) !== s) return;
+    const now = this.#now();
+    if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) {
+      if (now !== s.rateArmedAt) this.#armRate(s, now);
+      return;
+    }
+    s.rateHeld = undefined;
+    this.#follow(s);
+    if (p.width > s.width || p.height > s.height) { this.#hold(s, p); return; }
+    this.#unhold(s);
+    this.#give(s, p, now);
+  }
+
+  #clearRate(s: TabStream): void {
+    if (s.rateTimer !== undefined) clearTimeout(s.rateTimer);
+    s.rateTimer = undefined;
+    s.rateHeld = undefined;
   }
 
   /** The stream's size is the tab's viewport now, at most the picture limits. */
@@ -216,6 +259,7 @@ export class EngineTabFrames implements TabFrames {
   ownerGone(connId: number): void {
     for (const s of [...this.#streams.values()]) {
       if (s.owner !== connId) continue;
+      this.#clearRate(s);
       this.#unhold(s);
       this.#streams.delete(s.id);
       this.#byTab.delete(s.tab);
@@ -256,6 +300,7 @@ export class EngineTabFrames implements TabFrames {
     if (s === undefined) return;
     this.#byTab.delete(tab);
     this.#streams.delete(s.id);
+    this.#clearRate(s);
     this.#unhold(s);
     const owner = this.deps.connections().find((c) => c.connId === s.owner);
     if (owner !== undefined) {

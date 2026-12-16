@@ -354,15 +354,15 @@ async function main(): Promise<void> {
   await step("the panel's pixels follow the page: white, red after three seconds, blue after that, a quick change's last paint, and after the panel is closed and shown again", async () => {
     await host.command(late.id, { kind: "place", place: "headless", viewport: { width: 1280, height: 800 } });
     await paint("#ffffff");
-    const win = new BrowserWindow({ width: 800, height: 600, show: true, webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false } });
+    const win = new BrowserWindow({ width: 1100, height: 800, show: true, webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false } });
     const readings: Record<string, unknown> = {};
     const pumps: ReturnType<typeof setInterval>[] = [];
     let n = 0;
-    const open = async (stream: string) => {
+    const open = async (stream: string, bounds = { width: 640, height: 400 }) => {
       const known = new Set(webContents.getAllWebContents().map((w) => w.id));
       await host.command(late.id, { kind: "stream", stream, on: true, codecs: ["jpeg"], maxKbps: 4000 });
       const vp = electronRemoteViewport(viewportAssets);
-      vp.place({ windowId: win.id, bounds: { x: 0, y: 0, width: 640, height: 400 } });
+      vp.place({ windowId: win.id, bounds: { x: 0, y: 0, ...bounds } });
       let seen = 0;
       pumps.push(setInterval(() => {
         const all = frames(stream);
@@ -373,17 +373,20 @@ async function main(): Promise<void> {
       const own = await until(() => webContents.getAllWebContents().find((w) => !known.has(w.id) && !w.isDestroyed() && w.getURL().includes("browser-viewport")), 10_000);
       return { vp, own, stream };
     };
-    /** The panel's pixel at (100, 100), from its own contents. */
-    const pixel = async (own: Electron.WebContents | undefined): Promise<number[] | undefined> => {
+    /** The panel's pixel at (x, y) of a view `viewW` wide, from its own contents. */
+    const pixelAt = async (own: Electron.WebContents | undefined, x: number, y: number, viewW = 640): Promise<number[] | undefined> => {
       if (own === undefined || own.isDestroyed()) return undefined;
       const img = await own.capturePage();
       const { width } = img.getSize();
       if (width === 0) return undefined;
-      const scale = width / 640;
+      const scale = width / viewW;
       const bmp = img.toBitmap();
-      const i = (Math.round(100 * scale) * width + Math.round(100 * scale)) * 4;
+      const i = (Math.round(y * scale) * width + Math.round(x * scale)) * 4;
       return [bmp[i + 2]!, bmp[i + 1]!, bmp[i]!];
     };
+    const pixel = (own: Electron.WebContents | undefined) => pixelAt(own, 100, 100);
+    const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - (b[i] ?? 0))));
+    const grey = (c: number[] | undefined) => c !== undefined && Math.abs(c[0]! - c[1]!) <= 4 && Math.abs(c[1]! - c[2]!) <= 4;
     const panelNear = async (own: Electron.WebContents | undefined, want: [number, number, number], ms = 10_000) => until(async () => { const c = await pixel(own); return near(c, want, 56) ? c : undefined; }, ms);
     try {
       let view = await open(`P${++n}`);
@@ -405,9 +408,28 @@ async function main(): Promise<void> {
       await host.command(late.id, { kind: "stream", stream: view.stream, on: false });
       view = await open(`P${++n}`);
       readings.afterShowAgain = await panelNear(view.own, BLUE);
+      // The loading bar: over the picture while the tab loads (the top rows differ from the picture), gone when it stops.
+      const bare = await pixelAt(view.own, 300, 1);
+      view.vp.setLoading?.(true);
+      readings.loadingOn = bare === undefined ? undefined : await until(async () => { const c = await pixelAt(view.own, 300, 1); return c !== undefined && apart(c, bare) >= 20 ? c : undefined; }, 5000);
+      view.vp.setLoading?.(false);
+      readings.loadingOff = bare === undefined ? undefined : await until(async () => { const c = await pixelAt(view.own, 300, 1); return c !== undefined && apart(c, bare) <= 12 ? c : undefined; }, 5000);
       view.vp.destroy();
       await host.command(late.id, { kind: "stream", stream: view.stream, on: false });
-      return { ok: readings.white !== undefined && readings.red !== undefined && readings.blue !== undefined && readings.whiteAgain !== undefined && quickOk && readings.afterShowAgain !== undefined, detail: readings };
+      // The tab keeps a size smaller than the panel (another viewer's, or an agent's own): the picture is never stretched, it sits in the
+      // middle of the panel on neutral ground. A 640x400 picture in a 1000x700 view: its edge at x 180, y 150.
+      await host.command(late.id, { kind: "place", place: "headless", viewport: { width: 640, height: 400 } });
+      view = await open(`P${++n}`, { width: 1000, height: 700 });
+      readings.centre = await until(async () => { const c = await pixelAt(view.own, 500, 350, 1000); return near(c, BLUE, 56) ? c : undefined; }, 10_000);
+      const inside = await pixelAt(view.own, 190, 160, 1000);
+      const outsideLeft = await pixelAt(view.own, 170, 350, 1000);
+      const outsideTop = await pixelAt(view.own, 500, 140, 1000);
+      const corner = await pixelAt(view.own, 5, 5, 1000);
+      readings.fit = { inside, outsideLeft, outsideTop, corner };
+      const fitOk = near(inside, BLUE, 56) && [outsideLeft, outsideTop, corner].every((c) => grey(c) && !near(c, BLUE, 56));
+      view.vp.destroy();
+      await host.command(late.id, { kind: "stream", stream: view.stream, on: false });
+      return { ok: readings.white !== undefined && readings.red !== undefined && readings.blue !== undefined && readings.whiteAgain !== undefined && quickOk && readings.afterShowAgain !== undefined && readings.loadingOn !== undefined && readings.loadingOff !== undefined && readings.centre !== undefined && fitOk, detail: readings };
     } finally {
       for (const t of pumps) clearInterval(t);
       win.destroy();
