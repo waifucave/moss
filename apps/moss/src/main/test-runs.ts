@@ -113,6 +113,8 @@ export interface Scene {
   /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
   press?: string;
   after?: string;
+  /** Pressed first, when it is there (a pairing the last scene left is cancelled or closed). */
+  clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
   account?: "signed-out";
   /** A refusal line under this card, as main sends one when a press is refused. */
@@ -319,10 +321,10 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-screen", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=screen]"); if (!c) throw new Error("no Screen card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // A device's add card (MOSS_RENDER_SCENES=pair-, the fake engine's pairing): Settings stays open on the page that began it, with one
   // line saying what to do, and the engine's card with the four words stands in the window's strip over it; then Settings once the device is paired.
-  { name: "pair-card-short", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
-  { name: "pair-card-long", go: { page: "settings" }, run: PAIR_CODE("LONG-1"), press: "[data-pair-join]", after: PAIR_WAIT(false) },
-  { name: "pair-settings-line", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
-  { name: "pair-paired", go: { page: "settings", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
+  { name: "pair-card-short", clear: "[data-pair-cancel]", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
+  { name: "pair-card-long", clear: "[data-pair-cancel]", go: { page: "settings" }, run: PAIR_CODE("LONG-1"), press: "[data-pair-join]", after: PAIR_WAIT(false) },
+  { name: "pair-settings-line", clear: "[data-pair-cancel]", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
+  { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
@@ -427,6 +429,18 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
+    /** A real press (the window's own input events, as a person's click) on the first element that matches `selector`, brought into view; false when there is none. */
+    const pressOn = async (selector: string): Promise<boolean> => {
+      const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
+      if (at === null) return false;
+      await sleep(200);
+      win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+      await sleep(100);
+      win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      win.webContents.sendInputEvent({ type: "mouseUp", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      await sleep(300);
+      return true;
+    };
     // Layout does not depend on the colours: the measure looks at the light theme only.
     for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || readme ? ["light" as const] : ["light", "dark"] as const) {
       nativeTheme.themeSource = theme;
@@ -443,19 +457,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.
           await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
+          if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
           if (scene.press !== undefined) {
-            const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(scene.press)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
-            if (at === null) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
-            else {
-              await sleep(200);
-              win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
-              await sleep(100);
-              win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
-              win.webContents.sendInputEvent({ type: "mouseUp", x: at.x, y: at.y, button: "left", clickCount: 1 });
-              await sleep(300);
-              if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
-            }
+            if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
+            else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
           }
           if (scene.said !== undefined) { win.webContents.send("moss:card-said", scene.said.card, scene.said.words); await sleep(500); }
           if (process.env.MOSS_RENDER_MEASURE === "1") {

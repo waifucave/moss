@@ -249,6 +249,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   };
   /** The renders' pairing (`pairCard`): the other device is in and the engine's add card is raised, or (`done`) the device is already paired. */
   const pairSteps = (pairingId: string, name: string, done = false): void => {
+    // The last pairing's card and device are put away, so each scene starts from the same Settings.
+    if (cards.has("card_pair")) { cards.delete("card_pair"); router.resolved("card_pair"); event("approvals", { type: "card_resolved", id: "card_pair", outcome: "denied", option: "deny" }); }
+    pairedName = undefined;
     setTimeout(() => {
       if (done) {
         pairedName = name;
