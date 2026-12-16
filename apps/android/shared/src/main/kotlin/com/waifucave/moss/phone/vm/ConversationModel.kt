@@ -98,6 +98,21 @@ class ConversationModel(
         }
     }
 
+    /**
+     * Reads the newest page again and puts it in place of what is shown, whole. Until it arrives (or when it fails) what is shown
+     * stays: the conversation is never blank. Events heard meanwhile are applied after it, in order.
+     */
+    suspend fun reread() {
+        try {
+            val p = page(null)
+            sessionID = p.session
+            messages = ChatMessage.named(foldQuestions(p.messages))
+            hasEarlier = p.hasMore
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // Kept as it is; the next sign reads it again.
+        }
+    }
+
     suspend fun loadEarlier() {
         val first = messages.firstOrNull() ?: return
         if (!hasEarlier) return
@@ -136,7 +151,19 @@ class ConversationModel(
 
     suspend fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = ChatMessage.named(foldQuestions(messages + event.message))
+            is EngineEvent.Message -> if (event.subject == sessionID) {
+                val m = event.message
+                val held = messages.firstOrNull { it.id == m.id }
+                when {
+                    // Another record at a place this conversation holds: the computer's log was set back there (what it held was set
+                    // aside for the computer running it). The page is read again; what is shown stays until then.
+                    held != null -> if (held.at != m.at || held.device != m.device) reread()
+                    // A record the computer shows as set aside, which this conversation never read: its page is read again.
+                    EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
+                    else -> messages = ChatMessage.named(foldQuestions(messages + m))
+                }
+            }
+            is EngineEvent.EventsMissed -> reread()
             is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 statusLine = event.line

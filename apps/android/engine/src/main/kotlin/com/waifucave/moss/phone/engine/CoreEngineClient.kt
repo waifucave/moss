@@ -227,7 +227,13 @@ class CoreEngineClient(
             is ConnEvent.SessionEvent -> sessionItem(e.item)
             is ConnEvent.NoticeChanged -> events.tryEmit(EngineEvent.NoticesChanged(e.notices.map(Typed::notice), e.gone))
             is ConnEvent.Notification -> if (e.method == "core.event" && e.paramsJson.contains("\"device_")) synchronized(this) { devices = null }
-            is ConnEvent.Lagged -> scope.launch { afterUp() }
+            // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
+            // gap before the next record heard is filled), the lists and followed conversations as after a connect, and the cards
+            // from the engine's list.
+            is ConnEvent.Lagged -> {
+                events.tryEmit(EngineEvent.EventsMissed)
+                scope.launch { afterUp(); cardsAgain() }
+            }
             // A deleted session (`session_removed`): the Android lists don't drop it live yet; they do on their next read.
             is ConnEvent.SessionRemoved -> {}
             is ConnEvent.TamperedCard, is ConnEvent.MessageDropped, is ConnEvent.Closed -> {}
@@ -254,6 +260,26 @@ class CoreEngineClient(
             events.tryEmit(EngineEvent.NoticesListed(c().notices().notices.map(Typed::notice)))
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading the notices after a connect failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** The cards read again from the engine's list ([CardsAgain]): a settled one is resolved on the screens, a new one fetched and drawn. */
+    private suspend fun cardsAgain() {
+        try {
+            val conn = c()
+            val listed = io { conn.pendingCardIds() }
+            val plan = synchronized(this) { CardsAgain.plan(issued.keys.toList(), listed) }
+            for (id in plan.gone) {
+                synchronized(this) { issued.remove(id) }
+                events.tryEmit(EngineEvent.CardResolved(id))
+            }
+            for (id in plan.fetch) {
+                val v = try { io { conn.fetchCard(id) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+                synchronized(this) { issued[id] = v }
+                events.tryEmit(EngineEvent.CardRequested(shownOf(v)))
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(tag, "re-reading the cards after missed events failed: ${e.javaClass.simpleName}")
         }
     }
 
@@ -284,7 +310,8 @@ class CoreEngineClient(
     private fun message(i: SessionItem): ChatMessage? {
         var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
         m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
-        synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
+        // A record shown as set aside ([EarlierShown]) has no place in the log to page back from.
+        if (!EarlierShown.isShown(i.seq.toLong())) synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
         return m
     }
 

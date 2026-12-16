@@ -28,7 +28,8 @@ class FollowSet(private val cap: Int = MAX_FOLLOWED) {
      */
     fun follow(session: String, lastSeq: Long?): List<String> {
         val known = seqs.remove(session)
-        seqs[session] = maxOf(known ?: 0L, lastSeq ?: 0L)
+        // A record the computer shows as set aside ([EarlierShown]) has no place in the log: never the seq followed from.
+        seqs[session] = maxOf(known ?: 0L, lastSeq?.takeUnless { EarlierShown.isShown(it) } ?: 0L)
         val gone = ArrayList<String>()
         while (seqs.size > cap) {
             val oldest = seqs.keys.firstOrNull { it != session && it !in pinned } ?: break
@@ -57,6 +58,7 @@ class FollowSet(private val cap: Int = MAX_FOLLOWED) {
     /** An event of a followed session was heard: its last seq moves up (its place does not change). */
     fun heard(session: String, seq: Long) {
         val known = seqs[session] ?: return
+        if (EarlierShown.isShown(seq)) return
         if (seq > known) seqs[session] = seq
     }
 
