@@ -22,6 +22,9 @@ import previewManifest from "../../../../preview/moss.json";
 import sceneManifest from "../../../../scene/moss.json";
 import vscodeManifest from "../../../../vscode/moss.json";
 import screenViewManifest from "../../screen-view/moss.json";
+import browserManifest from "../../browser-view/moss.json";
+import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
+import "../../browser-view/client/styles.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
@@ -139,6 +142,14 @@ const Reactions: EntryComponent = ({ props }) =>
   ) : null;
 const Badge: EntryComponent = () => null;
 
+// The real Browser panel (browser-view) over a stand-in browser that holds one empty tab: the screen shows what a person sees with the plugin on.
+const REAL_BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
+  pluginId: "browser-view",
+  capabilities: ["browser"],
+  components: { BrowserPanel: BrowserPanel as EntryComponent },
+  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "BrowserPanel", pluginName: browserManifest.name, order: 100, fields: { title: "Browser" } }],
+};
+
 const TAROT: NonNullable<WorldOptions["extra"]>[number] = {
   pluginId: "tarot-panel",
   capabilities: ["conversation.read"],
@@ -218,6 +229,48 @@ function Screen({ config }: { config: ScreenConfig }) {
   );
 }
 
+/** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
+ *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
+const SUBJECTS: Record<string, string | readonly string[]> = {
+  "polish-panel-closed": ".cl-window__toggles",
+  "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
+  "polish-plus-menu": ".cl-window__panel .cl-panel-tabs",
+  "polish-picker": ".cl-window__panel .cl-panel-tabs",
+  "polish-divider-sidebar-high": ".cl-sidebar",
+  "polish-divider-sidebar-low": ".cl-sidebar",
+  "polish-divider-panel-high": ".cl-window__panel",
+  "polish-divider-panel-low": ".cl-window__panel",
+  "polish-divider-drag": ".cl-window__panel",
+  "polish-sidebar-drag": ".cl-sidebar",
+  "polish-tab-hover": ".cl-tabs__scroll",
+  "polish-tab-too-long": ".cl-tabs__scroll",
+  "polish-names": [".cl-sidebar", ".cl-tabs__scroll"],
+  "polish-compact": ".cl-window__panel .cl-panel-tabs",
+  "polish-sidebar-default": ".cl-sidebar",
+  "polish-long-names": ".cl-session",
+  "polish-long-names-files": ".cl-files",
+  "polish-sidebar-kept": ".cl-sidebar",
+  "polish-frames": ".cl-window__panel",
+  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
+  settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
+  "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "settings-plugins": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
+  "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
+  archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
+  "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
+  "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
+  "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
+  "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
+  "tabs-status": ".cl-agent-tab__status", "tabs-canvas": ".cl-new-session",
+  "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
+};
+const subjectOf = (id: string): string | readonly string[] => {
+  const s = SUBJECTS[id];
+  if (s === undefined) throw new Error(`screen ${id} names no subject (add it to SUBJECTS in screens.tsx)`);
+  return s;
+};
+
 const SIZES = [
   { tag: "1440", width: 1440, height: 900 },
   { tag: "1024", width: 1024, height: 700 },
@@ -251,9 +304,9 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   },
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
-  { id: "browser", title: "The browser panel, with no browser plugin yet", notes: "The browser panel is another plugin's. While nothing fills its key there is no Browser toggle, and a panel left open for it closes.", config: code(["browser"]) },
+  { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the computer that holds it.", config: code(["files"]) },
-  { id: "two-panels", title: "Two panels at once", notes: "The changes over the terminal, each with its own header.", config: code(["diff", "terminal"]) },
+  { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   {
     id: "settings-pending-card",
@@ -491,13 +544,14 @@ export const screenStories: Story[] = [
       width: size.width,
       height: size.height,
       desktop: true,
+      subject: subjectOf(s.id),
       render: () => <Screen config={withBrowser(s.config)} />,
     })),
   ),
   // The frame series: the pointer moves down the panel's edge (6 frames), then presses and drags it 120 px (6 frames). shoot.mjs writes them as frames/.
-  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, render: () => <Screen config={withBrowser(code(["files"]))} /> },
+  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={withBrowser(code(["files"]))} /> },
   // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
-  { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, render: () => <Screen config={panelEdge(true)} /> },
+  { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, subject: subjectOf("panel-edge-narrow-680"), render: () => <Screen config={panelEdge(true)} /> },
   ...PANEL_EDGE.flatMap((s) =>
     SIZES.map((size) => ({
       id: `screen/${s.id}-${size.tag}`,
@@ -506,7 +560,7 @@ export const screenStories: Story[] = [
       width: size.width,
       height: size.height,
       desktop: true,
-      render: () => <Screen config={s.config} />,
+      subject: subjectOf(s.id), render: () => <Screen config={s.config} />,
     })),
   ),
   ...SCREENS.flatMap((s) =>
@@ -517,13 +571,13 @@ export const screenStories: Story[] = [
       width: size.width,
       height: size.height,
       desktop: true,
-      render: () => <Screen config={s.config} />,
+      subject: subjectOf(s.id), render: () => <Screen config={s.config} />,
     })),
   ),
-  ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, render: () => <Screen config={s.config} /> })),
-  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
-  ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, render: () => <Screen config={s.config} /> }))),
-  ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, render: () => <Screen config={s.config} /> })),
+  ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
+  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
+  ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
+  ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];
 
 /** The M2 screens' ids, for the gallery test. */
