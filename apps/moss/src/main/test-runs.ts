@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -91,6 +91,8 @@ export interface Scene {
   run?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
   account?: "signed-out";
+  /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
+  cards?: "three" | "long";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
   /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
@@ -361,11 +363,11 @@ export const SCENES: readonly Scene[] = [
   { name: "strip-two", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // Three cards waiting (the render adds Cobalt's when this scene is asked for by its name: MOSS_RENDER_SCENES=three-strip).
   { name: "strip-composer", go: { bot: "maple", panel: false }, run: COMPOSER_SIX + STRIP_FOLD_CHECK },
-  { name: "three-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
+  { name: "three-strip", cards: "three", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
-  { name: "long-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
+  { name: "long-strip", cards: "long", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // The same strip with the long card pressed open: it is the keeper now, whole with its buttons in view; the strip takes the room it needs (up to the column above the composer) before anything scrolls.
-  { name: "long-strip-open", go: { bot: "maple", panel: false }, run: LONG_OPEN_CHECK },
+  { name: "long-strip-open", cards: "long", go: { bot: "maple", panel: false }, run: LONG_OPEN_CHECK },
   // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.
   { name: "bar-backing", go: { bot: "maple", panel: false, strip: false }, barProbe: true },
   { name: "bar-backing-page", go: { page: "settings", strip: false }, barProbe: true },
@@ -488,6 +490,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   let scriptFailed = false;
   if (ready) {
     win.webContents.setFrameRate(30);
+    let cardSetNow: string = "default";
+    rmSync(join(o.dir, CARD_SET_FILE), { force: true });
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
@@ -503,6 +507,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             win.webContents.reload();
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+          }
+          const wantCards = scene.cards ?? "default";
+          if (wantCards !== cardSetNow) {
+            writeFileSync(join(o.dir, CARD_SET_FILE), wantCards);
+            cardSetNow = wantCards;
+            await sleep(1_500);
           }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.

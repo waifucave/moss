@@ -115,6 +115,8 @@ export interface FakeEngine {
   setActing(acting: boolean): void;
   /** A card the engine raises now: pending, routed, and told to every connection that follows the approvals. */
   raise(card: Card): void;
+  /** Makes the waiting cards the set a render scene names (the default two; with Cobalt's third; Juniper's with one long card): cards no longer in it are resolved, new ones raised. */
+  setCardSet(set: "default" | "three" | "long"): void;
   /** Runs before the next `card.list` is answered (a card raised between a connection's subscribe and its list). */
   beforeCardList(fn: () => void): void;
   /** Asks every app connection a request of the engine's own (`app.ping`, `app.quit`). */
@@ -681,6 +683,21 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     answered: () => [...answered],
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
+    setCardSet: (set) => {
+      const want = new Map(cardsAt(now, set === "three", set === "long").map((c) => [c.id, c]));
+      for (const id of [...cards.keys()]) {
+        if (want.has(id)) continue;
+        cards.delete(id);
+        router.resolved(id);
+        event("approvals", { type: "card_resolved", id, outcome: "denied", option: "deny" });
+      }
+      for (const c of want.values()) {
+        if (cards.has(c.id)) continue;
+        cards.set(c.id, c);
+        router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
+        event("approvals", { type: "card_requested", card: c });
+      }
+    },
     raise: (card) => {
       cards.set(card.id, card);
       router.pending({ id: card.id, ...(card.session !== undefined ? { session: card.session } : {}), ...(card.bot !== undefined ? { bot: card.bot } : {}) });

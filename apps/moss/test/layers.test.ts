@@ -41,6 +41,8 @@ describe("the renders", () => {
     expect(named("strip")[0]?.run).toContain("iframe[data-card-frame]");
     expect(named("strip-two")[0]?.go).toMatchObject({ bot: "maple" });
     expect(named("strip-two")[0]?.run).toContain(".strip");
+    expect(named("three-strip")[0]?.cards).toBe("three");
+    expect(named("long-strip-open")[0]?.cards).toBe("long");
     expect(named("strip-composer")[0]?.run).toContain("length: 6");
     expect(named("strip-composer")[0]?.run).toContain("overlaps the composer");
     expect(named("three-strip")[0]?.run).toContain("under its floor");

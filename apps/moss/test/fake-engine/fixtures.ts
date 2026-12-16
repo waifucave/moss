@@ -90,7 +90,7 @@ export function cardsAt(now: number, third = false, long = false): Card[] {
         fields: {
           title: { type: "text", text: "Run a long command on Studio?" },
           what: { type: "text", text: "Bash" },
-          command: { type: "code", code: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v && rsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/ && git -C ~/projects/garden-planner gc --prune=now && du -sh ~/projects/garden-planner ~/backups/garden-planner", language: "sh" },
+          command: { type: "code", code: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v &&\nrsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/ &&\ngit -C ~/projects/garden-planner gc --prune=now &&\ndu -sh ~/projects/garden-planner ~/backups/garden-planner &&\nfind ~/backups/garden-planner -type f -mtime +30 -print &&\nls -la ~/backups/garden-planner/build | head -40 &&\ntar -czf ~/backups/garden-planner-$(date +%F).tgz -C ~/projects garden-planner", language: "sh" },
           risk: { type: "text", text: "Deletes files in two folders and rewrites a backup folder: anything in the backup that is not in the build folder is removed, and a delete in the backup folder cannot be undone" },
           computer: { type: "text", text: "Studio" },
         },
