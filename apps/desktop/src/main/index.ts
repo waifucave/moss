@@ -1998,7 +1998,8 @@ const heldOffFallbacks = new Set<string>();
 function fallbackHere(cardId: string): boolean {
   // A change the person made themselves is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
   // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
-  if (isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
+  // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
+  if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, hostGaveUp));
 }
 
