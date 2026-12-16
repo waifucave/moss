@@ -205,6 +205,9 @@ export const TOKENS: readonly TokenInfo[] = [
   t("focus.ring.color", "color", "#0A0A0A", "#F2F2F2", "The focus ring's colour: the theme's ink (`color.focus`'s value)."),
   t("focus.ring.width", "dimension", "2px", undefined, "The focus ring's line."),
   t("focus.ring.offset", "dimension", "1px", undefined, "The gap between a control and its focus ring (a panel's own ring sits inside it, at -2px)."),
+  // The line: every separator (between tabs, the sidebar and the conversation, the conversation and the panel, the bar's bottom rule) is
+  // `color.hairline` at this width (docs/brand.md, "the line"; the shell's gallery reads every separator's computed colour and width).
+  t("line.width", "dimension", "1px", undefined, "A separator's width: between tabs, between the window's columns, the bar's bottom rule (shell `.cl-window__sidebar`, `.cl-window__panel`, `.cl-window__bar`)."),
   // Icons: the 24px grid at stroke 2 that a panel icon is drawn on, and the sizes the shell draws it at (shell `icons.tsx`).
   t("icon.size", "dimension", "24px", undefined, "The icon grid a panel icon is drawn on."),
   t("icon.stroke", "number", 2, undefined, "An icon's stroke on that grid, in the grid's units."),

@@ -2650,7 +2650,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       };
       let drawn: string | undefined;
       for (let attempt = 0; attempt < 4 && drawn === undefined; attempt++) {
-        await until("the Files toggle", 30_000, async () => ((await clickIn("button.cl-panel-toggle[aria-label=Files][aria-pressed=false]")) || (await inTree<boolean>(cdp, "!!document.querySelector('button.cl-panel-toggle[aria-label=Files][aria-pressed=true]')")) !== undefined ? true : undefined), async () => `the toggles: ${JSON.stringify((await inTree<string>(cdp, "document.querySelector('.cl-window__bar') ? [...document.querySelectorAll('.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') + '=' + b.getAttribute('aria-pressed')).join(',') : null"))?.value)}`);
+        // The Files tab in front of the open panel: the bar draws its shortcuts only while the panel is closed, so with it open on another tab the
+        // panel button closes it first and the Files shortcut then shows it with Files in front.
+        await until("the Files toggle", 30_000, async () => {
+          if ((await inTree<boolean>(cdp, "!!document.querySelector('.cl-panel__view[data-view=files]:not([hidden])')")) !== undefined) return true;
+          if (!(await clickIn("button.cl-panel-toggle[aria-label=Files]"))) await clickIn("button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
+          return undefined;
+        }, async () => `the toggles: ${JSON.stringify((await inTree<string>(cdp, "document.querySelector('.cl-window__bar') ? [...document.querySelectorAll('.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') + '=' + b.getAttribute('aria-pressed')).join(',') : null"))?.value)}`);
         await until("tiny.png in the Files tree", 20_000, async () => ((await clickIn("[role=treeitem]", "tiny.png")) ? true : undefined), () => dumpFrames(cdp)).catch(() => undefined);
         for (let i = 0; i < 12 && drawn === undefined; i++) {
           await sleep(1_000);
