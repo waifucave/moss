@@ -107,14 +107,14 @@ export interface TreeToolsOptions {
 /** What a caller says when the other computer's MOSS is too old to open a path outside its home (`disk/<Computer>/…`). */
 export const OLDER_HOLDER_DISK = (computer: string): string => `${computer} needs a newer MOSS to open files outside its home: update MOSS on ${computer}, or read it with a command in your shell, which runs on ${computer}.`;
 
-/** What an older holder's link service says when the path's shape isn't one it knows: its parameter check naming the call and the old
- *  pattern (`home` and `bots` only). Nothing a current holder or this computer's own checks say matches it. */
 /** Whether a Bash call's folder (its `cd`, its `workdir` or the start folder) is a `disk/<Computer>/…` one. */
 function bashRunsInDisk(tool: string, i: Record<string, unknown>, cwd: string | undefined): boolean {
   if (tool !== "Bash" || typeof i.command !== "string") return false;
   try { return bashTarget(i.command, cwd).cwd.startsWith("disk/"); } catch { return false; }
 }
 
+/** What an older holder's link service says when the path's shape isn't one it knows: its parameter check naming the call and the old
+ *  pattern (`home` and `bots` only). Nothing a current holder or this computer's own checks say matches it. */
 const OLD_HOLDER_PATH_REFUSAL = /^(tree|tool)\.\w+: .*\(home\|bots\)/;
 
 /** What a caller says when an older holder's default timeout ended a command that asked to run in the background. */
