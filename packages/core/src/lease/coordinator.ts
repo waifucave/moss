@@ -118,6 +118,9 @@ export class LeaseCoordinator {
   #again = false;
   #closed = false;
   #canRun: (() => boolean) | undefined;
+  /** Where the person sees that a chosen computer's bot side isn't up yet (raised with the computer's name, cleared when the bots move). */
+  #waiting: { raise(computer: string): void; clear(): void } | undefined;
+  #waitingRaised = false;
   /** Linked computers that asked whether this one is ready, by when (monotonic): each one holds the bots and waits to give them. */
   readonly #askedBy = new Map<string, number>();
   #lastRenew = Number.NEGATIVE_INFINITY;
@@ -246,6 +249,23 @@ export class LeaseCoordinator {
       const at = (p as { at?: unknown } | undefined)?.at;
       if (typeof at === "number") this.choice.acceptClaim(from, at);
     }));
+  }
+
+  /** The notice that a chosen computer can't run the bots yet and they stay where they are, once the engine's notice door exists. */
+  setWaitingNotice(n: { raise(computer: string): void; clear(): void } | undefined): void {
+    this.#waiting = n;
+  }
+
+  #raiseWaiting(computer: string): void {
+    if (this.#waitingRaised) return;
+    this.#waitingRaised = true;
+    this.#waiting?.raise(computer);
+  }
+
+  #clearWaiting(): void {
+    if (!this.#waitingRaised) return;
+    this.#waitingRaised = false;
+    this.#waiting?.clear();
   }
 
   /** Whether this computer's bot side can run the bots now (what "ready" answers), once the bot service exists. */
@@ -411,10 +431,13 @@ export class LeaseCoordinator {
       return this.lease.takeOver();
     }
     if (!this.lease.hasScope() && !this.lease.holds() && this.#canRun !== undefined && !this.#canRun() && this.#otherComputers().some((d) => this.#linkUp(d.id))) {
-      // With no handshake and this computer's bot side not up yet: the choice is kept, and the bots are taken when it can run them (the holder
-      // is told the choice, asks whether this computer is ready, and hands them over); taking them here first would run them in two places.
+      // With no handshake and this computer's bot side not up yet: the choice is kept, and the bots move by themselves when it can run them (the
+      // holder is told the choice, asks again every few seconds whether this computer is ready, and hands them over); taking them here first would
+      // run them in two places. The press says so.
       this.#kick();
-      return this.lease.state();
+      const holder = this.#holderName();
+      this.#raiseWaiting(this.#nameOf(this.#o.self));
+      throw new ContractError("refused", `${this.#nameOf(this.#o.self)} can't run your bots yet, so they stay on ${holder}. They move when it can.`);
     }
     if (!live || k.holder !== this.#o.self) {
       try {
@@ -511,6 +534,8 @@ export class LeaseCoordinator {
     const others = this.#otherComputers();
     const readEvery = this.#o.readEveryMs ?? 15_000;
     if (!lease.holds()) this.#autoSince = undefined;
+    // The chosen computer holds the bots: what the person was told it waited for is over.
+    if (lease.holds() && this.choice.current() === this.#o.self) this.#clearWaiting();
     if (!lease.holds()) {
       let took = false;
       if (others.length === 0) took = await lease.acquire({ byUser: true }).then(() => true, () => false);
@@ -540,10 +565,12 @@ export class LeaseCoordinator {
       if (ready === "no") {
         // Asked again soon, so a bot side that comes up late is handed them without waiting a whole pass.
         this.#log(`${to} was made the main later, but it hasn't said it can run the bots: this computer keeps them`);
+        if (ready === "no") this.#raiseWaiting(this.#nameOf(to));
         return Math.min(readEvery, 2_000);
       }
       this.#log(`${to} was made the main later: this computer lets the bots go to it`);
       await this.#letGo(to);
+      this.#clearWaiting();
       // Told so, it starts them at once (it waited for this one to let go).
       if (!this.lease.holds()) this.#notify(to, LEASE_LINK.take);
     }
@@ -554,6 +581,14 @@ export class LeaseCoordinator {
   #otherNames(): string {
     const names = this.#otherComputers().map((d) => this.#nameOf(d.id));
     return names.length === 1 ? names[0]! : "your other computers";
+  }
+
+  /** The name of the computer that holds the bots now, as far as this one knows: the last runner, else the one other computer. */
+  #holderName(): string {
+    const last = this.choice.lastRunner();
+    if (last !== undefined && last !== this.#o.self) return this.#nameOf(last);
+    const others = this.#otherComputers();
+    return others.length === 1 ? this.#nameOf(others[0]!.id) : "your other computers";
   }
 
   /** Asks a linked computer whether its bot side can run the bots now (`link.lease.ready`). "yes" and "no" are its answer; "older" is a computer with no

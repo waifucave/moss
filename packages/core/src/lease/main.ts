@@ -48,6 +48,8 @@ export interface MainComputerHandle {
   setHandBack(fn: ((o?: { to?: string }) => Promise<void>) | undefined): void;
   /** Whether this computer's bot side can run the bots now: what a peer's "ready" asks. */
   setCanRun(fn: (() => boolean) | undefined): void;
+  /** Where the person sees that the computer they chose can't run the bots yet (raised with its name, cleared when the bots move). */
+  setWaitingNotice(n: { raise(computer: string): void; clear(): void } | undefined): void;
   /** The scope changed (signed in or out, a group made or merged). */
   scopeChanged(): void;
   /** Just before an update's restart (lane M's `UpdateGate.beforeRestart`): a holder renews now, so the restart runs
@@ -107,6 +109,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
     otherComputers: () => o.registry.list().filter((d) => d.id !== o.self && d.runsCore && d.revokedAt === undefined && d.computer !== undefined).map((d) => d.computer!),
     setHandBack: (fn) => c.setHandBack(fn),
     setCanRun: (fn) => c.setCanRun(fn),
+    setWaitingNotice: (n) => c.setWaitingNotice(n),
     scopeChanged: () => {
       lease.scopeChanged();
       c.wake();

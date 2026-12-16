@@ -217,7 +217,7 @@ export interface DaemonPartsInput {
   peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
   /** The engine's notice door (engine-notices/store.ts): what a peer's command left in a folder MOSS couldn't check is told
    *  to the person here, beside its log line. */
-  notices?: Pick<EngineNoticeStore, "add">;
+  notices?: Pick<EngineNoticeStore, "add" | "dismiss">;
   /** The daemon's update gate: the bot side's running turns keep an update waiting. */
   updateGate?: BotSideOptions["updateGate"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
@@ -790,6 +790,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // "Ready": the bot side exists here and can start the bots (a peer asks before it lets them go to this computer).
         handle.setCanRun(() => true);
         closers.push(() => handle.setCanRun(undefined));
+        // The person's choice is kept but waits for that computer's bot side: told as an engine notice (its name in `where`), cleared when the bots move.
+        let waitingNotice: string | undefined;
+        handle.setWaitingNotice({
+          raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The computer you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
+          clear: () => { if (waitingNotice !== undefined) input.notices?.dismiss(waitingNotice); waitingNotice = undefined; },
+        });
+        closers.push(() => handle.setWaitingNotice(undefined));
       }
       if (links) {
         const lease = links.main?.lease;

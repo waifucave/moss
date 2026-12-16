@@ -118,10 +118,16 @@ describe("the chosen peer's bot side comes up late (two real coordinators, no se
     await waitFor(() => a.lease.canAct(), 15_000);
     const b = start(beta);
     b.setCanRun(() => betaUp);
+    // The notices the person sees: raised with the computer's name, cleared when the bots move.
+    const noticed: string[] = [];
+    b.setWaitingNotice({ raise: (c) => noticed.push(`raised ${c}`), clear: () => noticed.push("cleared") });
     a.setCanRun(() => true);
     await waitFor(() => b.choice.expected() !== undefined, 2_000);
     // The person presses Make main on Beta; its bot side comes up 4 s later.
-    await b.coordinator.chooseSelf();
+    const pressed = await b.coordinator.chooseSelf().then(() => "", (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    // The press says it plainly, and the choice is kept.
+    expect(pressed).toBe("Beta can't run your bots yet, so they stay on Alpha. They move when it can.");
+    expect(b.choice.current()).toBe(beta.id);
     const both: number[] = [];
     const t0 = Date.now();
     let came = false;
@@ -131,8 +137,11 @@ describe("the chosen peer's bot side comes up late (two real coordinators, no se
       if (!a.lease.canAct() && b.lease.canAct()) break;
       await Bun.sleep(25);
     }
+    // No second press: the bots moved by themselves once its bot side came up.
     console.log(`[late bot side] both ran at ${both.length} looks; the hand-over came ${Date.now() - t0} ms after the choice`);
     expect(both).toEqual([]);
     expect({ alpha: a.lease.canAct(), beta: b.lease.canAct() }).toEqual({ alpha: false, beta: true });
+    await waitFor(() => noticed.includes("cleared"), 5_000);
+    expect(noticed).toEqual(["raised Beta", "cleared"]);
   }, 60_000);
 });

@@ -1573,7 +1573,7 @@ export class BotService {
 
   #state(live: Live): BotView["state"] {
     const host = this.#o.host;
-    if (this.#o.gate.paused || this.#botsWaitOnReach()) return "paused";
+    if (this.#o.gate.paused) return "paused";
     if (host.isAsleep(live.mainSession)) return "asleep";
     const status = host.get(live.mainSession)?.status;
     return status === "prompting" || status === "cancelling" || status === "starting" ? "thinking" : "idle";

@@ -957,7 +957,8 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     expect(err).toBeDefined();
     expect(said).toContain(`Your bots are paused: this computer can't reach ${w.other(main)}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`);
     expect(said).not.toMatch(/handshake|lease|unreachable|-32\d{3}|Error:|ECONN|undefined/i);
-    expect(status).toBe("paused");
+    // The bot keeps its real state: "paused" is only the person's own pause. The cut-off shows in the refusal on the send, with the draft kept.
+    expect(status).not.toBe("paused");
   }, 400_000);
 
   test("a fresh computer with the lower id that has run nothing is paired with the one that ran the bot (no service): the bots stay on the first and answer", async () => {
