@@ -478,7 +478,7 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
             <button type="button" className="cl-settings__button" onClick={() => { setDraft(""); setEditing(false); }}>{S.keysCancel}</button>
           </>
         ) : row.method === "api-key" ? (
-          <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
+          <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); if (props.onKeyDialog) say(props.onKeyDialog(row.id)); else setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
         ) : row.method !== "core" && !row.connected ? (
           <button type="button" className="cl-settings__button" data-key-sign-in onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysSignIn}</button>
         ) : null}
@@ -755,7 +755,7 @@ export function SettingsModal(props: SettingsModalProps) {
     row.scrollIntoView?.({ block: "center" });
   });
   // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
-  const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.onKeySave !== undefined || props.onKeySignIn !== undefined);
+  const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   const q = query.trim().toLowerCase();
   const replaced = new Map((props.extraSections ?? []).filter((x) => (SECTIONS as readonly string[]).includes(x.id)).map((x) => [x.id, x]));
   const shown = sectionsMatching(query, among.filter((s) => !replaced.has(s))).concat(among.filter((s) => replaced.has(s) && (q.length === 0 || S.section[s].toLowerCase().includes(q) || (replaced.get(s)!.index ?? []).some((w) => w.toLowerCase().includes(q)))));

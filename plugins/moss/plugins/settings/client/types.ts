@@ -149,6 +149,9 @@ export interface SettingsModalProps {
    *  or a sign-out asked (a sealed card first). Each answers a short line to show under the row, or nothing. */
   onKeySave?: (id: string, key: string) => Promise<string | undefined>;
   onKeySignIn?: (id: string) => Promise<string | undefined>;
+  /** Where the host keeps keys out of the page (MOSS Code: MOSS's own key dialog, `ui.secret`): an `api-key` row's
+   *  press opens that instead of a field here. */
+  onKeyDialog?: (id: string) => Promise<string | undefined>;
   onKeyRemove?: (id: string) => Promise<string | undefined>;
   /** Account rows this app has no setting for (MOSS keeps no name of yours and names no main computer): left out. */
   hideRows?: readonly ("name" | "main")[];

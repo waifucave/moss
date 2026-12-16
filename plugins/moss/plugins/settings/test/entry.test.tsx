@@ -82,6 +82,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     ...(extra.keys ? {
       "plugin.auth.list": ({ id }: { id: string }) => ({ auth: id === "moss" ? [{ index: 0, method: "api-key", state: "signed-in" }, { index: 1, method: "api-key", state: "signed-out" }] : [] }),
       "plugin.auth.signIn": () => ({ state: "signed-in" }),
+      "ui.secret": () => ({ opened: true }),
     } : {}),
   });
   const api = fakeApi({
@@ -681,10 +682,10 @@ describe("the Wayland lines", () => {
 });
 
 describe("Keys and sign-ins on the runtime", () => {
-  test("listed only where the core serves the sign-ins to Settings; a key typed there is sent once with its entry", async () => {
+  test("listed only where the core serves the sign-ins to Settings; a key's press opens MOSS's own key dialog, and no field takes a key here", async () => {
     const off = await mount({ section: "account" });
     expect(screen.queryByRole("button", { name: "Keys and sign-ins" })).toBeNull();
-    expect(off.core.calls.filter((c) => c.method === "plugin.auth.signIn")).toEqual([]);
+    expect(off.core.calls.filter((c) => c.method === "ui.secret")).toEqual([]);
     cleanup();
     const on = await mount({ section: "keys" }, { keys: true });
     await act(() => settle());
@@ -693,11 +694,9 @@ describe("Keys and sign-ins on the runtime", () => {
     expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
     const row = document.querySelector('[data-key-row="moss#1"]') as HTMLElement;
-    fireEvent.click(row.querySelector("[data-key-edit]")!);
-    const field = row.querySelector("[data-key-field]") as HTMLInputElement;
-    fireEvent.change(field, { target: { value: "PROBE_SECRET_dummy123" } });
-    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); await settle(); });
-    expect(on.core.calls.filter((c) => c.method === "plugin.auth.signIn").map((c) => c.params)).toEqual([{ id: "moss", index: 1, key: "PROBE_SECRET_dummy123" }]);
-    expect(document.body.innerHTML.includes("PROBE_SECRET_dummy123")).toBe(false);
+    await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
+    expect(row.querySelector("[data-key-field]")).toBeNull();
+    expect(on.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params)).toEqual([{ id: "moss", index: 1 }]);
+    expect(on.core.calls.filter((c) => c.method === "plugin.auth.signIn")).toEqual([]);
   });
 });

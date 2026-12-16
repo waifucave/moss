@@ -238,6 +238,13 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     void (core.call as (m: string, p: unknown) => Promise<unknown>)("plugin.auth.list", { id: first.id }).then(() => { if (live) setKeysReachable(true); }, () => undefined);
     return () => { live = false; };
   }, [core, loaded, keysReachable]);
+  // MOSS's own key dialog is a window of its own: the rows are read again when this page has the focus back.
+  useEffect(() => {
+    if (section !== "keys") return;
+    const again = () => setKeysRev((n) => n + 1);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [section]);
   const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
     const at = id.lastIndexOf("#");
     return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
@@ -503,7 +510,12 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       keys={keys}
       {...(core && keysReachable
         ? {
-            onKeySave: (id: string, key: string) => keyCall(id, "plugin.auth.signIn", { key }).then((r) => { setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSavedNote : S.keysNotTaken; }),
+            // A key is never typed into this page here: MOSS's own key dialog takes it (`ui.secret`, the app's door), and
+            // the row is read again when the dialog's change arrives.
+            onKeyDialog: (id: string) => {
+              const at = id.lastIndexOf("#");
+              return (core.call as (m: string, p: unknown) => Promise<unknown>)("ui.secret", { id: id.slice(0, at), index: Number(id.slice(at + 1)) }).then(() => { setKeysRev((n) => n + 1); return undefined; });
+            },
             onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
             onKeyRemove: (id: string) => keyCall(id, "plugin.auth.signOut").then(() => { setKeysRev((n) => n + 1); return S.keysCardNote; }),
           }
