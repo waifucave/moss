@@ -433,11 +433,28 @@ async function checkPluginBunStreamed(o: PluginBunCheck): Promise<string | undef
   return own;
 }
 
+/** A file's bytes in the pieces its stream gives, read through the stream's reader (the stream type is not iterable on
+ *  every lib the repository is checked against). */
+async function* fileChunks(path: string): AsyncIterable<Uint8Array> {
+  const reader = Bun.file(path).stream().getReader();
+  let done = false;
+  try {
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) { done = true; return; }
+      yield r.value;
+    }
+  } finally {
+    if (!done) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
 /** How a whole file is read for its SHA-256 (tests put a slow one in). */
-let readWhole: (path: string) => AsyncIterable<Uint8Array> = (path) => Bun.file(path).stream();
+let readWhole: (path: string) => AsyncIterable<Uint8Array> = fileChunks;
 /** Tests: the reader `sha256Streamed` uses; none puts the file's own stream back. */
 export function setWholeFileReader(r?: (path: string) => AsyncIterable<Uint8Array>): void {
-  readWhole = r ?? ((path) => Bun.file(path).stream());
+  readWhole = r ?? fileChunks;
 }
 /** The reads in flight, by path: a launch that asks while one runs shares it; once it ends it is gone. */
 const reading = new Map<string, Promise<string>>();
