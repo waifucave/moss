@@ -13,7 +13,9 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
+import { gitRunLaterPlaces } from "../../src/approvals/ordinary-paths";
 import { MossFence } from "../../src/fence/fence";
+import { liveMounts } from "../../src/fence/live-mounts";
 import { pathWithin } from "../../src/fence/fold";
 import { peerFolderDenies } from "../../src/fence/peer-floor";
 import { botSandboxSettings, denyRegex, shellRunLaterDenies } from "../../src/fence/sandbox-settings";
@@ -230,5 +232,54 @@ describe("the same rule where it is drawn from: the bot's sandbox and a peer's f
     const risky = peerFolderDenies(w.root, f, "ask-risky");
     expect([holds(risky, join(w.root, "proj/.git/config"), os), holds(risky, join(w.root, "proj/.git/objects/ab"), os)]).toEqual([true, false]);
     expect(holds(peerFolderDenies(w.root, f), join(w.root, "proj/.git/objects/ab"), os)).toBe(true);
+  });
+});
+
+describe("a `.git` file's gitdir is read only where the look itself may go", () => {
+  /** A root `work` with `a/.git` a file naming `target`, and the target's config (it names `evilhooks`: seen in the places only if the target was read). */
+  function withGitFile(target: (w: ReturnType<typeof world>) => string, extra?: (w: ReturnType<typeof world>) => void) {
+    const w = world();
+    const work = join(w.home, "work2");
+    mkdirSync(join(work, "a"), { recursive: true });
+    const t = target({ ...w, root: work });
+    mkdirSync(join(t, "hooks"), { recursive: true });
+    writeFileSync(join(t, "config"), "[core]\n\thooksPath = evilhooks\n");
+    writeFileSync(join(t, "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(work, "a", ".git"), `gitdir: ${t}\n`);
+    extra?.({ ...w, root: work });
+    const look = () => gitRunLaterPlaces(work, { home: w.home, mossHome: w.moss, os: hostOs(), git: "hooks-config", roots: [work] });
+    return { w, work, t, look };
+  }
+
+  posixTest("a target inside a live folder's place (by its text) is not read, and the look is incomplete", () => {
+    const { look } = withGitFile((w) => join(w.moss, "scratch", "_", "s1", "home", "Beta", "proj", ".git"));
+    const r = look();
+    expect(r.complete).toBe(false);
+    expect(r.places.some((p) => p.includes("evilhooks"))).toBe(false);
+  });
+
+  posixTest("a target under a live mount's point is not read, and the look is incomplete", () => {
+    const point = { value: "" };
+    const { look, work } = withGitFile((w) => { point.value = join(w.root, "mnt"); return join(w.root, "mnt", "proj", ".git"); });
+    liveMounts.add({ point: point.value, computer: "Beta", session: "s1" } as never);
+    try {
+      const r = look();
+      expect(r.complete).toBe(false);
+      expect(r.places.some((p) => p.includes("evilhooks"))).toBe(false);
+    } finally {
+      liveMounts.remove(point.value);
+    }
+    void work;
+  });
+
+  posixTest("a target outside every root the look is made over is not read, and the look is incomplete; one inside the root is read as before", () => {
+    const outside = withGitFile((w) => join(w.home, "elsewhere", "real.git"));
+    const r = outside.look();
+    expect(r.complete).toBe(false);
+    expect(r.places.some((p) => p.includes("evilhooks"))).toBe(false);
+    const inside = withGitFile((w) => join(w.root, "store", "real.git"));
+    const ok = inside.look();
+    expect(ok.complete).toBe(true);
+    expect(ok.places.some((p) => p.includes("evilhooks"))).toBe(true);
   });
 });
