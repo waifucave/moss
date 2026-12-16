@@ -1,7 +1,11 @@
 // How long a computer that was off, asleep or on another address takes to be used again, measured over the real link sidecar on loopback
-// (two engines' links on one machine, no relay): from "the other side is reachable again" to (i) the link up, (ii) what the apps' device list reads
-// (`deviceView().online`, polled every 50 ms), (iii) the first command that succeeds. Each row prints what happened and asserts only that the
-// command works in the end, under ten minutes: a measurement, not a limit. Runs where the sidecar is built (CI's link job), POSIX only (SIGSTOP).
+// (two engines' links on one machine, no relay). The clock starts when the far side is reachable again (the new engine's links reported ready, or
+// SIGCONT sent). Two modes per case, never mixed, because a command dials by itself:
+//   * "by itself": nothing is sent; the link comes up on its own redial or the far side's dial (caught from the transport's watch), and the apps'
+//     device list (`deviceView().online`, polled every 20 ms from then) says online; then one command is sent and timed;
+//   * "command first": a command is tried every 100 ms from the start of the clock (each one dials when the link is down), and the first to succeed is timed.
+// Each row prints what happened (a link that was never seen down is said so) and asserts only that the command works in the end, under ten minutes:
+// a measurement, not a limit. Runs where the sidecar is built (CI's link job), POSIX only (SIGSTOP: Windows skips, and says so).
 import { afterEach, describe, expect, test } from "bun:test";
 import { createSocket } from "node:dgram";
 import { existsSync, mkdtempSync } from "node:fs";
@@ -24,6 +28,7 @@ afterEach(async () => {
 
 const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const BOUND_MS = 10 * 60_000;
+if (process.platform === "win32") console.log("[back-soon] skipped on Windows: the rows stop and continue the far side's link process with SIGSTOP and SIGCONT, which Windows has no counterpart of");
 
 async function waitFor(cond: () => boolean, ms: number, what: string): Promise<void> {
   const end = Date.now() + ms;
@@ -88,93 +93,130 @@ async function pair(o: { staleDirectory?: boolean } = {}) {
   return { a, b, start, where };
 }
 
-/** From `t0` (the far side reachable again), polls Alpha's view of Beta every 50 ms and tries a command every 200 ms; prints when each first happens. */
-async function measure(label: string, from: DeviceLinks, to: DeviceLinks, t0: number, downAt: number | undefined): Promise<void> {
-  let up: number | undefined;
+
+type Mode = "by itself" | "command first";
+
+/** What the near side's transport said about the far side from now on: every up and down, with when. */
+function record(from: DeviceLinks, peer: string): { events: { t: number; up: boolean }[]; stop: () => void } {
+  const events: { t: number; up: boolean }[] = [];
+  const off = from.transport.watch((v) => { if (v.peer === peer) events.push({ t: Date.now(), up: v.up }); });
+  stops.push(() => off());
+  return { events, stop: () => off() };
+}
+
+const CASE_LIMIT_MS = BOUND_MS + 300_000;
+
+/** The measured part, from `t0` (the far side reachable again). Prints one line and asserts the command works in the end. */
+async function measure(label: string, mode: Mode, from: DeviceLinks, peer: string, rec: ReturnType<typeof record>, goneAt: number, t0: number, other?: { downT: number }): Promise<void> {
+  // `other`: the near side is itself the restarted engine, whose transport is new; the link's loss was seen by the far side's transport.
+  const down = other !== undefined ? { t: other.downT } : rec.events.find((e) => !e.up && e.t >= goneAt);
+  let seenUp: number | undefined;
+  const neverDown = down === undefined;
+  const limit = Date.now() + BOUND_MS;
   let online: number | undefined;
   let command: number | undefined;
-  const peer = to.key.id;
-  const limit = Date.now() + BOUND_MS;
-  let lastTry = 0;
-  while (command === undefined && Date.now() < limit) {
-    const now = Date.now();
-    const link = from.transport.links().find((l) => l.peer === peer);
-    if (up === undefined && link?.up === true) up = now - t0;
-    const rec = from.registry.get(peer);
-    if (online === undefined && rec !== undefined && deviceView(rec, from.key.id, link).online) online = now - t0;
-    if (now - lastTry >= 200) {
-      lastTry = now;
-      try {
-        const l = await from.transport.connect(peer);
-        if ((await l.request<string>("who", null, { timeoutMs: 3_000 })) === "beta") command = Date.now() - t0;
-      } catch { /* not yet */ }
+  const tryOnce = async (): Promise<boolean> => {
+    try {
+      const l = await from.transport.connect(peer);
+      return (await l.request<string>("who", null, { timeoutMs: 3_000 })) === "beta";
+    } catch { return false; }
+  };
+  const onlineNow = (): boolean => {
+    const rec2 = from.registry.get(peer);
+    return rec2 !== undefined && deviceView(rec2, from.key.id, from.transport.links().find((l) => l.peer === peer)).online;
+  };
+  const upSince = (): number | undefined => {
+    const l = from.transport.links().find((x) => x.peer === peer);
+    if (other !== undefined && seenUp === undefined && l?.up === true) seenUp = Date.now();
+    return other !== undefined ? seenUp : rec.events.find((e) => e.up && e.t >= goneAt && (down === undefined || e.t >= down.t))?.t;
+  };
+  if (mode === "command first") {
+    let lastTry = 0;
+    while (command === undefined && Date.now() < limit) {
+      const now = Date.now();
+      if (online === undefined && onlineNow() && down !== undefined && upSince() !== undefined) online = now - t0;
+      if (now - lastTry >= 100) { lastTry = now; if (await tryOnce()) command = Date.now() - t0; }
+      await Bun.sleep(20);
     }
-    await Bun.sleep(50);
+  } else {
+    // Nothing is sent until the link has come up by itself (or the bound ends): a send would dial.
+    while (Date.now() < limit) {
+      if (neverDown ? true : upSince() !== undefined) { if (onlineNow()) { online = Date.now() - t0; break; } }
+      await Bun.sleep(20);
+    }
+    if (online !== undefined) {
+      const sent = Date.now();
+      while (command === undefined && Date.now() < limit) {
+        if (await tryOnce()) command = Date.now() - sent;
+        else await Bun.sleep(100);
+      }
+    }
   }
-  console.log(`[back-soon] ${label}: ${downAt === undefined ? "the link never read down" : `the link read down ${sec(downAt)} after the far side went`}; link up ${up === undefined ? "n/a" : sec(up)} after it was reachable again; the app's device list online ${online === undefined ? "n/a" : sec(online)}; first command ${command === undefined ? "NEVER" : sec(command)}`);
+  const up = upSince();
+  const rel = (t: number | undefined) => (t === undefined ? "n/a" : `${sec(t - t0)}${t < t0 ? " (before the clock started: during the new engine's start)" : ""}`);
+  console.log(`[back-soon] ${label} (${mode}): ${neverDown ? "the link was never seen to go down" : `the link read down ${sec(down.t - goneAt)} after the far side went`}; `
+    + `link up ${neverDown ? "(it never went down)" : rel(up)} after the far side was reachable again; the app's device list online ${online === undefined ? "never" : sec(online)}; `
+    + `${mode === "command first" ? "first command that worked" : "one command sent once it was online, took"} ${command === undefined ? "NEVER" : sec(command)}`);
   expect(command).toBeDefined();
 }
 
 describe.skipIf(!built || process.platform === "win32")("a computer that comes back is used again by itself (measured; prints the times)", () => {
-  const downWatch = (l: DeviceLinks, peer: string): { took: () => number | undefined; reset: (at: number) => void } => {
-    let since = 0;
-    let at: number | undefined;
-    const off = l.transport.watch((v) => { if (v.peer === peer && !v.up && at === undefined) at = Date.now() - since; });
-    stops.push(() => off());
-    return { took: () => at, reset: (t) => { since = t; at = undefined; } };
-  };
-
-  test("Beta's engine restarts (same address)", async () => {
-    const w = await pair();
-    const gone = downWatch(w.a.links!, w.b.links!.key.id);
-    gone.reset(Date.now());
-    await w.b.links!.close();
-    await waitFor(() => gone.took() !== undefined, 60_000, "Alpha reading the link down");
-    const down = gone.took();
-    const lb = await w.start(w.b, `127.0.0.1:${w.b.port}`);
-    lb.transport.handle("who", () => "beta");
-    await measure("Beta restarts", w.a.links!, lb, Date.now(), down);
-  }, BOUND_MS + 120_000);
-
-  test("Alpha's engine restarts (same address)", async () => {
-    const w = await pair();
-    const gone = downWatch(w.b.links!, w.a.links!.key.id);
-    gone.reset(Date.now());
-    await w.a.links!.close();
-    await waitFor(() => gone.took() !== undefined, 60_000, "Beta reading the link down");
-    const down = gone.took();
-    const la = await w.start(w.a, `127.0.0.1:${w.a.port}`);
-    la.transport.handle("who", () => "alpha");
-    // Alpha's own view of Beta after its restart.
-    await measure("Alpha restarts", la, w.b.links!, Date.now(), down);
-  }, BOUND_MS + 120_000);
-
-  for (const [label, ms] of [["30 s", 30_000], ["3 min", 180_000]] as const) {
-    test(`Beta sleeps ${label} (its link process stopped, then continued)`, async () => {
+  for (const mode of ["by itself", "command first"] as const) {
+    test(`Beta's engine restarts, the same address (${mode})`, async () => {
       const w = await pair();
-      const pid = w.b.links!.sidecarPid()!;
-      stops.push(() => { try { process.kill(pid, "SIGCONT"); } catch { /* gone */ } });
-      const gone = downWatch(w.a.links!, w.b.links!.key.id);
-      gone.reset(Date.now());
-      process.kill(pid, "SIGSTOP");
-      await Bun.sleep(ms);
-      const down = gone.took();
-      const t0 = Date.now();
-      process.kill(pid, "SIGCONT");
-      await measure(`Beta sleeps ${label}`, w.a.links!, w.b.links!, t0, down);
-    }, BOUND_MS + ms + 120_000);
-  }
+      const peer = w.b.links!.key.id;
+      const rec = record(w.a.links!, peer);
+      const goneAt = Date.now();
+      await w.b.links!.close();
+      await waitFor(() => rec.events.some((e) => !e.up), 60_000, "Alpha reading the link down");
+      const lb = await w.start(w.b, `127.0.0.1:${w.b.port}`);
+      lb.transport.handle("who", () => "beta");
+      await measure("Beta restarts", mode, w.a.links!, peer, rec, goneAt, Date.now());
+    }, CASE_LIMIT_MS);
 
-  test("Beta comes back on another address (Wi-Fi change: Alpha's directory still has the old one)", async () => {
-    const w = await pair({ staleDirectory: true });
-    const gone = downWatch(w.a.links!, w.b.links!.key.id);
-    gone.reset(Date.now());
-    await w.b.links!.close();
-    await waitFor(() => gone.took() !== undefined, 60_000, "Alpha reading the link down");
-    const down = gone.took();
-    w.b.port = await freePort();
-    const lb = await w.start(w.b, `127.0.0.1:${w.b.port}`);
-    lb.transport.handle("who", () => "beta");
-    await measure("Beta on another address", w.a.links!, lb, Date.now(), down);
-  }, BOUND_MS + 120_000);
+    test(`Alpha's engine restarts, the same address (${mode})`, async () => {
+      const w = await pair();
+      const peerA = w.a.links!.key.id;
+      const peer = w.b.links!.key.id;
+      const recB = record(w.b.links!, peerA);
+      const goneAt = Date.now();
+      await w.a.links!.close();
+      await waitFor(() => recB.events.some((e) => !e.up), 60_000, "Beta reading the link down");
+      const la = await w.start(w.a, `127.0.0.1:${w.a.port}`);
+      la.transport.handle("who", () => "alpha");
+      // Measured from the restarted Alpha's side: its view of Beta (its own transport is new, so what it watches starts now).
+      const rec = record(la, peer);
+      const downT = recB.events.find((e) => !e.up)!.t;
+      await measure("Alpha restarts", mode, la, peer, rec, goneAt, Date.now(), { downT });
+    }, CASE_LIMIT_MS);
+
+    for (const [label, ms] of [["30 s", 30_000], ["3 min", 180_000]] as const) {
+      test(`Beta sleeps ${label} (its link process stopped, then continued) (${mode})`, async () => {
+        const w = await pair();
+        const peer = w.b.links!.key.id;
+        const pid = w.b.links!.sidecarPid()!;
+        stops.push(() => { try { process.kill(pid, "SIGCONT"); } catch { /* gone */ } });
+        const rec = record(w.a.links!, peer);
+        const goneAt = Date.now();
+        process.kill(pid, "SIGSTOP");
+        await Bun.sleep(ms);
+        const t0 = Date.now();
+        process.kill(pid, "SIGCONT");
+        await measure(`Beta sleeps ${label}`, mode, w.a.links!, peer, rec, goneAt, t0);
+      }, CASE_LIMIT_MS + ms);
+    }
+
+    test(`Beta comes back on another address; Alpha's directory still has the old one (${mode})`, async () => {
+      const w = await pair({ staleDirectory: true });
+      const peer = w.b.links!.key.id;
+      const rec = record(w.a.links!, peer);
+      const goneAt = Date.now();
+      await w.b.links!.close();
+      await waitFor(() => rec.events.some((e) => !e.up), 60_000, "Alpha reading the link down");
+      w.b.port = await freePort();
+      const lb = await w.start(w.b, `127.0.0.1:${w.b.port}`);
+      lb.transport.handle("who", () => "beta");
+      await measure("Beta on another address", mode, w.a.links!, peer, rec, goneAt, Date.now());
+    }, CASE_LIMIT_MS);
+  }
 });
