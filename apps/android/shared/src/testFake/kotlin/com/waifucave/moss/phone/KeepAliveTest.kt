@@ -85,9 +85,11 @@ class KeepAliveTest {
     }
 
     @Test fun mossConversationBackFromTheBackgroundDialsAtOnceAndKeepsTheConversation() {
-        // Opened at its top, where the person's first message is drawn (the list draws only what is on screen).
-        val fake = awayAndBack(false, FakeLaunch.of(Screen.conversation, scrollTop = true).still()) { shows(aMessageOfYours) }
-        assertReconnectingThenLive(fake) { shows(aMessageOfYours) }
+        // Juniper's conversation is one short reply: it and the status line under it are both on screen (the list draws only
+        // what is on screen, and the status line is its last row).
+        val reply = "Hello, I am Juniper."
+        val fake = awayAndBack(false, FakeLaunch.of(Screen.conversation, openID = "juniper").still()) { showsText(reply) }
+        assertReconnectingThenLive(fake) { showsText(reply) }
     }
 
     @Test fun codeSessionsListBackFromTheBackgroundDialsAtOnceAndKeepsTheSessions() {
