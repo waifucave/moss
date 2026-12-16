@@ -506,7 +506,6 @@ function KeysPage({ props }: { props: SettingsModalProps }) {
   const shown = [...(marked !== undefined ? [marked] : []), ...found.filter((r) => r !== marked)].slice(0, KEYS_SHOWN);
   return (
     <>
-      <Subhead title={S.section.keys} help={S.keysHelp} />
       {rows.length === 0 ? <p className="cl-settings__note">{S.keysNoneAtAll}</p> : connected.length === 0 ? <p className="cl-settings__note" data-keys-none>{S.keysNone}</p> : null}
       {connected.map((r) => <KeyRowView key={r.id} row={r} props={props} item={props.item} />)}
       {rest.length > 0 ? (
@@ -680,7 +679,6 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "levels":
       return (
         <>
-          <Subhead title={S.levels} help={props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed} />
           {values.levels.map((l) => {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
@@ -813,7 +811,11 @@ export function SettingsModal(props: SettingsModalProps) {
           </ul>
         </nav>
         <section className="cl-settings__page" aria-label={title} ref={page}>
-          <h3 className="cl-settings__page-title">{title}</h3>
+          <h3 className="cl-settings__page-title">
+            {title}
+            {/* A page that is one list (Approval level, Keys and sign-ins) has its question mark on its title, not on a second heading of the same words. */}
+            {section === "levels" ? <HelpMark text={props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : null}
+          </h3>
           {props.failure !== undefined && <p role="alert" className="cl-settings__failure">{props.failure}</p>}
           <Saves.Provider value={props.saves ?? { busy: new Set(), failed: new Set() }}>
             <Page props={props} />
