@@ -1,10 +1,11 @@
 // What brings this checkout's harness into an older tree for the upgrade pair's old half (upgrade.ts). The old half runs
 // this checkout's run.ts inside the old tree, so the old tree's product code (everything outside scripts/) is what it
 // drives. The copy carries the whole scripts/acceptance folder but the old core's own daemon seam (daemon.ts stays the old
-// tree's), and every other file under scripts/ that run.ts reaches through local imports, transitively, at the same path.
+// tree's), and every other file under scripts/ that run.ts reaches through local imports, transitively, into a folder
+// beside the old tree's own scripts/ (CARRIED_DIR), which the copy never writes.
 // Each file's imports are read the way Bun reads them: type-only imports are dropped, a dynamic import with a fixed path
 // counts. Product code is never copied: an import of product code the old tree lacks is named, not mended.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** The harness's entry: the old half is `run.ts --keep-state`. */
@@ -80,36 +81,64 @@ export function harnessClosure(root: string, entry: string = HARNESS_ENTRY): Har
   return { carried: [...carried].sort(), edges, unresolved };
 }
 
-/** The imports among the harness's files whose target the tree doesn't hold. */
+/** Where the copy puts the carried files from outside scripts/acceptance: a folder beside the old tree's own scripts/, at
+ *  the same depth, so their imports of product code (`../../packages/…`) and of each other read the same. The old tree's
+ *  own scripts/ is never written: its app and engine builds import files there (scripts/test-build.ts), and the old half
+ *  must build the old tree as it was. */
+export const CARRIED_DIR = "harness-scripts";
+
+/** Where a file of this checkout lands in the old tree. */
+export function placed(file: string): string {
+  if (file.startsWith(`${HARNESS_DIR}/`)) return file;
+  if (file.startsWith("scripts/")) return `${CARRIED_DIR}/${file.slice("scripts/".length)}`;
+  return file;
+}
+
+/** The imports among the harness's files whose target, where the copy puts it, the tree doesn't hold. */
 export function missingIn(tree: string, closure: HarnessClosure): ImportEdge[] {
-  return closure.edges.filter((e) => !existsSync(join(tree, e.to)));
+  return closure.edges.filter((e) => !existsSync(join(tree, placed(e.to))));
+}
+
+const spec = (fromFile: string, toFile: string): string => {
+  const r = posix(relative(dirname(fromFile), toFile));
+  return r.startsWith(".") ? r : `./${r}`;
+};
+
+/** A carried file's text with each import whose target moved relative to it pointed at where the copy put the target. */
+function rewritten(text: string, file: string, edges: ImportEdge[]): string {
+  let out = text;
+  for (const e of edges) {
+    if (e.from !== file || !e.to.startsWith("scripts/")) continue;
+    if (spec(file, e.to) === spec(placed(file), placed(e.to))) continue;
+    const to = spec(placed(file), placed(e.to));
+    for (const q of ['"', "'", "`"]) out = out.split(`${q}${e.spec}${q}`).join(`${q}${to}${q}`);
+  }
+  return out;
 }
 
 export interface HarnessCopy {
   closure: HarnessClosure;
-  /** The carried files from outside scripts/acceptance. */
+  /** The carried files from outside scripts/acceptance, where the copy put them (under CARRIED_DIR). */
   outside: string[];
-  /** Those of them the old tree held with other contents (this checkout's copy is used). */
-  replaced: string[];
   /** Imports whose target the old tree still lacks after the copy: product code only, as every harness file is carried. */
   missing: ImportEdge[];
 }
 
 /** Brings this checkout's harness (`repo`) into the old tree (`tree`): the scripts/acceptance folder but daemon.ts, and
- *  every file under scripts/ that run.ts reaches. */
+ *  every other file under scripts/ that run.ts reaches, into CARRIED_DIR, with the imports that cross between the two
+ *  pointed at the copies. Nothing outside scripts/acceptance that the old tree holds is changed. */
 export function copyHarness(repo: string, tree: string): HarnessCopy {
   const closure = harnessClosure(repo);
   const from = join(repo, HARNESS_DIR);
   const into = join(tree, HARNESS_DIR);
   mkdirSync(into, { recursive: true });
   for (const f of readdirSync(from)) if (f !== "daemon.ts") cpSync(join(from, f), join(into, f), { recursive: true });
-  const outside = closure.carried.filter((f) => !f.startsWith(`${HARNESS_DIR}/`));
-  const replaced: string[] = [];
-  for (const f of outside) {
-    const dst = join(tree, f);
-    if (existsSync(dst) && !readFileSync(dst).equals(readFileSync(join(repo, f)))) replaced.push(f);
+  for (const f of closure.carried) {
+    const dst = join(tree, placed(f));
     mkdirSync(dirname(dst), { recursive: true });
-    cpSync(join(repo, f), dst);
+    if (CODE.test(f)) writeFileSync(dst, rewritten(readFileSync(join(repo, f), "utf8"), f, closure.edges));
+    else cpSync(join(repo, f), dst);
   }
-  return { closure, outside, replaced, missing: missingIn(tree, closure) };
+  const outside = closure.carried.filter((f) => !f.startsWith(`${HARNESS_DIR}/`)).map(placed);
+  return { closure, outside, missing: missingIn(tree, closure) };
 }

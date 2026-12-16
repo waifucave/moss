@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { copyHarness, harnessClosure, HARNESS_ENTRY, KEPT_OLD, missingIn } from "./harness-copy";
+import { CARRIED_DIR, copyHarness, harnessClosure, HARNESS_ENTRY, KEPT_OLD, missingIn, placed } from "./harness-copy";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 const made: string[] = [];
@@ -35,11 +35,13 @@ const CHECKOUT = {
   "scripts/xc/limits.ts": "export const z = 1;\n",
   "packages/core/src/c.ts": "export const c = 1;\n",
 };
-// The old tree: its own daemon seam and product code, an older scripts/test-build.ts, and no scripts/try at all.
+// The old tree: its own daemon seam and product code, an older scripts/test-build.ts that its own app build imports, and no
+// scripts/try at all.
 const OLD = {
   "scripts/acceptance/daemon.ts": "export const d = 0; // the old seam\n",
   "scripts/acceptance/run.ts": "// the old harness\n",
-  "scripts/test-build.ts": "export const e = 2;\n",
+  "scripts/test-build.ts": "export const e = 1;\n",
+  "apps/moss/scripts/build.ts": 'import { e } from "../../../scripts/test-build";\nexport const built = e;\n',
   "scripts/xc/limits.ts": "export const z = 1;\n",
   "packages/core/src/c.ts": "export const c = 1;\n",
 };
@@ -55,18 +57,38 @@ describe("the harness copy carries what run.ts imports", () => {
     expect(c.unresolved).toEqual([]);
   });
 
-  test("copied into an older tree, every file the harness imports is there; the old daemon seam is kept", () => {
+  test("copied into an older tree, every file the harness imports is there and loads; the old daemon seam is kept", async () => {
     const repo = dir();
     const tree = dir();
     put(repo, CHECKOUT);
     put(tree, OLD);
     const copy = copyHarness(repo, tree);
     expect(copy.missing).toEqual([]);
-    expect(copy.outside).toEqual(["scripts/later/lazy.ts", "scripts/test-build.ts", "scripts/try/ship-it.ts"]);
-    expect(copy.replaced).toEqual(["scripts/test-build.ts"]);
+    expect(copy.outside).toEqual([`${CARRIED_DIR}/later/lazy.ts`, `${CARRIED_DIR}/test-build.ts`, `${CARRIED_DIR}/try/ship-it.ts`]);
     expect(readFileSync(join(tree, "scripts/acceptance/daemon.ts"), "utf8")).toContain("the old seam");
-    expect(readFileSync(join(tree, "scripts/acceptance/run.ts"), "utf8")).toBe(CHECKOUT["scripts/acceptance/run.ts"]);
+    expect(readFileSync(join(tree, "scripts/acceptance/run.ts"), "utf8")).toContain(`"../../${CARRIED_DIR}/try/ship-it.ts"`);
     expect(existsSync(join(tree, "scripts/acceptance/fixtures/data.txt"))).toBe(true);
+    // The copied harness loads in the old tree: this checkout's test-build (e = 2) through the carried copy, the old seam's d.
+    const run = (await import(join(tree, "scripts/acceptance/run.ts"))) as { x: number };
+    expect(run.x).toBe(1 + 2 + 0);
+  });
+
+  test("a file the old tree's build imports is never replaced before that build: nothing the old tree holds outside scripts/acceptance changes", async () => {
+    const repo = dir();
+    const tree = dir();
+    put(repo, CHECKOUT);
+    put(tree, OLD);
+    copyHarness(repo, tree);
+    for (const [p, body] of Object.entries(OLD)) if (!p.startsWith("scripts/acceptance/")) expect(readFileSync(join(tree, p), "utf8")).toBe(body);
+    const build = (await import(join(tree, "apps/moss/scripts/build.ts"))) as { built: number };
+    expect(build.built).toBe(1);
+    // This checkout's harness likewise: an old tree holding each file it carries keeps its own.
+    const real = dir();
+    const carried = harnessClosure(REPO).carried.filter((f) => !f.startsWith("scripts/acceptance/"));
+    expect(carried.length).toBeGreaterThan(0);
+    put(real, Object.fromEntries([[KEPT_OLD, "// the old seam\n"], ...carried.map((f) => [f, "// the old tree's own\n"])]));
+    copyHarness(REPO, real);
+    for (const f of carried) expect(readFileSync(join(real, f), "utf8")).toBe("// the old tree's own\n");
   });
 
   test("the scripts/acceptance folder alone leaves an import uncarried, and the check names it", () => {
@@ -100,7 +122,7 @@ describe("the harness copy carries what run.ts imports", () => {
     put(tree, { [KEPT_OLD]: "// the old seam\n" });
     const copy = copyHarness(REPO, tree);
     expect(copy.missing.filter((e) => e.to.startsWith("scripts/")).map((e) => `${e.from} -> ${e.to}`)).toEqual([]);
-    for (const e of c.edges) if (e.to.startsWith("scripts/")) expect(existsSync(join(tree, e.to))).toBe(true);
+    for (const e of c.edges) if (e.to.startsWith("scripts/")) expect(existsSync(join(tree, placed(e.to)))).toBe(true);
   });
 
   test("the pair's old half brings the harness in through the closure copy", () => {

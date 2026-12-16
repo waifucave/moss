@@ -120,10 +120,10 @@ try {
       ownHarness = false;
     } else {
       // This checkout's harness over the old tree's, but the old core's own daemon seam: the scripts/acceptance folder and
-      // every other file under scripts/ that run.ts reaches through its imports (harness-copy.ts).
+      // every other file under scripts/ that run.ts reaches through its imports, beside the old tree's own scripts/, which
+      // its builds read and the copy never writes (harness-copy.ts).
       const copy = copyHarness(REPO, tree);
-      if (copy.outside.length > 0) console.error(`upgrade: the harness brings ${copy.outside.length} file(s) from outside scripts/acceptance: ${copy.outside.join(", ")}`);
-      if (copy.replaced.length > 0) console.error(`upgrade: this checkout's ${copy.replaced.join(", ")} replace(s) the old tree's`);
+      if (copy.outside.length > 0) console.error(`upgrade: the harness brings ${copy.outside.length} file(s) from outside scripts/acceptance, the old tree's scripts/ left as it is: ${copy.outside.join(", ")}`);
       const notCarried = copy.missing.filter((e) => e.to.startsWith("scripts/"));
       if (notCarried.length > 0) throw new Error(`the harness copy doesn't carry ${notCarried.map((e) => `${e.to} (imported by ${e.from})`).join(", ")}`);
       for (const e of copy.missing) {
