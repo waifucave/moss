@@ -104,7 +104,8 @@
 
 .cl-conv__stack > .cl-conv__unit {
   display: flex;
-  flex: 0 1 auto;
+  /* The later cards take the squeeze first (ten times the keeper's share of it); a folded card takes none. */
+  flex: 0 10 auto;
   flex-direction: column;
   /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 97px of card besides the
      words with the buttons in one row, 134px in a narrow view, where they wrap to two. A card that cannot have that folds instead (below). */
@@ -117,9 +118,9 @@
   }
 }
 
-/* When the room is short the keeper gives up the least: later cards take the squeeze first, so the keeper's words stay whole as long as they can. */
+/* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
 .cl-conv__stack > .cl-conv__unit[data-keeps] {
-  flex-shrink: 0.1;
+  flex-shrink: 1;
 }
 
 /* Folded: only its title and its buttons, and the press that opens it. The stack folds every card but the keeper (the oldest, or the one
@@ -128,6 +129,7 @@
    five 1531px; six or more fold at any size. */
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) {
   min-height: 0;
+  flex-shrink: 0;
 }
 
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
@@ -140,28 +142,28 @@
 }
 
 @container (max-height: 669px) {
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
 @container (max-height: 956px) {
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
 @container (max-height: 1243px) {
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
 @container (max-height: 1530px) {
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }

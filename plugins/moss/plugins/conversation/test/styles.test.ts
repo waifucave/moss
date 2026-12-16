@@ -154,11 +154,11 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__viewport", "container-type")).toBe("size");
     expect(decl(".cl-conv__stack", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s))");
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 1 auto");
-    // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
+        // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
     // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
     expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 97px)");
-    expect(decl(".cl-conv__stack > .cl-conv__unit[data-keeps]", "flex-shrink")).toBe("0.1");
+    expect(decl(".cl-conv__stack > .cl-conv__unit[data-keeps]", "flex-shrink")).toBe("1");
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 10 auto");
     expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
     expect(decl(".cl-conv-approval__card", "box-sizing")).toBe("border-box");
     expect(decl(".cl-conv-approval__body", "min-height")).toBe("0");

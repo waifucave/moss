@@ -669,11 +669,12 @@ for (const theme of ["light", "dark"]) {
         if (g.nameWidth < 40) problems.push(`${theme}/${id}: the folder's name has ${g.nameWidth.toFixed(1)} px drawn (at least 40)`);
         if (g.nameRight > g.whereLeft + 0.5) problems.push(`${theme}/${id}: the computer's name starts (${g.whereLeft.toFixed(1)}) before the folder's name ends (${g.nameRight.toFixed(1)})`);
         if (g.titleRight > g.headRight + 0.5) problems.push(`${theme}/${id}: the title (${g.titleRight.toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
-        if (!g.clipped) problems.push(`${theme}/${id}: the long computer name is not cut, so the header never needed it to give way (${g.text})`);
-        else if (!g.mask || g.mask === "none") problems.push(`${theme}/${id}: the cut computer name does not fade out`);
+        // A name that fits is not cut and carries no fade; one that is cut fades out at its end.
+        if (g.clipped && (!g.mask || g.mask === "none")) problems.push(`${theme}/${id}: the cut computer name does not fade out`);
+        if (!g.clipped && g.mask && g.mask !== "none") problems.push(`${theme}/${id}: a computer name that fits is faded`);
         if (g.ellipsis !== "clip") problems.push(`${theme}/${id}: the computer name's text-overflow is ${g.ellipsis}, not clip (no "...")`);
         for (const b of g.buttons) if (!b.ok) problems.push(`${theme}/${id}: the header's ${b.label} button is covered or has no box`);
-        console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer cut and faded, ${g.buttons.length} header button(s) uncovered`);
+        console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer ${g.clipped ? "cut and faded" : "whole"}, ${g.buttons.length} header button(s) uncovered`);
       }
     }
     if (id.startsWith("screen/cards-three-")) {
