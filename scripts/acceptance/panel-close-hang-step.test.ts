@@ -1,14 +1,15 @@
 import { expect, test } from "bun:test";
 import { EDITOR_STEPS } from "./editor-step";
-import { ANSWER_BOUND_MS, gapFor, PANEL_CLOSE_HANG_STEP } from "./panel-close-hang-step";
+import { ANSWER_BOUND_MS, CLOSE_DELAYS_MS, PANEL_CLOSE_HANG_STEP } from "./panel-close-hang-step";
 
 test("the hang row runs in the editor unit right after its folder row, where CE9's runs hung", () => {
   expect(EDITOR_STEPS[3]).toBe(PANEL_CLOSE_HANG_STEP);
 });
 
-test("the starts are spread from 1 s to 3 s after the close, through the 2.5 s CE9's runs hung at", () => {
-  expect([1, 2, 3, 4, 5].map((i) => gapFor(i))).toEqual([1000, 1500, 2000, 2500, 3000]);
-  expect(gapFor(1, 1)).toBe(1000);
+test("the closes come from at once to 3 s after the look's last change, as row 209's close follows its look change at once", () => {
+  expect(CLOSE_DELAYS_MS[0]).toBe(0);
+  expect(CLOSE_DELAYS_MS.at(-1)).toBe(3_000);
+  expect([...CLOSE_DELAYS_MS]).toEqual([...CLOSE_DELAYS_MS].sort((x, y) => x - y));
 });
 
 test("a window answers within a bound a person would still call responsive", () => {
