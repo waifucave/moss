@@ -77,30 +77,16 @@ struct ListTop<Content: View>: View {
 /// A first screen's list under its fixed top (`ListTop`), as a `safeAreaBar` with the system's soft edge effect.
 struct ListTopChrome<Top: View>: ViewModifier {
     @ViewBuilder let top: () -> Top
-    @Environment(\.conversationScrollBy) private var scrollBy
+    @Environment(\.conversationScrollTo) private var scrollTo
     func body(content: Content) -> some View {
-        content
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .modifier(ListScrollByHook(by: scrollBy))
-            .safeAreaBar(edge: .top, spacing: 0) { ListTop(content: top) }
-    }
-}
-
-/// For pictures and tests (`-scrollBy`, a Debug launch argument; nil in every real run, which then adds nothing): a moment after
-/// the list opens, its content moves up by `by` points.
-private struct ListScrollByHook: ViewModifier {
-    let by: CGFloat?
-    @State private var position = ScrollPosition()
-    @State private var offsetY: CGFloat = 0
-    func body(content: Content) -> some View {
-        if let by, by != 0 {
+        ScrollViewReader { proxy in
             content
-                .scrollPosition($position)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offsetY = y }
-                .task { try? await Task.sleep(for: .seconds(2.5)); position.scrollTo(y: offsetY + by) }
-        } else {
-            content
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                // For pictures and tests (`-scrollTo <row id>`, a Debug launch argument; nil in every real run): a moment after the
+                // list opens, that row is put at the top, right under the fixed top.
+                .task(id: scrollTo) { if let id = scrollTo { try? await Task.sleep(for: .seconds(2.5)); proxy.scrollTo(id, anchor: .top) } }
         }
+        .safeAreaBar(edge: .top, spacing: 0) { ListTop(content: top) }
     }
 }
 
