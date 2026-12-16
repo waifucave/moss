@@ -9,7 +9,11 @@ public struct ComposerPreset: Equatable, Sendable {
     public var picker = false
     /// Stage a sample file at the start.
     public var file = false
-    public init(draft: String? = nil, focus: Bool = false, picker: Bool = false, file: Bool = false) { self.draft = draft; self.focus = focus; self.picker = picker; self.file = file }
+    /// Opens one of the controls' states at the start (pictures only): `slider`, `model`, `permission` or `confirm`.
+    public var controls: String?
+    public init(draft: String? = nil, focus: Bool = false, picker: Bool = false, file: Bool = false, controls: String? = nil) {
+        self.draft = draft; self.focus = focus; self.picker = picker; self.file = file; self.controls = controls
+    }
 }
 private struct ComposerPresetKey: EnvironmentKey { static let defaultValue = ComposerPreset() }
 extension EnvironmentValues {
@@ -53,6 +57,11 @@ struct ComposerView: View {
     @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showFiles = false
+    /// MOSS Code's controls: the effort slider in the composer's place, and the two sheets (and the confirmation mock, by picture only).
+    @State private var sliderOpen = false
+    @State private var showModelSheet = false
+    @State private var showPermissionSheet = false
+    @State private var showConfirmMock = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var focused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -62,6 +71,12 @@ struct ComposerView: View {
     @State private var keyboardUp = false
 
     private var isExpanded: Bool { focused || keyboardUp }
+    /// A coding session's composer always carries its second row (the model, the approval level): they are seen without the plus.
+    private var twoRow: Bool { model.kind == .codingSession }
+    private var wide: Bool { isExpanded || twoRow }
+    private var permission: PermissionLevel? { PermissionLevel.of(policy: model.policy) }
+    private var modelName: String? { ModelGroup.summary(of: offers.model, in: offers.models) }
+    private var hasControls: Bool { twoRow && (modelName != nil || !offers.efforts.isEmpty) }
     private var isStreaming: Bool { model.isRunning }
     private var offers: ComposerOffers { model.offers ?? ComposerOffers() }
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
@@ -84,6 +99,16 @@ struct ComposerView: View {
             if preset.file { try? await Task.sleep(for: .milliseconds(700)); await model.stageFile(name: "Quarterly report.pdf", size: 1_240_000, data: Data(count: 1_240_000)) }
             if preset.focus { try? await Task.sleep(for: .milliseconds(600)); focused = true }
             if preset.picker { try? await Task.sleep(for: .milliseconds(900)); withAnimation(.snappy(duration: 0.25)) { isPickerPresented = true } }
+            if let c = preset.controls {
+                try? await Task.sleep(for: .milliseconds(900))
+                switch c {
+                case "slider": sliderOpen = true
+                case "model": showModelSheet = true
+                case "permission": showPermissionSheet = true
+                case "confirm": showConfirmMock = true
+                default: break
+                }
+            }
             #endif
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
@@ -101,19 +126,45 @@ struct ComposerView: View {
     }
 
     private var composerBody: some View {
-        VStack(alignment: .leading, spacing: isExpanded ? 10 : 0) {
-            HStack(spacing: 8) {
-                if !isExpanded, hasRows { attachmentMenu }
-                composerField
-                if !isExpanded { trailingControls }
-            }
-            .padding(.top, isExpanded ? 18 : 0)
-            .padding(.leading, isExpanded ? 16 : (hasRows ? 6 : 18))
-            .padding(.trailing, isExpanded ? 16 : 2)
+        Group {
+            if sliderOpen { sliderBody } else { fieldBody }
+        }
+        // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
+        .frame(minHeight: wide ? nil : Self.restingHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer-row")
+        .modifier(ComposerChrome(horizontal: wide ? 12 : 36, bottom: wide ? 12 : 6, radius: wide ? 28 : 999))
+        .animation(.snappy(duration: 0.25), value: isExpanded)
+        .animation(.snappy(duration: 0.2), value: sliderOpen)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false } }
+        .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
+        .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model, onDone: { showModelSheet = false }) }
+        .sheet(isPresented: $showPermissionSheet) {
+            PermissionSheet(current: permission, onDone: { showPermissionSheet = false })
+        }
+        .sheet(isPresented: $showConfirmMock) { AutomaticConfirmation(onConfirm: { showConfirmMock = false }, onCancel: { showConfirmMock = false }) }
+    }
 
-            if isExpanded {
-                HStack(spacing: 8) {
+    private var fieldBody: some View {
+        VStack(alignment: .leading, spacing: wide ? 10 : 0) {
+            HStack(spacing: 8) {
+                if !wide, hasRows { attachmentMenu }
+                composerField
+                if !wide { trailingControls }
+            }
+            .padding(.top, wide ? 18 : 0)
+            .padding(.leading, wide ? 16 : (hasRows ? 6 : 18))
+            .padding(.trailing, wide ? 16 : 2)
+
+            if wide {
+                HStack(spacing: 4) {
                     if hasRows { attachmentMenu }
+                    if hasControls {
+                        if let name = modelName { ModelEffortChip(model: name, effort: offers.effort) { openControls() } }
+                        if twoRow { PermissionButton(level: permission) { showPermissionSheet = true } }
+                    }
                     Spacer(minLength: 8)
                     trailingControls
                 }
@@ -122,16 +173,36 @@ struct ComposerView: View {
                 .padding(.bottom, 4)
             }
         }
-        // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
-        .frame(minHeight: isExpanded ? nil : Self.restingHeight)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("composer-row")
-        .modifier(ComposerChrome(horizontal: isExpanded ? 12 : 36, bottom: isExpanded ? 12 : 6, radius: isExpanded ? 28 : 999))
-        .animation(.snappy(duration: 0.25), value: isExpanded)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false } }
-        .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
+    }
+
+    /// The model and effort, with one step per effort level in the place of the composer; a model with one level or none goes
+    /// straight to its sheet.
+    private func openControls() {
+        if offers.efforts.count > 1 { sliderOpen = true } else { showModelSheet = true }
+    }
+
+    private var sliderBody: some View {
+        VStack(spacing: 12) {
+            HStack {
+                // The title opens the sheet with each of model, intelligence and speed.
+                Button { showModelSheet = true } label: {
+                    HStack(spacing: 6) {
+                        Text(modelName ?? "Model").font(.headline).foregroundStyle(.primary)
+                        if let e = offers.effort { Text(e.capitalized).font(.headline).foregroundStyle(Theme.subtle) }
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle)
+                    }
+                    .frame(minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Model and effort")
+                .accessibilityHint("Opens the model and its settings")
+                Spacer()
+                Button("Done") { sliderOpen = false }.font(.body.weight(.semibold)).foregroundStyle(.primary).frame(minHeight: 44)
+            }
+            EffortSlider(levels: offers.efforts, selected: offers.effort) { level in Task { await model.setEffort(level) } }
+            if let note = model.changeNote { Text(note).font(.footnote).foregroundStyle(Theme.subtle) }
+        }
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
     }
 
     // MARK: Controls
@@ -176,7 +247,7 @@ struct ComposerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Add to message")
         .background {
-            ComposerAttachmentPresentation(isPresented: $isPickerPresented, isExpanded: isExpanded) { picker }
+            ComposerAttachmentPresentation(isPresented: $isPickerPresented, isExpanded: wide) { picker }
         }
     }
 

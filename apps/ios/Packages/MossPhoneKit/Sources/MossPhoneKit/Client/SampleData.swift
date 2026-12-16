@@ -94,7 +94,10 @@ public enum SampleData {
     }
 
     // Sessions, shaped as `session.list` serves them; root is `home/<Computer>/<project>`.
-    public static let sessions: [SessionRow] = [
+    /// The approval policy each sample session stores (`session.list`'s `policy`).
+    static let policies: [String: String] = ["c1": "accept-edits", "c2": "auto", "c3": "ask", "c4": "plan"]
+    public static var sessions: [SessionRow] { baseSessions.map { var r = $0; r.policy = policies[r.id]; return r } }
+    static let baseSessions: [SessionRow] = [
         SessionRow(id: "c1", computer: computerName, title: "Fix the flaky pairing test", status: .prompting, startedAt: ago(1800), updatedAt: ago(20),
                    backend: "claude-code", model: "claude-opus", root: "home/Studio/moss", branch: "lane/pairing", changes: 4),
         SessionRow(id: "c2", computer: computerName, title: "Move the settings page to the new form", status: .idle, startedAt: ago(9000), updatedAt: ago(600),
@@ -422,6 +425,8 @@ public enum SampleData {
                                   defaultModel: "gpt-5-codex", defaultEffort: "medium")
         case "moss-code":
             return BackendOptions(backend: backend, models: [ModelOption(id: "kimi-k3", name: "Kimi K3", efforts: ["medium", "high"], defaultEffort: "medium"),
+                                                             // Six levels, the last the most thorough (the slider's stops are whatever the model lists).
+                                                             ModelOption(id: "astra-6-3", name: "6.3 Astra", efforts: ["none", "low", "medium", "high", "xhigh", "persistent"], defaultEffort: "high"),
                                                              ModelOption(id: "gpt-5", name: "GPT-5", efforts: ["low", "medium", "high"], defaultEffort: "medium"),
                                                              // A faster mode is its own row with `variantOf`; one whose base isn't listed shows as a row of its own.
                                                              ModelOption(id: "gpt-5-fast", name: "GPT-5 Fast", efforts: ["low", "medium", "high"], defaultEffort: "medium", variantOf: ModelVariant(model: "gpt-5", label: "fast")),

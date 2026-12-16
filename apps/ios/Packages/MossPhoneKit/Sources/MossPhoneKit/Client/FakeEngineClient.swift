@@ -60,6 +60,8 @@ public actor FakeEngineClient: EngineClient {
         case notices
         /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
         case tabBar
+        /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
+        case composerControls
         /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
@@ -189,6 +191,11 @@ public actor FakeEngineClient: EngineClient {
             // The cards stay: c2's approval card is what the bar's "needs you" mark refers to.
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList = SampleData.tabBarSessions
+        case .composerControls:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
+            efforts["c2"] = "high"
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

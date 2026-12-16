@@ -197,15 +197,18 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var archived: Bool?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
+    /// The session's stored approval policy as `session.list` serves it (a bare string; a chat session's is the internal "chat").
+    /// Read only here: the phone may not set it. `PermissionLevel.of(policy:)` says which level it is, if any.
+    public var policy: String?
 
     public init(id: String, kind: String = "coding", bot: String? = nil, parent: String? = nil, computer: String,
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
-                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, icon: String? = nil) {
+                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, icon: String? = nil, policy: String? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
-        self.waiting = waiting; self.archived = archived; self.icon = icon
+        self.waiting = waiting; self.archived = archived; self.icon = icon; self.policy = policy
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
