@@ -16,8 +16,9 @@ test("a window answers within a bound a person would still call responsive", () 
   expect(ANSWER_BOUND_MS).toBeLessThanOrEqual(5_000);
 });
 
-test("each split runs alone first, five times, then both together: the first to hang says which one does it", () => {
-  expect(ROUNDS.slice(0, 5).every((r) => r.kind === "look-only")).toBe(true);
-  expect(ROUNDS.slice(5, 10).every((r) => r.kind === "close-only")).toBe(true);
-  expect(ROUNDS.slice(10).map((r) => r.delay)).toEqual([...CLOSE_DELAYS_MS]);
+test("the hung order comes first (ten closes at once after a look change), then each split alone, then spread delays", () => {
+  expect(ROUNDS.slice(0, 10).every((r) => r.kind === "look-then-close" && r.delay === 0)).toBe(true);
+  expect(ROUNDS.slice(10, 15).every((r) => r.kind === "look-only")).toBe(true);
+  expect(ROUNDS.slice(15, 20).every((r) => r.kind === "close-only")).toBe(true);
+  expect(ROUNDS.slice(20).map((r) => r.delay)).toEqual([...CLOSE_DELAYS_MS].slice(1));
 });

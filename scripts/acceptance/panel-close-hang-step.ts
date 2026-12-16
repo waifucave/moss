@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
-export const PANEL_CLOSE_HANG_STEP = "editor: the window keeps answering when the look changes with the MOSS Editor panel open (five times), when the person closes the panel (five times), and when they close it just after the look changed (six times, 0 to 3 s after), each with a coding session started from outside after it; the window answers each plain question within the bound for eight seconds every time";
+export const PANEL_CLOSE_HANG_STEP = "editor: the window keeps answering when the person closes the MOSS Editor panel at once after the look changed (ten times), when the look changes with the panel open (five), when the person closes the panel (five), and when they close it 0.3 to 3 s after the look changed (five), each with a coding session started from outside after it; the window answers each plain question within the bound for eight seconds every time";
 
 const TITLE = "MOSS Editor";
 /** The delays between the look's last change and the person's press on the panel's close, one per round: row 209 ends with a look
@@ -48,11 +48,14 @@ async function workbench(ctx: ExampleCtx): Promise<string | undefined> {
 /** One round's kind: the look changed with the panel open and no close; the panel closed with no look change before it; or both, the
  *  close `delay` ms after the look's last change (row 209's order). */
 export type RoundKind = "look-only" | "close-only" | "look-then-close";
-/** The rounds, in order: each split alone first (five each), then both together; the first that hangs says which one does it. */
+/** The rounds, in order: first ten exactly as run 49834660963's round 1 hung (the look changed as soon as the workbench was drawn, the
+ *  close at once after it), then each split alone (five each), then both at spread delays. Run 49836973321's order (splits first, a
+ *  settle before each look change) did not hang in sixteen; a hung round's marks and stacks name the call, which the splits can't. */
 export const ROUNDS: readonly { kind: RoundKind; delay: number }[] = [
-  ...[0, 1, 2, 3, 4].map(() => ({ kind: "look-only" as const, delay: 0 })),
-  ...[0, 1, 2, 3, 4].map(() => ({ kind: "close-only" as const, delay: 0 })),
-  ...CLOSE_DELAYS_MS.map((delay) => ({ kind: "look-then-close" as const, delay })),
+  ...Array.from({ length: 10 }, () => ({ kind: "look-then-close" as const, delay: 0 })),
+  ...Array.from({ length: 5 }, () => ({ kind: "look-only" as const, delay: 0 })),
+  ...Array.from({ length: 5 }, () => ({ kind: "close-only" as const, delay: 0 })),
+  ...CLOSE_DELAYS_MS.slice(1).map((delay) => ({ kind: "look-then-close" as const, delay })),
 ];
 
 export async function panelCloseHangStep(ctx: ExampleCtx): Promise<string> {
@@ -70,7 +73,8 @@ export async function panelCloseHangStep(ctx: ExampleCtx): Promise<string> {
     });
     await openOwnPanel(ctx.cdp, TITLE, 60_000);
     await until("the editor's workbench drawn in the panel", 60_000, () => workbench(ctx));
-    await sleep(1_000);
+    // No settle before a look change (run 49834660963's round 1 hung that way); the splits settle a second.
+    if (kind !== "look-then-close") await sleep(1_000);
     const root = (await treeDocs(ctx.cdp))[0]?.session ?? fail("the window has no document");
     let t0 = Date.now();
     if (kind !== "close-only") {
@@ -116,5 +120,5 @@ export async function panelCloseHangStep(ctx: ExampleCtx): Promise<string> {
     out(`round=${i + 1} kind=${kind} close_after_look_ms=${delay} close_press_ms=${closeMs} answered=true asks=${asked} slowest_ms=${worst}`);
   }
   ctx.setAppearance?.("system");
-  return `editor ${osName()}: ${ROUNDS.length} rounds with the MOSS Editor panel's workbench drawn (the look changed alone, the panel closed alone, and the panel closed 0 to 3 s after a look change), each followed by a session started from outside; the window answered every time (${seen.join("; ")})`;
+  return `editor ${osName()}: ${ROUNDS.length} rounds with the MOSS Editor panel's workbench drawn (the panel closed at once after a look change, the look changed alone, the panel closed alone, and the panel closed 0.3 to 3 s after a look change), each followed by a session started from outside; the window answered every time (${seen.join("; ")})`;
 }
