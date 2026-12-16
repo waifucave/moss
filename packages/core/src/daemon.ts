@@ -4671,7 +4671,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // starting" for what the staging, now off the event loop, would otherwise leave unanswered a little longer.
   let stagingSettled: () => void = () => {};
   const stagingDone = new Promise<void>((resolve) => { stagingSettled = resolve; });
-  const stageBundled = async (): Promise<{ dir: string; digests: ReadonlyMap<string, string>; inPlace: StageResult["inPlace"] } | undefined> => {
+  const stageBundled = async (): Promise<{ dir: string; digests: ReadonlyMap<string, string>; inPlace: StageResult["inPlace"]; evidence: string } | undefined> => {
     const log = (line: string) => console.error(`[plugins] ${line}`);
     let source: { root: string; manifest: BundledManifest } | undefined;
     if (DIST_BUILD) {
@@ -4690,10 +4690,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (source === undefined) return undefined;
     const stageFrom = performance.now();
     const staged = await during("plugins: stage the bundled trees", () => stageBundledPluginsAsync({ ...source, out: stagedBundledDir(mossHome), log }));
-    log(stageEvidence(Math.round(performance.now() - stageFrom), staged));
+    const evidence = stageEvidence(Math.round(performance.now() - stageFrom), staged);
     if (staged.dir === undefined) return undefined;
     log(`bundled: ${staged.staged.join(", ") || "none"}${staged.refused.length > 0 ? ` (refused ${staged.refused.length})` : ""}`);
-    return { dir: staged.dir, digests: staged.digests, inPlace: staged.inPlace };
+    return { dir: staged.dir, digests: staged.digests, inPlace: staged.inPlace, evidence };
   };
   // What staging verified this run (the staged folder and its files' digests): the bot side's test of a bundled plugin.
   let bundledStaged: { dir: string; digests: ReadonlyMap<string, string>; inPlace: StageResult["inPlace"] } | undefined;
@@ -4710,6 +4710,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     bundledStaged = bundled;
     stagingSettled();
+    // The stage's evidence (time, files written and in place, memory): logged where the start goes on, behind its stopping check.
+    if (bundled !== undefined) console.error(`[plugins] ${bundled.evidence}`);
     mkdirSync(join(mossHome, "plugins"), { recursive: true, mode: 0o700 });
     // An install a run before left half done (a crash mid-copy): its staging folder goes (#394's review).
     sweepInstallStages(installStagingDir(mossHome), join(mossHome, "plugins"));
