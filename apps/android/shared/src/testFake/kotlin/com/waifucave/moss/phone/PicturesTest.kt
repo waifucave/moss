@@ -128,6 +128,15 @@ val PICTURES = listOf(
     code("25-pair-link", FakeLaunch.of(Screen.pairLink)),
     code("26-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
+    // MOSS Code's tab bar: four running sessions; seven on a bar the person made (the last one shown, so the bar is scrolled to it);
+    // the icon picker; Edit bar with a search; and the session list with the bar under it.
+    code("30-bar-four", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar)),
+    code("31-bar-seven-scrolled", FakeLaunch.of(Screen.session, scenario = Scenario.tabBarMany, openID = "m2")),
+    code("32-bar-icons", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar)),
+    code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
+    code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
+    code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
+    code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
 )
 
 /**
@@ -174,7 +183,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
 
 /** The phone in light or dark (so resources such as a mark's dark file follow), at a text scale. */
 @Composable
-private fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
+internal fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
     val base = LocalContext.current
     val context = remember(dark) {
         val config = Configuration(base.resources.configuration)

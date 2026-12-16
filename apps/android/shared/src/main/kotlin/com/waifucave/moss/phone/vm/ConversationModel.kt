@@ -108,12 +108,31 @@ class ConversationModel(
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
 
-    suspend fun run() = listener.run(client, {
+    /**
+     * An owner (the tab bar) reads this conversation once and hands it the events: the screen showing it neither reads it again
+     * nor stops it, and leaving the screen does not close its reply blocks. Set before the first [prepare].
+     */
+    var ownerDriven = false
+    private var prepared = false
+
+    /** The first reading of an owner-driven conversation: its first page, the composer's offers and the tab. Once. */
+    suspend fun prepare() {
+        if (prepared) return
+        prepared = true
+        readFirst()
+    }
+
+    private suspend fun readFirst() {
         load()
         loadComposer()
         refreshBrowser()
         autoSend?.let { draft = it; send() }
-    }) { apply(it) }
+    }
+
+    suspend fun run() {
+        if (ownerDriven) { prepare(); return }
+        listener.run(client, ::readFirst) { apply(it) }
+    }
 
     suspend fun apply(event: EngineEvent) {
         when (event) {

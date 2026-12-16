@@ -31,7 +31,7 @@ export interface MainComputerOptions {
   power?: PowerKeeper;
   log?: (line: string) => void;
   timings?: Pick<MainLeaseOptions, "ttlMs" | "marginMs" | "ttlSec"> &
-    Pick<LeaseCoordinatorOptions, "renewEveryMs" | "readEveryMs" | "takeoverDelayMs" | "nudgeWaitMs" | "reachTimeoutMs" | "retryMs">;
+    Pick<LeaseCoordinatorOptions, "renewEveryMs" | "readEveryMs" | "takeoverDelayMs" | "nudgeWaitMs" | "reachTimeoutMs" | "retryMs" | "noScopeGraceMs">;
 }
 
 export interface MainComputerHandle {
@@ -43,7 +43,7 @@ export interface MainComputerHandle {
   /** Holds the machine awake while a turn, an agent or a routine runs (lanes D and K call `hold`, §6.4 "Sleep"). */
   power: PowerKeeper;
   /** Lane D's `BotService.handBack`, once the bot service exists. */
-  setHandBack(fn: (() => Promise<void>) | undefined): void;
+  setHandBack(fn: ((o?: { to?: string }) => Promise<void>) | undefined): void;
   /** The scope changed (signed in or out, a group made or merged). */
   scopeChanged(): void;
   /** Just before an update's restart (lane M's `UpdateGate.beforeRestart`): a holder renews now, so the restart runs
@@ -77,7 +77,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
     self: o.self, lease, choice, registry: o.registry, transport: o.transport, clock,
     ...(o.userActive ? { userActive: o.userActive } : {}),
     ...(o.log ? { log: o.log } : {}),
-    ...pick(o.timings ?? {}, ["renewEveryMs", "readEveryMs", "takeoverDelayMs", "nudgeWaitMs", "reachTimeoutMs", "retryMs"]),
+    ...pick(o.timings ?? {}, ["renewEveryMs", "readEveryMs", "takeoverDelayMs", "nudgeWaitMs", "reachTimeoutMs", "retryMs", "noScopeGraceMs"]),
   });
   const offs: Unsubscribe[] = [];
   if (o.watchSleep !== false) {
