@@ -34,7 +34,11 @@ export const MOUNT_WRITE_BG_STEP = "live folders: a job a bot's command leaves b
 export const MOUNT_WRITE_PROG_STEP = "live folders: a separate program a bot's command starts (perl, opening and writing the file itself) writes a file under home/Beta/project; asserted: at fully automatic with no grant the write does not land and the bot is told by a MOSS sentence, and with the grant given (the one card answered yes) the bytes are on Beta's disk";
 export const MOUNT_WRITE_TOOLS_STEP = "live folders: Write and Edit on the live folder's own path (<scratch>/home/Beta/project/…) write a file and change it, and the bytes are on Beta's disk";
 export const MOUNT_WRITE_TRACKED_STEP = "live folders: a command the Bash tool starts with run_in_background writes a file under home/Beta/project seconds after the call returned; asserted: with the grant given (the one card answered yes) the result names the background task and the bytes land on Beta's disk";
-export const MOUNT_WRITES_STEPS = [MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP] as const;
+// Lane X-MOUNT-GIT: the routed way for git: `cd home/Beta/…` runs the whole of git (init, add, commit, status, log, clone) on Beta,
+// both by folder in one command and, with the shell now on Beta, command by command with no `cd`. (On Windows git can't walk the
+// live folder's junction; the result of such a command says to run it this way.)
+export const MOUNT_GIT_ROUTED_STEP = "live folders: git init, add, commit, status, log and clone run on Beta through `cd home/Beta/…` (in one command by folder, and with the shell now on Beta command by command), the repository and its clone on Beta's disk";
+export const MOUNT_WRITES_STEPS = [MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, MOUNT_GIT_ROUTED_STEP] as const;
 
 export const MOUNT_BASE_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP, ENGINE_NO_LIVE_OPEN_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP] as const;
 export const MOUNT_STEPS = [...MOUNT_BASE_STEPS, ...MOUNT_WRITES_STEPS] as const;

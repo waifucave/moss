@@ -171,13 +171,21 @@ public actor CoreEngineClient: EngineClient {
             emit(.sessionRemoved(id: id))
         case .noticeChanged(let notices, let gone):
             emit(.noticesChanged(notices, gone: gone))
-        case .notification, .tamperedCard, .messageDropped, .lagged, .closed:
+        case .lagged:
+            // Events went past before they were read (the core's queue overflowed): what was missed is read again. An open
+            // conversation reads its page again (a gap between the last record it heard and the next is filled), the lists
+            // and the followed conversations as after a connect, and the cards from the engine's list.
+            emit(.eventsMissed)
+            await afterReconnect()
+            await cardsAgain()
+        case .notification, .tamperedCard, .messageDropped, .closed:
             break
         }
     }
 
     private func sessionItem(_ item: LinkItem, seq: UInt64, session: String) {
-        if attached[session] != nil { attached[session] = max(attached[session] ?? 0, seq) }
+        // A record the computer shows as set aside (`EarlierShown`) has no place in the log: a follow goes on from the log's own.
+        if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
         switch item {
         case .message(let m):
@@ -282,7 +290,7 @@ public actor CoreEngineClient: EngineClient {
             // its own id (nothing is read again as a page, so nothing shows twice and nothing past the newest page is lost).
             let since = attached[s]
             guard let last = try? await c.attach(session: s, since: since) else { continue }
-            attached[s] = max(last, since ?? 0)
+            attached[s] = max(EarlierShown.isShown(last) ? 0 : last, since ?? 0)
             let bot = botOfSession[s]
             if since == nil {
                 // Never read before: the newest page.
@@ -314,7 +322,7 @@ public actor CoreEngineClient: EngineClient {
             return
         }
         guard let last = try? await c.attach(session: session, since: nil) else { return }
-        attached[session] = last
+        attached[session] = EarlierShown.isShown(last) ? 0 : last
         attachOrder.append(session)
         // Room is made from the oldest that is not pinned by the bar (never the one just followed).
         while attachOrder.count > Self.attachMax, let old = attachOrder.first(where: { !pinned.contains($0) && $0 != session }) {
@@ -463,12 +471,14 @@ public actor CoreEngineClient: EngineClient {
         if let bot { p = try await c.conversation(bot: bot, beforeSeq: beforeSeq, limit: n) } else { p = try await c.history(session: session, beforeSeq: beforeSeq, limit: n) }
         let sid = p.session
         if bot != nil, sid != session { await follow(c, sid) }
-        if let low = p.items.map(\.seq).min() { oldestSeq[sid] = min(oldestSeq[sid] ?? Int64(low), Int64(low)) }
+        // The page goes on before the oldest place in the log (a record shown as set aside has none).
+        let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
+        if let low = placed.min() { oldestSeq[sid] = min(oldestSeq[sid] ?? Int64(low), Int64(low)) }
         var messages = messages(of: p, botSession: botSession)
         // An answer whose question is in a page not read yet: the log is read back a little (at most two pages, once per
         // call) for the question's words, so the answer's caption can name it.
         let missing = Set(messages.compactMap { m in m.answersQuestion.flatMap { questionTexts[$0] == nil ? $0 : nil } })
-        if !missing.isEmpty, let low = p.items.map(\.seq).min(), p.hasMore {
+        if !missing.isEmpty, let low = placed.min(), p.hasMore {
             await findQuestions(missing, c, bot: bot, session: session, before: Int64(low))
         }
         for i in messages.indices { if let id = messages[i].answersQuestion { messages[i].answersQuestionText = questionTexts[id] } }
@@ -535,6 +545,16 @@ public actor CoreEngineClient: EngineClient {
             if let s = try? await c.fetchCard(id) { shelf.issue(s) }
         }
         return shelf.cards
+    }
+
+    /// The cards read again from the engine's list (after events were missed): each one no longer pending is resolved on the
+    /// screens, and each new one is drawn.
+    private func cardsAgain() async {
+        let before = Set(shelf.order)
+        guard let now = try? await cards() else { return }
+        let listed = Set(now.map(\.id))
+        for id in before.subtracting(listed).sorted() { emit(.cardResolved(id: id)) }
+        for card in now where !before.contains(card.id) { emit(.cardRequested(card)) }
     }
 
     public func answer(card: Card, option: CardOption, children: [String]) async throws {
