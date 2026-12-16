@@ -363,7 +363,12 @@ async function checkTabRule(page, id) {
     let longest = 0, atX = -1, drawn = 0;
     for (let x = 0; x < img.width; x++) {
       let run = 0, best = 0;
-      for (let y = 0; y < img.height; y++) { if (near(x, y)) { run++; best = Math.max(best, run); } else run = 0; }
+      // A run that reaches the band's top or bottom edge is a vertical line (a column's border), not the horizontal one under the row.
+      let from = -1;
+      for (let y = 0; y <= img.height; y++) {
+        if (y < img.height && near(x, y)) { if (run === 0) from = y; run++; }
+        else { if (run > 0 && from > 0 && y < img.height) best = Math.max(best, run); run = 0; }
+      }
       if (best > 0) drawn++;
       if (best > longest) { longest = best; atX = x; }
     }
