@@ -143,7 +143,7 @@ const Reactions: EntryComponent = ({ props }) =>
 const Badge: EntryComponent = () => null;
 
 // The real Browser panel (browser-view) over a stand-in browser that holds one empty tab: the screen shows what a person sees with the plugin on.
-const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
+const REAL_BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
   pluginId: "browser-view",
   capabilities: ["browser"],
   components: { BrowserPanel: BrowserPanel as EntryComponent },
@@ -180,6 +180,10 @@ interface ScreenConfig {
   /** The panel's edge (its drag handle) has the keyboard focus when the picture is taken (shoot.mjs focuses it just before the shot; one focus at a
    *  time on a page). Named on the holder as `data-focus-edge`. */
   focusEdge?: boolean;
+  /** What the pointer (or the keyboard) does just before the picture is taken (shoot.mjs, a real mouse): rest on something, or press and drag it.
+   *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
+   *  Named on the holder as `data-act`. */
+  act?: { kind: "hover" | "drag" | "focus"; target: string; y?: number; dx?: number };
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -217,7 +221,7 @@ function Screen({ config }: { config: ScreenConfig }) {
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
   }, [config.pressSend]);
   return (
-    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})}>
+    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
         <Spot name="app.root" props={{ translucent: true, start: config.start }} />
       </TestLayer>
@@ -228,6 +232,25 @@ function Screen({ config }: { config: ScreenConfig }) {
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
+  "polish-panel-closed": ".cl-window__toggles",
+  "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
+  "polish-plus-menu": ".cl-window__panel .cl-panel-tabs",
+  "polish-picker": ".cl-window__panel .cl-panel-tabs",
+  "polish-divider-sidebar-high": ".cl-sidebar",
+  "polish-divider-sidebar-low": ".cl-sidebar",
+  "polish-divider-panel-high": ".cl-window__panel",
+  "polish-divider-panel-low": ".cl-window__panel",
+  "polish-divider-drag": ".cl-window__panel",
+  "polish-sidebar-drag": ".cl-sidebar",
+  "polish-tab-hover": ".cl-tabs__scroll",
+  "polish-tab-too-long": ".cl-tabs__scroll",
+  "polish-names": [".cl-sidebar", ".cl-tabs__scroll"],
+  "polish-compact": ".cl-window__panel .cl-panel-tabs",
+  "polish-sidebar-default": ".cl-sidebar",
+  "polish-long-names": ".cl-session",
+  "polish-long-names-files": ".cl-files",
+  "polish-sidebar-kept": ".cl-sidebar",
+  "polish-frames": ".cl-window__panel",
   code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": [".cl-diff", ".cl-term"],
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
@@ -281,7 +304,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   },
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
-  { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [BROWSER_PLUGIN] } } },
+  { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the computer that holds it.", config: code(["files"]) },
   { id: "two-panels", title: "Two panels at once", notes: "The changes over the terminal, each with its own header.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
@@ -440,7 +463,93 @@ const PANEL_EDGE: { id: string; title: string; notes: string; config: ScreenConf
   { id: "panel-edge-kept", title: "The panel at a width the person kept", notes: "The panel at the 560 px kept in the shell's panelWidth setting, the conversation taking the rest (never under 360 px). At 1024 wide the room allows 417 px, so the kept 560 is held to it (it returns at 1440).", config: panelEdge(false, 560) },
 ];
 
+// The owner's list for the side panel, the tabs, the lines and the names (lane g5-panel-polish): each at 1440 and 1024, light and dark.
+const LONG_NAMES = [
+  "Move the panel's tabs into one row with the session tabs above",
+  "Fix the files filter on Windows paths",
+  "A name so long that even a hovered tab, at its widest, cannot show all of it and fades at the maximum instead",
+  "Docs",
+  "Release notes for the panels",
+];
+const LONG: SessionView[] = LONG_NAMES.map((title, i): SessionView => ({
+  id: `long-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title,
+  model: "openai/gpt-6", effort: "high", status: "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 60_000,
+}));
+const longTabs = (act?: ScreenConfig["act"]): ScreenConfig => ({
+  ...tabbed(LONG.map((l) => l.id), "long-3", { "long-3": { items: CODE_ITEMS } }, LONG),
+  ...(act !== undefined ? { act } : {}),
+});
+const withAct = (c: ScreenConfig, act: ScreenConfig["act"]): ScreenConfig => ({ ...c, ...(act !== undefined ? { act } : {}) });
+const SIDEBAR_EDGE = ".cl-sidebar-resizer";
+const PANEL_EDGE_SEL = ".cl-panel-resizer";
+/** The polish screens have the browser plugin's panel too (a stand-in under the stock `browser` key), as the app has: the picker and the
+ *  + menu list Terminal, Changes, Files and Browser. */
+const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
+  pluginId: "moss/browser-view",
+  components: { PanelStub },
+  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "PanelStub", fields: { title: "Browser" } }],
+};
+const withBrowser = (c: ScreenConfig): ScreenConfig => ({ ...c, world: { ...c.world, extra: [BROWSER_PLUGIN, ...(c.world?.extra ?? [])] } });
+/** The long-names screen (the room rules, docs/brand.md): a coding session whose title, computer and model are all long, with the session column
+ *  open beside it so its cards are narrow. */
+const LONG_COMPUTER = "Studio Mac mini in the back office";
+/** The computer the long-names session runs on: another of the person's, so the cards and lines name it rather than "This computer". */
+const LONG_RUNS_ON = "Laptop in the upstairs reading room";
+const LONG_ROOM: SessionView = {
+  id: "long-room", kind: "coding", computer: LONG_RUNS_ON, backend: "Codex", root: "home/Studio/projects/moss", title: LONG_NAMES[0]!,
+  model: "openrouter/qwen/qwen3-coder-480b-a35b-instruct", effort: "extra high", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 60_000,
+};
+/** The run's computer is the long one too ("on <computer>" in a tool line). */
+const LONG_ITEMS_ROOM: readonly ConversationItem[] = JSON.parse(JSON.stringify(CODE_ITEMS).replaceAll('"Studio"', JSON.stringify(LONG_RUNS_ON)));
+const LONG_PERSON = "Alexandra Montgomery-Fairweather";
+const longRoom = (panels: string[]): ScreenConfig => ({
+  start: { route: { route: "agent", params: { session: LONG_ROOM.id } }, panels, tabs: [LONG_ROOM.id] },
+  world: {
+    transcripts: { [LONG_ROOM.id]: { items: LONG_ITEMS_ROOM } },
+    extraSessions: [LONG_ROOM],
+    computers: [
+      computerView(LONG_COMPUTER, { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] }),
+      computerView(LONG_RUNS_ON, { device: "dev_laptop", level: "ask-risky", link: "lan", agents: ["codex"] }),
+    ],
+    accountName: LONG_PERSON,
+  },
+});
+const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "polish-panel-closed", title: "The panel closed: the four shortcuts", notes: "Terminal, Changes, Files and Browser show in the bar only while the panel is closed.", config: code([]) },
+  { id: "polish-panel-open", title: "The panel open: + alone", notes: "With the panel open the bar draws no shortcuts and the panel's row has none: its + offers every tab type.", config: code(["files"]) },
+  { id: "polish-plus-menu", title: "+ hovered: the menu of tab types", notes: "Resting the pointer on + opens a small menu of the tab types (after a short delay, no flicker); the last item opens the picker as a tab.", config: withAct(code(["files"]), { kind: "hover", target: ".cl-panel-tabs__new", y: 0.5 }) },
+  { id: "polish-picker", title: "+ pressed: the type picker as a tab", notes: "A press on + opens a New tab whose page is the picker; choosing a type puts that panel in its place.", config: { start: { route: CODE_TAB, panels: ["files", "terminal"], options: true }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  { id: "polish-divider-sidebar-high", title: "The sidebar's edge hovered, high", notes: "The circle with two chevrons at the pointer's height, and the whole line highlighted from the window's top to its bottom.", config: withAct(code(["files"]), { kind: "hover", target: SIDEBAR_EDGE, y: 0.22 }) },
+  { id: "polish-divider-sidebar-low", title: "The sidebar's edge hovered, low", notes: "The same edge with the pointer lower: the circle follows it.", config: withAct(code(["files"]), { kind: "hover", target: SIDEBAR_EDGE, y: 0.74 }) },
+  { id: "polish-divider-panel-high", title: "The panel's edge hovered, high", notes: "The conversation | panel line: the circle at the pointer's height, the line highlighted through the top bar.", config: withAct(code(["files"]), { kind: "hover", target: PANEL_EDGE_SEL, y: 0.22 }) },
+  { id: "polish-divider-panel-low", title: "The panel's edge hovered, low", notes: "The same edge with the pointer lower.", config: withAct(code(["files"]), { kind: "hover", target: PANEL_EDGE_SEL, y: 0.74 }) },
+  { id: "polish-divider-drag", title: "The panel's edge being dragged", notes: "Pressed and dragged 120 px right (the panel opens at its widest here): the panel is narrower, the circle and the highlight stay while the button is held.", config: withAct(code(["files"]), { kind: "drag", target: PANEL_EDGE_SEL, y: 0.5, dx: 120 }) },
+  { id: "polish-sidebar-drag", title: "The sidebar's edge being dragged", notes: "Pressed and dragged 60 px right: the sidebar is wider (its width is kept like the panel's).", config: withAct(code(["files"]), { kind: "drag", target: SIDEBAR_EDGE, y: 0.5, dx: 60 }) },
+  { id: "polish-tab-hover", title: "A session tab hovered with a long name", notes: "The hovered pill shows its whole name, floating over its neighbours: no other tab moves.", config: longTabs({ kind: "hover", target: '.cl-tab[data-tab="long-1"] .cl-tab__main', y: 0.5 }) },
+  { id: "polish-tab-too-long", title: "A tab with a name too long even when hovered", notes: "Widened to the most a tab grows (320 px), the rest of the name fades there.", config: longTabs({ kind: "hover", target: '.cl-tab[data-tab="long-2"] .cl-tab__main', y: 0.5 }) },
+  { id: "polish-names", title: "Long names in the sidebar and the tabs", notes: "Names that do not fit fade out over their last 24 px, in the tabs and in the sidebar's session list; never an ellipsis.", config: longTabs() },
+  { id: "polish-compact", title: "Many panel tabs: compact, names faded", notes: "Seven tabs in the panel's row: names fade, never cut with an ellipsis; below about six letters a tab is its icon.", config: { start: { route: CODE_TAB, panels: ["diff", "terminal", "files", "office#sheets", "office#documents", "office#slides", "creative#vector"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS } } },
+  { id: "polish-sidebar-default", title: "The wider default sidebar (264 px)", notes: "The sidebar starts at 264 px (was 247); on a Mac the first session tab and the sidebar clear the window's three buttons.", config: tabbed(["session-panels", "session-hub"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
+  { id: "polish-long-names", title: "Long names everywhere", notes: "A long title, computer and model, with the session column open: the footer drops the effort word, then the computer's name, before the mode or the model fades; the side cards (Where it runs) wrap a name to two lines first; 'on <computer>' in a tool line drops whole before the run's words fade; the sidebar's account row keeps the person's name and fades the computer's before the gear; nothing shows an ellipsis.", config: longRoom(["session"]) },
+  { id: "polish-long-names-files", title: "Long names: the files panel", notes: "The same long names with the files panel open: its header drops 'on <computer>' whole before the folder's name fades.", config: longRoom(["files"]) },
+  { id: "polish-sidebar-kept", title: "The sidebar at a width the person kept", notes: "The sidebar at the 340 px kept in the shell's sidebarWidth setting.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, settings: { sidebarWidth: 340 } } } },
+];
+
 export const screenStories: Story[] = [
+  ...POLISH.flatMap((s) =>
+    SIZES.map((size) => ({
+      id: `screen/${s.id}-${size.tag}`,
+      title: `${s.title} (${size.width} × ${size.height})`,
+      notes: s.notes,
+      width: size.width,
+      height: size.height,
+      desktop: true,
+      subject: subjectOf(s.id),
+      render: () => <Screen config={withBrowser(s.config)} />,
+    })),
+  ),
+  // The frame series: the pointer moves down the panel's edge (6 frames), then presses and drags it 120 px (6 frames). shoot.mjs writes them as frames/.
+  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={withBrowser(code(["files"]))} /> },
   // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
   { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, subject: subjectOf("panel-edge-narrow-680"), render: () => <Screen config={panelEdge(true)} /> },
   ...PANEL_EDGE.flatMap((s) =>

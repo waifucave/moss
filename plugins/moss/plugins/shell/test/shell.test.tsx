@@ -149,8 +149,15 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
 /** The shown tab's name: the selected tab of the strip in the title bar. */
 const title = () => document.querySelector(".cl-window__bar .cl-tab[data-selected] .cl-tab__title")?.textContent ?? null;
 /** The bar's buttons: the shortcuts something fills, then the panel button (none when the tab has no panels). */
-/** The shortcuts in the panel's row (the panel is open). */
-const rowShortcuts = () => [...document.querySelectorAll(".cl-panel-tabs > [data-shortcut]")].map((b) => b.getAttribute("aria-label"));
+/** The shortcuts in the panel's row: none (the bar draws them, only while the panel is closed). */
+const rowShortcuts = () => [...document.querySelectorAll(".cl-panel-tabs [data-shortcut]")].map((b) => b.getAttribute("aria-label"));
+/** The tab types the row's + offers (its menu, opened from the keyboard and closed again). */
+const plusTypes = () => {
+  fireEvent.keyDown(screen.getByRole("button", { name: "New tab" }), { key: "Enter" });
+  const types = [...document.querySelectorAll("[data-new-tab-type]")].map((b) => b.textContent);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  return types;
+};
 const toggles = () => [...document.querySelectorAll(".cl-panel-toggles .cl-panel-toggle:not(.cl-panel-toggle--slot)")].map((b) => b.getAttribute("aria-label"));
 const stubText = (label: string) => document.querySelector(`[data-stub="${label}"]`)?.textContent ?? null;
 
@@ -573,7 +580,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
   const added = (pluginId: string, key: string, title: string, extra: Partial<UiEntry> = {}) => entry(pluginId, "panel", "Sheets", { key, id: `panel-${key}`, source: "installed", fields: { title }, ...extra });
   const views = () => [...document.querySelectorAll(".cl-panel__view")].map((v) => v.getAttribute("data-view"));
   const frontView = () => document.querySelector(".cl-panel__view:not([hidden])")?.getAttribute("data-view") ?? null;
-  const tabRow = () => [...document.querySelectorAll('.cl-panel-tabs [role="tab"]')].map((t) => t.textContent);
+  const tabRow = () => [...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.textContent);
   const optionIds = () => [...document.querySelectorAll("[data-panel-option]")].map((o) => o.getAttribute("data-panel-option"));
   /** The person opens a panel from the options page: the panel button when the panel is hidden, else the row's +, then the option. */
   const openOption = async (id: string) => {
@@ -645,30 +652,29 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect([...document.querySelectorAll('[data-stub="panel:sheets"]')].map((e) => /"app":"(\w+)"/.exec(e.textContent ?? "")?.[1]).sort()).toEqual(["notes", "sheets"]);
   });
 
-  test("a shortcut only opens or fronts its tab and is pressed while that tab is in front; the panel button hides and shows the whole panel", async () => {
+  test("a shortcut shows only while the panel is closed and only opens or fronts its tab; the panel button hides and shows the whole panel", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets")]);
-    const terminal = () => screen.getByRole("button", { name: "Terminal" });
-    expect(terminal().getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(terminal());
-    expect(terminal().getAttribute("aria-pressed")).toBe("true");
+    const terminal = () => screen.queryByRole("button", { name: "Terminal" });
+    const panel = () => screen.getByRole("button", { name: "Panel" });
+    expect(terminal()!.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(terminal()!);
     expect(frontView()).toBe("terminal");
-    // Pressed again it stays open: a shortcut never closes.
-    fireEvent.click(terminal());
-    expect(terminal().getAttribute("aria-pressed")).toBe("true");
+    // With the panel open the shortcuts are not drawn, in the bar or in the panel's row.
+    expect(terminal()).toBeNull();
+    expect(toggles()).toEqual(["Session", "Panel"]);
     await openOption("sheets#sheets");
-    expect(terminal().getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(terminal());
-    expect(frontView()).toBe("terminal");
-    // The panel button hides the whole panel and keeps the tabs.
-    const panel = screen.getByRole("button", { name: "Panel" });
-    expect(panel.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(panel);
+    expect(frontView()).toBe("sheets#sheets");
+    // The panel button hides the whole panel and keeps the tabs; the shortcuts come back.
+    expect(panel().getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(panel());
     expect(document.querySelector(".cl-panel")).toBeNull();
-    expect(panel.getAttribute("aria-pressed")).toBe("false");
-    expect(terminal().getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(panel);
+    expect(panel().getAttribute("aria-pressed")).toBe("false");
+    expect(toggles()).toEqual(["Session", "Terminal", "Panel"]);
+    // A shortcut never closes: it shows the panel with its tab in front, and the other tabs stay.
+    fireEvent.click(terminal()!);
     expect(tabRow()).toEqual(["Terminal", "Sheets"]);
     expect(frontView()).toBe("terminal");
+    expect(terminal()).toBeNull();
   });
 
   test("closing a tab fronts its right neighbour, else its left; the last one closed shows the options page", async () => {
@@ -746,7 +752,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     const office = ["docs", "sheets", "slides"].map((k, i) => added("office", k, k === "docs" ? "Documents" : k === "sheets" ? "Sheets" : "Slides", { pluginName: "Office", order: 600 + i }));
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, office);
     fireEvent.click(screen.getByRole("button", { name: "Panel" }));
-    expect([...document.querySelectorAll(".cl-panel-options__title")].map((t) => t.textContent)).toEqual(["Terminal", "Documents", "Sheets", "Slides", "Show Session"]);
+    expect([...document.querySelectorAll(".cl-panel-options__title")].map((t) => t.textContent)).toEqual(["Terminal", "Documents", "Sheets", "Slides", "Session"]);
     expect(document.querySelectorAll(".cl-panel-options__icon svg, .cl-panel-options__icon [data-own-icon]").length).toBe(5);
     // No plugin button in the bar, no menu, no "Other panels".
     expect(screen.queryByRole("button", { name: "Office" })).toBeNull();
@@ -922,7 +928,8 @@ describe("the shell", () => {
     // Session and terminal are filled; the changes, the browser and the files are not.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "terminal", "browser"] });
     expect(toggles()).toEqual(["Session", "Panel"]);
-    expect(rowShortcuts()).toEqual(["Terminal"]);
+    expect(rowShortcuts()).toEqual([]);
+    expect(plusTypes()).toEqual(["Terminal"]);
     expect(stubText("panel:session")).toContain('"sessionKind":"coding"');
     expect(stubText("panel:terminal")).toContain('"app":"terminal","session":"code-1"');
     // The browser was open with no plugin behind it: closed, no placeholder.
@@ -931,7 +938,8 @@ describe("the shell", () => {
     // With a plugin behind it the toggle is there, and the panel stays.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "browser"] }, [entry("moss/browser-view", "panel", "Browser", { key: "browser" })]);
     expect(toggles()).toEqual(["Session", "Panel"]);
-    expect(rowShortcuts()).toEqual(["Terminal", "Browser"]);
+    expect(rowShortcuts()).toEqual([]);
+    expect(plusTypes()).toEqual(["Terminal", "Browser"]);
     expect(stubText("panel:browser")).toContain('"app":"browser"');
   });
 
@@ -1148,7 +1156,7 @@ describe("the session tabs in the top bar", () => {
 });
 
 describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/Ctrl+W and Ctrl+Tab and asks the shell)", () => {
-  const rowsPanel = () => [...document.querySelectorAll('.cl-panel-tabs [role="tab"]')].map((t) => t.textContent);
+  const rowsPanel = () => [...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.textContent);
   const front = () => document.querySelector(".cl-panel__view:not([hidden])")?.getAttribute("data-view") ?? null;
   const sessionTabs = () => [...document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]")].map((e) => e.getAttribute("data-tab"));
   const route = () => stubText("sidebar") ?? "";
@@ -1238,7 +1246,7 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
 });
 
 describe("several terminals, the session column's button, and pages a bot opened", () => {
-  const rowTitles = () => [...document.querySelectorAll('.cl-panel-tabs [role="tab"]')].map((t) => t.textContent);
+  const rowTitles = () => [...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.textContent);
   const front = () => document.querySelector(".cl-panel__view:not([hidden])")?.getAttribute("data-view") ?? null;
   const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
 
@@ -1250,8 +1258,9 @@ describe("several terminals, the session column's button, and pages a bot opened
     expect(rowTitles()).toEqual(["Terminal 1", "Terminal 2"]);
     expect(document.querySelectorAll('[data-view^="terminal"]')).toHaveLength(2);
     expect(front()).toBe(document.querySelectorAll('[data-view^="terminal"]')[1]!.getAttribute("data-view"));
-    // The shortcut fronts the terminal used last, and opens no third.
+    // The shortcut (the bar's, with the panel closed) fronts the terminal used last, and opens no third.
     fireEvent.click(screen.getByRole("tab", { name: "Terminal 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
     fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
     expect(rowTitles()).toEqual(["Terminal 1", "Terminal 2"]);
     expect(front()).toBe("terminal");
@@ -1264,7 +1273,8 @@ describe("several terminals, the session column's button, and pages a bot opened
 
   test("the session column keeps a button of its own in the bar, whether or not the panel is open", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
-    const button = () => screen.getByRole("button", { name: "Session" });
+    // The bar's button (the options page lists the column as "Session" too).
+    const button = () => document.querySelector<HTMLButtonElement>('.cl-window__toggles button[aria-label="Session"]')!;
     expect(button().getAttribute("aria-pressed")).toBe("false");
     expect(stubText("panel:session")).toBeNull();
     fireEvent.click(button());

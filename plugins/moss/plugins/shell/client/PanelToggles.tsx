@@ -52,8 +52,8 @@ export function PanelToggleButton({ id, kind, open, onToggle }: { id: PanelViewI
   );
 }
 
-/** One shortcut's button: its glyph, whether its tab is in front, and a press that only opens or fronts it. The bar draws them while
- *  the panel is closed, and the panel's row while it is open. */
+/** One shortcut's button: its glyph, whether its tab is in front, and a press that only opens or fronts it. The bar draws them only
+ *  while the panel is closed. */
 export function ShortcutButton({ id, pressed, onPress }: { id: PanelViewId; pressed: boolean; onPress: (id: PanelViewId) => void }) {
   const Icon = VIEW_ICONS[id];
   const label = S.views[id] ?? id;
@@ -81,7 +81,7 @@ export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, colu
     <div className="cl-panel-toggles" data-kind={kind}>
       {/* A button that arrives late takes the room held for it, in its own place: nothing drawn moves under the pointer. */}
       {column !== undefined ? <PanelToggleButton id="session" kind={kind} open={column.open ? ["session"] : []} onToggle={column.onToggle} /> : (loading || held.current.ids.has("session")) && VIEWS_BY_KIND[kind].includes("session") ? <Slot what="session" /> : null}
-      {/* With the panel closed the shortcuts show in full; open, they sit in the panel's row (and fold into its + menu when it is narrow). */}
+      {/* With the panel closed the shortcuts show in full; open, they are not drawn (the panel's + offers every tab type). */}
       {!shown && SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id)).map((id) => (have.includes(id) ? <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} /> : loading || held.current.ids.has(id) ? <Slot key={id} what={id} /> : null))}
       <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={S.panelButton(shown)} onClick={onPanel}>
         <IconPanel />

@@ -284,7 +284,7 @@
 .cl-conv-divider::after {
   content: "";
   flex: 1;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-conv-day__label {
@@ -475,7 +475,7 @@
 .cl-conv-md hr {
   margin: 14px 0;
   border: none;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 /* A link is text in the text colour with an underline (the owner's plain theme, no blue, no chip); the pointer thickens the line. */
@@ -548,7 +548,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 3px 6px 3px 12px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -735,7 +735,7 @@
 .cl-conv-ui .cl-conv-ui__separator {
   margin: 0;
   border: 0;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-conv-ui__stack {
@@ -764,7 +764,7 @@
 
 .cl-conv-ui .cl-conv-ui__row + .cl-conv-ui__row {
   margin-top: 0;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-conv-ui__row,
@@ -805,7 +805,7 @@
 .cl-conv-ui .cl-conv-ui__table td {
   padding: 6px 10px;
   border: 0;
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   text-align: left;
 }
 
@@ -1137,7 +1137,9 @@
 
 .cl-conv-thinking__label {
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -1157,10 +1159,15 @@
 }
 
 .cl-conv-thinking[data-running] .cl-conv-thinking__glyph,
-.cl-conv-thinking[data-running] .cl-conv-thinking__label,
 .cl-conv-working__glyph,
 .cl-conv-working__text {
   animation: cl-conv-breathe 2s ease-in-out infinite;
+}
+
+/* A running thinking label breathes and keeps its fade (two animations, each on its own timeline). */
+.cl-conv-thinking[data-running] .cl-conv-thinking__label {
+  animation: cl-conv-breathe 2s ease-in-out infinite, cl-fade-end linear both;
+  animation-timeline: auto, scroll(self inline);
 }
 
 @keyframes cl-conv-breathe {
@@ -1243,8 +1250,15 @@
 .cl-conv-tools__sentence {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
+}
+
+/* No room for the run's words and its computer: "on <computer>" gives way whole (drop-whole.ts), then the words fade. */
+.cl-conv-tools__summary[data-drop="1"] > [data-drop-order="1"] {
+  display: none;
 }
 
 .cl-conv-tools__computer,
@@ -1306,7 +1320,9 @@
   overflow: hidden;
   font-family: var(--moss-font-mono);
   font-size: var(--moss-font-size-caption);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -1351,7 +1367,7 @@
 
 .cl-conv-output__more {
   padding: 4px 10px;
-  border-top: 1px solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -1700,7 +1716,7 @@ button.cl-conv-diff:hover {
 
 .cl-conv-question__preview figcaption {
   padding: 4px 10px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -1922,6 +1938,15 @@ button.cl-conv-diff:hover {
     animation: none !important;
     transition: none !important;
   }
+
+  /* The fade is not motion: it follows the text's own overflow (its scroll timeline), so it stays. */
+  .cl-conv .cl-conv-thinking__label,
+  .cl-conv .cl-conv-tools__sentence,
+  .cl-conv .cl-conv-call__detail,
+  .cl-conv .cl-conv-call__path {
+    animation: cl-fade-end linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
 }
 
 .cl-conv-note__id {
@@ -1986,7 +2011,7 @@ span.cl-conv-user__open {
 .cl-conv-result__path,
 .cl-conv-result__command {
   padding: 5px 10px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   font-family: var(--moss-font-mono);
   overflow-wrap: anywhere;
 }
@@ -2041,7 +2066,7 @@ span.cl-conv-user__open {
   flex-wrap: wrap;
   gap: 4px 10px;
   padding: 4px 10px;
-  border-top: 1px solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
 }
 
@@ -2223,4 +2248,15 @@ span.cl-conv-user__open {
 
 .cl-conv-delivery__word {
   color: var(--moss-color-danger);
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
 }

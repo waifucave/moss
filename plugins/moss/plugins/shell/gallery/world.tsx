@@ -281,6 +281,8 @@ export interface WorldOptions {
   sendRefusedBecause?: string;
   /** The shell's own kept settings (the side panel's width), by key: what a plugin's `settings.get` answers. */
   settings?: Record<string, unknown>;
+  /** The signed-in person's name, instead of the usual short one (the sidebar's account row). */
+  accountName?: string;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -366,7 +368,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
 
   const core: CoreClient = {
     call(method, params) {
-      const handler = coreHandlers[method] as ((p: unknown) => unknown) | undefined;
+      const handler = (method === "account.status" && options.accountName !== undefined
+        ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
+        : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
