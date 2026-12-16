@@ -23,6 +23,15 @@ export interface MainChoiceRecord {
   via: "user" | "claim";
 }
 
+/** What `<home>/lease/main.json` holds: the person's choice (when one was made) and, beside it, the computer that last ran the bots.
+ *  An older version reads the choice and ignores the field, and when it writes a choice it drops the field: nothing breaks, the field is
+ *  taken as unknown (today's behaviour). */
+export interface MainFile extends Partial<MainChoiceRecord> {
+  /** The device that last ran the bots (this computer when it took the lease, another when this one learned it holds it): where the bots
+   *  start again after a restart when the person chose no main, before the automatic one. Ruled 2026-12-15 by the controller. */
+  lastRunner?: string;
+}
+
 export interface MainChoiceOptions {
   home: string;
   self: string;
@@ -44,12 +53,39 @@ export class MainChoice {
   readonly #path: string;
   readonly #listeners = new Listeners<string | null>();
   #record: MainChoiceRecord | undefined;
+  #lastRunner: string | undefined;
 
   constructor(o: MainChoiceOptions) {
     this.#o = o;
     this.#path = join(o.home, "lease", "main.json");
-    const saved = readJsonFile<MainChoiceRecord>(this.#path);
-    if (saved && typeof saved.device === "string" && typeof saved.at === "number" && (saved.via === "user" || saved.via === "claim")) this.#record = saved;
+    const saved = readJsonFile<MainFile>(this.#path);
+    if (saved && typeof saved.device === "string" && typeof saved.at === "number" && (saved.via === "user" || saved.via === "claim")) this.#record = { device: saved.device, at: saved.at, via: saved.via };
+    // A missing or unreadable field is today's behaviour.
+    if (saved && typeof saved.lastRunner === "string" && saved.lastRunner !== "") this.#lastRunner = saved.lastRunner;
+  }
+
+  /** The computer that last ran the bots, while it is still a paired computer (or this one); undefined when none is known. */
+  lastRunner(): string | undefined {
+    const l = this.#lastRunner;
+    if (l === undefined) return undefined;
+    if (l === this.#o.self) return l;
+    return this.#o.devices().some((d) => d.id === l && d.runsCore && d.revokedAt === undefined) ? l : undefined;
+  }
+
+  /** This computer took the lease, or learned that another computer holds it or was made the main: remembered, so that after a restart the
+   *  bots start again where they ran. Nothing else changes. */
+  noteRunner(device: string): void {
+    if (device === "" || device === this.#lastRunner) return;
+    this.#lastRunner = device;
+    this.#write();
+  }
+
+  /** Who should run the bots when nobody holds the lease: the computer the person chose, else the one that last ran them, else the automatic one. */
+  expected(): string | null {
+    const devices = this.#o.devices();
+    const r = this.#record;
+    if (r && devices.some((d) => d.id === r.device && d.runsCore && d.revokedAt === undefined)) return r.device;
+    return this.lastRunner() ?? automaticMain(devices) ?? null;
   }
 
   /** The record, if a choice was made (here or by a peer's claim). */
@@ -84,11 +120,12 @@ export class MainChoice {
   }
 
   /** A peer says it is the main one. Taken only about the sender itself, from a paired computer, and only when later
- *   than the choice this computer has. */
+ *   than the choice this computer has. Two choices made in the same millisecond are decided by the device id, the same
+ *   way on both computers (the lower id is the main), so exactly one of the two keeps the bots. */
   acceptClaim(from: string, at: number): boolean {
     if (!Number.isFinite(at) || from === this.#o.self) return false;
     if (!this.#o.devices().some((d) => d.id === from && d.runsCore && d.revokedAt === undefined)) return false;
-    if (this.#record && this.#record.at >= at) return false;
+    if (this.#record && (this.#record.at > at || (this.#record.at === at && !(from < this.#record.device)))) return false;
     this.#set({ device: from, at, via: "claim" });
     return true;
   }
@@ -97,7 +134,7 @@ export class MainChoice {
   forget(device: string): void {
     if (this.#record?.device !== device) return;
     this.#record = undefined;
-    writeJsonFile(this.#path, {});
+    this.#write();
     this.#listeners.emit(this.current());
   }
 
@@ -105,9 +142,13 @@ export class MainChoice {
     return this.#listeners.add(fn);
   }
 
+  #write(): void {
+    writeJsonFile(this.#path, { ...(this.#record ?? {}), ...(this.#lastRunner === undefined ? {} : { lastRunner: this.#lastRunner }) });
+  }
+
   #set(r: MainChoiceRecord): void {
     this.#record = r;
-    writeJsonFile(this.#path, r);
+    this.#write();
     this.#listeners.emit(this.current());
   }
 }

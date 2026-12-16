@@ -18,6 +18,7 @@ public struct PairingScreen: View {
             Group {
                 switch model.step {
                 case .scanning, .checking: scanStep
+                case .askingLink: linkStep
                 case .confirming(let p): wordsStep(p)
                 case .paired(let c): pairedStep(c)
                 case .failed(let e): failedStep(e)
@@ -56,6 +57,31 @@ public struct PairingScreen: View {
         }
         .padding(.top, 16).padding(.bottom, 16)
         .scrollable()
+    }
+
+    /// The app was opened by a link (the phone's own Camera): nothing is dialled until the person goes on.
+    private var linkStep: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 40)
+            Image(systemName: "qrcode.viewfinder").font(.system(size: 56, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
+            Text("Pair this phone with a computer?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text("Go on only if this code is on your own computer's screen.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
+        }
+        .scrollable()
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                Button { Task { await model.goOn() } } label: { Text("Go on").frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground)) }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.large)
+                Button { model.declineLink() } label: {
+                    Text("Cancel").font(.body).foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Theme.quietButtonFill, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(UndimmedButtonStyle())
+            }
+            .padding(.horizontal, 24).padding(.vertical, 12).background(.bar)
+        }
     }
 
     private func wordsStep(_ p: PairingProposal) -> some View {

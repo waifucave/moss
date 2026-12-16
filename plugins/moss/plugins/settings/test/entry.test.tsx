@@ -409,6 +409,15 @@ describe("settings on the runtime", () => {
     expect(screen.getByText("KQ7-M2P")).toBeTruthy();
     // What a phone scans, and the time the code stops working.
     expect(screen.getByRole("img", { name: /scan this/i })).toBeTruthy();
+    // The picture holds a link the phone's own Camera opens (the engine's code as its fragment), in the app the person picks; the text under it is the bare code.
+    const qrText = () => document.querySelector("svg.cl-settings__qr")?.getAttribute("data-qr-text");
+    expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");
+    expect(document.querySelector(".cl-settings__pair-qrtext")?.textContent).toBe("clover-pair:1:abcdefghij");
+    fireEvent.click(screen.getByRole("radio", { name: "MOSS Code" }));
+    expect(qrText()).toBe("https://moss.waifucave.com/pair/code#clover-pair:1:abcdefghij");
+    expect(document.querySelector("[data-pairing-app]")?.getAttribute("data-pairing-app")).toBe("code");
+    fireEvent.click(screen.getByRole("radio", { name: "MOSS" }));
+    expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");
     expect(document.querySelector("[data-pairing-expiry]")?.textContent).toMatch(/^Works until \d/);
     // A device turned away at this code's door: the engine's own words, with the code still shown; another pairing's note is not this one's.
     await act(async () => { core.emit("pairing_changed", { pairingId: "other", step: "waiting", reason: "A device tried to join and was turned away: elsewhere." }); await settle(); });

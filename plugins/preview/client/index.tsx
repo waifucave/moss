@@ -102,6 +102,10 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     return <div className="pv"><div className="pv__note" data-preview="status" role="status" data-problem={note?.problem === true}>{note?.text ?? t("preview.loading")}</div></div>;
   }
 
+  if (status.tool.kind === "mac-only") {
+    return <div className="pv"><div className="pv__note" data-preview="status" role="status">{t("preview.macOnly")}</div></div>;
+  }
+
   if (status.tool.kind === "needs-tool") {
     const tool = status.tool;
     return (
