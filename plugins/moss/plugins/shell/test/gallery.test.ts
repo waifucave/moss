@@ -120,7 +120,7 @@ describe("the gallery", () => {
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
     expect(screenStories.length).toBe(113); // with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
-    expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
+    expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of tabScreens) {
@@ -256,8 +256,14 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(plugins.textContent).toContain("Stopped after three crashes in two minutes");
     // What each may do is the Plugins page's (one plugin opened), not Settings' list.
     expect(plugins.textContent).toContain("Details");
-    const levels = [...frame("settings-levels").querySelectorAll('.cl-window__dialog [role="radiogroup"][aria-label$="\'s level"] [aria-checked="true"]')].map((r) => r.textContent);
+    // MOSS Code can't change a level (the core takes one only from MOSS): each is said, not drawn as a choice.
+    const levels = [...frame("settings-levels").querySelectorAll(".cl-window__dialog [data-level]")].map((r) => r.textContent);
     expect(levels).toEqual(["Ask before risky actions", "Ask before every action", "Fully automatic"]);
+    expect(frame("settings-levels").querySelector('.cl-window__dialog [role="radiogroup"]')).toBeNull();
+    // Keys and sign-ins: the two connected listed, the rest behind Add a provider.
+    const keys = frame("settings-keys").querySelector(".cl-window__dialog .cl-settings")!;
+    expect([...keys.querySelectorAll("[data-key-row]")].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0", "story-mode#0"]);
+    expect(keys.querySelector("[data-keys-add-open]")).not.toBeNull();
     const devices = frame("settings-devices").querySelector(".cl-window__dialog .cl-settings")!;
     // Making a computer the main one is offered (lane XC 5c), ending in that computer's own sealed card.
     expect(devices.querySelector('[aria-label="Make Laptop the main computer"]') !== null).toBe(true);

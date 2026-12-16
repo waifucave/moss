@@ -210,9 +210,8 @@ export const S = {
   toolTakeBackFor: (bot: string, tool: string) => `Take back ${bot}'s Always allow for ${tool}`,
   levels: "Approval level",
   levelsDetail: "What its bots may do without asking you first. A change raises a card for you to answer.",
-  levelsDetailFixed: "What its bots may do without asking you first.",
+  levelsDetailFixed: "What its bots may do without asking you first. Change a level in MOSS, under Approval level.",
   /** Under the levels when this window cannot change one: where it can be changed today. */
-  levelsElsewhere: "Change a level in MOSS, under Approval level.",
   watchScreen: "Watch screen",
   watchScreenOf: (computer: string) => `Watch ${computer}'s screen`,
   levelFor: (computer: string) => `${computer}'s level`,

@@ -710,3 +710,26 @@
 .cl-settings__keys-add > .cl-settings__search {
   max-width: 20rem;
 }
+
+/* A choice of long labels, one a line (each computer's level): it never wraps mid-choice at any width. */
+.cl-settings__segmented--list,
+.cl-settings__row--stacked .cl-settings__segmented--list {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 22rem;
+  align-items: stretch;
+}
+
+.cl-settings__segmented--list .cl-settings__segment {
+  text-align: start;
+  white-space: nowrap;
+}
+
+.cl-settings__row--stacked:has(.cl-settings__segmented--list) .cl-settings__control {
+  align-items: flex-start;
+  gap: var(--moss-space-m);
+}
+
+.cl-settings__level {
+  color: var(--moss-color-text-secondary);
+}

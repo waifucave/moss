@@ -249,12 +249,12 @@ function moveAmong(e: KeyboardEvent<HTMLElement>): void {
 
 /** A choice drawn in the page as buttons (never a native menu: a gated setting goes on the press of the option itself, not on the
  *  pick in a popup, which is not a press in this page). `wrap` lets a long list (the theme plugins) wrap and scroll in the page. */
-function Choice<T extends string>({ label, value, options, labels, onChange, path, wrap, disabled, requested }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; onChange: (value: T) => void; path?: string; wrap?: boolean; disabled?: boolean; requested?: string | undefined }) {
+function Choice<T extends string>({ label, value, options, labels, onChange, path, wrap, list, disabled, requested }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; onChange: (value: T) => void; path?: string; wrap?: boolean; /** One option a line: for long labels, which never wrap mid-choice. */ list?: boolean; disabled?: boolean; requested?: string | undefined }) {
   const save = useSave(path);
   return (
     <span className="cl-settings__control">
       {save.failed && <SaveFailed label={label} />}
-      <div className={wrap ? "cl-settings__segmented cl-settings__segmented--wrap" : "cl-settings__segmented"} role="radiogroup" aria-label={label} aria-busy={save.busy || undefined} aria-disabled={disabled || undefined} data-requested={requested} onKeyDown={moveAmong}>
+      <div className={list ? "cl-settings__segmented cl-settings__segmented--list" : wrap ? "cl-settings__segmented cl-settings__segmented--wrap" : "cl-settings__segmented"} role="radiogroup" aria-label={label} aria-busy={save.busy || undefined} aria-disabled={disabled || undefined} data-requested={requested} onKeyDown={moveAmong}>
         {options.map((o) => (
           <button key={o} type="button" role="radio" aria-checked={o === value} disabled={disabled} className="cl-settings__segment" onClick={() => { if (!save.busy && o !== value) onChange(o); }}>
             {labels[o]}
@@ -683,18 +683,22 @@ function Page({ props }: { props: SettingsModalProps }) {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
             return (
-              <Row stacked key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+              <Row stacked={props.onRequestLevel !== undefined} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+                {/* A pick only asks: the level that holds stays marked until the card is answered. Where a level can't be
+                    changed (MOSS Code's window: the core takes a level only from MOSS), it is said, not drawn as a choice. */}
+                {props.onRequestLevel ? (
+                  <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
+                ) : (
+                  <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
+                )}
                 {props.onWatchScreen && !l.here ? (
                   <button type="button" className="cl-settings__button" data-watch-screen aria-label={S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
                     {S.watchScreen}
                   </button>
                 ) : null}
-                {/* A pick only asks: the level that holds stays marked until the card is answered. */}
-                <Choice wrap label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} disabled={!props.onRequestLevel} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
               </Row>
             );
           })}
-          {!props.onRequestLevel && <p className="cl-settings__note">{S.levelsElsewhere}</p>}
         </>
       );
     case "devices":

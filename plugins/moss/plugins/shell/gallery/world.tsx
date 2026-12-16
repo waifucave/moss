@@ -310,7 +310,13 @@ const coreHandlers: Handlers = {
   "screen.permissions": () => ({ available: true, screenRecording: false, accessibility: false }),
   "screen.ask": () => ({ available: true, screenRecording: false, accessibility: false }),
   "plugin.settings.get": () => ({ settings: [] }),
-  "plugin.auth.list": () => ({ auth: [] }),
+  // Settings › Keys and sign-ins: two connected (a key, a browser sign-in), the rest behind Add a provider.
+  "plugin.auth.list": ({ id }) => ({
+    auth: id === "moss" ? [{ index: 0, method: "api-key", secret: "moss", state: "signed-in" }]
+      : id === "story-mode" ? [{ index: 0, method: "oauth-pkce", state: "signed-in", account: "sam@example.com" }]
+      : id === "tarot-panel" || id === "weather-routine" ? [{ index: 0, method: "api-key", secret: id, state: "signed-out" }]
+      : [],
+  }),
   "plugin.index.list": () => ({ indexes: INDEXES }),
   "plugin.index.search": ({ query }) => ({ entries: INDEX_ENTRIES.filter((e) => !query || `${e.id} ${e.name ?? ""} ${e.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) }),
   "plugin.install": ({ source }) => ({ id: source.from === "index" ? source.id : "local", state: "found" }),

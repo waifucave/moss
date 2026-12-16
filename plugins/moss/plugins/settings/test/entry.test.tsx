@@ -272,10 +272,11 @@ describe("settings on the runtime", () => {
 
   test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {
     const lv = await mount({ section: "levels" });
-    const group = screen.getAllByRole("radiogroup")[0]!;
-    expect(within(group).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
-    expect(within(group).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
-    expect(screen.getByText("Change a level in MOSS, under Approval level.")).toBeTruthy();
+    // Said, not drawn as a choice that can't be pressed; the question mark says where a level is changed.
+    expect(screen.queryAllByRole("radiogroup")).toEqual([]);
+    expect(document.querySelector("[data-level]")?.textContent).toBe("Ask before risky actions");
+    fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    expect(screen.getByRole("tooltip").textContent).toContain("Change a level in MOSS, under Approval level.");
     cleanup();
     const dv = await mount({ section: "devices" });
     expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();

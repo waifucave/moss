@@ -118,15 +118,18 @@ describe("the settings window", () => {
     expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
   });
 
-  test("a level that cannot be changed here says where it can; one that can says nothing of the kind", () => {
+  test("a level that cannot be changed here is said, not a choice, and its question mark says where; one that can is a choice, one option a line", () => {
     const h = setup({ section: "levels", onRequestLevel: undefined });
-    expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
-    expect(screen.getByText("Change a level in MOSS, under Approval level.")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("A change raises a card");
+    // Said, not drawn as a choice that can't be pressed; the question mark says where.
+    expect(screen.queryAllByRole("radiogroup")).toEqual([]);
+    expect([...document.querySelectorAll("[data-level]")].length).toBeGreaterThan(0);
+    fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    expect(screen.getByRole("tooltip").textContent).toBe("What its bots may do without asking you first. Change a level in MOSS, under Approval level.");
     cleanup();
     setup({ section: "levels", onRequestLevel: h.onRequestLevel });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
     expect(screen.queryByText(/open MOSS/)).toBeNull();
+    expect(screen.getByRole("radiogroup", { name: "Studio's level" }).classList.contains("cl-settings__segmented--list")).toBe(true);
   });
 
   test("nothing of the reference app's own features: no code page, no desktop page", () => {
