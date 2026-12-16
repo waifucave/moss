@@ -37,7 +37,7 @@ import type { BrowserService } from "../../browser/service";
 import { computersApiRoutes, filesApiRoutes, filesWatch, type ApiRoute } from "../../computers/api";
 import type { ComputerNode } from "../../computers/node";
 import { ownEngineCommand, withOwnCommand } from "../../computers/own-command";
-import { deviceView } from "../../devices/rpc";
+import { deviceView, mainForList } from "../../devices/rpc";
 import type { DeviceLinks } from "../../links/node";
 import type { TerminalOutput } from "../../tree/terminals";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../../sessions/wire";
@@ -416,7 +416,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
 
     "devices.list": () => {
       const l = links();
-      const main = l.main?.lease.state().main ?? null;
+      const main = l.main === undefined ? null : mainForList(l.main);
       const self = l.registry.self().id;
       const own = l.programKeys?.registrations(self);
       return l.registry.list().map((d) => deviceView(d, self, l.transport.links().find((k) => k.peer === d.id), d.id === main, own));
@@ -430,7 +430,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const view = (id: string) => {
         const d = l.registry.get(id);
         if (d === undefined || d.revokedAt !== undefined) return;
-        listener(deviceView(d, self, l.transport.links().find((k) => k.peer === id), id === (l.main?.lease.state().main ?? null), l.programKeys?.registrations(self)));
+        listener(deviceView(d, self, l.transport.links().find((k) => k.peer === id), id === (l.main === undefined ? null : mainForList(l.main)), l.programKeys?.registrations(self)));
       };
       const offRegistry = l.registry.watch((c) => {
         if (c.type !== "revoked") view(c.device.id);

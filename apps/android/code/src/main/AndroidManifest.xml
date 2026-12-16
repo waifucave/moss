@@ -2,11 +2,17 @@
 <!-- The camera is asked for once, when the pairing screen shows its scanner, to read the code on the computer (nothing is recorded or
      kept). The phone's link to the computer is the shared phone core's (the real build), which the manifest of its own module
      declares. No camera is required: without one the pairing code is pasted. The fake build (pictures and JVM tests) opens no
-     camera. The activity also opens the pairing QR's link, https://moss.waifucave.com/pair/code#<code>, when the phone's own Camera
+     camera. Three more, for the tab bar's keep-current service (a foreground service of type remoteMessaging that keeps the link
+     to the person's computer and the bar's sessions current for up to 10 minutes after the app leaves the front): the foreground
+     service and its type, and the notification its line needs (asked for once; a refusal changes nothing else, the service runs).
+     The activity also opens the pairing QR's link, https://moss.waifucave.com/pair/code#<code>, when the phone's own Camera
      reads it (an App Link: the site's assetlinks.json names this app's signing certificate, and Android checks it once, at
      install). Only this app's own path is claimed; the app reads nothing else from an Intent. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application
         android:label="@string/app_name"
@@ -33,5 +39,9 @@
                 <data android:path="/pair/code/" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".KeepCurrentService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
     </application>
 </manifest>

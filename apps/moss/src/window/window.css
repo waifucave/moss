@@ -48,6 +48,10 @@
      holds them to each other). Neutral: no hue. */
   --glass-tint: #F5F5F566;
   --glass-blur: 16px;
+  /* The top bars' backing: the content plane at 99% under a heavy blur, so a line scrolled under a bar is never readable through it
+     (the list keeps the lighter glass above). */
+  --bar-tint: #FFFFFFFC;
+  --bar-blur: 24px;
   --glass-ring: rgba(245, 245, 245, 0.9);
   --bar-h: 64px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -92,6 +96,7 @@
     --seg-shadow: none;
     --panel-shadow: -8px 0 30px rgba(0, 0, 0, 0.5);
     --glass-tint: #20202059;
+    --bar-tint: #121212FC;
     --glass-ring: rgba(32, 32, 32, 0.9);
     color-scheme: dark;
   }
@@ -198,7 +203,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .conversation:has(.card), .page:has(.card) { position: static; }
 .conversation:has(.card) > .conversation__head, .page:has(.card) > .page__head { position: static; z-index: auto; flex: none; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* The top bars float over the top of their column, frosted: the conversation (a page's content) scrolls up under them. */
-.conversation__head, .page__head, .panel__head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: var(--glass-tint); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6); backdrop-filter: blur(var(--glass-blur)) saturate(1.6); }
+.conversation__head, .page__head, .panel__head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: var(--bar-tint); -webkit-backdrop-filter: blur(var(--bar-blur)) saturate(1.6); backdrop-filter: blur(var(--bar-blur)) saturate(1.6); }
 .conversation__head, .page__head { display: flex; align-items: center; gap: 12px; height: var(--bar-h); padding: 14px 18px 10px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .conversation__head > *, .page__head > * { -webkit-app-region: no-drag; }
 .conversation__who { flex: 1; min-width: 0; display: grid; }
@@ -226,7 +231,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
 .card iframe { display: block; width: 100%; border: 0; border-radius: var(--radius); background: transparent; color-scheme: normal; }
 .card__wait { color: var(--muted); font-size: 13px; }
-.strip { display: grid; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--notice-bg); flex: none; max-height: 45%; overflow-y: auto; }
+.strip { display: grid; gap: 8px; padding: 10px 18px 12px; border-bottom: 1px solid var(--line-strong); background: var(--notice-bg); flex: none; max-height: 60%; overflow-y: auto; overscroll-behavior: contain;
+  /* Its height is its cards' (the first one whole, buttons included, while they fit), up to 60% of the column; past that it scrolls
+     inside itself. Its bottom edge is a rule and a short fade onto the conversation under it (a shadow of its own box, outside
+     the frames), so a line of the transcript is never cut by a bare edge. */
+  box-shadow: 0 8px 8px -8px var(--ring); }
 .strip__who { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; }
 .strip__who .text-button { padding: 2px 9px; font-size: 12px; }
 .strip .card { margin: 0; }

@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
 import { memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
-import { DEVICE_LOCAL_SETTINGS_KEYS, loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../../settings";
+import { computersModeFrom, DEVICE_LOCAL_SETTINGS_KEYS, loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../../settings";
+import { shellModeOf } from "../../tree/route";
 import { SettingsWatcher } from "../../settings-watcher";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { SystemClock } from "../../clock/system-clock";
@@ -153,6 +154,25 @@ describe("settings.json", () => {
     expect(onB.plugins).toBeUndefined();
     expect(onB.reviewer).toEqual({ enabled: false }); // the synced switch moved; the saved allow rules did not
     expect(a.sync.stream.ids()).toEqual(["s:reviewer.enabled"]);
+  });
+
+  test("computers.mode is one setting for the person: it syncs, and a value this version doesn't know is kept as it is and read as by-folder", async () => {
+    const { a, b } = await pair2();
+    expect(SYNCED_SETTINGS_KEYS).toContain("computers.mode");
+    a.edit((s) => ({ ...s, computers: { mode: "attached" } }));
+    await waitFor(() => loadSettings(b.path).computers?.mode === "attached");
+    expect(computersModeFrom(loadSettings(b.path))).toBe("attached");
+    expect(shellModeOf(computersModeFrom(loadSettings(b.path)))).toBe("attached");
+    expect(a.sync.stream.ids()).toEqual(["s:computers.mode"]);
+    // A later release's third value reaches this computer: kept untouched (here and on a save of something else), no
+    // error, and read as by-folder.
+    a.edit((s) => ({ ...s, computers: { mode: "any-command" } }));
+    await waitFor(() => loadSettings(b.path).computers?.mode === "any-command");
+    expect(shellModeOf(computersModeFrom(loadSettings(b.path)))).toBe("by-folder");
+    saveSettings(b.path, { ...loadSettings(b.path), titles: { enabled: false } });
+    expect(loadSettings(b.path).computers?.mode).toBe("any-command");
+    expect(JSON.parse(readFileSync(b.path, "utf8")).computers).toEqual({ mode: "any-command" });
+    expect(shellModeOf(undefined)).toBe("by-folder");
   });
 
   test("the later write wins on both computers; a value that arrived is not made a new version", async () => {

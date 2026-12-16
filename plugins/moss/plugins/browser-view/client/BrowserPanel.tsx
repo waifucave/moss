@@ -66,9 +66,13 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const session = props?.session;
   const header = props?.header ?? null;
   const usedLast = props?.usedLast;
+  // Pages as the host's tabs: the host names the page, the panel draws no row.
+  const host = props?.pages;
   const owner = useMemo<TabOwner>(() => (bot ? { kind: "bot", bot } : session ? { kind: "session", session } : { kind: "user" }), [bot, session]);
 
   const [tabs, setTabs] = useState<TabView[]>([]);
+  // The owner's list has been read at least once (a host is told the pages only then).
+  const [loaded, setLoaded] = useState(false);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [steps, setSteps] = useState<Steps>({});
@@ -103,6 +107,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       const list = await api.tabs({ owner });
       if (mine !== load.current.n) return;
       setTabs(load.current.buffered.reduce(upsert, list));
+      setLoaded(true);
     } catch (e) {
       if (mine === load.current.n) setError(describe(S.failed.tabs, e));
     } finally {
@@ -117,6 +122,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   useEffect(() => {
     if (!api) return;
     setTabs([]);
+    setLoaded(false);
     setDevices({});
     setPicked(undefined);
     closed.current.clear();
@@ -142,7 +148,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   }, [api, owner, refresh]);
 
   // The tab shown: the one picked, else the one already in a view, else the first.
-  const active = tabs.find((t) => t.id === picked) ?? tabs.find((t) => t.place === "shown") ?? tabs[0];
+  const active = host !== undefined ? tabs.find((t) => t.id === host.page) : (tabs.find((t) => t.id === picked) ?? tabs.find((t) => t.place === "shown") ?? tabs[0]);
 
   const choice = (active && devices[active.id]) || FIT;
   const shaped = choice.kind !== "fit";
@@ -283,8 +289,52 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     }
   };
 
+  // As the host's page tab (see `PageHost`): a tab with no page takes an unclaimed page of the owner; with none free it shows an empty
+  // page, and a page opens only when the person types an address (never of its own accord: opening one at once on a press, with the
+  // window and the engine still starting, kept the Browser tool's own page from loading). The host is told every page there is and
+  // each page's name, and gets a handle that closes a page.
+  const hostTab = host?.tab;
+  const hostPage = host?.page;
+  const taken = host?.taken.join("\n");
+  useEffect(() => {
+    if (host === undefined || !api || !loaded || hostTab === undefined || hostPage !== undefined) return;
+    const free = tabs.find((t) => !host.taken.includes(t.id) && !closed.current.has(t.id));
+    if (free !== undefined) {
+      host.onPage(hostTab, free.id);
+      return;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, loaded, hostTab, hostPage, tabs, taken]);
+  useEffect(() => {
+    if (host !== undefined && loaded) host.onList(tabs.map((t) => t.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, tabs]);
+  useEffect(() => {
+    host?.onInfo(Object.fromEntries(tabs.map((t) => [t.id, { title: tabName(t.title, t.url) || S.newTab, url: t.url === "about:blank" ? "" : t.url, loading: t.loading, held: t.heldByUser }])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabs]);
+  const control = host?.control;
+  useEffect(() => {
+    if (control === undefined || !api) return;
+    control.current = { close: async (page) => { closed.current.add(page); setTabs((cur) => cur.filter((t) => t.id !== page)); await api.close(page); } };
+    return () => { control.current = null; };
+  }, [control, api]);
+
   const navigate = async (input: string): Promise<boolean> => {
     const url = normalizeAddress(input);
+    // A host's page-less tab: the address typed opens the page, in this panel's view when it has a size.
+    if (api && !active && host !== undefined && hostTab !== undefined && hostPage === undefined && url !== "") {
+      setError(null);
+      try {
+        const tab = await api.open({ owner, url, ...(size ? { show: { view: VIEW, viewport: size } } : {}) });
+        setTabs((cur) => upsert(cur, tab));
+        host.onPage(hostTab, tab.id);
+        return true;
+      } catch (e) {
+        setError(describe(S.failed.open, e));
+        return false;
+      }
+    }
     if (!api || !active || url === "") return false;
     setError(null);
     try {
@@ -331,9 +381,12 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
 
   return (
     <div className="cl-browser-panel" data-owner={owner.kind} data-used-last={usedLast === undefined ? undefined : String(usedLast)}>
-      {header ? createPortal(<div className="cl-panel__head-own cl-browser-panel__head-own">{tabRow}</div>, header) : <div className="cl-browser-panel__head">{tabRow}</div>}
+      {host !== undefined ? null : header ? createPortal(<div className="cl-panel__head-own cl-browser-panel__head-own">{tabRow}</div>, header) : <div className="cl-browser-panel__head">{tabRow}</div>}
       <BrowserChrome
         tab={current}
+        focusAddress={host?.focus === true && hostPage === undefined && active === undefined}
+        onFocused={host?.onFocused}
+        canOpen={host !== undefined && hostTab !== undefined && hostPage === undefined && active === undefined}
         live={active?.place === "shown"}
         paused={paused ? { picture: still?.id === active.id ? still.picture : undefined, onResume: live.claim } : undefined}
         error={error ?? (api ? null : S.unavailable)}

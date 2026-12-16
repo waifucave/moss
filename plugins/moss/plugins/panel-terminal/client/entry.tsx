@@ -14,6 +14,9 @@ export interface TerminalEntryProps {
   session?: string;
   /** The panel's header row, for the tabs (the moss layer's header slot). */
   header?: HTMLElement | null;
+  /** The host draws each terminal as a tab of its own (the shell's side panel): this view then holds ONE terminal and draws no strip of its own.
+   *  The host's handle for closing it (its shell ends) is set while this view is mounted. */
+  single?: { control: { current: { close(): void } | null } };
 }
 
 /** The terminal's size on open; the view resizes it once it is laid out. */
@@ -60,6 +63,22 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [term, props.session]);
 
+  // As a host's tab: closing the tab ends this view's shell.
+  const control = props.single?.control;
+  const closeAll = useRef<() => void>(() => undefined);
+  closeAll.current = () => {
+    for (const id of tabs.map((t) => t.id)) {
+      stops.current.get(id)?.();
+      stops.current.delete(id);
+      void term?.close(id);
+    }
+  };
+  useEffect(() => {
+    if (control === undefined) return;
+    control.current = { close: () => closeAll.current() };
+    return () => { control.current = null; };
+  }, [control]);
+
   const close = (id: string) => {
     stops.current.get(id)?.();
     stops.current.delete(id);
@@ -74,9 +93,11 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   if (!active) return null;
   return (
     <>
-      <Header slot={props.header}>
-        <TerminalTabs tabs={tabs} active={active} onSelect={setActive} onNew={() => void open()} onClose={close} />
-      </Header>
+      {props.single === undefined && (
+        <Header slot={props.header}>
+          <TerminalTabs tabs={tabs} active={active} onSelect={setActive} onNew={() => void open()} onClose={close} />
+        </Header>
+      )}
       <TerminalPanel
         tabs={tabs}
         active={active}

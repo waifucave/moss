@@ -3,6 +3,7 @@
 import { emitLayerMessage, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useCloseGuard } from "../client/close-guard";
 import { PanelHost } from "../client/PanelHost";
 import type { PanelView } from "../client/panel-types";
 
@@ -15,11 +16,29 @@ const framed = (id: string, title: string, mount: string): PanelView => ({
   content: <iframe data-moss-entry={`test#${id}`} data-moss-mount={mount} title={title} />,
 });
 
+/** The shell's own wiring in small: a close mark per panel, which asks the guard about the panel's frame first. */
+function Guarded({ views, onClose }: { views: PanelView[]; onClose: (id: string) => void }) {
+  const guard = useCloseGuard();
+  const row = (
+    <div>
+      {views.map((v) => (
+        <button key={v.id} type="button" aria-label={`Close ${v.title}`} onClick={() => guard.request(v.title, document.querySelector(`[data-view="${v.id}"]`), () => onClose(v.id))} />
+      ))}
+    </div>
+  );
+  return (
+    <>
+      <PanelHost kind="coding" views={views} front={views[0]?.id ?? null} row={row} options={null} />
+      {guard.dialog}
+    </>
+  );
+}
+
 async function mount(views: PanelView[], onClose = mock((_id: string) => undefined)) {
   const runtime = runtimeWith({});
   render(
     <TestLayer runtime={runtime}>
-      <PanelHost kind="coding" views={views} onClose={onClose} />
+      <Guarded views={views} onClose={onClose} />
     </TestLayer>,
   );
   await act(() => settle(4));
