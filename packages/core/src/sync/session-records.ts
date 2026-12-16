@@ -108,6 +108,8 @@ export class SessionRecordSync {
   readonly #pushing = new Map<string, Set<Promise<void>>>();
   /** One catch-up per peer at a time; a call while one runs is one more run after it, however many calls came. */
   readonly #catching = new Map<string, { run: Promise<number>; again?: Promise<number> }>();
+  /** The computers whose first catch-up this engine start has logged (`first sync with … done`). */
+  readonly #firstSynced = new Set<string>();
   /** Per peer, sessions whose push needs a resend from history. */
   readonly #resend = new Map<string, Set<string>>();
   /** Sessions whose fork is being resolved now. */
@@ -171,7 +173,14 @@ export class SessionRecordSync {
       if (v.up && !up.has(v.peer)) {
         up.add(v.peer);
         if (this.#isComputer(v.peer)) {
-          void this.catchUpFrom(v.peer).catch((e: unknown) => this.#log(`catching up from ${v.peer}: ${errText(e)}`));
+          const began = Date.now();
+          void this.catchUpFrom(v.peer).then((records) => {
+            // Once per computer per engine start: the first catch-up of the sessions' records that finished. Names and counts only.
+            if (this.#firstSynced.has(v.peer)) return;
+            this.#firstSynced.add(v.peer);
+            const d = this.#o.registry.get(v.peer);
+            this.#log(`first sync with ${d?.computer ?? d?.name ?? "a paired computer"} done (${records} records, ${((Date.now() - began) / 1000).toFixed(1)} s)`);
+          }, (e: unknown) => this.#log(`catching up from ${v.peer}: ${errText(e)}`));
           void this.#sendAllLate();
         }
       } else if (!v.up) up.delete(v.peer);
