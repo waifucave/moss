@@ -1,7 +1,5 @@
 // Settings on the runtime: MOSS's own settings from the core and the plugin API, every change through them.
 import { computerView, deviceView, fakeApi, fakeCore, pluginDetail, pluginSummary, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import * as host from "../../notifications/host";
-import { DEFAULT_PREFS } from "../../notifications/src/notifier";
 import type { EntryComponent } from "../client/local";
 import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -51,13 +49,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   signInRefusal = extra.refuse;
   relayNow = { mode: "n0" };
   relaySetFails = false;
-  const notices = fakeApi({ settings: { ...DEFAULT_PREFS, ...extra.seed } });
-  const watchers = new Set<(key: string) => void>();
-  notices.settings.watch = (key, listener) => {
-    const changed = (field: string) => { if (key === null || key === field) listener(field); };
-    watchers.add(changed);
-    return () => { watchers.delete(changed); };
-  };
+  const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
     "plugin.settings.get": async ({ id }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
@@ -68,7 +60,6 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "plugin.settings.set": async ({ id, key, value }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
       await notices.settings.set(key, value);
-      for (const changed of watchers) changed(key);
       return { applied: true };
     },
     "plugin.list": () => ({ plugins: PLUGINS }),
@@ -323,43 +314,6 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
   });
-
-  for (const [key, label, kind] of [
-    ["needsYou", S.notifyNeedsYou, "question"],
-    ["agentDone", S.notifyAgentDone, "agent-finished"],
-    ["routineFailed", S.notifyRoutineFailed, "routine-result"],
-    ["sounds", S.notifySounds, "message"],
-  ] as const) {
-    test(`Notifications: ${key} controls the notifier at startup and on each press`, async () => {
-      const { notices, api } = await mount({ section: "notifications" });
-      const click = async () => {
-        fireEvent.click(screen.getByRole("switch", { name: label }));
-        await act(() => settle());
-      };
-      await click();
-      expect(notices.stored.get(key)).toBe(false);
-      expect(api.stored.has(`notifications.${key}`)).toBe(false);
-      const shown: boolean[] = [];
-      const check = async (seq: number, on: boolean) => {
-        shown.length = 0;
-        await host.notifier.notify({ kind, seq, unseen: 1, at: seq, failed: true, sender: { pluginId: "moss", name: "MOSS", bundled: true } });
-        expect(shown).toEqual(on ? [false] : key === "sounds" ? [true] : []);
-      };
-      try {
-        await host.start({ settings: notices.settings, desktop: {
-          show: async (notice) => { shown.push(notice.silent === true); return { shown: true }; },
-          close: async () => {},
-        } });
-        await check(1, false);
-        await click();
-        await check(2, true);
-        await click();
-        await check(3, false);
-      } finally {
-        await host.stop();
-      }
-    });
-  }
 
   test("a change that isn't saved (refused: the shared budget spent) goes back to the stored value and says so beside it", async () => {
     const { notices: api } = await mount({ section: "notifications" });

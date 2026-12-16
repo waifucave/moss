@@ -1734,7 +1734,7 @@ function makePair(): Pair {
       const failedFirst = new Promise<void>((r) => { firstFailed = r; });
       const loading = loadWithRetry({
         load: async () => {
-          await moveNotificationSettings(client).catch(() => log("Could not transfer notification settings. Will try again on reconnect."));
+          await moveNotificationSettings(client).catch((err) => log(`pair: transferring notification settings failed: ${why(err)}`));
           await loadRegistry(client);
         }, waits: [1_000, 2_000, 4_000, 8_000, 15_000], current: () => pair.client === client,
         sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log, onFirstFailure: firstFailed,
