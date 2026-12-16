@@ -10,9 +10,6 @@ public struct ConversationScreen: View {
     @Environment(\.conversationStartsAtTop) private var startsAtTop
     @Environment(\.conversationScrollTo) private var scrollTarget
     @Environment(\.conversationScrollBy) private var scrollBy
-    /// For pictures and tests: the scroll view's own position, to move it by a number of points after the opening scroll.
-    @State private var position = ScrollPosition()
-    @State private var offsetY: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
@@ -88,8 +85,7 @@ public struct ConversationScreen: View {
             }
             }
           }
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offsetY = y }
+            .modifier(ScrollByHook(by: scrollBy))
             .scrollDismissesKeyboard(.interactively)
             // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
             .scrollEdgeEffectStyle(topEdgeStyle, for: .top)
@@ -97,11 +93,7 @@ public struct ConversationScreen: View {
             // Only where it opens: growth (a card's opened list) is not pinned to the bottom, so it grows downward from where it was.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .cardViewport(cards, covered: composerCovering)
-            .task(id: "\(scrollTarget ?? "")|\(scrollBy ?? 0)") {
-                if let t = scrollTarget { try? await Task.sleep(for: .seconds(1)); proxy.scrollTo(t, anchor: .top) }
-                // For pictures and tests: then the content moves up by this many points (negative: down).
-                if let by = scrollBy, by != 0 { try? await Task.sleep(for: .seconds(1)); position.scrollTo(y: offsetY + by) }
-            }
+            .task(id: scrollTarget) { if let t = scrollTarget { try? await Task.sleep(for: .seconds(1)); proxy.scrollTo(t, anchor: .top) } }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             .onChange(of: model.messages.count) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
             .onChange(of: model.statusLine) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
@@ -380,6 +372,24 @@ private struct ScrollByKey: EnvironmentKey { static let defaultValue: CGFloat? =
 extension EnvironmentValues {
     /// For pictures and tests: after the opening scroll, move the content up by this many points (negative: down).
     var conversationScrollBy: CGFloat? { get { self[ScrollByKey.self] } set { self[ScrollByKey.self] = newValue } }
+}
+
+/// For pictures and tests (`-scrollBy`, a Debug launch argument; nil in every real run, which then adds nothing to the scroll view): after the
+/// opening scroll, the content moves up by `by` points (negative: down).
+private struct ScrollByHook: ViewModifier {
+    let by: CGFloat?
+    @State private var position = ScrollPosition()
+    @State private var offsetY: CGFloat = 0
+    func body(content: Content) -> some View {
+        if let by, by != 0 {
+            content
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offsetY = y }
+                .task { try? await Task.sleep(for: .seconds(2.5)); position.scrollTo(y: offsetY + by) }
+        } else {
+            content
+        }
+    }
 }
 
 /// The soft fade above a conversation's composer, in points.
