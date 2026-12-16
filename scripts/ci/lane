@@ -48,8 +48,10 @@
 #                                               never started (skipped ones are normal and not listed); the run's scope line; the commits made after
 #                                               the last GREEN own run of the branch (or "no green own run"). An own run on an older head is named,
 #                                               with how many commits since. A red typecheck is listed as a red job; the macOS jobs show as skipped.
-#                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge);
-#                                               non-zero when there is none, or it is queued, in progress or cancelled.
+#                                               It also prints the acceptance units the change NEEDED (what a scoped run of the diff picks) that the own run
+#                                               did not run (the run's "scope units" annotation): any of them makes it exit non-zero.
+#                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge) and ran every
+#                                               unit the change needs; non-zero when there is none, or it is queued, in progress or cancelled, or units are missing.
 #                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
 #   scripts/ci/lane result [sha]                the gate and every check that is not green, from the commit's check-runs (the run's job
 #                                               list often answers HTTP 502; this does not need it); default: HEAD
@@ -360,6 +362,33 @@ case "$cmd" in
         print_scope "$rrows"
       else
         echo "  (the run's job list did not answer: scripts/ci/lane result ${ghead:0:9} later)"
+      fi
+    fi
+    # The acceptance units the diff NEEDED (what a scoped run of it picks: scripts/ci-changes.ts) that the own run did not run.
+    if [ "$rc" = 0 ]; then
+      git fetch -q origin "${base_ref#origin/}" 2>/dev/null || true
+      top="$(cd "$(dirname "$0")/../.." && pwd)"
+      mb="$(git merge-base "$ghead" "$base_ref" 2>/dev/null || true)"
+      need="$([ -n "$mb" ] && "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --base "$mb" --head "$ghead" 2>/dev/null | sed -n 's/^acceptance_units=//p')"
+      gid="$(printf '%s\n' "${rrows:-}" | awk -F'\t' '$3 == "lane gate" {print $4; exit}')"
+      ranmsg=""; [ -z "$gid" ] || ranmsg="$(gh api "repos/{owner}/{repo}/check-runs/$gid/annotations" --jq '.[] | select(.title == "scope units") | .message' 2>/dev/null | head -1)"
+      ranlist="${ranmsg#acceptance units: }"
+      if ! printf '%s' "$need" | jq -e 'type == "array"' >/dev/null 2>&1; then
+        echo "acceptance units the change needs: could not be worked out here (base ${mb:0:10}); read the scope above"
+        rc=1
+      elif [ -z "$ranmsg" ]; then
+        echo "acceptance units: the own run does not report which it ran (an older run): $(printf '%s' "$need" | jq -r 'join(", ")') needed"
+        rc=1
+      else
+        [ "$ranlist" != none ] || ranlist="[]"
+        missing="$(jq -rn --argjson need "$need" --argjson ran "$ranlist" '$need - $ran | join(", ")' 2>/dev/null)" || missing="?"
+        echo "acceptance units a scoped run of the diff picks: $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end')"
+        if [ -n "$missing" ]; then
+          echo "NOT RUN though the change needs them: $missing  (run them: scripts/ci/lane start --units $(printf '%s' "$missing" | tr -d ' '), or pass --why)"
+          rc=1
+        else
+          echo "  every unit the change needs was run by the own run"
+        fi
       fi
     fi
     green="$(printf '%s\n' "$own" | awk -F'\t' '$3 == "completed" && $4 == "success" {print; exit}')"

@@ -302,10 +302,10 @@ export function alsoDispatchFor(changed: readonly string[] | undefined, root = r
   });
 }
 
-function changedSince(base: string): string[] | undefined {
+function changedSince(base: string, head = "HEAD"): string[] | undefined {
   try {
     // No rename detection: a file moved out of one area into another counts in BOTH (the old path is a change too).
-    return execFileSync("git", ["diff", "--name-only", "--no-renames", base, "HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
+    return execFileSync("git", ["diff", "--name-only", "--no-renames", base, head], { encoding: "utf8" }).split("\n").filter(Boolean);
   } catch {
     return undefined; // no such revision here: run everything rather than guess
   }
@@ -390,6 +390,10 @@ export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readon
   // (and the bundled plugins' manifests and panel pictures: the bar's buttons come from them, and that run's diff changed both)
   { paths: ["plugins/moss/plugins/shell/", "plugins/*/moss.json", "plugins/*/plugins/*/moss.json", "plugins/**/assets/panel.svg", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/"],
     units: ["window-1", "window-2", "window-3", "cards"] },
+  // The `moss` unit presses on the shell's bar and the base theme's colours (its glass-bar row reads the bar; lane g5-top-layers changed the shell's bar,
+  // its own run left this unit out, and row 121 went red on the integration branch). The unit runs wherever the acceptance matrix does (macOS and Linux).
+  { paths: ["plugins/moss/plugins/shell/", "plugins/moss/plugins/base-theme/", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/", "!plugins/moss/plugins/base-theme/test/"],
+    units: ["moss"] },
 ];
 
 /** What only the acceptance run reads of the scripts: its harness and step files, and its driver and pins (ACCEPTANCE_ALL's scripts). */
@@ -722,7 +726,9 @@ if (import.meta.main) {
   const onlyNone = argv.includes("--only-none");
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
-  let changed = onlyAcceptance || tip || onlyArea !== undefined || onlyNone ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
+  // `--head <rev>`: the diff's other end (default HEAD): `scripts/ci/lane gate <branch>` asks what a scoped run of a branch's head would pick.
+  const head = flag("--head");
+  let changed = onlyAcceptance || tip || onlyArea !== undefined || onlyNone ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base, head);
   // `--refuse-empty` (a lane's scoped run): a base that counts NO changed file is not a scope, it is a mistake (the base is HEAD, or the lane has
   // nothing of its own): the run starts every job (the parked ones too: not knowing is not a reason to skip) rather than a green over nothing.
   const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && !onlyNone && changed.length === 0 && argv.includes("--refuse-empty");
