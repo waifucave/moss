@@ -10,6 +10,7 @@ import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { botPathsJudge } from "../../approvals/bot-check";
 import type { BotSessionContext } from "../../bots/service";
 import { MossFence } from "../../fence/fence";
+import { secretPlaceOf, secretReadRefusal } from "../../fence/secret-reads";
 import { hostOs } from "../../tree/names";
 import { Cluster, until, type TestComputer } from "../../../test/tree/cluster-support";
 import { agentRouting } from "../moss-code/routing";
@@ -54,9 +55,12 @@ async function started(judged: boolean) {
   mkdirSync(join(studio.home, "tmp"), { recursive: true });
   // As the daemon builds it (daemon.ts `agentReach.judgeHere`), through the late wrapper the manager is given.
   const broker = { request: async () => ({ allowed: true as const, by: "level" as const }) };
-  const late = lateAgentPlugins(() => (judged ? ({ judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, { fence, mossHome: join(studio.home, ".moss"), levelOf: () => "automatic", localComputer: "Studio" })(ctx, origin, signal) } as never) : undefined));
+  const late = lateAgentPlugins(() => (judged ? ({ judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, { fence, home: studio.home, mossHome: join(studio.home, ".moss"), levelOf: () => "automatic", localComputer: "Studio" })(ctx, origin, signal) } as never) : undefined));
   world = new World({
     durableHost: true, shellMode: () => "attached",
+    // The agent says one word, then holds its turn open until the world is closed at the end of the row (`afterEach` stops the session, which wakes the wait): no
+    // timing in it. A session whose turn has ended answers "Not run: this agent's session has ended" to the bridge, and a turn with no word is stopped as never begun.
+    script: [[{ say: "ready" }, { wait: true }]],
     group: { routing: agentRouting({ tree: treeOf(studio), home: join(studio.home, ".moss"), os: hostOs() }) },
     ...(judged ? { judgeHere: late.judgeHere } : {}),
   });
@@ -75,7 +79,12 @@ describe("a harness's transfer from this computer's disk is judged as its own Re
     expect(existsSync(join(t.beta.home, "proj", "note.txt"))).toBe(true);
     const secret = await t.call("transfer_files", { from: "home/Studio/.aws/credentials", to: "home/Beta/proj/credentials" });
     expect(secret.isError).toBe(true);
-    expect(t.textOf(secret)).toMatch(/secret|credential|\.aws|refus|isn't|not/i);
+    // The bots' own refusal of a secret place, as the product words it (`secretReadRefusal`, for a Read of that path): named place, no card, no copy.
+    const credentials = join(t.studio.home, ".aws", "credentials");
+    const cls = secretPlaceOf(credentials, { userHome: t.studio.home, os: hostOs(), cwd: t.studio.home });
+    expect(cls).toBeDefined();
+    expect(t.textOf(secret)).toContain(secretReadRefusal("Read", credentials, cls!));
+    expect(t.textOf(secret)).toContain(`Read was not run: ${credentials} is in a place that holds ${cls}, which bots never read or change on this computer.`);
     expect(existsSync(join(t.beta.home, "proj", "credentials"))).toBe(false);
   }, 60_000);
 
