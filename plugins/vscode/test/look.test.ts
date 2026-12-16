@@ -7,6 +7,10 @@ import { COLOR_KEYS, lookOf, schemeOf, type Tokens } from "../shared/look";
 const light: Tokens = { appearance: "light", "state.hover.background": "#EFEFEF", "state.selected.background": "#DFDFDF", "focus.ring.color": "#0A0A0A", "color.canvas": "#F5F5F5", "color.surface": "#FFFFFF", "color.text": "#1F1F1F", "color.focus": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.accent.contrast": "#FFFFFF", "font.mono": "ui-monospace, Menlo, monospace" };
 const dark: Tokens = { ...light, appearance: "dark", "state.hover.background": "#2A2A2A", "focus.ring.color": "#F2F2F2", "color.canvas": "#161616", "color.surface": "#1E1E1E", "color.text": "#EDEDED", "color.focus": "#EDEDED" };
 
+type Scheme = "light" | "dark";
+/** MOSS's own resolved tokens, light and dark (the base theme's file): every colour a string. */
+const resolved = JSON.parse(readFileSync(join(import.meta.dir, "../../moss/plugins/base-theme/tokens.resolved.json"), "utf8")) as Record<Scheme, Record<string, string>>;
+
 describe("the editor's look", () => {
   test("the scheme is the canvas's brightness, light when there is none", () => {
     expect(schemeOf(light)).toBe("light");
@@ -46,7 +50,6 @@ describe("the editor's look", () => {
   });
 
   test("with MOSS's own tokens, light and dark, no colour the editor gets is bluish, and the theme's blue marks are all covered", () => {
-    const resolved = JSON.parse(readFileSync(join(import.meta.dir, "../../moss/plugins/base-theme/tokens.resolved.json"), "utf8")) as Record<"light" | "dark", Tokens>;
     const bluish = (v: string): boolean => {
       const h = v.slice(1);
       const full = h.length <= 4 ? [...h.slice(0, 3)].map((ch) => ch + ch).join("") : h.slice(0, 6);
@@ -71,8 +74,7 @@ describe("the editor's look", () => {
   });
 
   test("marks with a meaning keep it in MOSS's colour; git's modified keeps the theme's; a focused row's line is soft; the light banner is a quiet notice", () => {
-    const resolved = JSON.parse(readFileSync(join(import.meta.dir, "../../moss/plugins/base-theme/tokens.resolved.json"), "utf8")) as Record<"light" | "dark", Tokens>;
-    const t = (s: "light" | "dark", name: string) => resolved[s][name];
+    const t = (s: Scheme, name: string): string | undefined => resolved[s][name];
     for (const s of ["light", "dark"] as const) {
       const c = lookOf({ ...resolved[s], appearance: s }).settings["workbench.colorCustomizations"] as Record<string, string>;
       expect(c["editorError.foreground"]).toBe(t(s, "color.danger"));
