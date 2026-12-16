@@ -377,6 +377,8 @@ async function checkSealed(page, id, theme) {
   const seen = { fields: 0, buttons: 0 };
   for (let i = 0; i < n; i++) {
     const el = frames.nth(i);
+    // A folded card's words are not drawn (display none): there is no frame to look at in them.
+    if (!(await el.isVisible())) continue;
     await el.scrollIntoViewIfNeeded();
     const what = (await el.getAttribute("data-moss-sealed")) ?? "";
     const box = await el.boundingBox();
