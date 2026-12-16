@@ -152,6 +152,14 @@ async function openPanel(ctx: ExampleCtx, e: EditorSpec): Promise<string> {
   return fail(`the ${e.title} panel didn't open (${why})`);
 }
 
+/** The panel's tab in the side panel's tab row in front (a no-op when it is). */
+async function frontPanelTab(ctx: ExampleCtx, e: EditorSpec): Promise<void> {
+  const tab = `[data-panel-tab-row] button[role=tab][title=${JSON.stringify(e.title)}]`;
+  if (await inTreeHas(ctx, `${tab}[aria-selected=true]`)) return;
+  await pressInTree(ctx, `the ${e.title} tab`, `${tab}[aria-selected=false]`, undefined, 15_000);
+  await until(`the ${e.title} tab in front`, 10_000, async () => ((await inTreeHas(ctx, `${tab}[aria-selected=true]`)) ? true : undefined));
+}
+
 /** A panel that did not open on this system: the plugin's own words, kept as a measured row. */
 class DidNotOpen extends Error {}
 
@@ -438,9 +446,9 @@ const MOSS_FILLS = (() => {
 
 /** What the Sheets panel's body (below its header) is drawn in, in a picture: its commonest colours, its blue share, and the share
  *  of MOSS's own fills of this appearance and of the other one (a theme that reached the editor shows its appearance's fills). */
-async function sheetsColours(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, innerWidth: number, scheme: Scheme): Promise<{ line: string; own: number; other: number; blue: number }> {
+async function sheetsColours(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, innerWidth: number, scheme: Scheme): Promise<{ line: string; own: number; other: number; blue: number; barsOwn: number }> {
   const v = await inTree<string>(ctx, `(() => { const p = document.querySelector('.cl-window__panel'); if (!p) return ''; const r = p.getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); })()`);
-  if (v === undefined || v === "") return { line: "no panel box", own: 0, other: 1, blue: 0 };
+  if (v === undefined || v === "") return { line: "no panel box", own: 0, other: 1, blue: 0, barsOwn: 0 };
   const [left, top, w, h] = JSON.parse(v) as [number, number, number, number];
   const k = pngWidth / Math.max(1, innerWidth);
   const HEADER = 48;
@@ -454,7 +462,10 @@ async function sheetsColours(ctx: ExampleCtx, png: Uint8Array, pngWidth: number,
   const stripH = Math.max(0, h - HEADER) / 20;
   const strips = Array.from({ length: 20 }, (_, i) => { const t = boxColours(png, { x: left * k, y: (top + HEADER + i * stripH) * k, w: w * k, h: stripH * k }, [], 1).top[0]; return t === undefined ? "-" : `${t[0]}@${Math.round(t[1] * 100)}`; });
   const line = `strips ${Math.round(stripH)}px: ${strips.join(" ")}; top ${c.top.map(([x, n]) => `${x} ${n}`).join(", ")}; blue ${c.blue}; MOSS ${scheme} fills ${sum(MOSS_FILLS[scheme])}, MOSS ${other} fills ${sum(MOSS_FILLS[other])}; bands ${bands.map((x, i) => `${i + 1}: ${x}`).join(" | ")}`;
-  return { line, own: sum(MOSS_FILLS[scheme]), other: sum(MOSS_FILLS[other]), blue: c.blue };
+  // The editor's bars: the toolbar row and the formula bar, the body's first 80 px above the grid of cells.
+  const bars = boxColours(png, { x: left * k, y: (top + HEADER) * k, w: w * k, h: 80 * k }, MOSS_FILLS[scheme]);
+  const barsOwn = Math.round(MOSS_FILLS[scheme].reduce((n, x) => n + (bars.watched[x] ?? 0), 0) * 1000) / 1000;
+  return { line: `${line}; bars in MOSS ${scheme} fills ${barsOwn}`, own: sum(MOSS_FILLS[scheme]), other: sum(MOSS_FILLS[other]), blue: c.blue, barsOwn };
 }
 
 /** Route B: each button of MOSS's toolbar over the sheet pressed, and whether the editor refused it (the toolbar's alert). */
@@ -593,7 +604,11 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         // MOSS's look reached the editor: its body is drawn in MOSS's fills, mostly this appearance's. In dark the grid of cells stays
         // white (it is the document's, rule 3), which counts as the light fill; with no ribbon it is a larger share (measured 0.21 to 0.24
         // beside Files). At full height the grid is most of the body: there the fills are printed, not judged.
-        if (width !== "full" && (drawn.own < 0.6 || drawn.own + drawn.other < 0.85 || (scheme === "light" && drawn.other > 0.15))) into.problems.push(`${name}: the Sheets panel is not drawn in MOSS's ${scheme} fills (${drawn.own} of its body, ${drawn.other} in the other appearance's)`);
+        // In the side panel the grid is most of the body at every width, so in dark the editor's own bars are judged (mostly MOSS's
+        // dark fills) and the whole body only for holding MOSS's fills and nothing else.
+        const barsWrong = drawn.barsOwn < 0.6;
+        const bodyWrong = drawn.own + drawn.other < 0.85 || (scheme === "light" && (drawn.own < 0.6 || drawn.other > 0.15));
+        if (width !== "full" && (barsWrong || bodyWrong)) into.problems.push(`${name}: the Sheets panel is not drawn in MOSS's ${scheme} fills (${drawn.own} of its body, ${drawn.other} in the other appearance's; its bars ${drawn.barsOwn})`);
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of the Sheets panel's body is blue`);
         // The DRAWN weight and slant of the style samples (A9 to A12: the same words regular, bold, italic, bold italic), read from the
         // picture's ink, not from any toggle. The full-height layout shows all twelve rows.
@@ -763,8 +778,12 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);
       try { await pictureWidth(ctx, o, e, e.key, "full", version, taken); } finally { await setFiles(ctx, true); }
-      // Sheets' toolbar presses come after every picture: they change the file (a row and a column inserted, formats).
-      if (e.key === "sheets" && SHEETS_ROUTE !== "themed") for (const p of await pressToolbar(ctx, e.plugin)) taken.problems.push(`sheets: ${p}`);
+      // Sheets' toolbar presses come after every picture: they change the file (a row and a column inserted, formats). Files is a tab
+      // of the same side panel, and opening it again fronted it: the panel's own tab comes back to the front first.
+      if (e.key === "sheets" && SHEETS_ROUTE !== "themed") {
+        await frontPanelTab(ctx, e);
+        for (const p of await pressToolbar(ctx, e.plugin)) taken.problems.push(`sheets: ${p}`);
+      }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;
       say(`FAILED ${why}`);
