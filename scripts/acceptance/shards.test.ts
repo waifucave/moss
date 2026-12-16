@@ -157,7 +157,7 @@ describe("the split", () => {
 describe("a packaged run's units (the try's test twin)", () => {
   test("every unit there is but the source-only host units, with main for the chain and the window", () => {
     const ids = packagedUnitIds();
-    expect(ids).toEqual(["main", "examples", "bundled-tools", "cards", "workshop", "reopen", "arrivals", "addons", "archive", "acp", "builder-examples", "workshop-points", "release", "plugin-app", "browser", "models", "moss", "setup", "canvas", "cold", "idle"]);
+    expect(ids).toEqual(["main", "examples", "bundled-tools", "cards", "workshop", "reopen", "arrivals", "addons", "archive", "acp", "builder-examples", "workshop-points", "release", "plugin-app", "browser", "models", "moss", "setup", "canvas", "editor", "cold", "idle"]);
     // Nothing is left out by accident: a unit a lane adds is in the packaged run unless it is named source-only.
     expect([...expandUnitIds(ids), ...SOURCE_ONLY_UNITS].sort()).toEqual(units().map((u) => u.id).sort());
     // The packaged MOSS runs in a home of its own after the chain, as from source; so does lane SG's setup unit.

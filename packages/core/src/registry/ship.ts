@@ -242,10 +242,10 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
   const inStaged = (rel: string) => staged.some((x) => rel === x.folder || rel.startsWith(`${x.folder}/`));
   copyTree(src, out, "", (rel) => include(rel) && !inStaged(rel) && !written.has(rel) && basename(rel) !== MANIFEST_FILE && (basename(rel) !== "package.json" || inFolders(botCode, rel)), written);
   for (const x of staged) copyStaged(src, out, x.folder, written);
-  // The plugin's list of the folders used in place (registry/placed.ts), when it ships one: a list, naming only folders the build
-  // stages, never the plugin's own files. That every plugin of this repository that stages folders ships one is the
-  // repository's test (registry/tests/placed.test.ts).
-  const placedProblems = placedListProblems(src, staged.map((x) => x.folder), written);
+  // The plugin's list of the folders used in place (registry/placed.ts), when it ships one, reads as a list. That every plugin of
+  // this repository that stages folders ships one, naming only folders its build file stages and holding no committed file, is
+  // the repository's test (registry/tests/placed.test.ts): a build can't tell a committed file from one an earlier staging left.
+  const placedProblems = placedListProblems(src);
   if (placedProblems.length > 0) throw new PluginBuildError(placedProblems);
   for (const unit of units) {
     const dir = join(out, ...unit.base.split("/").filter(Boolean));
@@ -821,19 +821,11 @@ function readLock(file: string): Map<string, LockedPackage[]> {
   return out;
 }
 
-/** What is wrong with a plugin's `moss.placed.json` for this build: not a list, or naming a folder that holds the plugin's own
- *  (committed) files rather than a staged one. No list is nothing wrong here (nothing is placed). A listed folder this build
- *  didn't stage (a dev build of another shard) is fine: it is empty here. */
-export function placedListProblems(src: string, stagedFolders: readonly string[], written: ReadonlySet<string>): string[] {
+/** What is wrong with a plugin's `moss.placed.json`: it isn't a list (registry/placed.ts `parsePlacedList`). No list is nothing
+ *  wrong here (nothing is placed). */
+export function placedListProblems(src: string): string[] {
   const file = join(src, PLACED_FILE);
   if (!existsSync(file)) return [];
   const list = parsePlacedList(readFileSync(file));
-  if (!list.ok) return [list.reason];
-  const isStaged = (rel: string) => stagedFolders.some((f) => rel === f || rel.startsWith(`${f}/`));
-  const problems: string[] = [];
-  for (const f of list.folders) {
-    if (stagedFolders.includes(f)) continue;
-    if ([...written].some((rel) => rel.startsWith(`${f}/`) && !isStaged(rel))) problems.push(`${PLACED_FILE} names ${f}, which holds the plugin's own files: only a folder the build stages is used in place`);
-  }
-  return problems;
+  return list.ok ? [] : [list.reason];
 }

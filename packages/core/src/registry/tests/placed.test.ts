@@ -123,30 +123,35 @@ describe("the view's placed folders", () => {
 });
 
 describe("the build's rule", () => {
-  test("a list names only folders the build stages, and is a list", () => {
+  test("a build refuses a list that doesn't read; no list, or a folder a checkout left from an earlier staging, is no problem", () => {
     const src = mkdtempSync(join(tmpdir(), "moss-placed-src-"));
-    expect(placedListProblems(src, [], new Set())).toEqual([]);
-    // No list: nothing placed (the repository's own rule is the test below).
-    expect(placedListProblems(src, ["server"], new Set(["server/node"]))).toEqual([]);
+    expect(placedListProblems(src)).toEqual([]);
     writeFileSync(join(src, PLACED_FILE), JSON.stringify({ placed: ["server"] }));
-    expect(placedListProblems(src, ["server"], new Set(["server/node", "host.js"]))).toEqual([]);
-    // Not staged in this build (another shard's dev build): nothing there, no problem.
-    expect(placedListProblems(src, [], new Set(["host.js"]))).toEqual([]);
-    writeFileSync(join(src, PLACED_FILE), JSON.stringify({ placed: ["client"] }));
-    expect(placedListProblems(src, [], new Set(["client/index.js"]))[0]).toContain("holds the plugin's own files");
+    expect(placedListProblems(src)).toEqual([]);
     writeFileSync(join(src, PLACED_FILE), "{");
-    expect(placedListProblems(src, [], new Set()).length).toBe(1);
+    expect(placedListProblems(src).length).toBe(1);
   });
 
-  test("every plugin of this repository that stages folders (moss.build.json) ships its list, and the list reads", () => {
+  test("every plugin of this repository that stages folders (moss.build.json) ships its list; it reads, names only folders the build file stages, and none holds a committed file", () => {
     const missing: string[] = [];
     const broken: string[] = [];
+    const notStaged: string[] = [];
+    const committed: string[] = [];
     for (const id of readdirSync(REPO_PLUGINS)) {
-      if (!existsSync(join(REPO_PLUGINS, id, "moss.build.json"))) continue;
+      const buildFile = join(REPO_PLUGINS, id, "moss.build.json");
+      if (!existsSync(buildFile)) continue;
       const file = join(REPO_PLUGINS, id, PLACED_FILE);
       if (!existsSync(file)) { missing.push(id); continue; }
-      if (!parsePlacedList(new Uint8Array(readFileSync(file))).ok) broken.push(id);
+      const list = parsePlacedList(new Uint8Array(readFileSync(file)));
+      if (!list.ok) { broken.push(id); continue; }
+      const build = JSON.parse(readFileSync(buildFile, "utf8")) as { fetch?: Record<string, { into: string }[]>; build?: Record<string, { into: string }[]> };
+      const into = new Set([...Object.values(build.fetch ?? {}), ...Object.values(build.build ?? {})].flat().map((e) => e.into));
+      for (const f of list.folders) {
+        if (!into.has(f)) notStaged.push(`${id}/${f}`);
+        const ls = Bun.spawnSync(["git", "ls-files", "--", `plugins/${id}/${f}`], { cwd: join(REPO_PLUGINS, "..") });
+        if (ls.stdout.toString().trim() !== "") committed.push(`${id}/${f}`);
+      }
     }
-    expect({ missing, broken }).toEqual({ missing: [], broken: [] });
+    expect({ missing, broken, notStaged, committed }).toEqual({ missing: [], broken: [], notStaged: [], committed: [] });
   });
 });

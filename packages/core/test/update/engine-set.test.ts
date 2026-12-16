@@ -922,7 +922,8 @@ describe("an update while a program runs from the installed tree (a placed folde
     const prog = join(folder, win ? "ping.exe" : "sleep");
     copyFileSync(win ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE") : "/bin/sleep", prog);
     chmodSync(prog, 0o755);
-    const child = spawn(prog, win ? ["-n", "120", "127.0.0.1"] : ["120"], { stdio: "ignore", windowsHide: true });
+    // Started in its own folder, as a staged server is (its cwd): on Windows that working folder is what holds the tree's rename.
+    const child = spawn(prog, win ? ["-n", "120", "127.0.0.1"] : ["120"], { cwd: folder, stdio: "ignore", windowsHide: true });
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
     await new Promise<void>((resolve, reject) => { child.once("spawn", () => resolve()); child.once("error", reject); });
     try {
@@ -957,7 +958,7 @@ describe("an update while a program runs from the installed tree (a placed folde
     if (win) copyFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE"), prog);
     else writeFileSync(prog, "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 1; done\n");
     chmodSync(prog, 0o755);
-    const run = () => spawn(prog, win ? ["-n", "120", "127.0.0.1"] : [], { stdio: "ignore", windowsHide: true });
+    const run = () => spawn(prog, win ? ["-n", "120", "127.0.0.1"] : [], { cwd: folder, stdio: "ignore", windowsHide: true });
     const children = [run()];
     await new Promise<void>((resolve, reject) => { children[0]!.once("spawn", () => resolve()); children[0]!.once("error", reject); });
     const BOUND_MS = 300;
