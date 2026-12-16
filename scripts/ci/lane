@@ -80,8 +80,11 @@ command -v gh >/dev/null || die "the GitHub CLI (gh) is not installed"
 command -v jq >/dev/null || die "jq is not installed"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 sha="$(git rev-parse HEAD)"
-[ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
-case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
+# (`gate` is given its branch and reads origin/<branch>: it works from a detached checkout, a merge tree, or any branch)
+if [ "${1:-}" != gate ]; then
+  [ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
+  case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
+fi
 base_ref="${LANE_BASE_REF:-origin/lane-int/moss}"
 # What a lane's changes are counted from can only be an integration branch or main: `LANE_BASE_REF=HEAD` (or a branch of your own) counts nothing and
 # would start a run that checks nothing.
@@ -132,6 +135,12 @@ print_scope() {
   else
     echo "scope: not reported by this run (it ran before scoped starts, or the annotation is not readable): read it as a full run only if it was started with --all"
   fi
+}
+
+# Did the run's `lane gate` job run to an end (success or failure)? (args: jobs_tsv's lines.) A job cut off by its own time limit makes the whole run
+# read "cancelled", but the gate job (`always()`) still runs after it; a run somebody cancelled stops the gate job too.
+gate_ran() {
+  printf '%s\n' "$1" | awk -F'\t' '$3 == "lane gate" && ($1 == "success" || $1 == "failure") {f = 1} END {exit !f}'
 }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
@@ -290,6 +299,10 @@ case "$cmd" in
       exit 1
     fi
     printf '%s\n' "$rows" | awk -F'\t' '$1 != "skipped" {print $1 "\t" $2 "\t" $3}' | sort -t$'\t' -k3,3
+    if [ "$conclusion" = cancelled ] && gate_ran "$rows"; then
+      echo "lane: the run reads cancelled, but its lane gate ran: a job hit its time limit (listed above as cancelled), nobody cancelled the run"
+      conclusion=timed_out_job
+    fi
     if [ "$conclusion" = cancelled ]; then
       echo "lane gate: cancelled (a newer run on this branch superseded it, or it was cancelled by hand): wait for the newer run: scripts/ci/lane wait"
       exit 1
@@ -341,7 +354,13 @@ case "$cmd" in
       || die "the run list of $gbranch did not answer (rate limit? gh api rate_limit --jq .resources.core)"
     echo "branch: $gbranch  head: ${ghead:0:10}"
     on_head="$(printf '%s\n' "$own" | awk -F'\t' -v h="$ghead" '$2 == h')"
-    finished="$(printf '%s\n' "$on_head" | awk -F'\t' '$3 == "completed" && $4 != "cancelled" {print; exit}')"
+    # A finished run: completed and not cancelled, or one that reads cancelled only because a job hit its time limit (its `lane gate` job still ran).
+    finished=""; cutoff=""
+    while IFS=$'\t' read -r crid csha cst ccon curl; do
+      [ "$cst" = completed ] || continue
+      if [ "$ccon" != cancelled ]; then finished="$(printf '%s\t%s\t%s\t%s\t%s' "$crid" "$csha" "$cst" "$ccon" "$curl")"; break; fi
+      if crows="$(jobs_tsv "$crid" 2>/dev/null)" && gate_ran "$crows"; then finished="$(printf '%s\t%s\t%s\t%s\t%s' "$crid" "$csha" "$cst" "$ccon" "$curl")"; cutoff=1; break; fi
+    done <<<"$on_head"
     rc=1
     if [ -z "$on_head" ]; then
       echo "own run: NONE on this head (${ghead:0:10})"
@@ -363,14 +382,16 @@ case "$cmd" in
       echo "no finished own run on this head: scripts/ci/lane wait $rid"
     else
       IFS=$'\t' read -r rid _ rst rcon rurl <<<"$finished"
-      echo "own run $rid: $rst / $rcon  $rurl"
+      echo "own run $rid: $rst / $rcon${cutoff:+ (a job hit its time limit: the run reads cancelled, but its lane gate ran and nobody cancelled it)}  $rurl"
       rc=0
       if rrows="$(jobs_tsv "$rid")"; then
         reds="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "failure" || $1 == "timed_out" || $1 == "action_required" {print "  red: " $3 "  (job " $4 ")"}')"
-        notrun="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "cancelled" || $1 == "queued" || $1 == "in_progress" || $1 == "waiting" || $1 == "pending" || $1 == "requested" {print "  did not run (" $1 "): " $3 "  (job " $4 ")"}')"
+        cut="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "cancelled" && $2 != "-" {print "  cut off (started, then stopped: its time limit, or a cancel): " $3 "  (job " $4 ", ran " $2 ")"}')"
+        notrun="$(printf '%s\n' "$rrows" | awk -F'\t' '($1 == "cancelled" && $2 == "-") || $1 == "queued" || $1 == "in_progress" || $1 == "waiting" || $1 == "pending" || $1 == "requested" {print "  not run (" $1 "): " $3 "  (job " $4 ")"}')"
         [ -z "$reds" ] || printf '%s\n' "$reds"
+        [ -z "$cut" ] || printf '%s\n' "$cut"
         [ -z "$notrun" ] || printf '%s\n' "$notrun"
-        [ -n "$reds$notrun" ] || echo "  no red job, none cancelled or never started"
+        [ -n "$reds$cut$notrun" ] || echo "  no red job, none cut off, none cancelled or never started"
         print_scope "$rrows"
       else
         echo "  (the run's job list did not answer: scripts/ci/lane result ${ghead:0:9} later)"
@@ -383,18 +404,20 @@ case "$cmd" in
       git fetch -q origin "${base_ref#origin/}" 2>/dev/null || true
       top="$(cd "$(dirname "$0")/../.." && pwd)"
       mb="$(git merge-base "$ghead" "$base_ref" 2>/dev/null || true)"
-      units_of() { "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" "$@" 2>/dev/null | sed -n 's/^acceptance_units=//p'; }
+      uerr="$(mktemp 2>/dev/null || echo /dev/null)"
+      units_of() { "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" "$@" 2>>"$uerr" | sed -n 's/^acceptance_units=//p'; }
       need=""; wide=""; wneed=""
       if [ -n "$mb" ]; then
         need="$(units_of --own --base "$mb" --head "$ghead")"
         wide="$(units_of --base "$mb" --head "$ghead")"
-        wneed="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>/dev/null)"
+        wneed="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>>"$uerr")"
       fi
       gid="$(printf '%s\n' "${rrows:-}" | awk -F'\t' '$3 == "lane gate" {print $4; exit}')"
       ranmsg=""; [ -z "$gid" ] || ranmsg="$(gh api "repos/{owner}/{repo}/check-runs/$gid/annotations" --jq '.[] | select(.title == "scope units") | .message' 2>/dev/null | head -1)"
       ranlist="${ranmsg#acceptance units: }"
       if ! printf '%s' "$need" | jq -e 'type == "array"' >/dev/null 2>&1; then
-        echo "acceptance units the change needs: could not be worked out here (base ${mb:0:10}); read the scope above"
+        echo "acceptance units the change needs: could not be worked out here (base ${mb:-none}); read the scope above. The error:"
+        { [ -s "$uerr" ] && tail -4 "$uerr" || echo "(no merge-base with $base_ref, or no output)"; } | sed 's/^/  /'
         rc=1
       elif [ -z "$ranmsg" ]; then
         echo "acceptance units: the own run does not report which it ran (an older run): $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end') needed"
@@ -414,6 +437,7 @@ case "$cmd" in
           [ -z "$extra" ] || echo "note: a full scoped run would also pick: $extra (any plugin, app or engine file selects every unit; not required here)"
         fi
       fi
+      [ "$uerr" = /dev/null ] || rm -f "$uerr"
       # The same units on Windows (`acceptance-windows` runs only when asked: lane start asks for these after the own run).
       if printf '%s' "$wneed" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
         wlist="$(printf '%s' "$wneed" | jq -r 'join(",")')"
