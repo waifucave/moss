@@ -310,8 +310,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const more = byPkg.size > MODULE_PACKAGES_SAID ? ` and ${byPkg.size - MODULE_PACKAGES_SAID} more` : "";
     // Which of the core's own files imported (a lazy import's module runs its top level in the block).
     const files = [...byFile].sort((a, b) => b[1] - a[1]).slice(0, MODULE_PACKAGES_SAID).map(([f, k]) => `${f} ×${k}`);
-    const from = files.length === 0 ? "" : `; the core's importing files: ${files.join(", ")}${byFile.size > MODULE_PACKAGES_SAID ? ` and ${byFile.size - MODULE_PACKAGES_SAID} more` : ""}`;
-    return `modules loaded in it: ${atLeast}${n} imports resolved (${top.join(", ")}${more})${from}`;
+    const importers = files.length === 0 ? "" : `; the core's importing files: ${files.join(", ")}${byFile.size > MODULE_PACKAGES_SAID ? ` and ${byFile.size - MODULE_PACKAGES_SAID} more` : ""}`;
+    return `modules loaded in it: ${atLeast}${n} imports resolved (${top.join(", ")}${more})${importers}`;
   };
   let summarised = false;
   let lastAt = now();
