@@ -59,6 +59,20 @@ final class BotTopEdgeUITests: XCTestCase {
         print("IW EDGES first-below-top: top ends \(bar.frame.maxY), first message starts \(first?.minY ?? -1), gap \(gap)")
         XCTAssertGreaterThanOrEqual(gap, -0.5, "the first message starts below the top")
         XCTAssertLessThanOrEqual(gap, 16, "nothing is kept clear below the top: the first message starts right below it (gap \(gap) pt)")
+        // The first bubble there (the person's "Can you ship the docs fix tonight?", black in light) reads at full contrast in its
+        // top rows: nothing of ours (a band, a fade) is drawn over it.
+        let bubble = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'"))
+            .allElementsBoundByIndex.map(\.frame).filter { $0.minY >= bar.frame.maxY - 0.5 }.min(by: { $0.minY < $1.minY })
+        XCTAssertNotNil(bubble, "the first bubble is drawn below the top")
+        if let b = bubble, let shot = Pixels(XCUIScreen.main.screenshot().image) {
+            let width = Double(app.windows.firstMatch.frame.width), k = Double(shot.w) / width
+            let page = shot.luma(Int((width - 3) * k), Int(b.midY * k))
+            var far = 0.0
+            var y = b.minY + 1
+            while y < min(b.minY + 8, b.maxY) { var x = b.minX + 10; while x < b.maxX - 10 { far = max(far, abs(shot.luma(Int(x * k), Int(y * k)) - page)); x += 1 }; y += 0.5 }
+            print("IW EDGES first-contrast: page \(String(format: "%.3f", page)), farthest from the page \(String(format: "%.3f", far))")
+            XCTAssertGreaterThanOrEqual(far, 0.6, "the first bubble's top rows read at full contrast")
+        }
         app.terminate()
     }
 
