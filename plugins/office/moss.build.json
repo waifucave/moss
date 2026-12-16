@@ -6,18 +6,19 @@
       {
         "source": "ci-artifact",
         "workflow": "craft-build.yml",
-        "run": 49664170164,
+        "run": 49680987678,
         "artifact": "craft-gridcraft-web",
         "files": {
           "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "LICENSE-MIT": "a87109bbb1ad43ca3920a5d7ff3806863b7e8470a73f4ded97a1447ac93333f5",
-          "MOSS-NOTICE.txt": "99fcb66d6e5ed0c12e4738738a32d6174129dfa40a2793d8444a62dab0294894",
+          "MOSS-NOTICE.txt": "2d7c01194cf494888550c234c60211a6d98048cb6cfc6dfd9457d1c53582da84",
           "NOTICE": "c23f6974c1a3da29fff3af7ae6658849f9432624286f8462d02e9fff98755d54",
-          "gridcraft-web-af14571964d20518.js": "078d0c1dce58e0fd7b52cef048504c503563dff8ed59827a6bbe3fd41f960176",
-          "gridcraft-web-af14571964d20518_bg.wasm": "e310dd87e1c685e47734d3d71a43a96e9112cf4668c690f5a7e3fc891fe55b58",
-          "index.html": "fe67f434838ba589b94efbf964be719141ed1e4b64536c1e48f899046bce931c",
-          "moss-boot.js": "0eb48c5a3da6a89a49b5ed4157ac66b9eab475328de6a104f3512ff23e9fa552",
-          "moss-editor.json": "b55842944e9f9126630943c86338fd4a9ede293a2816fea6122504c73d6d6d13",
+          "OFL-Carlito.txt": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00",
+          "gridcraft-web-175095628609a2fd.js": "f6ae8947c044f941dc836cef69f1540f6a76974205bc71a5402ab47f2ea53364",
+          "gridcraft-web-175095628609a2fd_bg.wasm": "3c4ed5f1ed2b1e836cb5993295755fbf58e04e3dbbe0b25374f9ee05c4b2b25b",
+          "index.html": "1e46d0fdc5880ea75f8b4e30a8f9dd848b25e21511ce99d0729ac642e96b8248",
+          "moss-boot.js": "49aac2c4fce2666623cb7fbe3d8605126ace4992db28e10c2b10e9ed5e3de89c",
+          "moss-editor.json": "178142114b3bf3fc50e18d599af419cabfe4f4f2a18dd1f35a81052219006123",
           "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995"
         },
         "into": "editors/gridcraft-web"
