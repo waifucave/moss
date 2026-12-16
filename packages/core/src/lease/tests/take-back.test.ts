@@ -85,6 +85,27 @@ describe("after the bots were handed to a computer (no handshake)", () => {
     expect({ alpha: w.a.lease.canAct(), beta: w.b!.lease.canAct(), unconfirmed: w.a.coordinator.handOverUnconfirmed() }).toEqual({ alpha: false, beta: true, unconfirmed: false });
   }, 40_000);
 
+  test("the link drops while the hand-over is unconfirmed: the chosen computer, now a lost peer, starts them itself, and when the link returns the wait clears by itself", async () => {
+    const w = await pair(true);
+    w.b!.setCanRun(() => true);
+    // A's hand-back cuts the link just before it releases, so B never hears the take and A never hears B say it runs them.
+    w.a.setHandBack(async () => { w.c.net.partition(w.beta.key.publicKey); await w.a.lease.release(); });
+    await w.b!.coordinator.chooseSelf();
+    let both = 0;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10_000 && !(w.b!.lease.canAct() && !w.a.lease.canAct())) {
+      if (w.a.lease.canAct() && w.b!.lease.canAct()) both++;
+      await Bun.sleep(10);
+    }
+    // The bots run somewhere: B, the chosen computer, decided as for any lost peer.
+    expect({ alpha: w.a.lease.canAct(), beta: w.b!.lease.canAct() }).toEqual({ alpha: false, beta: true });
+    await waitFor(() => w.a.coordinator.handOverUnconfirmed(), 8_000);
+    // The link returns: B says it runs them, and A's wait ends with no press.
+    w.c.net.heal(w.beta.key.publicKey);
+    await waitFor(() => !w.a.coordinator.handOverUnconfirmed(), 15_000);
+    expect(both).toBe(0);
+  }, 60_000);
+
   test("the link is lost right after the hand-over: the bots never run in two places", async () => {
     const w = await pair(true);
     w.b!.setCanRun(() => true);
