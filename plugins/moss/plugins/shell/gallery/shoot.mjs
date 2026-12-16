@@ -128,10 +128,18 @@ async function checkSubject(page, id, theme) {
   for (const sel of selectors) {
     const el = page.locator(`[data-story="${id}"] ${sel}`).first();
     if ((await el.count()) === 0) { out.push(`${theme}/${id}: the subject ${sel} is not there`); continue; }
-    await el.scrollIntoViewIfNeeded();
-    const box = await el.boundingBox();
-    if (!box || box.width < 1 || box.height < 1) { out.push(`${theme}/${id}: the subject ${sel} has no size (${box ? `${box.width} x ${box.height}` : "no box"})`); continue; }
-    const shot = await el.screenshot({ animations: "disabled", caret: "hide" });
+    // Read the box from the layout itself: an element that is not drawn (display none, no size) must fail here, not hang a wait for it to show.
+    const size = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { width: r.width, height: r.height, hidden: cs.display === "none" || cs.visibility === "hidden" }; });
+    if (size.hidden || size.width < 1 || size.height < 1) { out.push(`${theme}/${id}: the subject ${sel} has no size or is not shown (${Math.round(size.width)} x ${Math.round(size.height)}${size.hidden ? ", hidden" : ""})`); continue; }
+    const box = size;
+    let shot;
+    try {
+      await el.scrollIntoViewIfNeeded({ timeout: 5000 });
+      shot = await el.screenshot({ animations: "disabled", caret: "hide", timeout: 10000 });
+    } catch (e) {
+      out.push(`${theme}/${id}: the subject ${sel} could not be pictured (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      continue;
+    }
     const inked = await page.evaluate(async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
