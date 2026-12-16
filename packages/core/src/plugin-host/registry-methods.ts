@@ -162,12 +162,12 @@ async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boo
     await forgetRemovedPlugin({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), record: now, children, folder, ...(recheck !== undefined ? { recheck } : {}), ...(deleteData === true ? { deleteData: true } : {}) });
   } catch (err) {
     if (err instanceof DataFolderBusy) {
-      try { registry.setEnabled(id, false); } catch { /* it stays as it is */ }
+      void registry.setEnabled(id, false).catch(() => { /* it stays as it is */ });
       o.log?.(`plugins: removing ${id} stopped: its data folder is still in use (${err.code}); it is switched off and nothing else was removed`);
       throw new ContractError("refused", `${id} couldn't be removed because a file in its data folder is still in use${still.length > 0 ? ` (still running: ${[...new Set(still)].join(", ")})` : ""}. It is switched off and nothing else was removed; try again in a moment.`);
     }
     if (err instanceof RemovalIncomplete) {
-      try { registry.setEnabled(id, false); } catch { /* it stays as it is */ }
+      void registry.setEnabled(id, false).catch(() => { /* it stays as it is */ });
       o.log?.(`plugins: removing ${id} stopped part-way: ${err.message}`);
       throw new ContractError("refused", `${id} is switched off and only partly removed: ${err.message}`);
     }
@@ -353,6 +353,8 @@ export function pluginRegistryMethods(o: {
       const raise = async (id: string, treeHash: string) => {
         if (registry.get(id) === undefined) throw new ContractError("failed", `${id} was copied in but isn't found; its folder is ${join(o.home, "plugins", id)}`);
         const raised = await registry.installed(id, who.by === "user-terminal" ? "cli" : "app");
+        // The install's records are on disk before it answers.
+        await registry.recorded?.();
         return { id: id as never, state: raised.state, treeHash, ...(raised.card !== undefined ? { card: raised.card } : {}) };
       };
       if (source.from === "index") {

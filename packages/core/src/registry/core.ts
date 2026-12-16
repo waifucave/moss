@@ -196,8 +196,6 @@ export class RegistryCore implements PluginRegistry {
     this.#mustGet(id);
     const state = this.#snap.records.get(id)!.state;
     // From anywhere, the same sealed OK card (S1): no install is the OK.
-    // The install's record (found, its source) is on disk before it answers.
-    await this.recorded();
     if (state !== "found") return { state };
     return { state, card: await this.#raiseOk(id) };
   }
@@ -229,6 +227,14 @@ export class RegistryCore implements PluginRegistry {
   }
 
   async approve(id: string, treeHash: string, selection: Readonly<Record<string, boolean>> = {}): Promise<ApproveResult> {
+    const result = this.#approve(id, treeHash, selection);
+    // The person's OK is on disk (its record and its snapshot) before it answers: a stop or a crash after the answer keeps it.
+    if (result === "approved") await this.recorded();
+    return result;
+  }
+
+  /** The OK's state, written now; its records queued (`approve` waits for them, a carried OK doesn't). */
+  #approve(id: string, treeHash: string, selection: Readonly<Record<string, boolean>>): ApproveResult {
     const held = this.#mustGet(id);
     if (held.hash !== treeHash) return "changed";
     held.approved = true;
@@ -258,8 +264,6 @@ export class RegistryCore implements PluginRegistry {
     }
     if (held.input.dev !== true) this.#o.onOk?.(id, treeHash);
     this.#update();
-    // The OK is on disk (its record and its snapshot) before it answers: a stop or a crash after the answer keeps it.
-    await this.recorded();
     return "approved";
   }
 
@@ -275,7 +279,9 @@ export class RegistryCore implements PluginRegistry {
     if (held.hash !== treeHash) return "changed";
     if (held.refused) return "refused";
     this.#withdrawOk(id);
-    return this.approve(id, treeHash);
+    // Another computer's OK, counted here as it arrives: no person's answer waits on its write here (it is queued as any
+    // record is, and the synced list carries it again if it were lost).
+    return this.#approve(id, treeHash, {});
   }
 
   async refuse(id: string): Promise<void> {
