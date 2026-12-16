@@ -261,8 +261,13 @@ export class SessionStore {
     mkdirSync(join(homeDir, "sessions"), { recursive: true });
     this.db = new Database(join(homeDir, "sessions", "index.db"));
     // A write that meets another connection's lock (`moss doctor` reading the index, Migration C's read at a start)
-    // waits for it up to 5 s instead of failing at once. Not stored in the file; the journal mode is left as it is.
+    // waits for it up to 5 s instead of failing at once (not stored in the file).
     this.db.exec("PRAGMA busy_timeout = 5000");
+    // Write-ahead: a reader never waits on a writer, and a commit appends to one file. An index in rollback mode is
+    // switched as it opens, its rows kept. Every commit is still flushed (FULL): titles, archived marks, dirs and plugin
+    // tokens live only here, so a power cut must not lose one.
+    this.db.exec("PRAGMA journal_mode = WAL");
+    this.db.exec("PRAGMA synchronous = FULL");
     this.db.run(`CREATE TABLE IF NOT EXISTS sessions (
       session_id TEXT PRIMARY KEY,
       scope TEXT NOT NULL,
@@ -492,20 +497,23 @@ export class SessionStore {
   private indexEditedFilesFrom(batches: ReadonlyArray<{ sessionId: string; events: readonly SessionEvent[] }>, mark: boolean): number {
     let seen = 0;
     try {
-      this.db.transaction(() => {
-        for (const { sessionId, events } of batches) {
-          const bash = new BashEditPairer(Number.MAX_SAFE_INTEGER);
-          let cwd: string | undefined | null = null;   // looked up once, at the batch's first Bash call
-          for (const e of events) {
-            if (e.type === "tool_call" || e.type === "tool_result") {
-              if (e.type === "tool_call" && cwd === null && bashCommandOf(e) !== undefined) cwd = this.sessionCwd(sessionId);
-              for (const path of bash.observe(e.callId, e, cwd ?? undefined)) { this.recordEditedFile(sessionId, path, e.ts); seen++; }
-            }
-            if (e.type !== "tool_result" || e.fileDiff === undefined) continue;
-            this.recordEditedFile(sessionId, e.fileDiff.path, e.ts);
-            seen++;
+      // The files are gathered first (pairing a Bash call's targets may look at a folder on disk), and only the
+      // index's own rows are written in the transaction: no file call ever runs while it holds the index.
+      const rows: { sessionId: string; path: string; ts: number }[] = [];
+      for (const { sessionId, events } of batches) {
+        const bash = new BashEditPairer(Number.MAX_SAFE_INTEGER);
+        let cwd: string | undefined | null = null;   // looked up once, at the batch's first Bash call
+        for (const e of events) {
+          if (e.type === "tool_call" || e.type === "tool_result") {
+            if (e.type === "tool_call" && cwd === null && bashCommandOf(e) !== undefined) cwd = this.sessionCwd(sessionId);
+            for (const path of bash.observe(e.callId, e, cwd ?? undefined)) rows.push({ sessionId, path, ts: e.ts });
           }
+          if (e.type !== "tool_result" || e.fileDiff === undefined) continue;
+          rows.push({ sessionId, path: e.fileDiff.path, ts: e.ts });
         }
+      }
+      this.db.transaction(() => {
+        for (const r of rows) { this.recordEditedFile(r.sessionId, r.path, r.ts); seen++; }
         if (mark) this.db.run("INSERT OR REPLACE INTO index_markers (name, value) VALUES ('edited_files_backfill', ?)", [String(Date.now())]);
       })();
     } catch (err) {
