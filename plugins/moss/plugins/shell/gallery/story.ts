@@ -12,5 +12,8 @@ export interface Story {
   height?: number;
   /** A whole window: drawn on a desktop wallpaper, with the macOS window controls over its corner. */
   desktop?: boolean;
+  /** A screen's subject: the selector (or selectors) of what the screen is about, inside the story. shoot.mjs fails the screen when an element is missing,
+   *  has no size, or draws nothing (the same test for every screen). */
+  subject?: string | readonly string[];
   render: () => ReactNode;
 }

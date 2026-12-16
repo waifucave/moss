@@ -201,6 +201,29 @@ function Screen({ config }: { config: ScreenConfig }) {
   );
 }
 
+/** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
+ *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
+const SUBJECTS: Record<string, string | readonly string[]> = {
+  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser", files: ".cl-files", "two-panels": [".cl-diff", ".cl-term"],
+  settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
+  "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "settings-plugins": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
+  "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
+  archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
+  "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
+  "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
+  "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
+  "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
+  "tabs-status": ".cl-conv-status", "tabs-canvas": ".cl-new-session",
+  "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
+};
+const subjectOf = (id: string): string | readonly string[] => {
+  const s = SUBJECTS[id];
+  if (s === undefined) throw new Error(`screen ${id} names no subject (add it to SUBJECTS in screens.tsx)`);
+  return s;
+};
+
 const SIZES = [
   { tag: "1440", width: 1440, height: 900 },
   { tag: "1024", width: 1024, height: 700 },
@@ -413,7 +436,7 @@ const PANEL_EDGE: { id: string; title: string; notes: string; config: ScreenConf
 
 export const screenStories: Story[] = [
   // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
-  { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, render: () => <Screen config={panelEdge(true)} /> },
+  { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, subject: subjectOf("panel-edge-narrow-680"), render: () => <Screen config={panelEdge(true)} /> },
   ...PANEL_EDGE.flatMap((s) =>
     SIZES.map((size) => ({
       id: `screen/${s.id}-${size.tag}`,
@@ -422,7 +445,7 @@ export const screenStories: Story[] = [
       width: size.width,
       height: size.height,
       desktop: true,
-      render: () => <Screen config={s.config} />,
+      subject: subjectOf(s.id), render: () => <Screen config={s.config} />,
     })),
   ),
   ...SCREENS.flatMap((s) =>
@@ -433,13 +456,13 @@ export const screenStories: Story[] = [
       width: size.width,
       height: size.height,
       desktop: true,
-      render: () => <Screen config={s.config} />,
+      subject: subjectOf(s.id), render: () => <Screen config={s.config} />,
     })),
   ),
-  ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, render: () => <Screen config={s.config} /> })),
-  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, render: () => <Screen config={s.config} /> })),
-  ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, render: () => <Screen config={s.config} /> }))),
-  ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, render: () => <Screen config={s.config} /> })),
+  ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
+  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
+  ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
+  ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];
 
 /** The M2 screens' ids, for the gallery test. */

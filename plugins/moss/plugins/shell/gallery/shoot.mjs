@@ -41,6 +41,7 @@ async function checkCard(page, id) {
     const failures = [];
     let inView = 0;
     let pinned = false;
+    let reached = 0;
     const max = viewport.scrollHeight - viewport.clientHeight;
     for (const at of [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))) {
       viewport.scrollTop = at;
@@ -52,13 +53,15 @@ async function checkCard(page, id) {
       inView++;
       if (box.top < barBottom - 0.5) failures.push(`scrolled to ${at}: the card's top (${box.top.toFixed(1)}) is above the bar's bottom (${barBottom.toFixed(1)})`);
       if (at === max && box.top - barBottom < 6 && viewport.scrollTop > 0) pinned = true;
-      for (const button of card.querySelectorAll("[data-sealed-button]")) {
+      // A sealed button is a frame of the app's own (`iframe[data-moss-sealed="button:<name>"]`): a click at its centre must reach that frame.
+      for (const button of card.querySelectorAll('iframe[data-moss-sealed^="button:"]')) {
         const r = button.getBoundingClientRect();
         const x = r.left + r.width / 2;
         const y = r.top + r.height / 2;
         if (y <= barBottom || y >= view.bottom) continue;
         const hit = document.elementFromPoint(x, y);
-        if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-sealed-button")} button's centre reaches ${name(hit)}`);
+        reached++;
+        if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-moss-sealed")} button's centre reaches ${name(hit)}`);
       }
     }
     viewport.scrollTop = max;
@@ -66,7 +69,7 @@ async function checkCard(page, id) {
     // What the pinned card's room is made of, said with a failure: the viewport, the card, the bar, the composer and the status line (heights, px).
     const h = (el) => (el ? Math.round(el.getBoundingClientRect().height * 10) / 10 : null);
     const diag = { max, viewport: h(viewport), viewportTop: Math.round((viewport.getBoundingClientRect().top - bar.getBoundingClientRect().top) * 10) / 10, card: h(card), bar: h(bar), composer: h(story.querySelector(".cl-bot-tab__composer")), status: h(story.querySelector(".cl-agent-tab__status")), inset: getComputedStyle(viewport).getPropertyValue("--cl-inset-top") || getComputedStyle(viewport.parentElement).getPropertyValue("--cl-inset-top"), padBottom: getComputedStyle(card.parentElement).paddingBottom, parent: card.parentElement.className };
-    return { has: true, inView, pinned, failures, diag };
+    return { has: true, inView, pinned, failures, diag, reached };
   }, id);
 }
 
@@ -112,6 +115,40 @@ async function checkSealed(page, id, theme) {
     }
   }
   if (seen.fields === 0 || seen.buttons === 0) out.push(`${theme}/${id}: the waiting card's sealed frames were not all there to check (${seen.fields} fields, ${seen.buttons} buttons)`);
+  return out;
+}
+
+/** A screen's subject (`Story.subject`, named on the story's section as `data-subject`): each selector must find an element that has a size and draws something.
+ *  "Draws something": in its own picture, at least 0.4% of the pixels differ from the picture's most common colour (a blank page is one colour). */
+async function checkSubject(page, id, theme) {
+  const raw = await page.locator(`[data-story="${id}"]`).first().getAttribute("data-subject");
+  if (raw === null) return [`${theme}/${id}: the screen names no subject`];
+  const selectors = [].concat(JSON.parse(raw));
+  const out = [];
+  for (const sel of selectors) {
+    const el = page.locator(`[data-story="${id}"] ${sel}`).first();
+    if ((await el.count()) === 0) { out.push(`${theme}/${id}: the subject ${sel} is not there`); continue; }
+    await el.scrollIntoViewIfNeeded();
+    const box = await el.boundingBox();
+    if (!box || box.width < 1 || box.height < 1) { out.push(`${theme}/${id}: the subject ${sel} has no size (${box ? `${box.width} x ${box.height}` : "no box"})`); continue; }
+    const shot = await el.screenshot({ animations: "disabled", caret: "hide" });
+    const inked = await page.evaluate(async (b64) => {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      const counts = new Map();
+      for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 3) * 1024 + (d[i + 1] >> 3) * 32 + (d[i + 2] >> 3); counts.set(k, (counts.get(k) ?? 0) + 1); }
+      let top = 0;
+      for (const n of counts.values()) if (n > top) top = n;
+      return 1 - top / (d.length / 4);
+    }, shot.toString("base64"));
+    console.log(`  ${theme}/${id}: subject ${sel} ${Math.round(box.width)} x ${Math.round(box.height)}, ${(inked * 100).toFixed(2)}% drawn`);
+    if (inked < 0.004) out.push(`${theme}/${id}: the subject ${sel} draws nothing (${(inked * 100).toFixed(2)}% of its ${Math.round(box.width)} x ${Math.round(box.height)} differs from its one colour)`);
+  }
   return out;
 }
 
@@ -221,7 +258,8 @@ for (const theme of ["light", "dark"]) {
         for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
         if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: at the transcript's end the card isn't pinned below the bar`);
-        console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}`);
+        if (card.reached === 0) problems.push(`${theme}/${id}: no sealed button's centre was in view to click at`);
+        console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}; ${card.reached} sealed button centre(s) reached`);
         for (const f of await checkSealed(page, id, theme)) problems.push(f);
         console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", pinned at the end" : ", NOT pinned") : ""}`);
       } else if (PINNED.has(id)) {
@@ -299,6 +337,7 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
+    if (id.startsWith("screen/")) for (const f of await checkSubject(page, id, theme)) problems.push(f);
     // A story whose panel edge is focused is shot as a clip of the page (the focus stays where it was put), and says whether the edge still held it.
     const frameBox = focusEdges.has(id) ? await frame.boundingBox() : null;
     const shot = frameBox
