@@ -1594,6 +1594,8 @@ export class BotService {
   /** No computer runs the bots and this one can't reach the service that says which does (nor, if it is off, the other computer). */
   #botsWaitOnReach(): boolean {
     const main = this.#o.gate.main;
+    // The bots were handed over and the computer that took them hasn't said it runs them: nowhere is running them, whoever the lease names.
+    if (!main.runsHere() && main.waitingOnPeer?.() === true) return true;
     return this.#remoteRunner() === undefined && !main.runsHere() && main.noHandshake?.() !== true && main.serviceOutOfReach?.() === true;
   }
 

@@ -424,7 +424,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // The lease's main computer, as lane D reads it; a lone computer (no links, or no lease here) is its own.
     let main: MainComputer | undefined;
     if (links?.main && computer !== undefined) {
-      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d), otherComputers: () => links.main!.otherComputers(), expected: () => links.main!.choice.expected() });
+      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d), otherComputers: () => links.main!.otherComputers(), waitingOnPeer: () => links.main!.coordinator.handOverUnconfirmed(), expected: () => links.main!.choice.expected() });
       closers.push(() => m.close());
       // Until the bot side exists (below) this computer can't run the bots, so a peer isn't handed them ("ready" says no).
       links.main.setCanRun(() => false);
