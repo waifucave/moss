@@ -20,7 +20,7 @@
 //   failed within `failFastMs`; a request in flight when its connection drops fails `offline` (§9.1).
 // * A link re-dials by itself with backoff after a loss, and at once on `networkChanged` (S1: re-dial on every
 //   network change and wake, keep whichever connection answers first).
-import { pathLabel } from "./path-label";
+import { pathLabel, viewPath } from "./path-label";
 import { peerTakesTreeCall, treeFeature, treeProtocolOf } from "@waifucave/moss-protocol";
 import { type LinkPath, type LinkView, PEER_PROTOCOL_VERSION_RANGE } from "./versions";
 import type { Clock, TimerHandle } from "../contracts/clock";
@@ -480,7 +480,7 @@ class PeerLink implements Link {
     const p = best.conn.path();
     const relay = p.kind === "relay" && p.relay !== undefined ? (this.#t.opts.relayLabel?.(p.relay) ?? p.relay) : undefined;
     return {
-      peer: this.peer, up: true, path: p.kind as LinkPath,
+      peer: this.peer, up: true, path: viewPath(p) as LinkPath,
       ...(relay === undefined ? {} : { relay }),
       ...(p.rttMs === undefined ? {} : { rttMs: p.rttMs }),
       ...(this.#since === undefined ? {} : { since: this.#since }),

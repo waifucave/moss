@@ -28,3 +28,10 @@ export function pathLabel(p: Pick<PathInfo, "kind" | "addr">): PathLabel {
   if (p.addr !== undefined && isTailscaleAddress(p.addr)) return "tailscale";
   return p.kind;
 }
+
+/** The path the apps are told (`LinkView.path`, an enum of lan, direct and relay that older apps parse strictly): a Tailscale address is never "lan",
+ *  so Settings doesn't claim the same network when it isn't one; the sidecar's kind otherwise. */
+export function viewPath(p: Pick<PathInfo, "kind" | "addr">): "lan" | "direct" | "relay" {
+  if (p.kind === "lan" && p.addr !== undefined && isTailscaleAddress(p.addr)) return "direct";
+  return p.kind;
+}

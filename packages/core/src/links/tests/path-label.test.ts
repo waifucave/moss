@@ -2,7 +2,7 @@
 // change of path (never per ping), with the first up and the way back told apart.
 import { afterEach, describe, expect, test } from "bun:test";
 import { SystemClock } from "../../clock/system-clock";
-import { isTailscaleAddress, pathLabel } from "../path-label";
+import { isTailscaleAddress, pathLabel, viewPath } from "../path-label";
 import { makeLinkCluster } from "../testing";
 
 describe("the label of a path", () => {
@@ -18,6 +18,18 @@ describe("the label of a path", () => {
     expect(pathLabel({ kind: "direct", addr: "8.8.8.8:5000" })).toBe("direct");
     expect(pathLabel({ kind: "direct" })).toBe("direct");
     expect(pathLabel({ kind: "relay" })).toBe("relay");
+  });
+});
+
+describe("the path the apps are told", () => {
+  test("a Tailscale address is `direct` in the view, never `lan`; a private v4 or a link-local address is still `lan`", () => {
+    expect(viewPath({ kind: "lan", addr: "[fd7a:115c:a1e0::1]:4000" })).toBe("direct");
+    expect(viewPath({ kind: "direct", addr: "100.64.1.2:4000" })).toBe("direct");
+    expect(viewPath({ kind: "lan", addr: "100.64.1.2:4000" })).toBe("direct");
+    expect(viewPath({ kind: "lan", addr: "192.168.1.5:4000" })).toBe("lan");
+    expect(viewPath({ kind: "lan", addr: "[fe80::1]:4000" })).toBe("lan");
+    expect(viewPath({ kind: "direct", addr: "8.8.8.8:4000" })).toBe("direct");
+    expect(viewPath({ kind: "relay" })).toBe("relay");
   });
 });
 
@@ -44,6 +56,13 @@ describe("the log line when a link comes up", () => {
     c.net.setPath(studio.key.publicKey, laptop.key.publicKey, { kind: "direct", rttMs: 9, addr: "100.80.1.2:4000" });
     await waitFor(() => lines.some((l) => l.includes("via tailscale")));
     expect(lines.filter((l) => l.includes("link up with"))).toEqual(["links: link up with laptop via lan (first up)", "links: link up with laptop via tailscale (path changed)"]);
+    // The apps' view of it: direct, whatever the sidecar called the Tailscale address.
+    expect(studio.transport.links().find((l) => l.peer === laptop.id)?.path).toBe("direct");
+    c.net.setPath(studio.key.publicKey, laptop.key.publicKey, { kind: "lan", rttMs: 9, addr: "[fd7a:115c:a1e0::5]:4000" });
+    await waitFor(() => studio.transport.links().find((l) => l.peer === laptop.id)?.path === "direct" && lines.filter((l) => l.includes("link up with")).length >= 2);
+    expect(studio.transport.links().find((l) => l.peer === laptop.id)?.path).toBe("direct");
+    c.net.setPath(studio.key.publicKey, laptop.key.publicKey, { kind: "lan", rttMs: 3, addr: "192.168.1.9:4000" });
+    await waitFor(() => studio.transport.links().find((l) => l.peer === laptop.id)?.path === "lan");
     // A loss, then back: told once, with how long.
     c.net.partition(laptop.key.publicKey);
     await waitFor(() => !studio.transport.links().some((l) => l.up), 20_000);
