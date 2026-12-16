@@ -31,13 +31,13 @@
 // as not given.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { z } from "zod";
 import { PluginProvenance as PluginProvenanceSchema, PluginSource as PluginSourceSchema, type PluginProvenance, type PluginSource } from "@waifucave/moss-protocol";
 import { Scope as ScopeSchema, type Scope } from "@waifucave/moss-protocol";
 import type { OkSnapshot } from "./changes";
 import { SyncedListSchema, type SyncedListFile } from "./synced-schema";
+import { fileLanded, fileWritesSettled, queuedFiles, queuedText, queueFileWrite, type FileWriteIo } from "../file-writes";
 
 export interface PluginState {
   /** The user's switch; absent until they set one. */
@@ -128,6 +128,9 @@ export interface RegistryStore {
   /** Resolves once every write this store queued so far is on disk: a record that an action after it relies on at the
    *  next start (an update's `updating` before its renames, the carry before its file goes) is awaited there. */
   settled?(): Promise<void>;
+  /** Resolves once the records a person's action writes (the installed records, the OK snapshots, the age confirmation)
+   *  are on disk as last saved; rejects with the error of a try that failed (the change stays queued and is tried again). */
+  written?(): Promise<void>;
 }
 
 export const emptyIndexesState = (): IndexesStateFile => ({ v: 1, added: [] });
@@ -135,79 +138,29 @@ export const emptyIndexesState = (): IndexesStateFile => ({ v: 1, added: [] });
 export const emptyState = (): RegistryStateFile => ({ v: 1, order: [], plugins: {}, dev: [] });
 const fileId = (id: string) => id.replace("/", "--");
 
-// The records' writes are made off the main thread: a rename over the old file can wait on the disk for seconds (on ext4 it
-// first writes the new file's data out, behind whatever else is being written), and it held a starting engine's event loop.
-// Each file has one queue: a write lands after every earlier one to the same file, the newest queued text supersedes one
-// still waiting (never one already being written), and a removal is queued the same way. Until a file's last queued write
-// has landed, this process reads it from that text (`latestQueued`), so a read right after a write sees it. On disk it is
-// the same as before: the text written to `<file>.tmp-<pid>` in the same folder, then renamed over the file, so a stop
-// between the two leaves the old file whole. The engine's stop waits for them (`registryWritesSettled`).
+// The records' writes are made off the main thread, through the engine's file queues (`file-writes.ts`): one queue per
+// file, read from its newest queued text until it lands, never dropped when a write fails (kept, served and tried again).
+// On disk it is the same as before: the text written to `<file>.tmp-<pid>` in the same folder, then renamed over the file.
+// A person's action that writes a record answers once it is on disk (`written`, the registry's `recorded`), and a
+// failed write is its answer.
 
 /** What writes and renames a record's file: node:fs/promises, or a test's own. */
-export interface RecordIo {
-  mkdir(dir: string): Promise<unknown>;
-  writeFile(file: string, text: string): Promise<unknown>;
-  rename(from: string, to: string): Promise<unknown>;
-  remove(file: string): Promise<unknown>;
-}
-const fsIo: RecordIo = {
-  mkdir: (dir) => mkdir(dir, { recursive: true }),
-  writeFile: (file, text) => writeFile(file, text, { mode: 0o600 }),
-  rename: (from, to) => rename(from, to),
-  remove: (file) => rm(file, { force: true }),
-};
-
-/** One queued change to a file: its new text, or its removal (`undefined`); `landed` runs once it is on disk. */
-interface QueuedWrite { text: string | undefined; landed: Array<() => void> }
-interface FileQueue { running: Promise<void>; next: QueuedWrite | undefined; latest: QueuedWrite }
-/** Every file with a write not yet landed, in this process (one map, so every store on the same folder reads the same). */
-const queues = new Map<string, FileQueue>();
+export type RecordIo = FileWriteIo;
 
 /** A file's newest queued change not yet landed: `{ text }` (undefined for a removal), or undefined when none is queued. */
 export function latestQueued(path: string): { text: string | undefined } | undefined {
-  const q = queues.get(path);
-  return q === undefined ? undefined : { text: q.latest.text };
+  const q = queuedText(path);
+  return q === undefined ? undefined : { text: typeof q.text === "string" || q.text === undefined ? q.text : Buffer.from(q.text).toString("utf8") };
 }
 
-/** Puts `text` (or the file's removal) in its file's queue; `landed` runs once it, or a newer one that superseded it, is on disk. */
-export function queueWrite(path: string, text: string | undefined, landed?: () => void, io: RecordIo = fsIo): void {
-  const change: QueuedWrite = { text, landed: landed === undefined ? [] : [landed] };
-  const q = queues.get(path);
-  if (q !== undefined) {
-    // A change still waiting is superseded: its `landed` runs when the newer one lands.
-    if (q.next !== undefined) change.landed.unshift(...q.next.landed);
-    q.next = change;
-    q.latest = change;
-    return;
-  }
-  const queue: FileQueue = { running: Promise.resolve(), next: undefined, latest: change };
-  queues.set(path, queue);
-  queue.running = (async () => {
-    let current: QueuedWrite | undefined = change;
-    while (current !== undefined) {
-      try {
-        if (current.text === undefined) await io.remove(path);
-        else {
-          await io.mkdir(dirname(path));
-          const tmp = `${path}.tmp-${process.pid}`;
-          await io.writeFile(tmp, current.text);
-          await io.rename(tmp, path);
-        }
-        for (const fn of current.landed) try { fn(); } catch { /* a listener never stops the queue */ }
-      } catch (err) {
-        console.error(`plugins: a record couldn't be written (${(err as Error)?.message ?? String(err)}); the next write to it tries again`);
-      }
-      current = queue.next;
-      queue.next = undefined;
-    }
-    queues.delete(path);
-  })();
+/** Puts `text` (or the file's removal) in its file's queue; `landed` runs once it, or a newer one that superseded it, is on
+ *  disk. Resolves then; rejects with the error of a try that failed (the text stays queued and is tried again). */
+export function queueWrite(path: string, text: string | undefined, landed?: () => void, io?: RecordIo): Promise<void> {
+  return queueFileWrite(path, text, { what: "plugin records", ...(landed !== undefined ? { landed } : {}), ...(io !== undefined ? { io } : {}) });
 }
 
-/** Resolves when every record write queued so far in this process has landed (the engine's stop; a test's read of the disk). */
-export async function registryWritesSettled(): Promise<void> {
-  while (queues.size > 0) await Promise.all([...queues.values()].map((q) => q.running));
-}
+/** Resolves when every file write queued so far in this process has landed or been tried once more (`fileWritesSettled`). */
+export const registryWritesSettled = (): Promise<void> => fileWritesSettled();
 
 function readJson<T>(path: string): T | undefined {
   // A write not yet landed is read from its text: this process sees its own writes at once.
@@ -323,6 +276,7 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
   // The counters whose files are on disk: what the secret store is told.
   const landedCounters: Record<string, number> = { ...(opts.counters ?? {}) };
   const nameOf = (file: string) => relative(stateDir, file).split(sep).join("/");
+  const personal = (file: string) => file === installed || file === adult || file.startsWith(join(stateDir, "oks") + sep);
   const mac = (name: string, gen: number, body: string) => envelopeMac(opts.macKey!, REGISTRY_ENVELOPE_TAG, name, gen, body);
   const write = (file: string, value: unknown) => {
     const body = JSON.stringify(value);
@@ -332,14 +286,14 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
       const gen = (counters[name] ?? 0) + 1;
       counters[name] = gen;
       env = { body, gen, mac: mac(name, gen, body) };
-      queueWrite(file, `${JSON.stringify(env)}\n`, () => {
+      void queueWrite(file, `${JSON.stringify(env)}\n`, () => {
         if ((landedCounters[name] ?? 0) >= gen) return;
         landedCounters[name] = gen;
         opts.onCounters?.({ ...landedCounters });
       }, opts.io);
       return;
     }
-    queueWrite(file, `${JSON.stringify(env)}\n`, undefined, opts.io);
+    void queueWrite(file, `${JSON.stringify(env)}\n`, undefined, opts.io);
   };
   const read = <T>(file: string, schema: z.ZodType<T>): T | undefined => {
     const env = readJson<Envelope>(file);
@@ -381,7 +335,7 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
       return read(ok(id), OkSchema) as OkSnapshot | undefined;
     },
     saveOk(id, snapshot) {
-      if (snapshot === undefined) queueWrite(ok(id), undefined, undefined, opts.io);
+      if (snapshot === undefined) void queueWrite(ok(id), undefined, undefined, opts.io);
       else write(ok(id), snapshot);
     },
     adultConfirmed() {
@@ -403,6 +357,9 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
       write(synced, state);
     },
     settled: () => registryWritesSettled(),
+    async written() {
+      await Promise.all(queuedFiles().filter(personal).map((file) => fileLanded(file)));
+    },
   };
 }
 

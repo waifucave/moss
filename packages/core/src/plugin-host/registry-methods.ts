@@ -182,6 +182,8 @@ async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boo
   o.opened.updater?.forget(id);
   // The synced plugin list sends the removal to the person's other computers (a removal syncs as a delete).
   o.onRemoved?.(id);
+  // The removal's records are on disk before it answers.
+  await registry.recorded?.();
 }
 
 /** A removal that arrived from another computer (the synced plugin list's delete, `registry/synced-list.ts`): the plugin

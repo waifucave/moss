@@ -21,7 +21,7 @@ import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
 import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledManifest } from "./bundled-plugins-dir";
-import { registryWritesSettled } from "./registry/state";
+import { fileWritesSettled } from "./file-writes";
 import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
@@ -5838,7 +5838,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     partsRegistry = undefined;
     registry?.close();
     // Its records' writes are made off the main thread (registry/state.ts): the stop waits for the last of them to land.
-    await tracked("the plugin records' writes", registryWritesSettled()).catch(() => undefined);
+    await tracked("the engine's queued file writes", fileWritesSettled()).catch(() => undefined);
     signInSync?.close();
     signInSync = undefined;
     signInGate.settle(undefined);
@@ -5896,7 +5896,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const registry = partsRegistry;
         partsRegistry = undefined;
         registry?.close();
-        await registryWritesSettled().catch(() => undefined);
+        await fileWritesSettled().catch(() => undefined);
         await untilStoreAnswers(opts.pluginRetryMs);
         if (partsStopping) return undefined;
       }

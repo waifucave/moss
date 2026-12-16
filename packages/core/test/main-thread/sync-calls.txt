@@ -3,6 +3,7 @@
 # A reason says why the call can't hold the engine's main thread on a folder it doesn't own, or puts it in a group:
 #   TO FIX (LS)          lane LS makes it asynchronous or takes it off the main thread
 #   NOT YET JUDGED (LS)  not read yet; lane LS judges it
+#   kept sync: <why>     judged: it stays synchronous, for the reason given
 #   off the main thread: generated, never typed: daemon.ts doesn't reach the file by its imports, and a worker, a child
 #                        process or the CLI does (OFF_MAIN_ENTRIES)
 # After adding, moving or removing a call: bun test/main-thread/sync-calls.ts --write (from packages/core), then give each
@@ -1325,11 +1326,11 @@ plugin-host/api/outside.ts | realpathSync | 3 | NOT YET JUDGED (LS)
 plugin-host/api/outside.ts | statSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/settings.ts | existsSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/settings.ts | renameSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/settings.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+plugin-host/api/settings.ts | renameSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
+plugin-host/api/settings.ts | writeFileSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
 plugin-host/api/storage.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/storage.ts | renameSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/storage.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+plugin-host/api/storage.ts | renameSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
+plugin-host/api/storage.ts | writeFileSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
 plugin-host/bundles.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/daemon-host.ts | appendFileSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | mkdirSync | 3 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
@@ -1340,7 +1341,7 @@ plugin-host/link.ts | writeSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | existsSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-plugin-host/paths.ts | renameSync | 1 | NOT YET JUDGED (LS)
+plugin-host/paths.ts | renameSync | 1 | kept sync: a corrupt file moved aside to a new name, not a replace
 plugin-host/plugin-tmp-clear.ts | lstatSync | 3 | NOT YET JUDGED (LS)
 plugin-host/plugin-tmp-clear.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 plugin-host/plugin-tmp-clear.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
@@ -1353,13 +1354,10 @@ plugin-host/run-file.ts | closeSync | 3 | NOT YET JUDGED (LS)
 plugin-host/run-file.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 plugin-host/run-file.ts | openSync | 2 | NOT YET JUDGED (LS)
 plugin-host/run-file.ts | readSync | 1 | NOT YET JUDGED (LS)
-plugin-host/run-file.ts | renameSync | 1 | NOT YET JUDGED (LS)
+plugin-host/run-file.ts | renameSync | 1 | kept sync: callers check and load on the next line (6 fence files); written only when its text changed (a first start after an install or an upgrade), and under the loop clock
 plugin-host/run-file.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
-plugin-host/run-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
-plugin-host/ui-settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+plugin-host/run-file.ts | writeSync | 1 | kept sync: callers check and load on the next line (6 fence files); written only when its text changed (a first start after an install or an upgrade), and under the loop clock
 plugin-host/ui-settings.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-plugin-host/ui-settings.ts | renameSync | 1 | NOT YET JUDGED (LS)
-plugin-host/ui-settings.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 plugin-host/worker-main.ts | readFileSync | 1 | off the main thread: a plugin's worker (plugin-host/worker-main.ts)
 plugin-host/worker-main.ts | realpathSync | 4 | off the main thread: a plugin's worker (plugin-host/worker-main.ts)
 plugins/consent-fingerprint.ts | realpathSync | 1 | NOT YET JUDGED (LS)
@@ -1422,10 +1420,7 @@ registry/folders.ts | mkdirSync | 1 | TO FIX (LS): the plugin registry's read an
 registry/folders.ts | readFileSync | 2 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/folders.ts | realpathSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/folders.ts | statSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
-registry/indexes/client.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 registry/indexes/client.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-registry/indexes/client.ts | renameSync | 1 | NOT YET JUDGED (LS)
-registry/indexes/client.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 registry/indexes/npm.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 registry/indexes/npm.ts | renameSync | 1 | NOT YET JUDGED (LS)
 registry/indexes/unpack.ts | closeSync | 1 | NOT YET JUDGED (LS)
@@ -1499,10 +1494,10 @@ registry/plugin-run.ts | utimesSync | 1 | NOT YET JUDGED (LS)
 registry/secret-files.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 registry/secret-files.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 registry/secret-files.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
-registry/secret-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
+registry/secret-files.ts | renameSync | 1 | kept sync: new file in a fresh folder, needed at once for the command line
 registry/secret-files.ts | rmSync | 4 | NOT YET JUDGED (LS)
 registry/secret-files.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
-registry/secret-files.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+registry/secret-files.ts | writeFileSync | 1 | kept sync: new file in a fresh folder, needed at once for the command line
 registry/ship.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 registry/ship.ts | copyFileSync | 3 | NOT YET JUDGED (LS)
 registry/ship.ts | existsSync | 10 | NOT YET JUDGED (LS)
@@ -1642,19 +1637,16 @@ runtime-sdk/model-plugins/generate.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/model-plugins/generate.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/model-plugins/generate.ts | rmSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/model-plugins/generate.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
-runtime-sdk/model-plugins/kept-catalog.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/model-plugins/kept-catalog.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-runtime-sdk/model-plugins/kept-catalog.ts | renameSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/model-plugins/kept-catalog.ts | statSync | 1 | NOT YET JUDGED (LS)
-runtime-sdk/model-plugins/kept-catalog.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/model-plugins/load.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-runtime-sdk/model-plugins/service.ts | mkdirSync | 2 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
+runtime-sdk/model-plugins/service.ts | mkdirSync | 1 | kept sync: the catalog file's folder, made in the same synchronous publish that hands its path to sessions
 runtime-sdk/model-plugins/service.ts | readFileSync | 3 | TO FIX (LS): the engine reads the catalog off the loop (readOffLoop, start.ts), but a kept set's reads (setFromKept) and a path that read didn't cover still read here; and the described file under MOSS's home (run/models)
 runtime-sdk/model-plugins/service.ts | readdirSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
-runtime-sdk/model-plugins/service.ts | renameSync | 2 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
+runtime-sdk/model-plugins/service.ts | renameSync | 1 | kept sync: the catalog file, named by its content and renamed to a new name (no replace); its path goes to sessions in the same synchronous publish
 runtime-sdk/model-plugins/service.ts | rmSync | 2 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 runtime-sdk/model-plugins/service.ts | statSync | 2 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
-runtime-sdk/model-plugins/service.ts | writeFileSync | 2 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
+runtime-sdk/model-plugins/service.ts | writeFileSync | 1 | kept sync: the catalog file, named by its content and renamed to a new name (no replace); its path goes to sessions in the same synchronous publish
 runtime-sdk/process-group-ledger.ts | Bun.spawnSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | readFileSync | 1 | NOT YET JUDGED (LS)

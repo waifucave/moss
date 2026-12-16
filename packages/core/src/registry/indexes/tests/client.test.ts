@@ -100,6 +100,8 @@ describe("the index client", () => {
     const store = memoryRegistryStore();
     const cacheDir = temp("moss-idx-cache-");
     await client({ w, store, cacheDir }).c.refresh();
+    // The last good copy is written off the main thread: on disk once the queue has settled.
+    await registryWritesSettled();
     const offline = web();
     const again = client({ w: offline, store, cacheDir }).c;
     again.loadCached();

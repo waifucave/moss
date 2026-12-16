@@ -11,8 +11,9 @@
 //   bytes joins the key of the in-memory memo, and nothing is kept across starts while it is active.
 // * A record that fails its signature, its parse, its format or its key is no record: the build runs in full.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { queuedText, queueFileWrite } from "../../file-writes";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { loadCatalog, type ModelEntry, type ModelPluginInput, type ModelPluginRefusal, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import type { PluginRegistry } from "../../contracts/plugin-registry";
@@ -171,11 +172,19 @@ export type KeptRead = { ok: true; body: KeptBody } | { ok: false; why: string; 
 export function readKeptCatalog(dir: string, macKey: Uint8Array, key: string): KeptRead {
   const path = join(dir, KEPT_CATALOG_FILE);
   let text: string;
-  try {
-    if (statSync(path).size > KEPT_CATALOG_MAX) return { ok: false, why: "the kept build is too large" };
-    text = readFileSync(path, "utf8");
-  } catch {
-    return { ok: false, why: "no kept build" };
+  // A build kept in this run and not yet on disk is read from its queued text.
+  const queued = queuedText(path);
+  if (queued !== undefined) {
+    if (queued.text === undefined) return { ok: false, why: "no kept build" };
+    text = typeof queued.text === "string" ? queued.text : Buffer.from(queued.text).toString("utf8");
+    if (Buffer.byteLength(text) > KEPT_CATALOG_MAX) return { ok: false, why: "the kept build is too large" };
+  } else {
+    try {
+      if (statSync(path).size > KEPT_CATALOG_MAX) return { ok: false, why: "the kept build is too large" };
+      text = readFileSync(path, "utf8");
+    } catch {
+      return { ok: false, why: "no kept build" };
+    }
   }
   const failed = { ok: false as const, why: "the kept build failed its check" };
   let env: Envelope;
@@ -197,8 +206,9 @@ export function readKeptCatalog(dir: string, macKey: Uint8Array, key: string): K
   return { ok: true, body };
 }
 
-/** Keeps `set` as the build of `key` (signed, written through a temporary file and a rename). */
-export function writeKeptCatalog(dir: string, macKey: Uint8Array, key: string, set: ModelPluginSet): void {
+/** Keeps `set` as the build of `key` (signed, written through a temporary file and a rename, off the main thread:
+ *  `file-writes.ts`). Resolves once it is on disk; rejects with a try's error (it stays queued and is tried again). */
+export function writeKeptCatalog(dir: string, macKey: Uint8Array, key: string, set: ModelPluginSet): Promise<void> {
   const body: KeptBody = {
     v: KEPT_CATALOG_FORMAT,
     key,
@@ -210,11 +220,8 @@ export function writeKeptCatalog(dir: string, macKey: Uint8Array, key: string, s
   };
   const text = JSON.stringify(body);
   const env: Envelope = { body: text, gen: 1, mac: envelopeMac(macKey, KEPT_CATALOG_TAG, KEPT_CATALOG_FILE, 1, text) };
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, KEPT_CATALOG_FILE);
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(env), { mode: 0o600 });
-  renameSync(tmp, path);
+  return queueFileWrite(path, JSON.stringify(env), { tmp: (p) => `${p}.${process.pid}.tmp`, mode: 0o600, dirMode: 0o700, what: "model plugins: the kept catalog build" });
 }
 
 /** The set a kept build stands for, its entries taken from the registry now. An entry's parsed catalog (`input.catalog`)

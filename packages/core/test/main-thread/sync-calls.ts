@@ -171,6 +171,7 @@ export const HEADER = `# The engine's synchronous calls that can wait on a folde
 # A reason says why the call can't hold the engine's main thread on a folder it doesn't own, or puts it in a group:
 #   TO FIX (LS)          lane LS makes it asynchronous or takes it off the main thread
 #   NOT YET JUDGED (LS)  not read yet; lane LS judges it
+#   kept sync: <why>     judged: it stays synchronous, for the reason given
 #   off the main thread: generated, never typed: daemon.ts doesn't reach the file by its imports, and a worker, a child
 #                        process or the CLI does (OFF_MAIN_ENTRIES)
 # After adding, moving or removing a call: bun test/main-thread/sync-calls.ts --write (from packages/core), then give each

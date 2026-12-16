@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readFile as readFileAsync } from "node:fs/promises";
+import { errorCode, queuedText, queueFileWrite } from "../../file-writes";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { HostServedAdapter, ModelProvidersOption } from "@waifucave/clover-agent-sdk";
@@ -744,15 +745,21 @@ export class ModelPlugins {
         if (this.#stopped || this.#gone()) return resolve();
         // A later build that moved on since: only the latest is worth keeping.
         if (this.#memo?.set === keep.set) {
-          blocking("model plugins: keep the catalog", () => {
-            try {
-              writeKeptCatalog(join(this.#o.home, "run", "models"), macKey, keep.key, keep.set);
-              this.#keptOnDisk = keep.key;
-              this.#stats.keptWrites++;
-            } catch (err) {
-              this.#o.log?.(`[model-plugins] the catalog build couldn't be kept (${err instanceof Error ? err.name : typeof err}); the next start reads it in full`);
-            }
-          });
+          // Queued off the main thread (`file-writes.ts`): read from its text until it lands, and a failed write is kept and
+          // tried again. `kept()` resolves once it is on disk or its try failed.
+          let written: Promise<void>;
+          try {
+            written = blocking("model plugins: keep the catalog", () => writeKeptCatalog(join(this.#o.home, "run", "models"), macKey, keep.key, keep.set));
+          } catch (err) {
+            this.#o.log?.(`[model-plugins] the catalog build couldn't be kept (${errorCode(err)}); the next start reads it in full`);
+            return resolve();
+          }
+          this.#keptOnDisk = keep.key;
+          written.then(
+            () => { this.#stats.keptWrites++; resolve(); },
+            (err: unknown) => { this.#o.log?.(`[model-plugins] the catalog build couldn't be kept yet (${errorCode(err)}); it is tried again`); resolve(); },
+          );
+          return;
         }
         resolve();
       }, 0);
@@ -846,8 +853,13 @@ export class ModelPlugins {
     blocking("model plugins: described read", () => {
       try {
         const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
-        if (statSync(path).size <= DESCRIBED_FILE_MAX) {
-          const parsed = JSON.parse(readFileSync(path, "utf8")) as { v?: unknown; adapters?: unknown };
+        // Answers remembered in this run and not yet on disk are read from their queued text.
+        const queued = queuedText(path);
+        const text = queued !== undefined
+          ? (queued.text === undefined ? undefined : typeof queued.text === "string" ? queued.text : Buffer.from(queued.text).toString("utf8"))
+          : statSync(path).size <= DESCRIBED_FILE_MAX ? readFileSync(path, "utf8") : undefined;
+        if (text !== undefined && Buffer.byteLength(text) <= DESCRIBED_FILE_MAX) {
+          const parsed = JSON.parse(text) as { v?: unknown; adapters?: unknown };
           if (parsed.v === 1 && parsed.adapters !== null && typeof parsed.adapters === "object") {
             for (const [id, r] of Object.entries(parsed.adapters as Record<string, unknown>)) {
               const x = r as { key?: unknown; description?: unknown } | null;
@@ -868,16 +880,11 @@ export class ModelPlugins {
     const after = JSON.stringify([...next.entries()].sort(([a], [b]) => a.localeCompare(b)));
     this.#remembered = next;
     if (before === after) return;
-    try {
-      const dir = join(this.#o.home, "run", "models");
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const path = join(dir, DESCRIBED_FILE);
-      const tmp = `${path}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ v: 1, adapters: Object.fromEntries(next) }), { mode: 0o600 });
-      renameSync(tmp, path);
-    } catch (err) {
-      this.#o.log?.(`model plugins: the code adapters' answers couldn't be remembered (${err instanceof Error ? err.name : typeof err}); the next start asks them first`);
-    }
+    // Queued off the main thread (`file-writes.ts`): a failed write is kept and tried again, and its log line names the file.
+    const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
+    void queueFileWrite(path, JSON.stringify({ v: 1, adapters: Object.fromEntries(next) }), {
+      tmp: (p) => `${p}.${process.pid}.tmp`, mode: 0o600, dirMode: 0o700, what: "model plugins: the remembered answers",
+    });
   }
 
   #writeCatalog(catalog: WinterCatalog): { path: string; sha256: string; size: number } {
@@ -903,7 +910,9 @@ export class ModelPlugins {
       if (old === live) this.#written.push(old);
       else rmSync(old, { force: true });
     }
-    for (const name of readdirSync(dir)) if (name.endsWith(".tmp")) rmSync(join(dir, name), { force: true });
+    // A temporary file an earlier run left. Never this process's own: a queued write (the kept build, the remembered
+    // answers) may be writing one now.
+    for (const name of readdirSync(dir)) if (name.endsWith(".tmp") && !name.endsWith(`.${process.pid}.tmp`)) rmSync(join(dir, name), { force: true });
     return { path, sha256, size };
   }
 

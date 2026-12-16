@@ -164,6 +164,7 @@ export class RegistryCore implements PluginRegistry {
       if (enabled && state === "found") return { applied: false, card: await this.#raiseOk(parentOf(id) ?? id) };
       held.appParts = enabled;
       this.#update();
+      await this.recorded();
       return { applied: true };
     }
     if (id === BUNDLED_ROOT_PLUGIN && held.input.source === "bundled" && !enabled) throw new ContractError("refused", "MOSS's own plugin holds Settings; it stays on");
@@ -176,6 +177,7 @@ export class RegistryCore implements PluginRegistry {
     if (enabled && state === "found") return { applied: false, card: await this.#raiseOk(parentOf(id) ?? id) };
     held.enabled = enabled;
     this.#update();
+    await this.recorded();
     return { applied: true };
   }
 
@@ -183,6 +185,8 @@ export class RegistryCore implements PluginRegistry {
     this.#mustGet(id);
     const state = this.#snap.records.get(id)!.state;
     // From anywhere, the same sealed OK card (S1): no install is the OK.
+    // The install's record (found, its source) is on disk before it answers.
+    await this.recorded();
     if (state !== "found") return { state };
     return { state, card: await this.#raiseOk(id) };
   }
@@ -243,6 +247,8 @@ export class RegistryCore implements PluginRegistry {
     }
     if (held.input.dev !== true) this.#o.onOk?.(id, treeHash);
     this.#update();
+    // The OK is on disk (its record and its snapshot) before it answers: a stop or a crash after the answer keeps it.
+    await this.recorded();
     return "approved";
   }
 
@@ -265,6 +271,18 @@ export class RegistryCore implements PluginRegistry {
     this.#mustGet(id).refused = true;
     this.#okCards.delete(id);
     this.#update();
+    await this.recorded();
+  }
+
+  /** Resolves once the records a person's action wrote (the installed records, the OK snapshots, the age confirmation)
+   *  are on disk. A write that failed is the action's answer: MOSS keeps the change, serves it and tries again. */
+  async recorded(): Promise<void> {
+    try {
+      await this.#o.store.written?.();
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : typeof err);
+      throw new ContractError("failed", `the plugin records couldn't be saved on this computer (${code}); MOSS keeps the change and tries again`);
+    }
   }
 
   watch(fn: (change: RegistryChange) => void): Unsubscribe {
@@ -415,10 +433,12 @@ export class RegistryCore implements PluginRegistry {
     const withdraw = new AbortController();
     const raised = this.#cards.raise({ id, treeHash, children }, (a) => {
       if (this.#okCards.get(id)?.card !== card) return;
-      if (!a.approved) return void this.refuse(id);
+      // The card's answer has no caller to answer: a record that couldn't be saved is kept and tried again (the file
+      // queue's log line names it).
+      if (!a.approved) return void this.refuse(id).catch(() => undefined);
       // An answer that carries no list ticked none: never the engine's own defaults, which the person may not have seen drawn.
       const picked = new Set(a.children ?? []);
-      void this.approve(id, treeHash, Object.fromEntries(children.map((c) => [c.id, picked.has(c.id)])));
+      void this.approve(id, treeHash, Object.fromEntries(children.map((c) => [c.id, picked.has(c.id)]))).catch(() => undefined);
     }, { signal: withdraw.signal });
     card = await raised;
     // Its tree moved on while the card was being raised: this one is no longer the question.

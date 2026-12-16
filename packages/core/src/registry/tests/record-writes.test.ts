@@ -5,6 +5,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { catalogPointDecl } from "@waifucave/moss-plugin-sdk";
+import { RegistryCore } from "../core";
 import { IndexClient } from "../indexes/client";
 import { fileRegistryStore, registryWritesSettled, type RecordIo } from "../state";
 
@@ -88,6 +90,49 @@ describe("the registry's record writes", () => {
     await client.recorded();
     const onDisk = JSON.parse(JSON.parse(readFileSync(join(dir, "indexes.json"), "utf8")).body) as { updating?: Record<string, unknown> };
     expect(Object.keys(onDisk.updating ?? {})).toEqual(["tarot"]);
+  });
+
+  test("approve() answers only once the OK's record is on disk, and a full disk is its answer while the OK is kept and tried again", async () => {
+    const dir = temp();
+    let release!: () => void;
+    let hold = true;
+    let full = false;
+    const io: RecordIo = {
+      mkdir: (d) => mkdir(d, { recursive: true }),
+      writeFile: async (f, text) => {
+        if (full) throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+        await writeFile(f, text, { mode: 0o600 });
+      },
+      rename: async (from, to) => {
+        if (hold) await new Promise<void>((r) => (release = r));
+        await rename(from, to);
+      },
+      remove: (f) => rm(f, { force: true }),
+    };
+    const reg = new RegistryCore({ catalog: catalogPointDecl, store: fileRegistryStore(dir, { io }) });
+    reg.put({ id: "tarot", approved: false, treeHash: `sha256:${"c".repeat(64)}`, manifest: { manifest: 1, name: "Tarot" } });
+    await Bun.sleep(5);
+    hold = true;
+    let answered = false;
+    const approving = reg.approve("tarot", `sha256:${"c".repeat(64)}`).then((r) => { answered = true; return r; });
+    await Bun.sleep(30);
+    expect(answered).toBe(false);
+    hold = false;
+    release();
+    expect(await approving).toBe("approved");
+    // On disk when it answered.
+    await reg.recorded();
+    const onDisk = JSON.parse(JSON.parse(readFileSync(join(dir, "installed.json"), "utf8")).body) as { plugins: Record<string, { okHash?: string }> };
+    expect(onDisk.plugins.tarot?.okHash).toBe(`sha256:${"c".repeat(64)}`);
+    // A full disk: the switch's answer is the error, the change is kept (read back) and lands once there is room.
+    full = true;
+    const err = await reg.setEnabled("tarot", false).then(() => undefined, (e: Error & { code?: string }) => e);
+    expect(err?.message).toContain("ENOSPC");
+    expect(fileRegistryStore(dir, { io }).load().plugins.tarot?.enabled).toBe(false);
+    full = false;
+    await reg.recorded();
+    const after = JSON.parse(JSON.parse(readFileSync(join(dir, "installed.json"), "utf8")).body) as { plugins: Record<string, { enabled?: boolean }> };
+    expect(after.plugins.tarot?.enabled).toBe(false);
   });
 
   test("an engine killed between the tmp write and the rename leaves the old file whole, and a start reads it", async () => {
