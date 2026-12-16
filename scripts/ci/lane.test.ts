@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ON_GITHUB } from "./acceptance-units";
 
 const LANE = join(import.meta.dir, "lane");
 const FAKE_GH = `#!/bin/bash
@@ -378,16 +377,18 @@ describe("lane gate", () => {
   let base: string;
   let gsha: string; // lane/g: one commit of a note (no acceptance unit needed); lane/gp: one commit of a plugin's file (a scoped run picks every unit)
   let gpsha: string;
+  let gssha: string; // lane/gs: one commit of the shell plugin's code (the `moss` unit and the window units press on it, on macOS, Linux and Windows)
   beforeAll(() => {
     base = sh(["git", "merge-base", "HEAD", "origin/lane-int/moss"], repo);
-    for (const [br, file] of [["lane/g", "notes.md"], ["lane/gp", "plugins/zz/zz.ts"]] as const) {
+    for (const [br, file] of [["lane/g", "notes.md"], ["lane/gp", "plugins/zz/zz.ts"], ["lane/gs", "plugins/moss/plugins/shell/client/zz.ts"]] as const) {
       sh(["git", "checkout", "-q", "-b", br, base], repo);
       mkdirSync(join(repo, dirname(file)), { recursive: true });
       writeFileSync(join(repo, file), "x");
       sh(["git", "add", file], repo);
       sh(["git", "commit", "-q", "-m", `${br} change`], repo);
       sh(["git", "push", "-q", "-f", "origin", br], repo);
-      if (br === "lane/g") gsha = sh(["git", "rev-parse", "HEAD"], repo); else gpsha = sh(["git", "rev-parse", "HEAD"], repo);
+      const head = sh(["git", "rev-parse", "HEAD"], repo);
+      if (br === "lane/g") gsha = head; else if (br === "lane/gp") gpsha = head; else gssha = head;
     }
     sh(["git", "checkout", "-q", "lane/x"], repo);
     sh(["git", "fetch", "-q", "origin"], repo);
@@ -485,37 +486,55 @@ describe("lane gate", () => {
     expect(lane(["wait", "100"]).out).toContain("lane gate: cancelled (a newer");
   });
 
-  test("the acceptance units the change needs (a scoped run's pick) but the own run did not run are listed, and make the gate non-zero", () => {
-    fx({ conclusion: "success" }, ["chain"]); put([run(100, gpsha, "completed", "success")]);
-    const r = gate([], "lane/gp");
+  const SHELL_OWN = ["window-1", "window-2", "window-3", "cards", "moss"];
+  const winRun = (sha: string) => run(101, sha, "completed", "failure", { title: "CI · acceptance-windows · all" });
+
+  test("a shell change whose own run skipped the moss unit fails the gate and names it", () => {
+    fx({ conclusion: "success" }, ["window-1", "window-2", "window-3", "cards"]); put([run(100, gssha, "completed", "success"), winRun(gssha)]);
+    const r = gate([], "lane/gs");
     expect(r.code).not.toBe(0);
-    expect(r.out).toContain("NOT RUN though the change needs them:");
-    expect(r.out).toContain("window-1");
-    expect(r.out.split("NOT RUN though the change needs them:")[1]!.split("\n")[0]).not.toContain("chain,");
+    expect(r.out).toContain("NOT RUN though the change needs them: moss");
   });
 
   test("a gate over missing units passes with --why, and says so in its first line", () => {
-    fx({ conclusion: "success" }, ["chain"]); put([run(100, gpsha, "completed", "success")]);
-    const r = gate(["--why", "the merge queue's run covers them"], "lane/gp");
+    fx({ conclusion: "success" }, ["chain"]); put([run(100, gssha, "completed", "success"), winRun(gssha)]);
+    const r = gate(["--why", "the merge queue's run covers them"], "lane/gs");
     expect(r.code).toBe(0);
     expect(r.out.split("\n")[0]).toContain("the merge queue's run covers them");
     expect(r.out).toContain("NOT RUN though the change needs them:");
   });
 
-  test("every unit the change needs was run: exit 0; a note's diff needs none", () => {
-    fx({ conclusion: "success" }, [...ON_GITHUB]); put([run(100, gpsha, "completed", "success")]);
-    const all = gate([], "lane/gp");
+  test("a plugin change whose only extra units come from the scoped run's fail-closed pick passes, with a note", () => {
+    fx({ conclusion: "success" }, ["chain"]); put([run(100, gpsha, "completed", "success")]);
+    const r = gate([], "lane/gp");
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("NOT RUN");
+    expect(r.out).toContain("note: a full scoped run would also pick:");
+  });
+
+  test("a shell change that ran every unit it presses on, on Windows too, passes; a note's diff needs none", () => {
+    fx({ conclusion: "success" }, SHELL_OWN); put([run(100, gssha, "completed", "success"), winRun(gssha)]);
+    const all = gate([], "lane/gs");
     expect(all.code).toBe(0);
     expect(all.out).toContain("every unit the change needs was run by the own run");
+    expect(all.out).toContain("acceptance-windows (moss): run 101 finished");
     fx({ conclusion: "success" }, "none"); put([run(100, gsha, "completed", "success")]);
     const note = gate();
     expect(note.code).toBe(0);
-    expect(note.out).toContain("acceptance units a scoped run of the diff picks: none");
+    expect(note.out).toContain("the units whose own sources it touches): none");
+  });
+
+  test("a shell change with no Windows acceptance run of the moss unit on its head fails the gate; --why passes it", () => {
+    fx({ conclusion: "success" }, SHELL_OWN); put([run(100, gssha, "completed", "success")]);
+    const r = gate([], "lane/gs");
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("NOT RUN on Windows though the change needs them: moss");
+    expect(gate(["--why", "windows run is red for another reason"], "lane/gs").code).toBe(0);
   });
 
   test("an own run that does not report the units it ran cannot show them: non-zero", () => {
-    fx({ conclusion: "success" }, "unreported"); put([run(100, gpsha, "completed", "success")]);
-    const r = gate([], "lane/gp");
+    fx({ conclusion: "success" }, "unreported"); put([run(100, gssha, "completed", "success")]);
+    const r = gate([], "lane/gs");
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("the own run does not report which it ran");
   });

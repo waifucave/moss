@@ -382,6 +382,9 @@ export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity", readonly Pa
 // (the installers' list, CI_AREAS.installers, is already only what makes them; the Windows fence's own sources are the `windows` area and the
 // fence guard's are `fenceguard`; the mount's are `mount`; the parked areas take only their own sources in every run)
 
+/** The sources the `moss` unit presses on: the shell plugin's code and the base theme (not their tests, nor the shell's gallery). */
+const MOSS_UNIT_PATHS: readonly Pattern[] = ["plugins/moss/plugins/shell/", "plugins/moss/plugins/base-theme/", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/", "!plugins/moss/plugins/base-theme/test/"];
+
 /** The acceptance units an own run starts for a source that is not a step file (rule 4's "the unit's own sources"), beside what
  *  acceptance-scope.ts maps (a step file starts its unit; the harness every unit): MOSS Code's window (the shell plugin's own code, not
  *  its tests or gallery) is what the window units press on, and the cards unit approves in a frame of it. Lane g5-bar-buttons'
@@ -392,9 +395,19 @@ export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readon
     units: ["window-1", "window-2", "window-3", "cards"] },
   // The `moss` unit presses on the shell's bar and the base theme's colours (its glass-bar row reads the bar; lane g5-top-layers changed the shell's bar,
   // its own run left this unit out, and row 121 went red on the integration branch). The unit runs wherever the acceptance matrix does (macOS and Linux).
-  { paths: ["plugins/moss/plugins/shell/", "plugins/moss/plugins/base-theme/", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/", "!plugins/moss/plugins/base-theme/test/"],
-    units: ["moss"] },
+  { paths: MOSS_UNIT_PATHS, units: ["moss"] },
 ];
+
+/** The acceptance units a lane's own scope also starts on WINDOWS (`acceptance-windows`, which a run starts only when asked: `scripts/ci/lane start` asks for
+ *  these after the own run, `--only acceptance-windows --units <these>`): row 121 went red on `acceptance-windows · moss` as well. */
+export const OWN_WINDOWS_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [{ paths: MOSS_UNIT_PATHS, units: ["moss"] }];
+
+/** The units of OWN_WINDOWS_UNITS a diff needs on Windows (test files never count), in ON_GITHUB's order. */
+export function windowsUnitsFor(changed: readonly string[] | undefined): string[] {
+  const units = new Set<string>();
+  for (const m of OWN_WINDOWS_UNITS) if ((changed ?? []).some((p) => !TEST_FILE.test(p) && matchesAny(p, m.paths))) for (const u of m.units) units.add(u);
+  return ON_GITHUB.filter((u) => units.has(u));
+}
 
 /** What only the acceptance run reads of the scripts: its harness and step files, and its driver and pins (ACCEPTANCE_ALL's scripts). */
 const ACCEPTANCE_OWN: readonly Pattern[] = ["scripts/acceptance/", "scripts/ci/acceptance-unit.ts", "scripts/heavy", "scripts/pinned-bun", "scripts/with-private-secret-service.sh"];
@@ -715,6 +728,13 @@ if (import.meta.main) {
     const r = effectiveScope({ asked: flag("--effective-scope") ?? "", ref: flag("--ref") ?? "", event: flag("--event") ?? "", why: flag("--why-input"), areas: flag("--areas-input"), hasBase: argv.includes("--has-base") });
     console.log(`scope=${r.scope}`);
     console.log(`lowered=${r.lowered ?? ""}`);
+    process.exit(0);
+  }
+  // `--windows-units --base <rev> [--head <rev>]`: the acceptance units the diff also needs on Windows (OWN_WINDOWS_UNITS), as a JSON list; nothing else printed.
+  if (argv.includes("--windows-units")) {
+    const diff = flag("--base") === undefined ? undefined : changedSince(flag("--base")!, flag("--head"));
+    if (diff === undefined) { console.log("null"); process.exit(0); }
+    console.log(JSON.stringify(windowsUnitsFor(diff)));
     process.exit(0);
   }
   const onlyAcceptance = argv.includes("--only-acceptance");

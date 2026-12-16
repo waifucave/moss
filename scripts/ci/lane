@@ -48,8 +48,11 @@
 #                                               never started (skipped ones are normal and not listed); the run's scope line; the commits made after
 #                                               the last GREEN own run of the branch (or "no green own run"). An own run on an older head is named,
 #                                               with how many commits since. A red typecheck is listed as a red job; the macOS jobs show as skipped.
-#                                               It also prints the acceptance units the change NEEDED (what a scoped run of the diff picks) that the own run
-#                                               did not run (the run's "scope units" annotation): any of them makes it exit non-zero.
+#                                               It also prints the acceptance units the change NEEDED (those whose own sources the diff touches: an own run's
+#                                               rules, scripts/ci-changes.ts) that the own run did not run (the run's "scope units" annotation), and, for the
+#                                               shell's code and the base theme, the moss unit's Windows run (`acceptance-windows`, which `lane start` also
+#                                               starts after such an own run): any missing makes it exit non-zero. What a full scoped run would ALSO pick
+#                                               (every unit for any plugin, app or engine file) is a note and does not fail it.
 #                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge) and ran every
 #                                               unit the change needs; non-zero when there is none, or it is queued, in progress or cancelled, or units are missing.
 #                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
@@ -250,6 +253,15 @@ case "$cmd" in
         [ -n "$run" ] || die "no run of $sha (only=$only) showed up yet: scripts/ci/lane wait finds it later"
         echo "run $run  $(gh run view "$run" --json url --jq .url)"
         done
+        # An own run of a change the Windows acceptance presses on (scripts/ci-changes.ts OWN_WINDOWS_UNITS: the shell's code, the base theme) also
+        # starts `acceptance-windows` for those units, which no run starts unless asked.
+        case ",$onlys," in *,all,*) if [ "$pscope" = own ] && [ -n "${mb:-}" ] && [ -x "${top:-}/scripts/pinned-bun" ]; then
+          wunits="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" 2>/dev/null | jq -r 'if type == "array" then join(",") else "" end' 2>/dev/null || true)"
+          if [ -n "$wunits" ]; then
+            say "this change is pressed on by the Windows acceptance too: starting acceptance-windows for $wunits"
+            "$0" start --only acceptance-windows --units "$wunits" || say "warning: could not start acceptance-windows for $wunits: scripts/ci/lane start --only acceptance-windows --units $wunits"
+          fi
+        fi ;; esac
         exit 0 ;;
     esac
     [ -n "${run:-}" ] || die "no run of $sha showed up yet: scripts/ci/lane wait finds it later"
@@ -364,12 +376,20 @@ case "$cmd" in
         echo "  (the run's job list did not answer: scripts/ci/lane result ${ghead:0:9} later)"
       fi
     fi
-    # The acceptance units the diff NEEDED (what a scoped run of it picks: scripts/ci-changes.ts) that the own run did not run.
+    # The acceptance units the change NEEDED that the own run did not run: the units whose own sources the diff touches (an own run's rules:
+    # scripts/ci-changes.ts ownAreasFor, OWN_UNITS and the step files; every unit when CI's own definition changed). A scoped run also
+    # takes EVERY unit for any plugin, app or engine file (fail closed): that is printed as a note and does not fail the gate.
     if [ "$rc" = 0 ]; then
       git fetch -q origin "${base_ref#origin/}" 2>/dev/null || true
       top="$(cd "$(dirname "$0")/../.." && pwd)"
       mb="$(git merge-base "$ghead" "$base_ref" 2>/dev/null || true)"
-      need="$([ -n "$mb" ] && "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --base "$mb" --head "$ghead" 2>/dev/null | sed -n 's/^acceptance_units=//p')"
+      units_of() { "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" "$@" 2>/dev/null | sed -n 's/^acceptance_units=//p'; }
+      need=""; wide=""; wneed=""
+      if [ -n "$mb" ]; then
+        need="$(units_of --own --base "$mb" --head "$ghead")"
+        wide="$(units_of --base "$mb" --head "$ghead")"
+        wneed="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>/dev/null)"
+      fi
       gid="$(printf '%s\n' "${rrows:-}" | awk -F'\t' '$3 == "lane gate" {print $4; exit}')"
       ranmsg=""; [ -z "$gid" ] || ranmsg="$(gh api "repos/{owner}/{repo}/check-runs/$gid/annotations" --jq '.[] | select(.title == "scope units") | .message' 2>/dev/null | head -1)"
       ranlist="${ranmsg#acceptance units: }"
@@ -377,17 +397,34 @@ case "$cmd" in
         echo "acceptance units the change needs: could not be worked out here (base ${mb:0:10}); read the scope above"
         rc=1
       elif [ -z "$ranmsg" ]; then
-        echo "acceptance units: the own run does not report which it ran (an older run): $(printf '%s' "$need" | jq -r 'join(", ")') needed"
+        echo "acceptance units: the own run does not report which it ran (an older run): $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end') needed"
         rc=1
       else
         [ "$ranlist" != none ] || ranlist="[]"
         missing="$(jq -rn --argjson need "$need" --argjson ran "$ranlist" '$need - $ran | join(", ")' 2>/dev/null)" || missing="?"
-        echo "acceptance units a scoped run of the diff picks: $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end')"
+        echo "acceptance units the change needs (the units whose own sources it touches): $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end')"
         if [ -n "$missing" ]; then
           echo "NOT RUN though the change needs them: $missing  (run them: scripts/ci/lane start --units $(printf '%s' "$missing" | tr -d ' '), or pass --why)"
           rc=1
         else
           echo "  every unit the change needs was run by the own run"
+        fi
+        if printf '%s' "$wide" | jq -e 'type == "array"' >/dev/null 2>&1; then
+          extra="$(jq -rn --argjson wide "$wide" --argjson need "$need" --argjson ran "$ranlist" '$wide - $need - $ran | join(", ")' 2>/dev/null || true)"
+          [ -z "$extra" ] || echo "note: a full scoped run would also pick: $extra (any plugin, app or engine file selects every unit; not required here)"
+        fi
+      fi
+      # The same units on Windows (`acceptance-windows` runs only when asked: lane start asks for these after the own run).
+      if printf '%s' "$wneed" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
+        wlist="$(printf '%s' "$wneed" | jq -r 'join(",")')"
+        winrun="$(gh run list --workflow ci.yml --branch "$gbranch" --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
+          --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "CI · acceptance-windows · all" and .status == "completed" and .conclusion != "cancelled")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .conclusion, .url] | @tsv' 2>/dev/null | awk -F'\t' -v h="$ghead" '$2 == h {print; exit}')"
+        if [ -n "$winrun" ]; then
+          IFS=$'\t' read -r wid _ wcon wurl <<<"$winrun"
+          echo "acceptance-windows ($wlist): run $wid finished / $wcon  $wurl"
+        else
+          echo "NOT RUN on Windows though the change needs them: $wlist  (scripts/ci/lane start --only acceptance-windows --units $wlist, or pass --why)"
+          rc=1
         fi
       fi
     fi

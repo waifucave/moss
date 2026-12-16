@@ -6,7 +6,7 @@ import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED } from "./ci/lane-runs";
 import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -433,6 +433,13 @@ describe("CI for the lanes", () => {
       expect([id, own, exit(stepOf(id), own, needs)]).toEqual([id, own, 1]);
       expect([id, own, exit(stepOf(id), own, { ...needs, typecheck: "success" })]).toEqual([id, own, 0]);
     }
+  });
+
+  test("the shell's code and the base theme also start the moss unit on Windows (acceptance-windows, which a run starts only when asked); tests, the gallery and the rest do not", () => {
+    expect(windowsUnitsFor(["plugins/moss/plugins/shell/client/Divider.tsx"])).toEqual(["moss"]);
+    expect(windowsUnitsFor(["plugins/moss/plugins/base-theme/theme.css"])).toEqual(["moss"]);
+    expect(windowsUnitsFor(["plugins/moss/plugins/shell/test/tab-pill.test.tsx", "plugins/moss/plugins/shell/gallery/screens.tsx", "packages/core/src/a.ts"])).toEqual([]);
+    expect(windowsUnitsFor(undefined)).toEqual([]);
   });
 
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {
