@@ -550,7 +550,7 @@ describe("the user's choice that can't move the lease", () => {
     // The studio alone is cut off from the handshake; its link to the server stays up.
     w.service.cutOff(w.id("Studio"));
     const answer = await w.n("Studio").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
-    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "offline", message: expect.stringContaining("can't reach the handshake service") });
+    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "offline", message: expect.stringContaining("Your bots are paused: this computer can't reach") });
     // Nothing moved: the server holds and acts, and the main is still the server on both.
     await Bun.sleep(1_000);
     expect(w.holder()).toBe("Server");

@@ -44,7 +44,7 @@ export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fa
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
-export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through the list column and not the conversation, in light and dark; with nothing painted the list is see-through and the conversation opaque; a message scrolled half under the conversation's bar passes beneath it, frosted; the first message and the newest keep clear of the bar; where the window has none, the list is its solid colour";
+export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through the list column and not the conversation, in light and dark; with nothing painted the list is see-through and the conversation opaque; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the list is its solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
@@ -1231,13 +1231,17 @@ async function statusRow(s: UnitState): Promise<string> {
 }
 
 /** The glass the owner asked for (2026-11-22): MOSS's list column is the window's material under MOSS Code's sidebar tint, and
- *  its top bars float over their column in the same tint, frosted. The material itself is the window server's, and a headless
+ *  its top bars float over their column, frosted and backed (MOSS Code's bar, one bar in both apps): what passes beneath a bar can't be
+ *  read through it and doesn't disturb its title. The material itself is the window server's, and a headless
  *  offscreen window has none: what this row proves is what MOSS's own page does with one. The test build's glass seam gives the
  *  offscreen window the clear backing and the page's word that a material is behind it (what a real macOS window gets), a colour
  *  painted under the page stands in for the desktop, and the capture's pixels say what shows through. Not shown here: the
  *  system's own blur and saturation of the real desktop (the owner's screen judges that). */
 const GLASS_MIN = 95;
 const MAIN_MAX = 8;
+/** The most what passes beneath the bar may change the bar, per channel mean (of 255): the render's bar-backing limit
+ *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
+const BAR_TRACE_MAX = 8;
 const GLASS_ALPHA_MAX = 150;
 async function glassRow(s: UnitState): Promise<string> {
   const { readPng } = await import("./ui-steps");
@@ -1311,7 +1315,8 @@ async function glassRow(s: UnitState): Promise<string> {
       notes.push(`${which}: list ${list.toFixed(0)}, conversation ${middle.toFixed(0)}`);
     }
     await w.eval("(() => { document.body.style.removeProperty('background'); return true; })()");
-    // The bar: a message scrolled half under it passes beneath, frosted; the first message and the newest stay clear of it.
+    // The bar: a message scrolled half under it passes beneath and can't be read through it; the first message and the newest stay
+    // clear of it.
     const tops = await w.eval<{ first: number; bar: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = 0; return { first: m.firstElementChild.getBoundingClientRect().top, bar: document.querySelector('.conversation__head').getBoundingClientRect().bottom }; })()`);
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
     await w.eval(`(() => { const m = document.querySelector('.messages'); const b = [...m.querySelectorAll('.bubble-row--user')].find((e) => e.hasAttribute('data-glass-filler')); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
@@ -1326,13 +1331,13 @@ async function glassRow(s: UnitState): Promise<string> {
       if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the bar (${u.over}% of it is under)`);
       if (!u.stack.startsWith("bar,") || !u.stack.includes("bubble")) x.fail(`the message isn't beneath the bar where they meet (what is there, top first: ${u.stack})`);
       if (!/blur/.test(u.frost)) x.fail(`the bar over the message isn't frosted (backdrop-filter: ${u.frost})`);
-      if (!/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): nothing beneath could show`);
+      if (!/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): it is no longer frosted glass`);
       const img = await shoot(`moss-glass-bar-${which}`);
       const lum = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * u.dpr)]!; const i = Math.round(x0 * u.dpr) * img.bpp; return (row[i]! + row[i + 1]! + row[i + 2]!) / 3; };
       const y = u.bar.bottom - 6;
       const over = lum(u.box.x + u.box.w / 2, y);
       const empty = lum(u.box.x - 40 < 4 ? u.box.x + u.box.w + 40 : u.box.x - 40, y);
-      if (Math.abs(over - empty) < 20) x.fail(`in ${which}, what passes beneath the bar doesn't show through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}; picture: logs/moss-glass-bar-${which}.png)`);
+      if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
       notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
     }
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).
@@ -1343,7 +1348,7 @@ async function glassRow(s: UnitState): Promise<string> {
     writeFileSync(s.glassFile, "off");
     writeFileSync(s.appearanceFile, "");
   }
-  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through the list and not the conversation (${notes.slice(2).join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX}); the system's own blur of a real desktop isn't drawn here`;
+  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through the list and not the conversation (${notes.slice(2, 6).join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX}); a message half under the bar passed beneath it unreadable (${notes.slice(6).join("; ")}; at most ${BAR_TRACE_MAX} apart); the system's own blur of a real desktop isn't drawn here`;
 }
 
 /** The last row: MOSS Code's own answer key registered on the same computer (as MOSS Code's window registers it,

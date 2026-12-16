@@ -54,14 +54,18 @@ public struct AppLaunch {
         l.scrollTop = args.contains("-scrollTop")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
+        l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
+        l.pairLinkOther = args.contains("-pairLinkOther")
         l.newBot = args.contains("-newBot") || args.contains("-newBotTry")
         l.newBotTry = args.contains("-newBotTry")
         l.composer.file = args.contains("-file")
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
         if let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count { l.scrollTo = args[i + 1] }
+        if let i = args.firstIndex(of: "-scrollBy"), i + 1 < args.count, let by = Double(args[i + 1]) { l.scrollBy = CGFloat(by) }
+        l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -70,10 +74,18 @@ public struct AppLaunch {
     /// Opens the new-session sheet, fills nothing, and starts with the preselected choices (for the picture of the result).
     public var startNew = false
     public var confirmUnpair = false
+    /// For pictures: with `-screen pairWords`, open the app the way a pairing link does (the same call the system's open makes: the
+    /// screen that asks first), or, for `-pairLinkOther`, with the other app's link (told to open there).
+    public var pairLink = false
+    public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
     public var scrollTop = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
+    /// For pictures and tests: then the content moves up by this many points (negative: down).
+    public var scrollBy: CGFloat?
+    /// For tests: draws the app in the dark look whatever the system's (a simulator driven by a UI test cannot be switched).
+    public var dark = false
     /// For pictures: which bot or session to open, and what the composer starts with.
     public var openID: String?
     /// For pictures: open the new-bot sheet with a name typed.
@@ -161,7 +173,7 @@ public struct MossRoot: View {
         _newBot = State(initialValue: nb)
         _showNewBot = State(initialValue: launch.newBot)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .moss) : CardsModel(client: c, app: .moss, now: { Fake.now }))
-        _pairing = State(initialValue: PairingModel(client: c))
+        _pairing = State(initialValue: PairingModel(client: c, app: .moss))
         let st = SettingsModel(client: c, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         _paired = State(initialValue: real || launch.unpaired ? nil : PairedComputer(name: Fake.computerName, deviceName: Fake.phoneName))
@@ -203,9 +215,12 @@ public struct MossRoot: View {
             }
         }
         .tint(Theme.accent)
+        .preferredColorScheme(launch.dark ? .dark : nil)
+        .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
@@ -213,7 +228,10 @@ public struct MossRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
-            if launch.screen == .pairWords { await pairing.scanned("moss-pair:sample") }
+            if launch.screen == .pairWords {
+                if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .code : .moss)) }
+                else { await pairing.scanned("moss-pair:sample") }
+            }
             #endif
         }
     }
@@ -269,7 +287,7 @@ public struct MossCodeRoot: View {
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .code) : CardsModel(client: c, app: .code, now: { Fake.now }))
-        _pairing = State(initialValue: PairingModel(client: c))
+        _pairing = State(initialValue: PairingModel(client: c, app: .code))
         let st = SettingsModel(client: c, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         // On the real engine the client names the computer it is linked to.
@@ -373,9 +391,11 @@ public struct MossCodeRoot: View {
             }
         }
         .tint(Theme.accent)
+        .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
@@ -383,7 +403,10 @@ public struct MossCodeRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
-            if launch.screen == .pairWords { await pairing.scanned("moss-pair:sample") }
+            if launch.screen == .pairWords {
+                if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .moss : .code)) }
+                else { await pairing.scanned("moss-pair:sample") }
+            }
             #endif
             #if DEBUG
             if launch.startNew {

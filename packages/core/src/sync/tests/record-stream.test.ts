@@ -45,6 +45,10 @@ class MapSource implements RecordSource<string> {
   locked = false;
   stream: RecordStream<string> | undefined;
   readonly applied: { id: string; from: RecordFrom }[] = [];
+  /** What the stream's `meta` said while the value was already in the items (an apply in progress), per apply. */
+  readonly seenDuring: ({ by: string; deleted: boolean } | undefined)[] = [];
+  /** Called after the value is in the items, before `apply` returns (a slow store's remaining writes). */
+  afterWrite: (() => Promise<void>) | undefined;
   #check(): void {
     if (this.locked) throw new ContractError("locked", "locked by the test");
   }
@@ -56,11 +60,14 @@ class MapSource implements RecordSource<string> {
     this.#check();
     return this.items.get(id);
   }
-  apply(id: string, value: string | undefined, from: RecordFrom): void {
+  async apply(id: string, value: string | undefined, from: RecordFrom): Promise<void> {
     this.#check();
     if (value === undefined) this.items.delete(id);
     else this.items.set(id, value);
     this.applied.push({ id, from });
+    const m = this.stream?.meta(id);
+    this.seenDuring.push(m ? { by: m.by, deleted: m.deleted } : undefined);
+    if (this.afterWrite) await this.afterWrite();
     void this.stream?.changed(id);
   }
   encode(v: string): string {
@@ -165,6 +172,43 @@ describe("the signed record stream", () => {
     await w.at("Laptop").restart();
     await w.at("Laptop").stream.scan();
     expect(w.at("Laptop").stream.meta("k:openai")).toEqual(before!);
+  });
+
+  test("origin: the value first: while a value already reads as stored, the record names the computer it came from", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const laptop = w.at("Laptop");
+    // The store takes the value and the rest of its writes are slow (a sign-in's other items, its role file).
+    let seenInSlowPart: string | undefined;
+    laptop.source.afterWrite = async () => {
+      await Bun.sleep(50);
+      seenInSlowPart = laptop.stream.meta("k:openai")?.by;
+    };
+    await w.at("Studio").set("k:openai", DUMMY[0]!);
+    await waitFor(() => laptop.stream.meta("k:openai")?.by === w.at("Studio").d.id && seenInSlowPart !== undefined);
+    expect(laptop.source.seenDuring[0]).toEqual({ by: w.at("Studio").d.id, deleted: false });
+    expect(seenInSlowPart).toBe(w.at("Studio").d.id);
+    expect(laptop.stream.meta("k:openai")).toMatchObject({ by: w.at("Studio").d.id, deleted: false });
+  });
+
+  test("origin: the record first: a newer version names its writer while it is put in place, not the older one's; a refused one names nobody", async () => {
+    const w = await world(["Studio", "Laptop", "Server"]);
+    await w.link("Studio", "Laptop");
+    await w.link("Studio", "Server");
+    await w.link("Laptop", "Server");
+    await w.at("Studio").set("k:openai", DUMMY[0]!);
+    for (const n of ["Laptop", "Server"]) await waitFor(() => w.at(n).source.items.get("k:openai") === DUMMY[0]);
+    const server = w.at("Server");
+    server.source.seenDuring.length = 0;
+    await w.at("Laptop").set("k:openai", DUMMY[1]!);
+    await waitFor(() => server.source.items.get("k:openai") === DUMMY[1]);
+    expect(server.source.seenDuring.at(-1)).toEqual({ by: w.at("Laptop").d.id, deleted: false });
+    // A store that refuses the version: nothing is held, no origin is told.
+    server.source.locked = true;
+    await w.at("Studio").set("k:two", DUMMY[2]!);
+    await waitFor(() => server.logs.some((l) => l.includes("k:two") && l.includes("locked")));
+    expect(server.stream.meta("k:two")).toBeUndefined();
+    expect(server.source.items.has("k:two")).toBe(false);
   });
 
   test("a change crosses from A to C through B when A and C aren't linked", async () => {

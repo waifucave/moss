@@ -6,7 +6,9 @@ import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-
 import { combineCommandSandboxes, type CommandSandboxHook } from "./mount/command-sandbox";
 import { HelperStarter } from "./mount/helper-starter";
 import { MountError, type MountRequests } from "./mount/link";
-import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter } from "./mount/windows-mounts";
+import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter, winfspInstalledAsync } from "./mount/windows-mounts";
+import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
+import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
@@ -21,7 +23,8 @@ import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
 import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledManifest } from "./bundled-plugins-dir";
-import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
+import { SERVER_STOP_GRACE_MS } from "./plugin-host/api/outside-process";
+import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stageEvidence, placedViewOf, stagedBotChoice, stagedBundledDir, stagedManifest, type StageResult } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -221,7 +224,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { defaultEffortFor, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, type Settings } from "./settings";
+import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -4121,8 +4124,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // code requirement; the `--version` check still runs on it. `MOSS_TEST_ENGINE_COPY_CHECK=pass`.
     ...(typeof __MOSS_TEST_BUILD__ === "string" && process.env.MOSS_TEST_ENGINE_COPY_CHECK === "pass" ? { check: () => true } : {}),
   };
+  /** How long an update's swap waits for the programs of placed folders to exit: their stop's grace (then a kill) and a little more. */
+  const PLACED_STOP_BOUND_MS = SERVER_STOP_GRACE_MS + 3_000;
   const releaseHome: EngineReleaseHome = new EngineReleaseHome({
-    home: dirs.home, engine: engineRelease, clock: new SystemClock(), place: defaultPlace(dirs.home, releasePolicy), log: (line) => console.error(line),
+    home: dirs.home, engine: engineRelease, clock: new SystemClock(), place: defaultPlace(dirs.home, releasePolicy, async () => {
+      // Right before the renames, once the new set is staged and checked: what runs from a placed folder of the tree stops (Windows
+      // can't rename a folder that holds a running program), bounded; a rename that still fails leaves the old tree in use, and
+      // the servers stopped here start again from it (the answer is the step's undo).
+      return (await pluginHost?.stopPlaced(PLACED_STOP_BOUND_MS))?.restart;
+    }), log: (line) => console.error(line),
   });
   let releaseRestartNow: () => void = () => {};
   const releaseRestart = new Promise<void>((resolve) => { releaseRestartNow = resolve; });
@@ -4664,7 +4674,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // starting" for what the staging, now off the event loop, would otherwise leave unanswered a little longer.
   let stagingSettled: () => void = () => {};
   const stagingDone = new Promise<void>((resolve) => { stagingSettled = resolve; });
-  const stageBundled = async (): Promise<{ dir: string; digests: ReadonlyMap<string, string> } | undefined> => {
+  const stageBundled = async (): Promise<{ dir: string; digests: ReadonlyMap<string, string>; inPlace: StageResult["inPlace"]; evidence: string } | undefined> => {
     const log = (line: string) => console.error(`[plugins] ${line}`);
     let source: { root: string; manifest: BundledManifest } | undefined;
     if (DIST_BUILD) {
@@ -4681,13 +4691,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       source = devBundledSource(mossHome);
     }
     if (source === undefined) return undefined;
+    const stageFrom = performance.now();
     const staged = await during("plugins: stage the bundled trees", () => stageBundledPluginsAsync({ ...source, out: stagedBundledDir(mossHome), log }));
+    const evidence = stageEvidence(Math.round(performance.now() - stageFrom), staged);
     if (staged.dir === undefined) return undefined;
     log(`bundled: ${staged.staged.join(", ") || "none"}${staged.refused.length > 0 ? ` (refused ${staged.refused.length})` : ""}`);
-    return { dir: staged.dir, digests: staged.digests };
+    return { dir: staged.dir, digests: staged.digests, inPlace: staged.inPlace, evidence };
   };
   // What staging verified this run (the staged folder and its files' digests): the bot side's test of a bundled plugin.
-  let bundledStaged: { dir: string; digests: ReadonlyMap<string, string> } | undefined;
+  let bundledStaged: { dir: string; digests: ReadonlyMap<string, string>; inPlace: StageResult["inPlace"] } | undefined;
   const startPlugins = async (): Promise<OpenedRegistry["registry"] | undefined> => {
     if (opts.plugins === false) return undefined;
     // The plugins folder and the bundled plugins (B-M1's registry, signed with the store's key), the bundled ones loaded
@@ -4703,6 +4715,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stagingSettled();
     // The engine is stopping: nothing more is written under the home for a start no one waits for.
     if (partsStopping) return undefined;
+    // The stage's evidence (time, files written and in place, memory): logged where the start goes on, behind its stopping check.
+    if (bundled !== undefined) console.error(`[plugins] ${bundled.evidence}`);
     mkdirSync(join(mossHome, "plugins"), { recursive: true, mode: 0o700 });
     // An install a run before left half done (a crash mid-copy): its staging folder goes (#394's review).
     sweepInstallStages(installStagingDir(mossHome), join(mossHome, "plugins"));
@@ -4780,7 +4794,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A plugin's own question (`confirm`, `confirmCard`): a sealed card through the same broker. Without it every
       // host half's confirm answered "not served on this computer" (the acceptance's add-ons row, 2026-11-13).
       approvals: pluginsBroker,
-      ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir } : {}),
+      ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir, bundledInPlace: bundled.inPlace } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
       // The API's areas on the other lanes' services, which come up with the links after this: read at each call.
@@ -4827,6 +4841,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const hostSettings = pluginHost.settings;
     pluginUiParts = pluginUi({
       registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot) => hostSettings.layerSet(id, key, value, bot) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
+      // A bundled plugin's placed folders (registry/placed.ts): its view names them, and the app serves their files from there.
+      ...(bundled !== undefined ? { placed: (r) => placedViewOf(r, bundled.dir, bundled.inPlace) } : {}),
       // A component's watch values: to the one layer connection that opened it (its follows), never any other.
       emitTo: (follows, event) => void mossServer?.coreEvent(event, { to: (conn) => conn.follows === follows }),
       log: (line) => console.error(`[plugins] ${line}`),
@@ -5253,6 +5269,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length };
       },
       defaultModel: () => ({ model: liveModel?.() ?? "", ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
+      // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
+      // records its own at its start.
+      shellMode: () => computersModeFrom(settings),
       // Lane D's bot-side inputs (daemon-parts.ts `botSideOptions`): a plugin's model only where the user holds its
       // key (§6.1), from the same stored credentials the provider fill reads (`credentialPresenceFrom`), else the bot
       // falls back to the user's default and nothing asks; the routines' secrets and the user's time zone; and the
@@ -5291,7 +5310,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
-      drivers: ({ side, node, main, broker, fence, agents }) => {
+      drivers: ({ side, node, main, broker, fence, agents, attachments }) => {
         sessionsOf = () => side()?.host;
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
@@ -5636,10 +5655,30 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             holds: (account, key) => mountWired.holds(account, key), tell: (session, line) => mounts.tell(session, line), log: mountLog,
           }));
         }
+        // This computer's mount as the Settings row reads it (`computers.mountStatus`, `computers_mount_changed`); on Windows WinFsp is installed
+        // here, through one prompt, when the person picks by-folder (never at sandbox setup).
+        if (mounts !== undefined) {
+          const tracker = new MountStatusTracker({
+            os: hostOs(), mode: () => computersModeFrom(settings), byFolderSessions: () => mounts.sessionCount(), support: mountSupport,
+            // Read fresh and off the main thread (the registry through an awaited child process): a pick of by-folder never makes the engine wait on `reg query`.
+            winfspInstalled: () => winfspInstalledAsync(),
+            // The other computers paired now (the registry, in memory): the prompt waits for the first one.
+            others: () => { const r = node?.registry; return r === undefined ? 0 : r.list().filter((c) => c.name !== r.self().name).length; },
+            ...(hostOs() === "windows" ? {
+              installWinFsp: (onApproved: () => void) => installWinFspWithPrompt({ runLines: runLinesOf }, onApproved),
+            } : {}),
+            emit: (s) => void mossServer?.coreEvent({ type: "computers_mount_changed", ...s }), log: mountLog,
+          });
+          mountStatusSource.current = tracker;
+          settingsChangeListeners.add(() => tracker.settingsChanged());
+          node?.registry.watch(() => tracker.computersChanged());
+          // Windows with by-folder in effect (the default included) and WinFsp missing: asked once, at this first moment it is needed.
+          void tracker.start().catch((e: unknown) => mountLog(`WinFsp start check: ${e instanceof Error ? e.message : String(e)}`));
+        }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
-          canMount: () => mounts.canMount(), before: (s, scratch, o) => mounts.before(s, scratch, o), notes: (s) => mounts.notes(s),
+          canMount: () => mounts.canMount(), before: async (s, scratch, o) => { await mounts.before(s, scratch, o); mountStatusSource.current?.refresh(); }, notes: (s) => mounts.notes(s),
           folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
-          close: async (s) => { mountSessions.delete(s); await mounts.close(s); },
+          close: async (s) => { mountSessions.delete(s); await mounts.close(s); mountStatusSource.current?.refresh(); },
         };
         const makeDriver = botDriverFactory({
         home: mossHome,
@@ -5722,7 +5761,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name),
             // A file tool given a live folder's own path runs there under its tree path, `home/<Computer>/…` (mount/live-folder-input.ts);
             // on Windows `home\<Computer>\…` written relative to the scratch folder too (`windowsMountTreePath`).
-            tools: liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)),
+            tools: { ...liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)), transferFiles: (i: Parameters<typeof node.tools.transferFiles>[0], c: Parameters<typeof node.tools.transferFiles>[1]) => node.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof node.tools.checkFolder>[1]) => node.tools.checkFolder(f, c) },
+            // A computer's device id and back (this computer's included): an attached session records the device.
+            deviceOf: (name: string) => node.registry.get(name)?.device, nameOfDevice: (device: string) => node.registry.byDevice(device)?.name,
+            // A real path on a computer as its tree path: attached, a path in a call means the attached computer's.
+            toTreePath: (computer: string, real: string) => node.tree.toTreePath(computer, real),
+            toDiskPath: (computer: string, real: string) => node.tree.toDiskPath(computer, real),
+            // The attached computer of each session, for a side thread to begin on its bot conversation's.
+            attachments,
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
             mountTreePath: (path: string) => windowsMountTreePath(liveMounts, hostOs(), path),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs

@@ -7,6 +7,8 @@
 // Main → here:  frame (meta, BGRA pixels), control (bool), cursor (type)
 // Here → main:  input (an Electron input event, or {kind}), ack (seq), size ({w, h})
 
+import { tabChord } from "../../shortcuts";
+
 export {};
 
 interface Ipc {
@@ -122,6 +124,9 @@ function setup(): void {
     const k = e.key.toLowerCase();
     if (cmd && k === "v") return; // the textarea's paste event carries it
     e.preventDefault();
+    // The window's own tab chords (new, close, next and previous tab) go up to the shell; the page never sees them.
+    const chord = tabChord({ type: "keyDown", key: e.key, control: e.ctrlKey, meta: e.metaKey, alt: e.altKey, shift: e.shiftKey }, process.platform);
+    if (chord !== undefined) { if (!e.repeat) ipc.send(`${CH}:chord`, chord); return; }
     if (cmd && EDIT[k] !== undefined) { send({ kind: "edit", cmd: EDIT[k] }); return; }
     send({ type: "keyDown", keyCode: KEYS[e.key] ?? e.key, modifiers: mods(e) });
     if (e.key.length === 1 && !cmd) send({ type: "char", keyCode: e.key, modifiers: mods(e) });
@@ -131,6 +136,7 @@ function setup(): void {
     const cmd = e.ctrlKey || e.metaKey;
     if (cmd && EDIT[e.key.toLowerCase()] !== undefined) return;
     e.preventDefault();
+    if (tabChord({ type: "keyDown", key: e.key, control: e.ctrlKey, meta: e.metaKey, alt: e.altKey, shift: e.shiftKey }, process.platform) !== undefined) return;
     send({ type: "keyUp", keyCode: KEYS[e.key] ?? e.key, modifiers: mods(e) });
   });
   keys.addEventListener("compositionstart", () => { composing = true; });

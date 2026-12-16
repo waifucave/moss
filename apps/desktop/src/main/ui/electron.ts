@@ -383,6 +383,9 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   // webviews) needs every one of them to. The request filter above has already refused whatever wasn't admitted, so only admitted
   // pages get here; the headers a server didn't send are added, never changed (`server-frames.ts`).
   ses.webRequest.onHeadersReceived((details, callback) => {
+    // A redirect (an editor's server sends the person from `/?tkn=…` to `/?folder=…`) is left as the server sent it: a rewritten redirect
+    // response ends in ERR_UNSAFE_REDIRECT. Its target page gets the headers.
+    if (details.statusCode >= 300 && details.statusCode < 400) return callback({});
     const added = serverOptInHeaders(details.url, details.responseHeaders);
     callback(added === undefined ? {} : { responseHeaders: added });
   });
@@ -446,6 +449,8 @@ function str(v: unknown, max = 256): string | undefined {
 export interface IpcHooks {
   /** What a window's shell said of its place (`app.open` waits on it). */
   shellState?(windowId: number, state: ShellState): void;
+  /** How many tabs the window's shell could close now (the panel's and the session strip's): what the close chord asks. */
+  shellTabs?(windowId: number, tabs: { panel: number; sessions: number }): void;
   /** The root's measured title-bar area, for the frame's variables. */
   frameMetrics(windowId: number, m: { top: number; start: number; end: number }): void;
   /** A command from the root (restart normally, open the plugin manager…). */
@@ -949,6 +954,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     for (const line of traced.lines) log(line);
     shellWindows.set(s.windowId, report);
     hooks.shellState?.(s.windowId, report.state);
+    if (report.tabs !== undefined) hooks.shellTabs?.(s.windowId, report.tabs);
     sayProvides(s.windowId);
     if (JSON.stringify(report.state) !== before) runtime.windowPluginMessage(s.windowId, (p) => hearsShell(p, report.state), { type: "shell-state", state: report.state });
   });

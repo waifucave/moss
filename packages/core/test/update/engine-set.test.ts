@@ -9,7 +9,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER, type SidecarSpec } from "../../src/bundled-identities";
 import { screenBinaryName } from "../../src/screen/binary";
 import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
-import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
+import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, placeEngineAsync, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
 import { EngineReleaseHome } from "../../src/update/release-home";
 import { SCREEN, SCREEN_NAME, SCREEN_OPTIONAL, writeFolderEntry } from "./fixtures/folder-entry";
 import { writeSidecars } from "./fixtures/sidecars";
@@ -851,4 +851,147 @@ describe("the Windows screen helper, moss-screen.exe, beside the engine", () => 
     expect(existsSync(join(dirname(engineBinaryPath(bare, "win32")), "moss-screen.exe"))).toBe(false);
     expect(existsSync(engineBinaryPath(bare, "win32"))).toBe(true);
   });
+});
+
+describe("a step before the renames (placeEngineAsync)", () => {
+  test("runs once the new set is staged and checked, before the first rename; the set then lands as placeEngine's", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    let seen: { staged: boolean; old: string } | undefined;
+    await placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+      seen = { staged: existsSync(join(home, "bin", "plugins.new", "x", "a.txt")), old: read(join(home, "bin", "plugins", "x", "a.txt")) };
+    });
+    expect(seen).toEqual({ staged: true, old: "a" });
+    expect(new Set(tagsOf(home))).toEqual(new Set(["b"]));
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("a copy refused at its check stops nothing: the step doesn't run", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    let ran = false;
+    await expect(placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", () => { throw new Error("refused"); }, undefined, async () => { ran = true; })).rejects.toThrow("refused");
+    expect(ran).toBe(false);
+    expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("a rename that fails after the step leaves the old set in use, and the step's undo runs (what it stopped starts again)", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    let undone = 0;
+    // The step leaves something at the engine's `.old` place that a rename can't replace (a folder with a file in it), as a held tree would on Windows.
+    await expect(placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+      mkdirSync(join(home, "bin", "daemon", "moss-core.old", "held"), { recursive: true });
+      writeFileSync(join(home, "bin", "daemon", "moss-core.old", "held", "f"), "x");
+      return () => { undone++; };
+    })).rejects.toThrow();
+    expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+    expect(readEngineMarker(home)?.release).toBe("1.0.0");
+    expect(undone).toBe(1);
+  });
+
+  test("a swap that lands doesn't run the step's undo", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    let undone = 0;
+    await placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => () => { undone++; });
+    expect(readEngineMarker(home)?.release).toBe("2.0.0");
+    expect(undone).toBe(0);
+  });
+});
+
+describe("an update while a program runs from the installed tree (a placed folder's server)", () => {
+  test("on Windows the renames alone fail and leave the old set in use; with the step that stops the program first, the new set lands", async () => {
+    const { spawn } = await import("node:child_process");
+    const { copyFileSync } = await import("node:fs");
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const win = process.platform === "win32";
+    const folder = join(home, "bin", "plugins", "x", "server");
+    mkdirSync(folder, { recursive: true });
+    // A small program of the system's own, copied into the tree and run from there, as an editor's server runs from its placed folder.
+    const prog = join(folder, win ? "ping.exe" : "sleep");
+    copyFileSync(win ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE") : "/bin/sleep", prog);
+    chmodSync(prog, 0o755);
+    // Started in its own folder, as a staged server is (its cwd): on Windows that working folder is what holds the tree's rename.
+    const child = spawn(prog, win ? ["-n", "120", "127.0.0.1"] : ["120"], { cwd: folder, stdio: "ignore", windowsHide: true });
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    await new Promise<void>((resolve, reject) => { child.once("spawn", () => resolve()); child.once("error", reject); });
+    try {
+      if (win) {
+        expect(() => place(home, bundle("2.0.0", "w"), { release: "2.0.0" })).toThrow();
+        expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+        expect(readEngineMarker(home)?.release).toBe("1.0.0");
+      }
+      const dir = bundle("2.0.0", "b");
+      const src = locateEngineIn(dir, "linux")!;
+      await placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+        child.kill();
+        await exited;
+      });
+      expect(new Set(tagsOf(home))).toEqual(new Set(["b"]));
+      expect(readEngineMarker(home)?.release).toBe("2.0.0");
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
+
+  test("a program that ignores its stop: the bound expires and the swap is tried anyway; on Windows the rename fails, the old set stays and the undo starts it again", async () => {
+    const { spawn } = await import("node:child_process");
+    const { copyFileSync } = await import("node:fs");
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const win = process.platform === "win32";
+    const folder = join(home, "bin", "plugins", "x", "server");
+    mkdirSync(folder, { recursive: true });
+    // A program that doesn't stop when asked: on Windows the system's ping, copied into the tree; elsewhere a script of the tree's that ignores TERM.
+    const prog = join(folder, win ? "ping.exe" : "server.sh");
+    if (win) copyFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE"), prog);
+    else writeFileSync(prog, "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 1; done\n");
+    chmodSync(prog, 0o755);
+    const run = () => spawn(prog, win ? ["-n", "120", "127.0.0.1"] : [], { cwd: folder, stdio: "ignore", windowsHide: true });
+    const children = [run()];
+    await new Promise<void>((resolve, reject) => { children[0]!.once("spawn", () => resolve()); children[0]!.once("error", reject); });
+    const BOUND_MS = 300;
+    let waited = 0;
+    try {
+      const dir = bundle("2.0.0", "b");
+      const src = locateEngineIn(dir, "linux")!;
+      // The step asks it to stop and it doesn't exit (it is never killed here): the step gives up after its bound, as stopPlaced does.
+      const placing = placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+        const from = Date.now();
+        const exited = await Promise.race([new Promise<boolean>((r) => children[0]!.once("exit", () => r(true))), Bun.sleep(BOUND_MS).then(() => false)]);
+        waited = Date.now() - from;
+        expect(exited).toBe(false);
+        // The undo: the server starts again from the tree that is still in place.
+        return () => { children.push(run()); };
+      });
+      if (win) {
+        await expect(placing).rejects.toThrow();
+        expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+        expect(readEngineMarker(home)?.release).toBe("1.0.0");
+        expect(children.length).toBe(2);
+        // Started again (its spawn event may have come and gone while the swap's error was answered): it has a pid and runs.
+        expect(children[1]!.pid).toBeGreaterThan(0);
+        expect(children[1]!.exitCode).toBeNull();
+      } else {
+        // A POSIX rename moves a folder a program runs from: the swap lands, and nothing is started again.
+        await placing;
+        expect(readEngineMarker(home)?.release).toBe("2.0.0");
+        expect(children.length).toBe(1);
+      }
+      expect(waited).toBeGreaterThanOrEqual(BOUND_MS - 20);
+    } finally {
+      for (const c of children) c.kill("SIGKILL");
+    }
+  }, 30_000);
 });

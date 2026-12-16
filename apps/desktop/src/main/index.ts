@@ -62,8 +62,9 @@ import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinV
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer } from "./registry-gate";
-import { appShortcut, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed } from "./shortcuts";
+import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
 import { AppTray } from "./tray";
 // lane HS: start
@@ -542,6 +543,7 @@ async function ready(): Promise<void> {
   installIpc(runtime, {
     frameWatches,
     frameMetrics: (id, m) => runtime.setFrameMetrics(id, m),
+    shellTabs: (id, tabs) => { shellTabCounts.set(id, tabs); },
     shellState: (id, state) => {
       shellStates.set(id, state);
       // What the main window shows is its presence too (lane RT): a new tab is reported at once.
@@ -1121,6 +1123,22 @@ async function ready(): Promise<void> {
     syncFourFingerTap();
     refreshTray();
   }
+  // A test-marked build's feed seam (packages/app-release/src/test-feed.ts; compiled out of a real build, the module with it):
+  // with both of the try's variables set, the real updater reads the try's own feed on 127.0.0.1 under the try's own key, headless
+  // too, with no notification and no tray; the update installs at the daemon's first idle moment as the app quits, and the app is
+  // never reopened by the updater (updater.ts): the try starts the new app by its path.
+  if (program === "code" && typeof __MOSS_TEST_BUILD__ === "string") {
+    const testFeed = testFeedFromEnv(process.env, log);
+    if (testFeed !== undefined) {
+      void startUpdater({
+        packaged: app.isPackaged, home, resourcesPath: process.resourcesPath, log, testFeed,
+        onReady: (version) => {
+          log(`updater: ${FEED_SEAM_MARKER}: ${version} downloaded and checked`);
+          void installs.downloaded(version);
+        },
+      }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
+    }
+  }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
   if (start.by === "user" || headless) void openMainWindow();
   startClock.at("first dial");
@@ -1147,6 +1165,13 @@ sealed.onMinted = (cardId, element, windowId) => {
 const botNames = new Map<string, string>();
 /** What each window's shell last said of its place (`app.open` waits on it). */
 const shellStates = new Map<number, ShellState>();
+/** What each window's shell could close now (its panel's tabs and its session strip's), for the close chord. */
+const shellTabCounts = new Map<number, { panel: number; sessions: number }>();
+
+/** A tab chord to the window's shell, which acts on the row the focus is in (`where: "panel"`: a browser page's own, whose focus is not in the document). */
+function tabKey(win: BrowserWindow, chord: TabChord, where?: "panel"): void {
+  runtime.command(win.id, "tab-key", { chord, ...(where !== undefined ? { where } : {}) });
+}
 async function refreshBotNames(client: { request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T> }): Promise<void> {
   try {
     const r = await client.request<{ bots?: { id?: unknown; name?: unknown }[] }>("bot.list", {}, 4_000);
@@ -2423,6 +2448,7 @@ async function openRenderWindow(size: { width: number; height: number }, deps: C
   win.on("closed", () => {
     runtime.closeWindow(id);
     shellStates.delete(id);
+    shellTabCounts.delete(id);
     renderWindows.delete(win);
   });
   try {
@@ -3441,6 +3467,8 @@ function startBrowser(): void {
     hold: (id, held) => send("browser.hold", { id, held }),
     assets: { preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) },
     // lane HS: a tab's pictures to the engine (host.tab.frame, one in flight, the newest waiting), for its windows' views.
+    // A tab chord pressed in a browser page (its keys don't reach the window's own handler): the panel's row it is.
+    tabChord: (chord) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) tabKey(mainWindow, chord, "panel"); },
     streamData: tabStreamData(tabFrames, (params) => pair?.client?.request("browser.stream.data", params, 10_000) ?? Promise.resolve()),
     streamAssets: { preload: join(here, "..", "..", BROWSER_ASSETS.streamPreload.out), html: join(here, "..", "..", BROWSER_ASSETS.streamHtml.out) },
   });
@@ -3663,6 +3691,13 @@ function shortcut(event: Electron.Event, input: Input, win: BrowserWindow): void
     if (command === undefined && (input.type === "keyDown" || input.type === "rawKeyDown") && (input.meta || input.control) && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")) {
       log(`keys: an unbound ${input.type} made ${pluginKeys.chordOf({ key: input.key, code: input.code, control: input.control, meta: input.meta, alt: input.alt, shift: input.shift }) ?? "no chord"}`);
     }
+    // A tab chord no plugin binds: the shell moves or makes a tab (the app's own, like the keys below, ahead of every layer).
+    const chord = command === undefined && mayRun ? tabChord(press, process.platform) : undefined;
+    if (chord !== undefined && chord !== "close") {
+      event.preventDefault();
+      tabKey(win, chord);
+      return;
+    }
     if (command !== undefined) {
       event.preventDefault();
       log(`keys: ${command} ran from its key`);
@@ -3672,7 +3707,11 @@ function shortcut(event: Electron.Event, input: Input, win: BrowserWindow): void
   }
   event.preventDefault();
   if (which === "quit") void requestQuit("shortcut");
-  else if (which === "close-window") win.close();
+  else if (which === "close-window") {
+    // A tab first: the shell closes the one the focus is in; the window closes only when none is left.
+    if (closeChordGoes(shellTabCounts.get(win.id)) === "tab") tabKey(win, "close");
+    else win.close();
+  }
   else runtime.command(win.id, "open-settings");
 }
 

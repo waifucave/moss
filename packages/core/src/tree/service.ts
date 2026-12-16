@@ -34,7 +34,10 @@ import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import { pathKey } from "../fence/fold";
 import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
+import type { StdinPort } from "../fence/spawn";
 import { mountTrace, mountTraceOn } from "../mount/trace";
+import { TOOL_INPUT_CLOSED, ToolInput } from "./tool-input";
+import { TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const M = COMPUTERS_METHODS;
 const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
@@ -63,6 +66,7 @@ export const TREE_PEER_PARAMS = {
   "tree.watch": z.object({ ...Via, path: TreePath }),
   "tree.unwatch": z.object({ watchId: z.string().min(1).max(128), ...Fence }),
   "tool.run": M.toolRun.params.extend(Fence),
+  "tool.input": M.toolInput.params.extend(Fence),
   "tool.cancel": M.toolCancel.params.extend({ session: SessionId.optional(), ...Fence }),
 } as const;
 
@@ -85,9 +89,15 @@ export interface ToolRunContext {
   signal: AbortSignal;
   /** Output as it comes; it streams to the calling computer as `tool_output`. */
   output(chunk: string, stream: "stdout" | "stderr"): void;
+  /** Present when the call asked for `stdin: true`: where the command's stdin writer goes (`fence/spawn.ts`). */
+  stdin?: StdinPort;
+  /** The call asked for `background: true`: it runs under no default timeout. */
+  background?: boolean;
   /** What the folder it runs in gets (step 3b, `peerFolder`): write access, or none with why (the tool result says
    *  it). Absent: none, as before. */
   write?: { folder: string } | { why?: string };
+  /** The level the call was let through at (the stricter of both computers'): what the folder it runs in holds of a `.git` follows it. */
+  level?: Level;
 }
 
 /** What runs a tool call on this computer. In the daemon it is the runtime's own Bash under this computer's sandbox
@@ -104,6 +114,11 @@ export const BashInput = z.object({
   /** A folder of the tree on this computer. */
   cwd: TreePath,
   timeoutMs: z.number().int().positive().max(24 * 3600 * 1000).optional(),
+  /** Keep the command's stdin open for `tool.input` (an older holder ignores it). */
+  stdin: z.boolean().optional(),
+  /** No default timeout: it runs until it ends, is cancelled, or the link to its caller drops (an older holder runs it
+   *  under its default timeout). */
+  background: z.boolean().optional(),
 }).passthrough();
 
 
@@ -134,6 +149,8 @@ interface Running {
   session: string;
   callId: string;
   abort: AbortController;
+  /** The command's input, when it was started with `stdin: true`. */
+  input?: ToolInput;
 }
 
 /** Per-device slots for bulk calls. */
@@ -347,6 +364,17 @@ export class TreeService {
       return { ok: true };
     });
     serve("tool.run", (p, call, from) => this.#run(p, call, from));
+    serve("tool.input", async (p, _call, from) => {
+      // Only the computer and session that started the call: its key holds both, so another session's or computer's call
+      // id, a call that ended and one that never was all refuse with the same line.
+      const r = this.#running.get(runKey(from, p.session, p.callId));
+      if (r === undefined || !r.input?.open) throw new ContractError("refused", TOOL_INPUT_CLOSED);
+      const bytes = Buffer.from(p.data, "base64");
+      if (bytes.length > TOOL_INPUT_MAX_BYTES) throw new ContractError("invalid", `tool.input carries at most ${TOOL_INPUT_MAX_BYTES} bytes; send it in pieces`);
+      if (bytes.length > 0) await r.input.write(bytes);
+      if (p.eof === true) r.input.eof();
+      return { ok: true };
+    });
     serve("tool.cancel", (p, _call, from) => {
       // By device, session and call id; a cancel that names no session reaches the call only when it is the one.
       if (p.session !== undefined) this.#running.get(runKey(from, p.session, p.callId))?.abort.abort();
@@ -361,6 +389,8 @@ export class TreeService {
       if (view.up) return;
       // A link that goes down takes its mounts' write grants with it.
       h.mountGrants.dropDevice(view.peer);
+      // Its commands end with the link: nothing is left running for a caller that can no longer hear it or send it input.
+      for (const r of this.#running.values()) if (r.device === view.peer) r.abort.abort();
       h.closeKept(view.peer);
       for (const [id, w] of this.#watches) {
         if (w.device !== view.peer) continue;
@@ -400,7 +430,8 @@ export class TreeService {
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
-    this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort });
+    const pipe = input.data.stdin === true ? new ToolInput() : undefined;
+    this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort, ...(pipe === undefined ? {} : { input: pipe }) });
     const t = this.#o.transport;
     let link: Awaited<ReturnType<LinkTransport["connect"]>> | null = null;
     t.connect(from).then((l) => (link = l), () => {});
@@ -408,6 +439,9 @@ export class TreeService {
       return await tools.run(p.tool, input.data, {
         as: call.as, session: p.session, callId: p.callId, cwd, treeCwd: input.data.cwd, signal: abort.signal,
         ...(write === undefined ? {} : { write }),
+        ...(pipe === undefined ? {} : { stdin: pipe }),
+        ...(input.data.background === true ? { background: true } : {}),
+        level: pass.level,
         output: (chunk, stream) => {
           const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream }, { priority: "tokens" });
           if (link) send(link);
@@ -415,6 +449,7 @@ export class TreeService {
         },
       });
     } finally {
+      pipe?.ended();
       this.#running.delete(key);
     }
   }

@@ -1,4 +1,4 @@
-// Launch Services' leftovers of a try: every registered copy of MOSS Code or MOSS (their bundle ids) other than the owner's installed apps in
+// Launch Services' leftovers of a try: every registered copy of MOSS Code or MOSS (their bundle ids, and the test twin's own) other than the owner's installed apps in
 // /Applications, which are allowed and never touched. A copy under the try's own folders or the system temp folder is unregistered; any other path is
 // printed and left as it is.
 //
@@ -9,9 +9,11 @@
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { sep } from "node:path";
+import { TEST_TWIN_IDENTIFIERS } from "../test-build";
 
-/** The bundle ids a try's copies carry (the test twin's ids are the same: it is the same build with a test marker). */
-export const WATCHED_IDS: readonly string[] = ["com.waifucave.moss.code", "com.waifucave.moss"];
+/** The bundle ids a try's copies carry: the real build's (the installed apps' ids), and the test twin's own
+ *  (scripts/test-build.ts TEST_TWIN_IDENTIFIERS; a twin built before the twins had their own ids carries the real ones). */
+export const WATCHED_IDS: readonly string[] = ["com.waifucave.moss.code", "com.waifucave.moss", TEST_TWIN_IDENTIFIERS.code, TEST_TWIN_IDENTIFIERS.moss];
 /** The owner's installed apps: allowed to stay registered. */
 export const INSTALLED_APPS: readonly string[] = ["/Applications/MOSS Code.app", "/Applications/MOSS.app"];
 const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";

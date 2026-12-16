@@ -20,6 +20,9 @@ export interface PageFrame {
   config: SiteConfig;
   /** The docs' bar: a search field instead of the download button. */
   docs?: boolean;
+  /** A page with no script at all (the pairing pages: a page that can't run code can't read the address's fragment) that
+   *  search engines leave out. */
+  plain?: boolean;
 }
 
 export function page(f: PageFrame): string {
@@ -36,12 +39,13 @@ export function page(f: PageFrame): string {
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212">
 <meta name="referrer" content="no-referrer">
+${f.plain === true ? html`<meta name="robots" content="noindex">` : ""}
 <meta property="og:title" content="${f.title}">
 <meta property="og:description" content="${f.description}">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="${f.assets.css}">
-<script type="module" src="${f.assets.js}"></script>
+${f.plain === true ? "" : html`<script type="module" src="${f.assets.js}"></script>`}
 </head>
 <body${f.docs === true ? raw(' class="is-docs"') : ""}>
 <a class="skip" href="#main">Skip to the content</a>

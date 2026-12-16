@@ -36,7 +36,7 @@ import { transferChange, transferEndsHold } from "../contracts/tree";
 import { checkActFence, fenceParam, type ActFence } from "./fencing";
 import type { HolderCall, LocalHolder } from "./holder";
 import { atOps } from "./at";
-import { answerNeeded, type AnswerAsker, type NeedsAnswer } from "./judge";
+import { answerNeeded, askWithNotice, type AnswerAsker, type CardNotice, type NeedsAnswer } from "./judge";
 import type { HereJudge } from "./here-judge";
 import type { BulkSlots } from "./service";
 import { offlineAs } from "./remote";
@@ -262,9 +262,27 @@ async function make(staging: string, e: Entry): Promise<FileHandle | null> {
   return fsp.open(p, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL, 0o600);
 }
 
-async function finishFile(fh: FileHandle, mode: number): Promise<void> {
+/** How much a file takes in before its flush to the disk is started (not awaited): the bytes are written to the disk while the rest is still arriving,
+ *  and the file is whole on the disk only when the last of these flushes and the final one have finished (`finishFile`). */
+const FLUSH_EVERY = 64 * 1024 * 1024;
+
+/** The flush of one file handle. A seam for the tests alone (a flush that fails); nothing in the product sets it. */
+export const flushOf: { sync: (fh: FileHandle) => Promise<void> } = { sync: (fh) => fh.datasync() };
+
+/** Milliseconds a copy spent taking the stream in and flushing at its end, as the destination saw them: read by a test's table, set by nothing in the product. */
+export const phasesSeen: { on?: (p: { files: number; bytes: number; streamMs: number; flushMs: number; flushesDuring: number }) => void } = {};
+
+/** Flushes started while a file arrived, each kept with the first failure: awaited before the file is reported (`finishFile`). */
+interface Flushes { started: Promise<void>[]; failure?: unknown }
+
+async function finishFile(fh: FileHandle, mode: number, flushes?: Flushes): Promise<void> {
   try {
-    await fh.datasync();
+    // Every flush started on the way finishes first, then the last one: the file is reported only when all of it is on the disk.
+    if (flushes) {
+      await Promise.all(flushes.started);
+      if (flushes.failure !== undefined) throw flushes.failure;
+    }
+    await flushOf.sync(fh);
     if (process.platform !== "win32") await fh.chmod(mode & 0o777);
   } finally {
     await fh.close();
@@ -278,7 +296,8 @@ function receive(stream: LinkStream, staging: string, fileMask = 0o777): Promise
     let sendId = "";
     let files = 0;
     let bytes = 0;
-    let current: { fh: FileHandle; left: number; mode: number } | null = null;
+    let current: { fh: FileHandle; left: number; mode: number; sinceFlush: number; flushes: Flushes } | null = null;
+    const phase = { startedAt: 0, lastDataAt: 0, flushMs: 0, flushesDuring: 0 };
     let chain = Promise.resolve();
     let failed = false;
     const fail = (e: unknown) => {
@@ -294,6 +313,7 @@ function receive(stream: LinkStream, staging: string, fileMask = 0o777): Promise
       if (type === T_ERROR) throw ContractError.fromJSON(unjson(payload));
       if (type === T_START) {
         sendId = String((unjson(payload) as { sendId?: unknown }).sendId ?? "");
+        phase.startedAt = performance.now();
         return;
       }
       if (!sendId) throw new ContractError("invalid", "entries came before the start");
@@ -304,7 +324,7 @@ function receive(stream: LinkStream, staging: string, fileMask = 0o777): Promise
         if (fh) {
           files++;
           if ((e.size ?? 0) === 0) await finishFile(fh, e.mode & fileMask);
-          else current = { fh, left: e.size ?? 0, mode: e.mode & fileMask };
+          else current = { fh, left: e.size ?? 0, mode: e.mode & fileMask, sinceFlush: 0, flushes: { started: [] } };
         }
         return;
       }
@@ -316,9 +336,18 @@ function receive(stream: LinkStream, staging: string, fileMask = 0o777): Promise
         while (off < payload.length) off += (await c.fh.write(payload, off, payload.length - off)).bytesWritten;
         c.left -= payload.length;
         bytes += payload.length;
+        c.sinceFlush += payload.length;
+        // Written to the disk while the rest arrives, never waited for here: the writes go on, and the file is reported only after all of them.
+        if (c.left > 0 && c.sinceFlush >= FLUSH_EVERY) {
+          c.sinceFlush = 0;
+          phase.flushesDuring++;
+          c.flushes.started.push(flushOf.sync(c.fh).catch((err: unknown) => { c.flushes.failure ??= err; }));
+        }
         if (c.left === 0) {
           current = null;
-          await finishFile(c.fh, c.mode);
+          const t = performance.now();
+          phase.lastDataAt = t;
+          try { await finishFile(c.fh, c.mode, c.flushes); } finally { phase.flushMs += performance.now() - t; }
         }
         return;
       }
@@ -339,6 +368,7 @@ function receive(stream: LinkStream, staging: string, fileMask = 0o777): Promise
         if (err) throw err;
         if (current) throw new ContractError("failed", "the stream ended in the middle of a file");
         if (!sendId) throw new ContractError("failed", "nothing was sent");
+        phasesSeen.on?.({ files, bytes, streamMs: phase.lastDataAt - phase.startedAt, flushMs: phase.flushMs, flushesDuring: phase.flushesDuring });
         resolveP({ sendId, files, bytes });
       }).catch(fail);
     });
@@ -730,6 +760,8 @@ export async function transferAsking(o: {
   origin?: TurnOrigin;
   /** Run after the user's answer, before the operation goes with it (`AskContext.afterAnswer`). */
   afterAnswer?: () => Promise<void>;
+  /** Told when the card goes up and comes down (`tree/judge.ts` `askWithNotice`). */
+  cardNotice?: CardNotice;
   ask?: AnswerAsker;
   /** This computer's fencing token, on the `tree.judge` and `tree.receive` it asks. */
   fence?: ActFence;
@@ -750,7 +782,7 @@ export async function transferAsking(o: {
 
 async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Promise<TransferResult> {
   const p: ReceiveParams = { ...o.params, ...fenceParam(o.fence) };
-  const askCtx = { as: o.as, ...(o.origin === undefined ? {} : { origin: o.origin }), ...(o.afterAnswer === undefined ? {} : { afterAnswer: o.afterAnswer }) };
+  const askCtx = { as: o.as, ...(o.origin === undefined ? {} : { origin: o.origin }), ...(o.afterAnswer === undefined ? {} : { afterAnswer: o.afterAnswer }), ...(o.cardNotice === undefined ? {} : { cardNotice: o.cardNotice }) };
   // One card for the whole operation, whichever holders ask: the same signed answer goes to both.
   const put = (answer: SignedCardAnswer) => {
     p.answer = answer;
@@ -771,7 +803,7 @@ async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Prom
       need ??= n;
     }
     if (need) {
-      const answer = await o.ask(need, askCtx);
+      const answer = await askWithNotice(o.ask, need, askCtx);
       if (!answer) throw new ContractError("refused", "the user didn't approve this");
       await askCtx.afterAnswer?.();
       put(answer);
@@ -783,7 +815,7 @@ async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Prom
     } catch (e) {
       const need = answerNeeded(e);
       if (!need || !o.ask || attempt >= 1) throw e;
-      const answer = await o.ask(need, askCtx);
+      const answer = await askWithNotice(o.ask, need, askCtx);
       if (!answer) throw e;
       await askCtx.afterAnswer?.();
       put(answer);

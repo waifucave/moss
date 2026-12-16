@@ -399,7 +399,8 @@ describe("a grant is looked at again at every draw", () => {
       const roots = s.filesystem?.allowWrite ?? [];
       expect([level, roots.includes(a2), roots.includes(c)]).toEqual([level, true, true]);
       const denies = s.filesystem?.denyWrite ?? [];
-      expect(rootCovered(join(a2, "x", ".git", "hooks", "pre-commit"), denies, w.deps.os)).toBe(true);
+      // A repository the command makes is the command's (ruled 2026-12-15: `.git` by the level; the ones that are there hold their hooks and config, fence/git-hold.test.ts).
+      expect(rootCovered(join(a2, "x", ".git", "hooks", "pre-commit"), denies, w.deps.os)).toBe(false);
       expect(rootCovered(join(a2, ".vscode", "tasks.json"), denies, w.deps.os)).toBe(true);
       expect(rootCovered(join(a2, "notes.txt"), denies, w.deps.os)).toBe(false);
       expect(rootCovered(join(c, "notes.txt"), denies, w.deps.os)).toBe(false);

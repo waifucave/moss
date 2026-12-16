@@ -202,6 +202,40 @@ const copyFolder = (from: string, to: string): void => cpSync(from, to, { recurs
  *  paths are inside `root` (a link out of the bundle names nothing) and a sidecar must sit beside the engine. Throws on any
  *  failure, leaving the old set as it was (a failed rename is undone) or restorable from `.old`. */
 export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): void {
+  swapSet(home, stageSet(home, src, platform, verifyStaged, verifySidecar), copy);
+}
+
+/** `placeEngine` with one step between the staging (every file copied and checked) and the first rename: `beforeSwap`, which
+ *  the release switch uses to stop what runs from the installed tree (a bundled plugin's server started from a placed
+ *  folder, registry/placed.ts: Windows can't rename a folder that holds a running program). It runs only once the new set
+ *  is whole and checked, so a copy that is refused stops nothing. A rename that still fails is undone as `placeEngine`'s:
+ *  the old set stays in use, and the step's answer (an undo) runs, so what it stopped runs again from the old set. */
+export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, beforeSwap?: () => Promise<void | (() => void)>): Promise<void> {
+  const set = stageSet(home, src, platform, verifyStaged, verifySidecar);
+  let undo: void | (() => void);
+  try {
+    undo = await beforeSwap?.();
+  } catch (err) {
+    set.clear(".new");
+    throw err;
+  }
+  try {
+    swapSet(home, set, copy);
+  } catch (err) {
+    // The old set is still in place (swapSet put it back): what the step stopped for the swap runs again from it.
+    try { undo?.(); } catch { /* the swap's own error is the one to answer */ }
+    throw err;
+  }
+}
+
+/** A set staged beside its places (`.new`) and checked: what `swapSet` moves in, and how to clear the staging. */
+interface StagedSet {
+  swaps: { dest: string; folder: boolean }[];
+  stale: { dest: string; folder: boolean }[];
+  clear(suffix: string): void;
+}
+
+function stageSet(home: string, src: EngineSource, platform: NodeJS.Platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): StagedSet {
   const from = resolveSource(src, platform);
   const specs = src.specs ?? engineSidecars(platform);
   const bin = engineBinaryPath(home, platform);
@@ -243,6 +277,11 @@ export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, p
     throw err;
   }
   const swaps = [...sidecars.map((s) => ({ dest: s.dest, folder: s.folder })), ...(from.tree !== undefined ? [{ dest: plugins, folder: false }] : []), { dest: bin, folder: false }];
+  return { swaps, stale, clear };
+}
+
+/** Moves a staged set in (sidecars, tree, engine), the old ones aside as `.old`, and writes the marker; a failure is undone. */
+function swapSet(home: string, { swaps, stale, clear }: StagedSet, copy: EngineCopy): void {
   const done: { dest: string; hadOld: boolean }[] = [];
   try {
     for (const { dest, folder } of swaps) {
@@ -292,7 +331,9 @@ export function sidecarCopyRequirement(profile: MossProfile, developerId: boolea
 
 /** The requirement an app bundle must meet on macOS before the host is launched from it: either app's identifier. */
 export function appBundleRequirement(profile: MossProfile, developerId: boolean): string {
-  const ids = profile === "dist" ? ["com.waifucave.moss", "com.waifucave.moss.code"] : ["com.waifucave.moss.dev", "com.waifucave.moss.code.dev"];
+  const real = profile === "dist" ? ["com.waifucave.moss", "com.waifucave.moss.code"] : ["com.waifucave.moss.dev", "com.waifucave.moss.code.dev"];
+  // A test-marked build (compiled out of a real one, the ids with it): the test twin's own ids too, spelled out in the folded branch (scripts/test-build.ts TEST_TWIN_IDENTIFIERS).
+  const ids = typeof __MOSS_TEST_BUILD__ === "string" ? [...real, "com.waifucave.moss-test-twin.moss", "com.waifucave.moss-test-twin.code"] : real;
   return `(${ids.map((i) => `identifier "${i}"`).join(" or ")}) and anchor apple generic${developerId ? ` and ${DEVELOPER_ID_CLAUSES}` : ""} and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`;
 }
 

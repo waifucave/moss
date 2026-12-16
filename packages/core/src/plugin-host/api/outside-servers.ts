@@ -3,7 +3,8 @@
 // plugin's panel can frame the pages they serve on this computer (`http://127.0.0.1:<port>/`).
 //
 // * Declared: only a server its manifest lists runs, by its name and the program named there (a name on the PATH, an
-//   absolute path, or a file of one of its own downloads, checked as `outside.run` checks one).
+//   absolute path, a file of one of its own downloads, or a file the build staged (`staged:<path>`, a bundled plugin's own;
+//   it runs with its program's folder as its working directory), checked as `outside.run` checks one).
 // * Its args and env: `${port}` (a free loopback port the engine picks), `${host}` (`127.0.0.1`), `${tokenFile}` (a file
 //   in the plugin's own data folder holding a fresh random token, mode 0600) and `${downloadDir}` (for a program in a
 //   download, that download's folder). The args or env must name `${tokenFile}`; requiring the token on every request is
@@ -25,14 +26,14 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { OUTSIDE_SERVE_READY_MS, OUTSIDE_SERVER_RESTARTED_EVENT } from "@waifucave/moss-plugin-sdk/api-calls";
 import { ContractError } from "../../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
 import type { PluginDownloads } from "../../plugin-downloads";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
 import { pluginPath } from "../paths";
-import { envValue, outsideOf, resolveOutsideProgram, userEnv } from "./outside";
+import { envValue, outsideOf, resolveOutsideProgramAsync, stagedCheckText, userEnv, type StagedPrograms } from "./outside";
 import { endChild, readInto, restartRulesOf, Ring, SERVER_RING_LINES, SERVER_STOP_GRACE_MS, spawnChild, type ServerChild } from "./outside-process";
 
 // What a server and a spawn share (starting, ending, the ring, the restart rules) is `outside-process.ts`; these are what this file has always exported.
@@ -111,6 +112,8 @@ export interface PluginServersOptions {
   registry: Pick<PluginRegistry, "get" | "watch">;
   /** The engine's download store, for servers whose program is in one of the plugin's downloads. */
   downloads?: Pick<PluginDownloads, "program">;
+  /** The build's verified copy, for servers whose program is a file the build staged (`staged:<path>`, a bundled plugin's own). */
+  staged?: StagedPrograms;
   /** Tells a plugin's components (`host.on`), as a host half's `ui.send` does. */
   notify?: (pluginId: string, event: string, value: unknown) => void;
   log?: (line: string) => void;
@@ -137,6 +140,8 @@ interface Server {
   program: string;
   treeHash: string | undefined;
   argv: string[];
+  /** Where it runs when not in the user's home: a staged program's own folder. */
+  cwd?: string;
   env: Record<string, string>;
   readyLine?: string;
   port: number;
@@ -192,6 +197,11 @@ export class PluginServers {
     return this.#servers.get(keyOf(pluginId, name))?.child?.pid;
   }
 
+  /** The programs (as the manifest names them) of the running ones of `pluginId`, whose download folder must not be removed. */
+  programsOf(pluginId: string): string[] {
+    return [...this.#servers.values()].filter((s) => s.pluginId === pluginId && s.child !== undefined).map((s) => s.program);
+  }
+
   /** The pids of the running servers of `pluginId` and of its children (a removal waits for them to end). */
   pidsOf(pluginId: string): number[] {
     const out: number[] = [];
@@ -242,10 +252,13 @@ export class PluginServers {
     if (!all.some((a) => a.includes("${tokenFile}"))) {
       throw new ContractError("refused", `${name}'s args or env don't name \${tokenFile}: a server is given a token file and must require its token on every request, so it doesn't start`);
     }
-    const resolved = resolveOutsideProgram(program, { pluginId, record: r }, {
+    const resolved = await resolveOutsideProgramAsync(program, { pluginId, record: r }, {
       mossHome: this.#o.home, path: this.#o.path?.() ?? envValue(process.env, "PATH"), writable: this.#o.writable?.(pluginId) ?? [],
       ...(this.#o.downloads !== undefined ? { downloads: this.#o.downloads } : {}),
+      ...(this.#o.staged !== undefined ? { staged: this.#o.staged } : {}),
     });
+    // What a cold open spends before the program runs: the first-use check of a staged program's folder (time and bytes).
+    if (resolved.check !== undefined) this.#log(`[plugins] ${pluginId}: server ${name}: ${stagedCheckText(resolved.check)}`);
     // A download's files are placed without the execute bit: its declared program gets it (its size and time stay).
     if (resolved.downloadDir !== undefined) {
       const mode = statSync(resolved.at).mode;
@@ -272,6 +285,7 @@ export class PluginServers {
     const values = { port: String(port), host: SERVER_HOST, tokenFile, ...(resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {}) };
     const s: Server = {
       pluginId, name, program, treeHash: r.treeHash,
+      ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
       argv: [resolved.at, ...argv.map((a) => fill(a, values))],
       env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
       ...(typeof readyLine === "string" ? { readyLine } : {}),
@@ -297,6 +311,46 @@ export class PluginServers {
       this.#log(`[plugins] ${pluginId}: server ${name} stopped (pid ${child.pid}): ${why}`);
     }
     rmSync(s.tokenFile, { force: true });
+  }
+
+  /** Stops every server whose program is inside one of `folders` (real paths: a bundled plugin's placed folders, before the
+   *  engine's tree is renamed by an update). Its names, a promise that settles once each has exited, and `restart`: when the
+   *  update doesn't happen after all (the rename failed, the old tree is still in use), each starts again on its own port with
+   *  its own token, so a page that had it open reaches it again at its next beat. Otherwise one starts again at its plugin's
+   *  next `serve` (a panel's next open). */
+  stopUnder(folders: readonly string[], why: string): { names: string[]; exited: Promise<unknown>; restart: (why: string) => string[] } {
+    const names: string[] = [];
+    const exits: Promise<unknown>[] = [];
+    const stopped: Server[] = [];
+    for (const s of [...this.#servers.values()]) {
+      const at = s.argv[0] ?? "";
+      if (!folders.some((f) => at.startsWith(f + sep))) continue;
+      names.push(`${s.pluginId}/${s.name}`);
+      if (s.child !== undefined) exits.push(s.child.exited.catch(() => undefined));
+      this.stop(s.pluginId, s.name, why);
+      stopped.push(s);
+    }
+    return { names, exited: Promise.all(exits), restart: (again) => stopped.filter((s) => this.#startStoppedAgain(s, again)).map((s) => `${s.pluginId}/${s.name}`) };
+  }
+
+  /** A server `stopUnder` stopped, started again as it was (its program, port and token), unless MOSS is stopping, its plugin
+   *  stopped, or a newer start of it already runs. */
+  #startStoppedAgain(s: Server, why: string): boolean {
+    const key = keyOf(s.pluginId, s.name);
+    const now = this.#o.registry.get(s.pluginId);
+    if (this.#closed || this.#servers.has(key) || this.#pending.has(key) || now === undefined || !startable(now)) return false;
+    try {
+      rmSync(s.tokenFile, { force: true });
+      writeFileSync(s.tokenFile, s.token, { mode: 0o600, flag: "wx" });
+    } catch {
+      return false;
+    }
+    s.wanted = true;
+    s.restarts = new RestartTracker();
+    this.#servers.set(key, s);
+    this.#log(`[plugins] ${s.pluginId}: server ${s.name} starts again: ${why}`);
+    this.#start(s).catch(() => { /* said in the log; its plugin's next serve starts it again */ });
+    return true;
   }
 
   /** Stops every server of `pluginId` (and of its children). */
@@ -330,9 +384,10 @@ export class PluginServers {
 
   async #launch(s: Server): Promise<ServeAnswer> {
     s.ring.clear();
+    const launchedAt = performance.now();
     let child: ServerChild;
     try {
-      child = this.#world.spawn(s.argv, { cwd: this.#o.userHome, env: s.env });
+      child = this.#world.spawn(s.argv, { cwd: s.cwd ?? this.#o.userHome, env: s.env });
     } catch (err) {
       this.#drop(s);
       throw new ContractError("failed", `${s.name} didn't start: ${(err as Error).message}`);
@@ -390,7 +445,7 @@ export class PluginServers {
     s.restarts.started(Date.now());
     const restarted = s.ready;
     s.ready = true;
-    this.#log(`[plugins] ${s.pluginId}: server ${s.name} ${restarted ? "started again" : "started"} (pid ${child.pid}) on ${SERVER_HOST}:${s.port}`);
+    this.#log(`[plugins] ${s.pluginId}: server ${s.name} ${restarted ? "started again" : "started"} (pid ${child.pid}) on ${SERVER_HOST}:${s.port}, ready ${Math.round(performance.now() - launchedAt)} ms after its launch`);
     const answer = { url: url(s.port), token: s.token };
     settled = true;
     // It may have ended in the moment since it was found ready.

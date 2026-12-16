@@ -31,8 +31,9 @@ export interface EngineReleaseHomeOptions {
   /** The running engine's release. */
   engine: string;
   clock: Clock;
-  /** Puts a copy under `<home>/bin/` (`placeEngine`), synchronously, under the install lock. Throws on failure. */
-  place(copy: EngineCopy): void;
+  /** Puts a copy under `<home>/bin/` (`placeEngine`, or `placeEngineAsync` with a step before its renames), under the install
+   *  lock. Throws on failure. */
+  place(copy: EngineCopy): void | Promise<void>;
   /** Whether the set under `<home>/bin/daemon/` is whole (engine and sidecars present and passing their checks: `installedSetProblem`).
    *  Asked only when the installed copy is the very copy being installed, which is then placed again when it says false: the repair
    *  of a copy a failed or older install left without its sidecars. Absent: the set is taken as whole. */
@@ -168,7 +169,7 @@ export class EngineReleaseHome implements ReleaseHome {
         const have = this.installed();
         // A newer copy replaces the installed one; the very same copy (release and build) replaces it only to repair it.
         const installed = isNewerCopy(copy, have) || (have !== undefined && isSameCopy(copy, have) && this.#o.intact?.() === false);
-        if (installed) this.#o.place(copy);
+        if (installed) await this.#o.place(copy);
         return { installed, current: this.installed() ?? { ...copy } };
       } finally {
         lock.release();

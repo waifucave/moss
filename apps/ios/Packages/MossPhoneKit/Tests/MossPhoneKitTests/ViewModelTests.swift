@@ -59,6 +59,75 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.messages.last?.role, .bot)
     }
 
+    // MARK: Read again (a set-aside, missed events)
+
+    private func said(_ m: ConversationModel) -> [String] { m.messages.map(\.text) }
+    private func rec(_ seq: Int64, _ text: String, at: Int64, role: MessageRole = .user, device: String? = nil) -> ChatMessage {
+        ChatMessage(id: "s_alpha#\(seq)", role: role, text: text, at: at, device: device)
+    }
+
+    /// An open conversation while the computer sets its records aside (the runner's record lands where they were) and
+    /// later gets them back (each late copy at the place it was shown under): every record once, in the computer's order,
+    /// and the conversation is never blank on the way.
+    func testAnOpenConversationAcrossASetAsideAndADeliveryShowsEveryRecordOnceInOrder() async {
+        let c = fake(.quiet)
+        let base = EarlierShown.base
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), rec(1, "two", at: 2)])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        XCTAssertEqual(said(m), ["one", "two"])
+        // The set-aside: the computer's log now holds the runner's "three" at 1; "two" is shown behind the note.
+        let three = rec(1, "three", at: 3, device: "Studio")
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), three, rec(base, "Earlier on iPhone", at: 4, role: .note), rec(base + 1, "two", at: 2)])
+        m.apply(.message(subject: "s_alpha", three))
+        XCTAssertEqual(said(m), ["one", "two"], "what was shown stays until the page replaces it")
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "three", "Earlier on iPhone", "two"])
+        // The delivery: the late copies come back at the places they were shown under, then a new message.
+        m.apply(.message(subject: "s_alpha", rec(base, "Earlier on iPhone", at: 4, role: .note)))
+        m.apply(.message(subject: "s_alpha", rec(base + 1, "two", at: 2)))
+        m.apply(.message(subject: "s_alpha", rec(4, "four", at: 5)))
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "three", "Earlier on iPhone", "two", "four"])
+        // Read again later (the log as it is after the delivery): the same, each once.
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), three, rec(2, "Earlier on iPhone", at: 4, role: .note), rec(3, "two", at: 2), rec(4, "four", at: 5)])
+        m.apply(.eventsMissed)
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "three", "Earlier on iPhone", "two", "four"])
+    }
+
+    /// A record the computer shows as set aside, heard live by a conversation that never read it: the page is read again.
+    func testAShownSetAsideRecordHeardLiveReadsThePageAgain() async {
+        let c = fake(.quiet)
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1)])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        let shown = rec(EarlierShown.base + 1, "two", at: 2)
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), rec(EarlierShown.base, "Earlier on iPhone", at: 3, role: .note), shown])
+        m.apply(.message(subject: "s_alpha", shown))
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "Earlier on iPhone", "two"])
+    }
+
+    /// Events went past unread (`Lagged`): an open conversation fills its gap from the page; a re-read that fails keeps
+    /// what is shown.
+    func testMissedEventsFillAnOpenConversationsGap() async {
+        let c = fake(.quiet)
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1)])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), rec(1, "missed", at: 2), rec(2, "heard", at: 3)])
+        m.apply(.message(subject: "s_alpha", rec(2, "heard", at: 3)))
+        XCTAssertEqual(said(m), ["one", "heard"], "the gap before the next record heard")
+        await c.setFail(.init("down"))
+        m.apply(.eventsMissed)
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "heard"], "a failed read keeps what is shown")
+        m.apply(.eventsMissed)
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "missed", "heard"])
+    }
+
     func testSendFailureKeepsTheWords() async {
         let c = fake()
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
@@ -234,7 +303,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingHappyPath() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("moss-pair:abc")
         guard case .confirming(let prop) = p.step else { return XCTFail("\(p.step)") }
         XCTAssertEqual(prop.words.count, 4)
@@ -246,7 +315,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingRejectsForeignCodeAndCanCancel() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("https://example.com")
         XCTAssertEqual(p.step, .failed(.unreadableCode))
         p.retry()
