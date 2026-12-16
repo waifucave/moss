@@ -24,16 +24,29 @@ import { TabPill } from "./TabPill";
 export const TAB_READABLE = 120;
 /** What an icon-only tab takes. */
 export const TAB_ICON = 44;
+/** The row's gap after each tab (`.cl-panel-tabs` gap), the + with its gap, and the row's side padding. */
+export const TAB_GAP = 2;
 const NEW_SLOT = 36;
 const PAD = 16;
 /** The + menu opens after the pointer rests on + this long, and closes this long after it leaves both + and the menu. */
 export const MENU_OPEN_DELAY_MS = 180;
 export const MENU_CLOSE_DELAY_MS = 220;
 
-/** How the room is spent: whether the tabs keep their titles. Pure, so rows decide it. */
-export function layoutFor(room: number | undefined, tabs: number): { compact: boolean } {
-  if (room === undefined) return { compact: false };
-  return { compact: tabs * TAB_READABLE > room - NEW_SLOT - PAD };
+/** How the room is spent, tab by tab. Names take the room first: as many tabs as fit at their readable least (TAB_READABLE: the picture,
+ *  six letters, the close mark) keep their names, which shrink and fade before any goes; only the rest are drawn as their icon (TAB_ICON).
+ *  The tab in front keeps its name first, then the others from the left. `icons` lists the indexes drawn as an icon alone; `compact` is
+ *  every tab an icon. Pure, so rows decide it. */
+export function layoutFor(room: number | undefined, tabs: number, front = -1): { compact: boolean; icons: number[] } {
+  if (room === undefined || tabs === 0) return { compact: false, icons: [] };
+  const avail = room - NEW_SLOT - PAD - tabs * TAB_GAP;
+  let named = tabs;
+  while (named > 0 && named * TAB_READABLE + (tabs - named) * TAB_ICON > avail) named--;
+  if (named === tabs) return { compact: false, icons: [] };
+  const keep = new Set<number>();
+  if (front >= 0 && front < tabs && named > 0) keep.add(front);
+  for (let i = 0; i < tabs && keep.size < named; i++) keep.add(i);
+  const icons = [...Array(tabs).keys()].filter((i) => !keep.has(i));
+  return { compact: icons.length === tabs, icons };
 }
 
 /** What the row draws for one tab: its name and its picture. */
@@ -77,7 +90,11 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
     return () => ro.disconnect();
   }, []);
   const picker = model.shown && model.front === null;
-  const { compact } = layoutFor(room, model.tabs.length + (picker ? 1 : 0));
+  // The picker's own tab is last and in front while it shows.
+  const count = model.tabs.length + (picker ? 1 : 0);
+  const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
+  const { icons } = layoutFor(room, count, frontAt);
+  const iconAt = (i: number) => icons.includes(i);
   const onKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     const at = model.tabs.findIndex((t) => t.id === id);
@@ -91,7 +108,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   const looks = model.tabs.map((t) => look(t));
   const titles = looks.map((l) => l.title);
   return (
-    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" data-compact={compact || undefined} ref={root}>
+    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" ref={root}>
       {model.tabs.map((tab, i) => {
         const l = looks[i]!;
         const active = tab.id === model.front;
@@ -104,7 +121,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
             selected={active}
             icon={l.icon}
             mark={l.mark}
-            compact={compact}
+            compact={iconAt(i)}
             closeLabel={S.close(l.title)}
             tabIndex={active ? 0 : -1}
             onSelect={() => onFront(tab.id)}
@@ -128,7 +145,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
           others={[]}
           selected
           icon={<IconPlus />}
-          compact={compact}
+          compact={iconAt(count - 1)}
           closeLabel={S.close(S.pickerTab)}
           tabIndex={0}
           onSelect={() => undefined}
