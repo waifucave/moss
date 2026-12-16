@@ -78,8 +78,10 @@ export function bridgeToolName(title: string | undefined): string | undefined {
 }
 
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
- *  tool call as a tool call, a call's end as its result. Thoughts and usage stay in the daemon. */
-export function acpRecordEvent(event: { type: string; [key: string]: unknown }): { type: string; [key: string]: unknown } | undefined {
+ *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
+ *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
+ *  `seq` names a thought's block when its record names none (a log written before blocks). */
+export function acpRecordEvent(event: { type: string; [key: string]: unknown }, seq?: number): { type: string; [key: string]: unknown } | undefined {
   const s = (k: string) => (typeof event[k] === "string" ? (event[k] as string) : undefined);
   switch (event.type) {
     case "agent_text":
@@ -95,7 +97,12 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }):
       if (block === undefined) return undefined;
       // The session and thread are the record's own (the envelope's, and the session's id for an agent's events).
       const { sessionId: _session, threadId: _thread, ...rest } = block as unknown as { type: string; sessionId?: string; threadId?: string; [key: string]: unknown };
-      return rest;
+      const took = event["durationMs"];
+      return {
+        ...rest,
+        ...(event["truncated"] === true ? { truncated: true } : {}),
+        ...(typeof took === "number" && Number.isInteger(took) && took >= 0 ? { durationMs: took } : {}),
+      };
     }
     case "agent_notice":
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };

@@ -103,7 +103,7 @@ const CALLS_KEPT = 256;
 export type AgentLogEvent =
   | { type: "agent_text"; text: string }
   /** One thought, closed where the agent's kind of output switched; `blockId` is the live `thinking_delta`s' block. */
-  | { type: "agent_thought"; text: string; blockId?: string }
+  | { type: "agent_thought"; text: string; blockId?: string; truncated?: boolean; durationMs?: number }
   /** The live half of a thought (TRANSIENT: the host broadcasts it and never stores it); the wire shows the stored
    *  `agent_thought` as the block's `thinking_block`. */
   | { type: "thinking_delta"; [key: string]: unknown }
@@ -462,6 +462,8 @@ class TextRuns {
   /** The thought being shown live: its block's id, and the state that titles it as a runtime's thinking is titled. */
   #block: { id: string; blocks: ThinkingBlocks } | undefined;
   #blocksMade = 0;
+  #startedAt = 0;
+  #truncated = false;
 
   constructor(
     readonly record: (e: AgentLogEvent) => void,
@@ -479,13 +481,17 @@ class TextRuns {
   /** A thought's chunk: shown live as the runtime's thinking is, kept whole (never cut on the timer) until the kind
    *  switches or the turn ends, so one thought is one block. */
   #thought(text: string): void {
+    if (text === "") return;
     if (this.#block === undefined) {
+      this.#startedAt = Date.now();
+      this.#truncated = false;
       const id = `acp-th-${Date.now().toString(36)}-${++this.#blocksMade}`;
       this.#block = { id, blocks: new ThinkingBlocks(this.threadId ?? "", () => Date.now()) };
       for (const e of this.#block.blocks.start(this.#frame(id, "start"))) this.record(e as unknown as AgentLogEvent);
     }
     const room = THINKING_TEXT_MAX_LENGTH - this.#text.length;
     if (room > 0) this.#text += sliceUnits(text, room);
+    if (text.length > room) this.#truncated = true;
     for (const e of this.#block.blocks.delta(this.#frame(this.#block.id, "delta", text))) this.record(e as unknown as AgentLogEvent);
   }
 
@@ -525,7 +531,7 @@ class TextRuns {
   flush(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = undefined;
-    if (this.#kind && this.#text) this.record(this.#kind === "agent_thought" && this.#block !== undefined ? { type: "agent_thought", text: this.#text, blockId: this.#block.id } : { type: this.#kind, text: this.#text });
+    if (this.#kind && this.#text) this.record(this.#kind === "agent_thought" && this.#block !== undefined ? { type: "agent_thought", text: this.#text, blockId: this.#block.id, ...(this.#truncated ? { truncated: true } : {}), durationMs: Math.max(0, Date.now() - this.#startedAt) } : { type: this.#kind, text: this.#text });
     this.#block = undefined;
     this.#kind = undefined;
     this.#text = "";

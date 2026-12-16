@@ -720,6 +720,13 @@ describe("an agent's live tab reads its ACP records as a code session's (item 90
     expect(projectRecords([{ type: "driver", event: { type: "agent_text", text: "x" }, seq: 0, sessionId: "b_alpha", ts: 1 }], { kind: "bot" })).toEqual([]);
   });
 
+  test("a thought stored before blocks (no blockId) reads as a block on the wire, and one with nothing in it is left out", () => {
+    const rec = (seq: number, event: Record<string, unknown>) => ({ type: "driver", seq, sessionId: "s_agent", ts: 1, event }) as never;
+    const events = projectRecords([rec(4, { type: "agent_thought", text: "Let me read the files." }), rec(5, { type: "agent_thought", text: "" })], { kind: "agent" });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "thinking_block", blockId: "acp-th-4", text: "Let me read the files.", threadId: "s_agent", seq: 4 });
+  });
+
   test("a code session's call to a plugin's tool on its bridge reads under the tool's own name, with the output the agent told", () => {
     // The session's bridge server (`moss_` and 16 hex digits) is taken off: the name a bot's call has, which a plugin's
     // tool.result view is keyed by. A runtime's title after the name (an address, a path) is dropped from the name.
