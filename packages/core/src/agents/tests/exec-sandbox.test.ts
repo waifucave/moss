@@ -7,7 +7,8 @@ let world: World | undefined;
 afterEach(async () => { await world?.close(); world = undefined; });
 
 test("an agent started below its computer's level draws the exec sandbox at its own level, whatever the computer's level is now", async () => {
-  world = new World({ level: "automatic" });
+  // The session is held open (a `say` alone ends the turn, and a session whose turn ended can end before the row reads its sandbox).
+  world = new World({ level: "automatic", script: [[{ say: "ready" }, { wait: true }]] });
   const r = await world.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "read-only" }, backend: "fake", prompt: "x", root: "home/Studio/project1", title: "t" });
   const atAutomatic = world.manager.execSandboxOf(r.sessionId);
   expect(atAutomatic).toBeDefined();
