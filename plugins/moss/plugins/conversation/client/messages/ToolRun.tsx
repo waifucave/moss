@@ -1,5 +1,6 @@
 import { AppView } from "@waifucave/moss-plugin-sdk/ui";
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
+import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
 import { clip, firstLine, hostOf } from "../format";
 import { IconChevron, IconFileText, IconGlobe, IconPencil, IconSparkles, IconTerminal, IconWrench } from "../icons";
@@ -167,6 +168,8 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const bodyId = useId();
   const status = runStatus(calls);
   const computer = sharedComputer(calls);
+  // "on <computer>" drops whole before the run's sentence is cut.
+  const summary = useRef<HTMLButtonElement>(null);
   const reviewing = calls.some((c) => c.reviewing);
   const failure = status === "failed" ? failureSummary(calls) : undefined;
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
@@ -179,10 +182,12 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
+  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others)}|${detail ?? ""}|${computer ?? ""}`);
   return (
     <div className="cl-conv-tools" data-kind="tool" data-tool={runKind(calls)} data-status={status} data-open={expanded || undefined}>
       <button
         type="button"
+        ref={summary}
         className="cl-conv-tools__summary"
         aria-expanded={expanded}
         aria-controls={expanded ? bodyId : undefined}
@@ -206,7 +211,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
             ))}
           </span>
         )}
-        {computer && <span className="cl-conv-tools__computer">{S.toolOnComputer(computer)}</span>}
+        {computer && <span className="cl-conv-tools__computer" data-drop-order="1" title={S.toolOnComputer(computer)}>{S.toolOnComputer(computer)}</span>}
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         <span className="cl-conv-chevron" aria-hidden="true">
           <IconChevron />

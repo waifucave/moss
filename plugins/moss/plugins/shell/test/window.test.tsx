@@ -224,7 +224,8 @@ describe("a bot's shell skin", () => {
     const { container } = render(frame({ skin: { sidebar: "#16132B", "sidebar.text": "#FFFFFF", "sidebar.muted": "#B3A9D2", "sidebar.selected": "#2A2243", "sidebar.hover": "#201A38", accent: "#6A45D4" } }));
     const root = container.querySelector(".cl-window") as HTMLElement;
     expect(root.getAttribute("data-skin")).toBe("accent");
-    expect(root.getAttribute("style") ?? "").not.toContain("sidebar");
+    // No skin colour for the sidebar (the window's own --cl-sidebar-w, its width, is not a skin's).
+    expect((root.getAttribute("style") ?? "").split(";").filter((d) => d.includes("sidebar") && !d.trim().startsWith("--cl-sidebar-w:"))).toEqual([]);
     expect(container.querySelector('.cl-skin-paint[data-for="sidebar"]')).toBeNull();
   });
 

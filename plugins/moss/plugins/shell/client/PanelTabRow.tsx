@@ -1,33 +1,39 @@
-// The panel's row of tabs: one tab per panel the session has open, a close mark on each, the shortcuts, and + for the options page.
-// It takes the model (`PanelTabs`) and says what the person did through callbacks; where it is drawn is the caller's choice (today a
-// plain strip at the top of the panel area; moving it into the window's bar changes where this mounts and nothing else).
-// Tabs drag to reorder. Each tab is a `tab` in a `tablist`; the left and right arrows move between them.
+// The panel's row of tabs: one tab per panel the session has open, a close mark on each, and + for a new tab. It takes the model
+// (`PanelTabs`) and says what the person did through callbacks; where it is drawn is the caller's choice (today a plain strip at the
+// top of the panel area). Tabs drag to reorder. Each tab is a `tab` in a `tablist`; the left and right arrows move between them. A tab
+// is the same pill the bar's strip of sessions draws (`TabPill`).
 //
-// The room decides (the row's own width, never the window's):
-//   - a title is never cut below about six letters (`TAB_READABLE`): when the tabs cannot all have that, every tab is its icon alone,
-//     with the name on hover (`title`) and for a screen reader (`aria-label`);
-//   - the shortcuts give way first: when the tabs would not be readable beside them, they fold into the + menu, which marks the one
-//     showing. (With the panel closed the bar draws the shortcuts, always in full.)
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { IconTabClose, IconPlus } from "./icons";
+// The shortcuts (Terminal, Changes, Files, Browser) are the bar's, drawn only while the panel is closed: this row has none.
+//
+// + (the owner's item 2):
+//   - a press opens a new tab whose page is the type picker (the options page): the row shows it as a "New tab" pill in front, and
+//     choosing a type puts that panel in its place;
+//   - resting the pointer on + opens a small menu of the tab types (after a short delay, and it stays open while the pointer crosses
+//     from + into it); Enter, Space or the down arrow on + opens it from the keyboard, the arrows move in it, Escape closes it.
+//
+// The room decides (the row's own width, never the window's): a title is never cut below about six letters (`TAB_READABLE`); when the
+// tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`).
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { IconOtherPanels, IconPlus } from "./icons";
 import type { PanelTabs, PanelTab } from "./panel-tabs";
 import { S } from "./strings";
+import { TabPill } from "./TabPill";
 
-/** What one readable tab takes, in px: its picture, its gap, six letters, the close mark, its padding. */
-export const TAB_READABLE = 112;
+/** What one readable tab takes, in px: a pill's least width (`.cl-tab` min-width): its picture, its gap, six letters, the close mark. */
+export const TAB_READABLE = 120;
 /** What an icon-only tab takes. */
 export const TAB_ICON = 44;
-const SHORTCUT_SLOT = 32;
 const NEW_SLOT = 36;
 const PAD = 16;
+/** The + menu opens after the pointer rests on + this long, and closes this long after it leaves both + and the menu. */
+export const MENU_OPEN_DELAY_MS = 180;
+export const MENU_CLOSE_DELAY_MS = 220;
 
-/** How the room is spent: whether the shortcuts stay beside the tabs, and whether the tabs keep their titles. Pure, so rows decide it. */
-export function layoutFor(room: number | undefined, tabs: number, shortcuts: number): { inline: boolean; compact: boolean } {
-  if (room === undefined) return { inline: true, compact: false };
-  const free = room - NEW_SLOT - PAD;
-  const inline = tabs * TAB_READABLE + shortcuts * SHORTCUT_SLOT <= free;
-  const compact = tabs * TAB_READABLE > free;
-  return { inline: inline || shortcuts === 0, compact };
+/** How the room is spent: whether the tabs keep their titles. Pure, so rows decide it. */
+export function layoutFor(room: number | undefined, tabs: number): { compact: boolean } {
+  if (room === undefined) return { compact: false };
+  return { compact: tabs * TAB_READABLE > room - NEW_SLOT - PAD };
 }
 
 /** What the row draws for one tab: its name and its picture. */
@@ -38,25 +44,28 @@ export interface PanelTabLook {
   mark?: ReactNode;
 }
 
-export interface RowShortcut { id: string; label: string; pressed: boolean; icon: ReactNode }
+/** A type of tab + offers: the same list the picker shows. */
+export interface NewTabType { id: string; title: string; icon: ReactNode }
 
 export interface PanelTabRowProps {
   model: PanelTabs;
   look: (tab: PanelTab) => PanelTabLook;
   onFront: (id: string) => void;
   onClose: (id: string) => void;
+  /** + pressed: a new tab whose page is the type picker. */
   onNew: () => void;
+  /** The picker's own tab closed: back to the tab in front before it, or the panel hides when none is left. */
+  onClosePicker?: () => void;
   onReorder?: (id: string, to: number) => void;
-  /** The shortcuts offered (Terminal, Changes, Files, Browser), each pressed while its tab is in front; a press opens or fronts it. */
-  shortcuts?: readonly RowShortcut[];
-  onShortcut?: (id: string) => void;
+  /** The types the + menu lists (the picker's options), and a choice from it. */
+  types?: readonly NewTabType[];
+  onPick?: (id: string) => void;
 }
 
-export function PanelTabRow({ model, look, onFront, onClose, onNew, onReorder, shortcuts = [], onShortcut }: PanelTabRowProps) {
+export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick }: PanelTabRowProps) {
   const dragging = useRef<string | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<number | undefined>(undefined);
-  const [menu, setMenu] = useState(false);
   useLayoutEffect(() => {
     const el = root.current;
     if (el === null) return;
@@ -67,7 +76,8 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onReorder, s
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const { inline, compact } = layoutFor(room, model.tabs.length, shortcuts.length);
+  const picker = model.shown && model.front === null;
+  const { compact } = layoutFor(room, model.tabs.length + (picker ? 1 : 0));
   const onKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     const at = model.tabs.findIndex((t) => t.id === id);
@@ -78,58 +88,163 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onReorder, s
     const row = e.currentTarget.closest("[data-panel-tab-row]");
     requestAnimationFrame(() => row?.querySelector<HTMLElement>(`[data-panel-tab="${CSS.escape(to.id)}"] [role="tab"]`)?.focus());
   };
-  const folded = !inline && shortcuts.length > 0;
+  const looks = model.tabs.map((t) => look(t));
+  const titles = looks.map((l) => l.title);
   return (
-    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" data-compact={compact || undefined} data-folded={folded || undefined} ref={root}>
+    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" data-compact={compact || undefined} ref={root}>
       {model.tabs.map((tab, i) => {
-        const l = look(tab);
+        const l = looks[i]!;
         const active = tab.id === model.front;
         return (
-          <div
+          <TabPill
             key={tab.id}
-            className="cl-panel-tabs__tab"
-            data-panel-tab={tab.id}
-            data-active={active || undefined}
-            draggable={onReorder !== undefined}
-            onDragStart={(e) => { dragging.current = tab.id; e.dataTransfer?.setData("text/plain", tab.id); }}
-            onDragOver={(e) => { if (dragging.current !== undefined) e.preventDefault(); }}
-            onDrop={(e) => { e.preventDefault(); const id = dragging.current; dragging.current = undefined; if (id !== undefined && id !== tab.id) onReorder?.(id, i); }}
-            onDragEnd={() => { dragging.current = undefined; }}
-          >
-            <button type="button" role="tab" aria-selected={active} aria-label={compact ? l.title : undefined} tabIndex={active ? 0 : -1} className="cl-panel-tabs__select" title={l.title} onClick={() => onFront(tab.id)} onKeyDown={(e) => onKey(e, tab.id)}>
-              {l.icon}
-              {!compact && <span className="cl-panel-tabs__title">{l.title}</span>}
-              {l.mark}
-            </button>
-            <button type="button" className="cl-panel-tabs__close" aria-label={S.close(l.title)} title={S.close(l.title)} onClick={() => onClose(tab.id)}>
-              <IconTabClose />
-            </button>
-          </div>
+            row="panel"
+            title={l.title}
+            others={titles}
+            selected={active}
+            icon={l.icon}
+            mark={l.mark}
+            compact={compact}
+            closeLabel={S.close(l.title)}
+            tabIndex={active ? 0 : -1}
+            onSelect={() => onFront(tab.id)}
+            onClose={() => onClose(tab.id)}
+            onKeyDown={(e) => onKey(e, tab.id)}
+            outer={{
+              "data-panel-tab": tab.id,
+              draggable: onReorder !== undefined,
+              onDragStart: (e) => { dragging.current = tab.id; e.dataTransfer?.setData("text/plain", tab.id); },
+              onDragOver: (e) => { if (dragging.current !== undefined) e.preventDefault(); },
+              onDrop: (e) => { e.preventDefault(); const id = dragging.current; dragging.current = undefined; if (id !== undefined && id !== tab.id) onReorder?.(id, i); },
+              onDragEnd: () => { dragging.current = undefined; },
+            }}
+          />
         );
       })}
-      {inline && shortcuts.map((c) => (
-        <button key={c.id} type="button" className="cl-panel-toggle" data-shortcut={c.id} aria-pressed={c.pressed} aria-label={c.label} title={S.open(c.label)} onClick={() => onShortcut?.(c.id)}>
-          {c.icon}
+      {picker && (
+        <TabPill
+          row="panel"
+          title={S.pickerTab}
+          others={[]}
+          selected
+          icon={<IconPlus />}
+          compact={compact}
+          closeLabel={S.close(S.pickerTab)}
+          tabIndex={0}
+          onSelect={() => undefined}
+          {...(onClosePicker !== undefined ? { onClose: onClosePicker } : {})}
+          outer={{ "data-panel-picker": "" }}
+        />
+      )}
+      <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} active={picker} />
+    </div>
+  );
+}
+
+/** + and its menu of tab types. The menu is drawn into the window (it would be cut off inside the row, which scrolls sideways). */
+function NewTabButton({ types, onNew, onPick, active }: { types: readonly NewTabType[]; onNew: () => void; onPick: (id: string) => void; active: boolean }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const menuEl = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ host: HTMLElement; right: number; top: number; by: "pointer" | "keys" } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stop = () => { if (timer.current !== undefined) clearTimeout(timer.current); timer.current = undefined; };
+  useEffect(() => stop, []);
+  const place = (by: "pointer" | "keys") => {
+    const b = button.current;
+    const host = (b?.closest(".cl-window") as HTMLElement | null) ?? null;
+    if (b === null || host === null) {
+      // No window around it (a test that mounts the row alone): the menu is drawn after the button.
+      setMenu({ host: b?.parentElement ?? document.body, right: 0, top: 0, by });
+      return;
+    }
+    const r = b.getBoundingClientRect();
+    const h = host.getBoundingClientRect();
+    setMenu({ host, right: h.right - r.right, top: r.bottom - h.top + 4, by });
+  };
+  const open = (by: "pointer" | "keys") => { stop(); if (types.length > 0) place(by); };
+  const close = (focusBack = false) => {
+    stop();
+    setMenu(null);
+    if (focusBack) button.current?.focus();
+  };
+  // The pointer: open after a short rest; leaving + or the menu closes it after a short delay, cancelled by entering the other.
+  const enter = () => { stop(); if (menu === null) timer.current = setTimeout(() => open("pointer"), MENU_OPEN_DELAY_MS); };
+  const leave = (to: EventTarget | null) => {
+    stop();
+    if (to instanceof Node && (menuEl.current?.contains(to) || button.current?.contains(to))) return;
+    if (menu !== null) timer.current = setTimeout(() => setMenu(null), MENU_CLOSE_DELAY_MS);
+  };
+  // Opened from the keyboard: the first item takes the focus.
+  useEffect(() => {
+    if (menu?.by === "keys") menuEl.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [menu]);
+  const items = () => [...(menuEl.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const list = items();
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); list[(at + 1) % list.length]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); list[(at - 1 + list.length) % list.length]?.focus(); }
+    else if (e.key === "Home") { e.preventDefault(); list[0]?.focus(); }
+    else if (e.key === "End") { e.preventDefault(); list[list.length - 1]?.focus(); }
+    else if (e.key === "Tab") close();
+  };
+  const onButtonKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+      e.preventDefault();
+      if (menu === null) open("keys");
+      else items()[0]?.focus();
+    } else if (e.key === "Escape" && menu !== null) {
+      e.preventDefault();
+      close(true);
+    }
+  };
+  const choose = (f: () => void) => { close(); f(); };
+  const menuNode = menu === null ? null : (
+    <div
+      ref={menuEl}
+      className="cl-panel-tabs__menu"
+      role="menu"
+      aria-label={S.newTabTypes}
+      data-new-tab-menu=""
+      style={menu.host.classList.contains("cl-window") ? { right: `${menu.right}px`, top: `${menu.top}px` } : undefined}
+      onKeyDown={onMenuKey}
+      onPointerEnter={stop}
+      onPointerLeave={(e) => leave(e.relatedTarget)}
+    >
+      {types.map((t) => (
+        <button key={t.id} type="button" role="menuitem" tabIndex={-1} className="cl-panel-toggles__item" data-new-tab-type={t.id} onClick={() => choose(() => onPick(t.id))}>
+          {t.icon}
+          <span>{t.title}</span>
         </button>
       ))}
-      <div className="cl-panel-tabs__new-wrap">
-        <button type="button" className="cl-panel-tabs__new" aria-label={S.newPanelTab} title={S.newPanelTab} data-active={model.front === null || undefined} aria-haspopup={folded ? "menu" : undefined} aria-expanded={folded ? menu : undefined} onClick={() => (folded ? setMenu((m) => !m) : onNew())}>
-          <IconPlus />
-        </button>
-        {folded && menu && (
-          <div className="cl-panel-tabs__menu" role="menu" aria-label={S.newPanelTab}>
-            {shortcuts.map((c) => (
-              <button key={c.id} type="button" role="menuitemcheckbox" aria-checked={c.pressed} className="cl-panel-toggles__item" data-shortcut={c.id} onClick={() => { setMenu(false); onShortcut?.(c.id); }}>
-                {c.icon}
-                <span>{c.label}</span>
-              </button>
-            ))}
-            <button type="button" role="menuitem" className="cl-panel-toggles__item" data-more-panels="" onClick={() => { setMenu(false); onNew(); }}>
-              <span>{S.morePanels}</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <button type="button" role="menuitem" tabIndex={-1} className="cl-panel-toggles__item" data-new-tab-picker="" onClick={() => choose(onNew)}>
+        <IconOtherPanels />
+        <span>{S.allTabTypes}</span>
+      </button>
+    </div>
+  );
+  return (
+    <div className="cl-panel-tabs__new-wrap">
+      <button
+        ref={button}
+        type="button"
+        className="cl-panel-tabs__new"
+        aria-label={S.newPanelTab}
+        title={S.newPanelTab}
+        data-active={active || undefined}
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
+        // A press opens the picker's tab (and closes the menu the pointer's rest may have opened).
+        onClick={() => choose(onNew)}
+        onKeyDown={onButtonKey}
+        onKeyUp={(e) => { if (e.key === " ") e.preventDefault(); }}
+        onPointerEnter={enter}
+        onPointerLeave={(e) => leave(e.relatedTarget)}
+      >
+        <IconPlus />
+      </button>
+      {menuNode !== null && (menu!.host.classList.contains("cl-window") ? createPortal(menuNode, menu!.host) : menuNode)}
     </div>
   );
 }
