@@ -72,15 +72,19 @@ export function wholeCards(cards: readonly { id: string }[], keeper: string, hei
  *  When the strip cannot show every card whole with its buttons (read from the frames' own heights against the strip's room, the column above the composer), only the keeper (the
  *  oldest, or the one the person opened) and the cards that still fit draw their frames; each other card is a line (who needs you, Open, and
  *  "Show what it asks"), its frame not in the page at all. */
+/** The heights the frames have reported, kept past the strip's own mounting: the engine forwards a frame's height only when it grows, so a strip drawn again
+ *  (another page, then back) must start from what it was told before. */
+const knownHeights: Record<string, number> = {};
+
 export function Strip(props: { cards: CardRow[]; botName: (id: string) => string | undefined; onOpen: (bot: string) => void }) {
   const [opened, setOpened] = useState<string | undefined>(undefined);
-  const [heights, setHeights] = useState<Record<string, number>>({});
+  const [heights, setHeights] = useState<Record<string, number>>(() => ({ ...knownHeights }));
   const [windowHeight, setWindowHeight] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 0));
   const [measured, setMeasured] = useState<number | undefined>(undefined);
   const box = useRef<HTMLElement | null>(null);
   useEffect(() => {
     // Re-decided only when a frame reports a height, the window is resized, or what sits beside the strip (a composer that grew) changes size.
-    const off = bridge().onCardHeight((id, h) => setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h })));
+    const off = bridge().onCardHeight((id, h) => { knownHeights[id] = h; setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h })); });
     const measure = () => { if (box.current !== null) setMeasured(measureRoom(box.current)); };
     const resize = () => { setWindowHeight(window.innerHeight); measure(); };
     window.addEventListener("resize", resize);

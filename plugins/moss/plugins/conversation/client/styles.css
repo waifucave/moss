@@ -169,12 +169,13 @@
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-.cl-conv-approval__open {
+.cl-conv-approval__head .cl-conv-approval__open {
   display: none;
   flex: none;
   margin-left: auto;
   /* The standard quiet text button: regular weight (not the head's bold), the secondary text colour, on one line. */
   color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-control);
   font-weight: var(--moss-font-weight-regular);
   white-space: nowrap;
 }
