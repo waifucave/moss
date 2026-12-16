@@ -46,6 +46,9 @@ export type SyncSink = (tallyName: string, name: string, arg: unknown, ms: numbe
 
 /** A call this long or longer is kept with where it came from (the loop watch's NOTE_MS). */
 export const SLOW_SYNC_MS = 200;
+/** The first calls of each tally name since the watch's last totals line that are given with where they came from, however
+ *  quick, so the watch can say which callers make a name's count (`framesSampled`). */
+export const FRAMES_SAMPLED = 20;
 /** This file's own frames (and the compiled preload's bundle, which holds it). */
 const OWN_FRAME = /[\\/]sync-clock(?:-preload)?\.[cm]?[jt]s$/;
 
@@ -81,14 +84,17 @@ export interface SyncClockState {
   inFlight: { name: string | undefined; at: number };
   /** Lines said before a watch took them (`NOTE_SINK`), oldest first. */
   notes: string[];
+  /** The calls of each tally name given with their frames since the watch last cleared this (`clearFrameSamples`). */
+  sampled: Map<string, number>;
 }
 
 const g = globalThis as unknown as Record<symbol, unknown>;
 /** This thread's clock state, shared by every copy of this file in it. */
 export function syncClockState(): SyncClockState {
   let s = g[STATE] as SyncClockState | undefined;
+  if (s !== undefined) s.sampled ??= new Map();
   if (s === undefined) {
-    s = { installed: false, complete: false, inFlight: { name: undefined, at: 0 }, notes: [] };
+    s = { installed: false, complete: false, inFlight: { name: undefined, at: 0 }, notes: [], sampled: new Map() };
     g[STATE] = s;
   }
   return s;
@@ -121,6 +127,23 @@ export function sayClockNote(line: string): void {
   if (notes.length < NOTES_KEPT) notes.push(line);
 }
 
+/** Whether a call tallied as `tallyName` is given with its frames: a slow one always, else one of the first
+ *  `FRAMES_SAMPLED` of its name since the last clear. */
+function wantsFrames(tallyName: string, ms: number): boolean {
+  if (ms >= SLOW_SYNC_MS) return true;
+  const sampled = syncClockState().sampled;
+  const n = sampled.get(tallyName) ?? 0;
+  if (n >= FRAMES_SAMPLED) return false;
+  sampled.set(tallyName, n + 1);
+  return true;
+}
+
+/** Starts a new sample: the next `FRAMES_SAMPLED` calls of each name are given with their frames again (the watch, at each
+ *  totals line). */
+export function clearFrameSamples(): void {
+  syncClockState().sampled.clear();
+}
+
 /** One call of `orig` timed as `label` (tallied as `tallyName`): two clock reads, the frames only for a slow one. */
 function runTimed(label: string, tallyName: string, orig: Fn, self: unknown, args: ArrayLike<unknown>, sink: SyncSink, now: () => number, noPath: boolean): unknown {
   const flight = syncClockState().inFlight;
@@ -134,8 +157,9 @@ function runTimed(label: string, tallyName: string, orig: Fn, self: unknown, arg
   } finally {
     const ms = now() - t0;
     flight.name = undefined;
-    // Where a slow call came from: read only for one of 200 ms or more, so a quick call pays nothing for it.
-    const where = ms >= SLOW_SYNC_MS ? callerFrames(new Error().stack) : undefined;
+    // Where the call came from: read for a slow one and for the first few of each name in a totals window, so most quick
+    // calls pay nothing for it.
+    const where = wantsFrames(tallyName, ms) ? callerFrames(new Error().stack) : undefined;
     sink(tallyName, label, noPath ? undefined : args[0], ms, where);
   }
 }
@@ -189,7 +213,7 @@ export function clockConstructor(owner: Record<string, unknown>, key: string, la
       } finally {
         const ms = now() - t0;
         flight.name = undefined;
-        const where = ms >= SLOW_SYNC_MS ? callerFrames(new Error().stack) : undefined;
+        const where = wantsFrames(tallyName, ms) ? callerFrames(new Error().stack) : undefined;
         sink(tallyName, label, noPath ? undefined : args[0], ms, where);
       }
     },

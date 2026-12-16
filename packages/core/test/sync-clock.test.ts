@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
-import { NOTE_SINK, callerFrames, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
+import { FRAMES_SAMPLED, NOTE_SINK, callerFrames, clearFrameSamples, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -43,6 +43,29 @@ describe("the sync-call clock", () => {
     expect(said.at(-1)).toMatch(/no named step; a sync call was under way in it: readFileSync live folder 3\.0 s at packages\/core\/test\/sync-clock\.test\.ts:\d+/);
     w.stopSummary();
     expect(said.find((l) => l.includes("named step totals"))).toContain("sync readFileSync ×1 (3.00 s");
+  });
+
+  test("the totals line is followed by who made the sync calls: the first 20 of each name, by caller, the most time first", () => {
+    clearFrameSamples();
+    const { k, said, w, read } = watched(1);
+    w.tick();
+    const fromB = () => read("/b");
+    const fromA = () => read("/a");
+    for (let i = 0; i < 5; i++) fromB();
+    for (let i = 0; i < 25; i++) fromA();
+    k.c.t += 10;
+    w.stopSummary();
+    expect(said.find((l) => l.includes("named step totals"))).toContain("sync readFileSync ×30 (0.03 s");
+    const line = said.find((l) => l.startsWith("[loop] sync callers"))!;
+    console.log(`row: ${line}`);
+    expect(FRAMES_SAMPLED).toBe(20);
+    // Of the first 20: 15 from A's line and 5 from B's, each named by this file and its line (and its caller's).
+    expect(line).toMatch(/^\[loop\] sync callers \(of the first 20 calls of each and every slow one\): sync readFileSync: packages\/core\/test\/sync-clock\.test\.ts:\d+[^,;]* ×15 \(0\.01 s\), packages\/core\/test\/sync-clock\.test\.ts:\d+[^,;]* ×5 \(0\.01 s\)$/);
+    // A new window samples again.
+    said.length = 0;
+    for (let i = 0; i < 3; i++) fromB();
+    w.stopSummary();
+    expect(said.find((l) => l.startsWith("[loop] sync callers"))).toMatch(/sync readFileSync: packages\/core\/test\/sync-clock\.test\.ts:\d+[^,;]* ×3 \(0\.00 s\)$/);
   });
 
   test("a block with nothing in flight says no sync call", () => {
@@ -119,12 +142,14 @@ describe("where a slow sync call came from", () => {
     expect(frameFile("/tmp/elsewhere/x.ts")).toBe("x.ts");
   });
 
-  test("a quick call keeps no frames", () => {
+  test("a quick call keeps no frames once its name's first 20 in the window have theirs", () => {
+    clearFrameSamples();
     const got: (string | undefined)[] = [];
     const owner: Record<string, unknown> = { f: () => 1 };
     clockFunction(owner, "f", "f", { sink: (_t, _n, _a, _ms, where) => got.push(where), now: () => 0 });
-    (owner.f as () => number)();
-    expect(got).toEqual([undefined]);
+    for (let i = 0; i < 25; i++) (owner.f as () => number)();
+    expect(got.slice(0, 20).every((w) => w !== undefined)).toBe(true);
+    expect(got.slice(20)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 });
 

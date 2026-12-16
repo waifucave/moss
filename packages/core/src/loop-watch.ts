@@ -23,7 +23,7 @@
 // it, and the watch says at its start and stop whether the clock was installed before the program ("(complete)") or late.
 // The clock also hands it each import a module resolved, by package: a block with modules loading in it names their packages.
 // The records line says the longest block's CPU too, so a block that was work in this process is told from one that waited.
-import { MODULE_SINK, NOTE_SINK, SYNC_SINK, syncClockLine, syncClockState, type ModuleSink, type NoteSink, type SyncSink } from "./sync-clock";
+import { FRAMES_SAMPLED, MODULE_SINK, NOTE_SINK, SYNC_SINK, clearFrameSamples, syncClockLine, syncClockState, type ModuleSink, type NoteSink, type SyncSink } from "./sync-clock";
 
 const TICK_MS = 250;
 const SAY_MS = 1_000;
@@ -33,6 +33,9 @@ const SUMMARY_AFTER_MS = 60_000;
 /** The names the tallies keep and the entries the totals line says: the names are fixed strings, never paths. */
 const TALLY_NAMES_MAX = 400;
 const TOTALS_SAID = 40;
+/** The callers the callers line names for each sync call's name (the most time first), and the most it keeps per name. */
+const CALLERS_SAID = 3;
+const CALLERS_KEPT = 64;
 /** The totals line is also said from the tick this often, when a step or a count was tallied since the last one: an engine
  *  that is ended hard (Windows has no signal to run its stop on) still leaves its tallies in its log, at most this late. */
 const TOTALS_EVERY_MS = 30_000;
@@ -153,6 +156,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   let begun: Span[] = [];
   let tallies = new Map<string, Tally>();
   let counts = new Map<string, number>();
+  /** Each sync call name's callers since the last totals line (`file:line < file:line`): count and time. */
+  let callers = new Map<string, Map<string, { n: number; wall: number }>>();
   const tally = (name: string, wall: number, cpuMs: number): void => {
     let t = tallies.get(name);
     if (t === undefined) {
@@ -187,9 +192,18 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     };
     const steps = pick(tallies, (t) => t.wall).map(([name, t]) => `${name} ×${t.n} (${fine(t.wall)}, max ${fine(t.max)}, ${fine(t.cpu)} CPU)`);
     const plain = pick(counts, (n) => n).map(([name, n]) => `${name} ×${n}`);
+    const said = pick(tallies, (t) => t.wall).map(([name]) => name);
     tallies = new Map();
     counts = new Map();
     say(`[loop] named step totals${since === undefined ? "" : ` ${since}`}: ${steps.length === 0 ? "none" : steps.join(", ")}; counts: ${plain.length === 0 ? "none" : plain.join(", ")}`);
+    // Who made the sync calls just said: the first FRAMES_SAMPLED of each name (and every slow one), by caller.
+    const byCaller = said.filter((name) => callers.has(name)).map((name) => {
+      const top = [...callers.get(name)!].sort((a, b) => b[1].wall - a[1].wall || b[1].n - a[1].n).slice(0, CALLERS_SAID);
+      return `${name}: ${top.map(([at, c]) => `${at} ×${c.n} (${fine(c.wall)})`).join(", ")}`;
+    });
+    callers = new Map();
+    clearFrameSamples();
+    if (byCaller.length > 0) say(`[loop] sync callers (of the first ${FRAMES_SAMPLED} calls of each and every slow one): ${byCaller.join("; ")}`);
   };
   const stopSummary = (): void => {
     sayTotals();
@@ -350,6 +364,12 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     sayRecords,
     syncCall(tallyName: string, name: string, arg: unknown, ms: number, where?: string): void {
       tally(tallyName, ms, 0);
+      if (where !== undefined && tallies.has(tallyName)) {
+        let of = callers.get(tallyName);
+        if (of === undefined) callers.set(tallyName, (of = new Map()));
+        const c = of.get(where) ?? (of.size < CALLERS_KEPT ? { n: 0, wall: 0 } : undefined);
+        if (c !== undefined) { c.n++; c.wall += ms; of.set(where, c); }
+      }
       if (ms >= NOTE_MS) {
         const to = now();
         syncCalls.push({ name, arg, from: to - ms, to, ...(where === undefined ? {} : { where }) });
@@ -438,6 +458,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       recordsChanged = false;
       stepGrew = false;
       syncCalls.length = 0;
+      callers = new Map();
+      clearFrameSamples();
       modNext = 0;
       modKept = 0;
     },
