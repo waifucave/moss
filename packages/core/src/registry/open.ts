@@ -19,6 +19,7 @@ import { PluginUpdater } from "./indexes/update";
 import { Leftovers } from "./leftovers";
 import { installStagingDir } from "./install-folder";
 import { applyCarry } from "../migration/old-home/carry";
+import { blocking, during } from "../loop-watch";
 
 export interface OpenRegistryOptions {
   mossHome: string;
@@ -104,10 +105,10 @@ export async function registryMacKey(secrets: SecretStore): Promise<Uint8Array> 
 /** Opens the registry, reads every folder once, then watches. */
 export async function openPluginRegistry(o: OpenRegistryOptions): Promise<OpenedRegistry> {
   if (!o.secrets && !o.unsigned) throw new ContractError("invalid", "the plugin registry needs the secret store, which holds the key its records are signed with");
-  const signing = o.secrets ? await registrySigning(o.secrets) : undefined;
+  const signing = o.secrets ? await during("registry: open: the signing key", () => registrySigning(o.secrets!)) : undefined;
   // A record that failed its check this run (a bad MAC, a counter rolled back): no plugin's leftovers are recorded.
   let untrusted = false;
-  const store = fileRegistryStore(join(o.mossHome, "plugins-state"), {
+  const store = blocking("registry: open: the records' store", () => fileRegistryStore(join(o.mossHome, "plugins-state"), {
     ...(signing ?? {}),
     ...(o.recordIo !== undefined ? { io: o.recordIo } : {}),
     onTampered: (file) => {
@@ -117,18 +118,18 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
         ? `plugins: ${file} was changed outside MOSS, so it isn't trusted; the indexes you added, your pins and the records of updates are reset (plugins keep their OK)`
         : `plugins: ${file} was changed outside MOSS, so it isn't trusted; plugins ask for their OK again`);
     },
-  });
+  }));
   // An old install's home copied in (`migration/old-home/`): its plugins' switches and picks, carried, are written now
   // through this store, signed with this engine's key, before the registry reads them; once.
   try {
-    await applyCarry(o.mossHome, store, o.log);
+    await during("registry: open: the old home's carry", () => applyCarry(o.mossHome, store, o.log));
   } catch (err) {
     o.log?.(`plugins: the old home's carried switches weren't written (${(err as Error)?.message ?? String(err)}); plugins keep this home's`);
   }
   const hostNetworkHeld = o.hostNetworkHeld ?? (o.os === "macos" && pluginFenceAvailable());
   const sandboxed = o.sandboxed ?? pluginFenceAvailable();
   let folders: PluginFolders | undefined;
-  const registry = new RegistryCore({
+  const registry = blocking("registry: open: the core", () => new RegistryCore({
     catalog: catalogPointDecl,
     store,
     ...(o.now ? { now: o.now } : {}),
@@ -136,8 +137,8 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
     onOk: (id, hash) => folders?.okGiven(id, hash),
     // A plugin whose `platforms` leave this computer out is off here, saying why.
     platform: o.platform ?? thisPlatform(),
-  });
-  folders = new PluginFolders({
+  }));
+  folders = blocking("registry: open: the folders", () => new PluginFolders({
     core: registry, store, pluginsDir: join(o.mossHome, "plugins"),
     // A point's code fields from the catalog's declaration, or its declarer's; none at all counts as code whole.
     codeFieldsOf: (point) => codeFieldsFrom(catalogPointDecl(point) ?? registry.points().find((p) => p.name === point)?.decl),
@@ -147,7 +148,7 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
     ...(o.settleMs === undefined ? {} : { settleMs: o.settleMs }),
     ...(o.now ? { now: o.now } : {}),
     ...(o.log ? { log: o.log } : {}),
-  });
+  }));
   let indexes: IndexClient | undefined;
   let updater: PluginUpdater | undefined;
   let leftovers: Leftovers | undefined;
@@ -157,22 +158,22 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
       store, cacheDir: io.cacheDir, ...(io.fetch ? { fetch: io.fetch } : {}), ...(io.download ? { download: io.download } : {}),
       ...(o.now ? { now: o.now } : {}), ...(o.log ? { log: o.log } : {}),
     });
-    indexes.loadCached();
+    blocking("registry: open: the indexes' copies", () => indexes!.loadCached());
     leftovers = new Leftovers({ home: o.mossHome, ...(o.secrets ? { secrets: o.secrets } : {}), client: indexes, trusted: () => !untrusted, ...(o.now ? { now: o.now } : {}), ...(o.log ? { log: o.log } : {}) });
     folders.setLeftovers(leftovers);
     // Built before the first scan: an update cut short between its renames is undone before any folder is read.
-    updater = new PluginUpdater({
-      client: indexes, registry, folders, pluginsDir: join(o.mossHome, "plugins"), stagingDir: installStagingDir(o.mossHome), os: o.os,
+    updater = blocking("registry: open: the updater", () => new PluginUpdater({
+      client: indexes!, registry, folders: folders!, pluginsDir: join(o.mossHome, "plugins"), stagingDir: installStagingDir(o.mossHome), os: o.os,
       adultConfirmed: () => registry.adultConfirmed, ...(io.rename ? { rename: io.rename } : {}), ...(o.log ? { log: o.log } : {}),
-    });
+    }));
   }
   // Where plugin code loads from, for the fence's `node_modules` denies (#234's check 5, K3): the development folders,
   // read live, and the bundled plugins.
   const unregisterLoadFolders = registerPluginLoadFolders(o.mossHome, () => [...(o.bundledDirs ?? []), ...folders!.devFolderPaths()]);
-  folders.start();
-  await folders.scan();
+  blocking("registry: open: the folders' watch", () => folders!.start());
+  await during("registry: open: the first scan", () => folders!.scan());
   // An update whose new version waited for its card when MOSS stopped: judged again now the folders are read.
-  await updater?.resume();
+  if (updater !== undefined) await during("registry: open: the updates' resume", () => updater!.resume());
   return {
     registry, folders, store, ...(indexes ? { indexes } : {}), ...(updater ? { updater } : {}), ...(leftovers ? { leftovers } : {}),
     close: () => { unregisterLoadFolders(); updater?.close(); folders!.stop(); },

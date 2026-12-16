@@ -361,17 +361,20 @@ export class PluginFolders {
   async scan(): Promise<void> {
     mkdirSync(this.#o.pluginsDir, { recursive: true });
     const reads: ReadFolder[] = [];
-    for (const s of this.#sources()) {
+    for (const s of blocking("registry: scan: the sources", () => this.#sources())) {
       const r = await this.#read(s);
       if (r) reads.push(r);
     }
     const seen = new Set(reads.map((r) => r.id));
-    const removed = this.#o.core.list().filter((p) => p.parent === undefined && !seen.has(p.id)).map((p) => p.id);
-    for (const id of removed) this.#wentAway(id);
+    const removed = blocking("registry: scan: the plugins gone", () => {
+      const gone = this.#o.core.list().filter((p) => p.parent === undefined && !seen.has(p.id)).map((p) => p.id);
+      for (const id of gone) this.#wentAway(id);
+      return gone;
+    });
     for (const r of reads) if (r.snapshot) this.#current.set(r.id, r.snapshot);
     blocking("registry: put the plugins", () => this.#o.core.putAll(reads.flatMap((r) => r.inputs), removed));
-    this.#armExpiry();
-    await this.#fillsMoved();
+    blocking("registry: scan: the expiry", () => this.#armExpiry());
+    await during("registry: scan: the fillers read again", () => this.#fillsMoved());
   }
 
   /** The `fills` lines points declare, by point, as last seen (`#fillsMoved`). */
