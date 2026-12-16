@@ -18,6 +18,15 @@ import { classifyChange, codeFieldsFrom, fillsAdded, okSnapshot, updateAddsTrigg
 import type { Leftovers } from "./leftovers";
 
 /** The code fields of the catalog's points; a point the catalog doesn't declare counts as code whole. */
+
+/** The engine stopped while its registry was being opened: the open gave up between two of its pieces. */
+export class RegistryOpenStopped extends Error {
+  constructor() {
+    super("the engine stopped while its plugin registry was being opened");
+    this.name = "RegistryOpenStopped";
+  }
+}
+
 export const catalogCodeFields: CodeFieldsOf = (point) => codeFieldsFrom(catalogPointDecl(point));
 
 /** The code fields of a point the tree itself declares (its host's `declares`, or an entry's, in the plugin or a child),
@@ -357,12 +366,16 @@ export class PluginFolders {
     if (snap?.okHash === treeHash) this.#o.store.saveOk(top, snap);
   }
 
-  /** Reads every folder once: the bundled plugins, the plugins folder, and the development folders that are on. */
-  async scan(): Promise<void> {
+  /** Reads every folder once: the bundled plugins, the plugins folder, and the development folders that are on. With
+   *  `stopping`, an engine that stops meanwhile ends the scan after the folder being read, before anything is recorded. */
+  async scan(stopping?: () => boolean): Promise<void> {
+    const stopped = (): void => { if (stopping?.() === true) throw new RegistryOpenStopped(); };
+    stopped();
     mkdirSync(this.#o.pluginsDir, { recursive: true });
     const reads: ReadFolder[] = [];
     for (const s of blocking("registry: scan: the sources", () => this.#sources())) {
       const r = await this.#read(s);
+      stopped();
       if (r) reads.push(r);
     }
     const seen = new Set(reads.map((r) => r.id));
@@ -374,6 +387,7 @@ export class PluginFolders {
     for (const r of reads) if (r.snapshot) this.#current.set(r.id, r.snapshot);
     blocking("registry: put the plugins", () => this.#o.core.putAll(reads.flatMap((r) => r.inputs), removed));
     blocking("registry: scan: the expiry", () => this.#armExpiry());
+    stopped();
     await during("registry: scan: the fillers read again", () => this.#fillsMoved());
   }
 

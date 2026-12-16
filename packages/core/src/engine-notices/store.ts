@@ -129,6 +129,7 @@ export class EngineNoticeStore {
   }
 
   #write(): void {
+    if (this.#closed) return;
     try {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
@@ -153,6 +154,8 @@ export class EngineNoticeStore {
   #dirty = false;
   #lastFlush = Number.NEGATIVE_INFINITY;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** The engine stopped (`close`): the notices stay in memory and are still told, none is written to its home. */
+  #closed = false;
 
   /** Queues a change: the file and the apps hear it now, or, under a burst, once a short interval has passed. */
   #changed(changed: readonly EngineNotice[], gone: readonly EngineNotice[]): void {
@@ -167,6 +170,12 @@ export class EngineNoticeStore {
       this.#timer = setTimeout(() => this.flush(), wait);
       (this.#timer as { unref?: () => void }).unref?.();
     }
+  }
+
+  /** The engine's stop: what is pending is written now, and nothing after it (a notice added later stays in memory). */
+  close(): void {
+    this.flush();
+    this.#closed = true;
   }
 
   /** Writes the file and tells the apps what changed, now (the daemon calls it at its end). */

@@ -199,7 +199,7 @@ import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { crashNotices } from "./plugin-host/crash-notice";
-import { openPluginRegistry, type OpenedRegistry } from "./registry/open";
+import { openPluginRegistry, RegistryOpenStopped, type OpenedRegistry } from "./registry/open";
 import { PluginWorkshop } from "./registry/workshop";
 import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
@@ -4710,17 +4710,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     bundledStaged = bundled;
     stagingSettled();
+    // The engine stopping meanwhile: the start ends at each of its pieces, writing nothing more (`RegistryOpenStopped`; the
+    // retry below closes what it opened and does not try again).
+    const stoppedHere = (): void => { if (partsStopping) throw new RegistryOpenStopped(); };
+    stoppedHere();
     mkdirSync(join(mossHome, "plugins"), { recursive: true, mode: 0o700 });
     // An install a run before left half done (a crash mid-copy): its staging folder goes (#394's review).
     sweepInstallStages(installStagingDir(mossHome), join(mossHome, "plugins"));
     if (opts.pluginsOpenDelayMs !== undefined && opts.pluginsOpenDelayMs > 0) await new Promise((r) => setTimeout(r, opts.pluginsOpenDelayMs));
+    stoppedHere();
     // No plugin server runs yet: no secret file of a run before is left (`${secretFile:…}`, a crash's included).
     new PluginSecretFiles(mossHome).sweep();
     // No session runs yet: the copies a run before left of other computers' pictures and PDFs go, file by file (lane XC).
     sweepRemoteReads(mossHome, hostOs(), (line) => console.error(`[remote-reads] ${line}`));
     const opened = await during("registry: open", () => openPluginRegistry({
       mossHome, os: hostOs(), secrets: contractSecrets, ...(bundled !== undefined ? { bundledDirs: [bundled.dir] } : {}),
-      broker: pluginsBroker,
+      broker: pluginsBroker, stopping: () => partsStopping,
       log: (line) => console.error(`[plugins] ${line}`),
       onOkApproved: (id) => okTicks.approved(id),
       indexes: {
@@ -4735,6 +4740,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
     }));
     partsRegistry = opened;
+    stoppedHere();
     // The plugin indexes the user added (§5.1): read from their last good copies (`indexes` above), then fetched once now;
     // a failure keeps the copies. Nothing updates on its own (the owner's ruling, 2026-11-13): the Plugins page lists
     // the updates and the user's click applies one.
@@ -4807,6 +4813,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The user's own endpoint for a bundled model plugin's provider (`providers.<id>.baseUrl`), read live.
       userEndpoint: (id) => userEndpointOf(registry.get(id), settings),
     })))(opened.registry);
+    stoppedHere();
     // The app's side of plugins with UI: `plugin.ui`, `plugin.layer.api`, and the nudge when a plugin's UI changes.
     // The registry's load-time build of a TypeScript client entry (a plugin with the user's OK for its tree): the view
     // names the module once it lands.
@@ -5059,6 +5066,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // guard, no fence), none is served.
     if (pluginRun !== undefined) {
       await reapStdioMcpLeftovers({ dir: stdioMcpRecordsDir(mossHome), log: (line) => console.error(`[plugins] ${line}`) });
+      stoppedHere();
       const settingsFile = filePluginSettings(mossHome);
       stdioMcp = new StdioMcpLauncher({
         prepare: pluginStdioPrepare({
@@ -5907,13 +5915,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       try {
         return await startPlugins();
       } catch (err) {
-        console.error(`[plugins] not started (${(err as Error).message}); trying again when the secret store next answers`);
-        const host = pluginHost;
-        pluginHost = undefined;
-        await host?.close().catch(() => {});
+        // The engine stopped meanwhile: what was opened is closed, and nothing is tried again.
+        const stoppedNow = partsStopping;
+        console.error(stoppedNow ? "[plugins] not started: the engine stopped while the plugins were starting" : `[plugins] not started (${(err as Error).message}); trying again when the secret store next answers`);
         const registry = partsRegistry;
         partsRegistry = undefined;
         registry?.close();
+        const host = pluginHost;
+        pluginHost = undefined;
+        await host?.close().catch(() => {});
+        if (stoppedNow) return undefined;
         await fileWritesSettled().catch(() => undefined);
         await untilStoreAnswers(opts.pluginRetryMs);
         if (partsStopping) return undefined;
@@ -6539,6 +6550,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return closeRestNow();
       };
       const closeRestNow = (): void | Promise<void> => {
+        // The engine's notices: what is pending is written, and none after the stop.
+        engineNotices.close();
         const writes = drainPrivateWrites(STORE_WRITES_STOP_WAIT_MS, dirs.home);
         if (writes === undefined) return closeStores();
         return tracked("the secret store's writes in flight", writes).then((done) => {

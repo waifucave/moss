@@ -10,7 +10,9 @@ import { ContractError } from "../contracts/common";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
 import { codeFieldsFrom } from "./changes";
 import { RegistryCore, thisPlatform } from "./core";
-import { PluginFolders, fillsFrom } from "./folders";
+import { PluginFolders, RegistryOpenStopped, fillsFrom } from "./folders";
+
+export { RegistryOpenStopped };
 import { brokerOkCards, type OkCardBroker } from "./ok-cards";
 import { pluginFenceAvailable } from "./plugin-fence";
 import { fileRegistryStore, type RecordIo, type RegistryStore } from "./state";
@@ -56,7 +58,11 @@ export interface OpenRegistryOptions {
     /** The updater's folder renames: tests make one fail. */
     rename?: (from: string, to: string) => void;
   };
+  /** True once the engine is stopping: the open gives up at its next piece (`RegistryOpenStopped`), writing nothing more and
+   *  closing what it opened; what it wrote before stays whole. */
+  stopping?: () => boolean;
 }
+
 
 export interface OpenedRegistry {
   registry: RegistryCore;
@@ -105,7 +111,9 @@ export async function registryMacKey(secrets: SecretStore): Promise<Uint8Array> 
 /** Opens the registry, reads every folder once, then watches. */
 export async function openPluginRegistry(o: OpenRegistryOptions): Promise<OpenedRegistry> {
   if (!o.secrets && !o.unsigned) throw new ContractError("invalid", "the plugin registry needs the secret store, which holds the key its records are signed with");
+  const stopped = (): void => { if (o.stopping?.() === true) throw new RegistryOpenStopped(); };
   const signing = o.secrets ? await during("registry: open: the signing key", () => registrySigning(o.secrets!)) : undefined;
+  stopped();
   // A record that failed its check this run (a bad MAC, a counter rolled back): no plugin's leftovers are recorded.
   let untrusted = false;
   const store = blocking("registry: open: the records' store", () => fileRegistryStore(join(o.mossHome, "plugins-state"), {
@@ -126,6 +134,7 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
   } catch (err) {
     o.log?.(`plugins: the old home's carried switches weren't written (${(err as Error)?.message ?? String(err)}); plugins keep this home's`);
   }
+  stopped();
   const hostNetworkHeld = o.hostNetworkHeld ?? (o.os === "macos" && pluginFenceAvailable());
   const sandboxed = o.sandboxed ?? pluginFenceAvailable();
   let folders: PluginFolders | undefined;
@@ -170,12 +179,20 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
   // Where plugin code loads from, for the fence's `node_modules` denies (#234's check 5, K3): the development folders,
   // read live, and the bundled plugins.
   const unregisterLoadFolders = registerPluginLoadFolders(o.mossHome, () => [...(o.bundledDirs ?? []), ...folders!.devFolderPaths()]);
-  blocking("registry: open: the folders' watch", () => folders!.start());
-  await during("registry: open: the first scan", () => folders!.scan());
-  // An update whose new version waited for its card when MOSS stopped: judged again now the folders are read.
-  if (updater !== undefined) await during("registry: open: the updates' resume", () => updater!.resume());
+  const close = (): void => { unregisterLoadFolders(); updater?.close(); folders!.stop(); };
+  try {
+    blocking("registry: open: the folders' watch", () => folders!.start());
+    await during("registry: open: the first scan", () => folders!.scan(o.stopping));
+    stopped();
+    // An update whose new version waited for its card when MOSS stopped: judged again now the folders are read.
+    if (updater !== undefined) await during("registry: open: the updates' resume", () => updater!.resume());
+    stopped();
+  } catch (err) {
+    close();
+    throw err;
+  }
   return {
     registry, folders, store, ...(indexes ? { indexes } : {}), ...(updater ? { updater } : {}), ...(leftovers ? { leftovers } : {}),
-    close: () => { unregisterLoadFolders(); updater?.close(); folders!.stop(); },
+    close,
   };
 }
