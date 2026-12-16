@@ -204,12 +204,14 @@ export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; 
 /** The conversation kept in view above waiting cards (the same number as CONVERSATION_FLOOR in window/cards/CardFrame.tsx and `.messages` in window.css; layers.test.ts holds the three together). */
 export const CONVERSATION_FLOOR_PX = 120;
 const CONVERSATION_FLOOR = CONVERSATION_FLOOR_PX;
+const expectStrip = (n: number) => `window.__expectStrip = ${n};`;
 const STRIP_FOLD_CHECK = `(async () => {
   await new Promise((r) => setTimeout(r, 1500));
   const strip = document.querySelector(".strip");
   if (!strip) throw new Error("no strip");
   const items = () => [...strip.querySelectorAll(".strip__item")];
   const n = items().length;
+  if (window.__expectStrip !== undefined && n !== window.__expectStrip) throw new Error("the strip holds " + n + " cards, the scene expects " + window.__expectStrip);
   const folded = () => items().filter((e) => e.hasAttribute("data-folded"));
   // The strip and the composer never overlap, however tall the composer is; and with no card opened by the person the conversation keeps its floor (120 px).
   const composer = document.querySelector("[data-composer]");
@@ -270,7 +272,14 @@ const LONG_OPEN_CHECK = `(async () => {
   const strip = document.querySelector(".strip");
   if (!strip) throw new Error("no strip");
   const press = strip.querySelector("[data-open-card]");
-  if (!press) throw new Error("no folded card to open: the long card was not folded");
+  if (!press) {
+    // A long card's own page shortens it (its words box scrolls, "Show everything" opens the rest), so it is no taller than a short one and fits beside Juniper's: it is whole, its buttons in view.
+    const whole = strip.querySelector("[data-card=card_cobalt_long] iframe[data-card-frame], [data-card^=card_cobalt_long] iframe[data-card-frame]");
+    if (!whole) throw new Error("the long card is neither folded nor drawn");
+    if (whole.getBoundingClientRect().bottom > strip.getBoundingClientRect().bottom + 1) throw new Error("the long card is drawn whole but its buttons are out of the strip's view");
+    document.body.dataset.stripTall = "fits";
+    return;
+  }
   press.click();
   await new Promise((r) => setTimeout(r, 1500));
   const f = strip.querySelector("iframe[data-card-frame]");
@@ -360,12 +369,12 @@ export const SCENES: readonly Scene[] = [
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
-  { name: "strip-two", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
+  { name: "strip-two", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
   // Three cards waiting (the render adds Cobalt's when this scene is asked for by its name: MOSS_RENDER_SCENES=three-strip).
-  { name: "strip-composer", go: { bot: "maple", panel: false }, run: COMPOSER_SIX + STRIP_FOLD_CHECK },
-  { name: "three-strip", cards: "three", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
+  { name: "strip-composer", go: { bot: "maple", panel: false }, run: COMPOSER_SIX + expectStrip(2) + STRIP_FOLD_CHECK },
+  { name: "three-strip", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3) + STRIP_FOLD_CHECK },
   // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
-  { name: "long-strip", cards: "long", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
+  { name: "long-strip", cards: "long", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
   // The same strip with the long card pressed open: it is the keeper now, whole with its buttons in view; the strip takes the room it needs (up to the column above the composer) before anything scrolls.
   { name: "long-strip-open", cards: "long", go: { bot: "maple", panel: false }, run: LONG_OPEN_CHECK },
   // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.

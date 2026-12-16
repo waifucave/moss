@@ -17,7 +17,7 @@ import {
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, sealedCard, TOOL_VALUES } from "./fixtures";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -242,6 +242,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pictureId = pub.id;
   }
   const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now, o.thirdCard === true, o.longCard === true)).map((c) => [c.id, c]));
+  const cardNow = new Map([...cards.keys()].map((id) => [id, id] as const));
+  const cardSeen = new Set(cards.keys());
+  let cardGen = 0;
   for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
 
   const conns = new Map<number, Conn>();
@@ -685,17 +688,24 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
       const want = new Map(cardsAt(now, set === "three", set === "long").map((c) => [c.id, c]));
-      for (const id of [...cards.keys()]) {
-        if (want.has(id)) continue;
+      // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
+      for (const [base, id] of [...cardNow]) {
+        if (want.has(base)) continue;
         cards.delete(id);
         router.resolved(id);
         event("approvals", { type: "card_resolved", id, outcome: "denied", option: "deny" });
+        cardNow.delete(base);
       }
-      for (const c of want.values()) {
-        if (cards.has(c.id)) continue;
-        cards.set(c.id, c);
-        router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
-        event("approvals", { type: "card_requested", card: c });
+      for (const [base, c] of want) {
+        if (cardNow.has(base)) continue;
+        const id = cardSeen.has(base) ? `${base}_${++cardGen}` : base;
+        const { hash: _hash, ...rest } = c;
+        const card = id === base ? c : sealedCard({ ...rest, id } as Omit<Card, "hash">);
+        cardNow.set(base, id);
+        cardSeen.add(base);
+        cards.set(id, card);
+        router.pending({ id, ...(card.session !== undefined ? { session: card.session } : {}), ...(card.bot !== undefined ? { bot: card.bot } : {}) });
+        event("approvals", { type: "card_requested", card });
       }
     },
     raise: (card) => {
