@@ -209,7 +209,12 @@ describe.skipIf(!built || process.platform === "win32")("a computer that comes b
         await Bun.sleep(ms);
         const t0 = Date.now();
         process.kill(pid, "SIGCONT");
-        await measure(`Beta sleeps ${label}`, mode, w.a.links!, peer, rec, goneAt, t0);
+        const r = await measure(`Beta sleeps ${label}`, mode, w.a.links!, peer, rec, goneAt, t0);
+        // With the directory answering (the real setup) a knock on the kept addresses goes every 5 s for ten minutes: back within a step and a dial in flight.
+        if (ms === 180_000 && mode === "by itself") {
+          expect(r.up).toBeDefined();
+          expect(r.up!).toBeLessThanOrEqual(12_000);
+        }
       }, CASE_LIMIT_MS + ms);
     }
 

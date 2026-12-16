@@ -38,19 +38,23 @@ export const LINK_IDLE_TIMEOUT_MS = 10_000;
 export const LEGACY_KEEPALIVE_MS = 5_000;
 export const LEGACY_IDLE_TIMEOUT_MS = 20_000;
 
-/** How soon a link to a paired computer is dialled again after a loss (`PeerLink`'s redial timer): the early ladder, then, for a dial that knocks on the
- *  addresses this computer kept for it (`<home>/devices/addresses.json`, no directory or relay in the way), 5 s steps for the first ten minutes after
- *  the computer went away, and again for ten minutes after this computer's own wake or a network change; after that the slow steps of today's ladder
- *  (30 s). A directory's or a relay's dial keeps today's ladder. Timers only: this only says how long to wait. */
+/** How soon a lost link to a paired computer is dialled again (`PeerLink`'s redial timer). The full dial (the directory's lookup, then the plan with
+ *  the relay) keeps today's ladder. Besides it, for ten minutes after the computer went away, and again for ten minutes after this computer's own
+ *  wake or a network change, a cheap knock on the addresses this computer kept for it (`<home>/devices/addresses.json`: no directory, no relay)
+ *  goes every 5 s. After the window there are no knocks. This only says how long to wait; timers only, nothing synchronous. */
 export const FAST_REDIAL_WINDOW_MS = 10 * 60_000;
 export const FAST_REDIAL_STEP_MS = 5_000;
 export const REDIAL_LADDER_MS: readonly number[] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000];
 
-export function redialDelayMs(attempt: number, o: { ladder?: readonly number[]; knownOnly?: boolean; sinceWindowMs?: number; windowMs?: number; stepMs?: number } = {}): number {
-  const ladder = o.ladder ?? REDIAL_LADDER_MS;
-  const today = ladder[Math.min(attempt, ladder.length - 1)] ?? 30_000;
-  if (o.knownOnly !== true) return today;
-  if ((o.sinceWindowMs ?? Number.POSITIVE_INFINITY) >= (o.windowMs ?? FAST_REDIAL_WINDOW_MS)) return today;
-  return Math.min(today, o.stepMs ?? FAST_REDIAL_STEP_MS);
+/** How long until the timer fires next: the full dial's remaining wait, or the knock step if that is shorter and knocks are on inside their window. */
+export function nextRedialWaitMs(fullDueInMs: number, o: { knocking: boolean; sinceWindowMs?: number; windowMs?: number; stepMs?: number }): number {
+  const due = Math.max(0, fullDueInMs);
+  const inside = (o.sinceWindowMs ?? Number.POSITIVE_INFINITY) < (o.windowMs ?? FAST_REDIAL_WINDOW_MS);
+  return o.knocking && inside ? Math.min(due, o.stepMs ?? FAST_REDIAL_STEP_MS) : due;
 }
 
+/** The wait before the next dial or knock after `attempt` full dials, with nothing in between (the rule as one number, for the rows). */
+export function redialDelayMs(attempt: number, o: { ladder?: readonly number[]; knocking?: boolean; sinceWindowMs?: number; windowMs?: number; stepMs?: number } = {}): number {
+  const ladder = o.ladder ?? REDIAL_LADDER_MS;
+  return nextRedialWaitMs(ladder[Math.min(attempt, ladder.length - 1)] ?? 30_000, { knocking: o.knocking === true, ...(o.sinceWindowMs === undefined ? {} : { sinceWindowMs: o.sinceWindowMs }), ...(o.windowMs === undefined ? {} : { windowMs: o.windowMs }), ...(o.stepMs === undefined ? {} : { stepMs: o.stepMs }) });
+}
