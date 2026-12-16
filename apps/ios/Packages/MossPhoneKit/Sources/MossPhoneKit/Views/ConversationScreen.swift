@@ -77,11 +77,10 @@ public struct ConversationScreen: View {
                     if let line = model.statusLine {
                         StatusLineView(line).padding(.horizontal, 4).padding(.top, 2).id("status")
                     }
-                    // The composer has a soft fade above it: the newest row ends above that.
-                    Color.clear.frame(height: ComposerFade.height).id("end")
+                    // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
+                    Color.clear.frame(height: 4).id("end")
                 }
-                // A bot's top has a soft fade below it: the first row starts below that (at rest nothing of it is faded).
-                .padding(.horizontal, 16).padding(.top, topBot == nil ? 8 : 8 + BotTopBar.fade)
+                .padding(.horizontal, 16).padding(.top, 8)
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -153,17 +152,7 @@ public struct ConversationScreen: View {
                     ComposerView(model: model, placeholder: model.placeholder)
                 }
             }
-            // The page's colour behind the composer, with a soft fade above it: no message shows through as a smear under the pill.
-            .background(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    LinearGradient(stops: [.init(color: Color(uiColor: .systemBackground).opacity(0), location: 0), .init(color: Color(uiColor: .systemBackground), location: 0.8),
-                                           .init(color: Color(uiColor: .systemBackground), location: 1)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: ComposerFade.height)
-                    Color(uiColor: .systemBackground)
-                }
-                .padding(.top, -ComposerFade.height)
-                .ignoresSafeArea(edges: .bottom)
-            }
+            // Nothing of our own behind the composer: the system's soft bottom edge effect softens what passes under it.
             // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
             // design (its own elements are audited like any other).
             .accessibilityElement(children: .contain)
