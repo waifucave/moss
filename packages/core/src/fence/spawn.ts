@@ -15,6 +15,19 @@ import { findGitBash, type GitBashSources } from "./git-bash";
 import type { Caller, Os } from "@waifucave/moss-protocol";
 import { blocking } from "../loop-watch";
 
+/** A command's stdin held open for another computer's `tool.input` (`tree/tool-input.ts`): the writer to the child's stdin. */
+export interface StdinWriter {
+  /** Writes in order; rejects once the command's input is closed or the command has ended. */
+  write(data: Uint8Array): Promise<void>;
+  /** Closes the command's stdin (a command that waits for end of input then goes on). Idempotent. */
+  end(): void;
+}
+
+/** Where a run's stdin writer goes: the run calls `attach` once, as the command starts, instead of closing stdin. */
+export interface StdinPort {
+  attach(w: StdinWriter): void;
+}
+
 export interface FencedRun {
   /** A shell command line, run by the platform's shell: `/bin/sh -c` on macOS and Linux; on Windows Git Bash
    *  (`bash -c`) from its standard install, else `cmd.exe /d /s /c` (`windowsHookShell`). */
@@ -27,6 +40,9 @@ export interface FencedRun {
   readonly env: Readonly<Record<string, string>>;
   /** Written to the child's stdin, which is then closed. */
   readonly stdin?: string;
+  /** The child's stdin stays open and is handed to the port (after `stdin`, when both are given); it is closed by the port's
+   *  `end` or when the command ends. Run by `runCommand` (macOS, Linux, Windows); a spawner that can't give it refuses. */
+  readonly stdinPort?: StdinPort;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
   /** Windows: the shell the command runs in, Git Bash (the default) or Windows PowerShell (the PowerShell tool).
@@ -271,7 +287,22 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
   const timer = setTimeout(() => { timedOut = true; end(); }, r.timeoutMs);
   const onAbort = () => { timedOut = true; end(); };
   r.signal?.addEventListener("abort", onAbort, { once: true });
-  try { if (r.stdin !== undefined) proc.stdin.write(r.stdin); await proc.stdin.end(); } catch { /* it closed its stdin */ }
+  if (r.stdinPort !== undefined) {
+    // Kept open for `tool.input`: the port writes and ends it; it is closed for good once the command has ended.
+    let closed = false;
+    const finish = () => { if (closed) return; closed = true; try { void Promise.resolve(proc.stdin.end()).catch(() => {}); } catch { /* gone */ } };
+    try { if (r.stdin !== undefined) proc.stdin.write(r.stdin); } catch { /* it closed its stdin */ }
+    r.stdinPort.attach({
+      async write(data) {
+        if (closed) throw new Error("the command's input is closed");
+        try { proc.stdin.write(data); await proc.stdin.flush(); } catch (e) { closed = true; throw e; }
+      },
+      end: finish,
+    });
+    void proc.exited.then(() => { closed = true; });
+  } else {
+    try { if (r.stdin !== undefined) proc.stdin.write(r.stdin); await proc.stdin.end(); } catch { /* it closed its stdin */ }
+  }
   const got = { stdout: "", stderr: "" };
   const read = async (s: ReadableStream<Uint8Array>, into: "stdout" | "stderr") => {
     const reader = s.getReader();

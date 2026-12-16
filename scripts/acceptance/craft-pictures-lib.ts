@@ -1,0 +1,283 @@
+// The pure parts of the Craft editors' picture job (craft-pictures.ts, `.github/workflows/picture-craft.yml`): which editors there are
+// and how each is reached, the file names, the window widths, the blank-picture check and the artifact's index. Nothing here starts an
+// app, so a test can run it (craft-pictures-lib.test.ts).
+import { readPng } from "./ui-steps";
+
+/** The three plugins that bring the nine Craft-based editor panels. */
+export type CraftPlugin = "office" | "creative" | "media";
+/** The other built-in plugins that draw a panel. */
+export type OtherPlugin = "mochi-maker" | "vscode" | "scene" | "preview";
+
+/** How one editor's document is opened so the editor is not empty. */
+export type OpenKind = "office" | "creative" | "library" | "video" | "motion" | "none";
+
+export interface EditorSpec {
+  /** The picture name's first part, and the `editors` input's word. */
+  key: string;
+  plugin: CraftPlugin | OtherPlugin;
+  /** The panel's title in the panel bar (the Other panels menu names it the same). */
+  title: string;
+  /** The panel's key in its plugin's manifest (`<plugin>#<panelKey>`). */
+  panelKey: string;
+  /** The editor's own name: the value of the panel root's `data-<plugin>-panel` and the manifest's download name ("" for a panel that is no Craft editor). */
+  app: string;
+  open: OpenKind;
+  /** How the panel says it is ready: a Craft editor's `data-<plugin>-state`, or the plugin's own markers (see craft-pictures.ts `readyOf`). */
+  ready: "craft" | "mochi" | "vscode" | "scene" | "preview";
+  /** The only system the panel can show anything on (`darwin`): elsewhere its honest state is pictured and measured. */
+  system?: "darwin";
+  /** What the plugin is called in the index (the Craft editors: the editor's own name). */
+  label?: string;
+}
+
+/** The nine Craft editors, in the order the pictures are taken. */
+export const EDITORS: readonly EditorSpec[] = [
+  { key: "documents", plugin: "office", title: "Documents", panelKey: "documents", app: "wordcraft", open: "office", ready: "craft" },
+  { key: "sheets", plugin: "office", title: "Sheets", panelKey: "sheets", app: "gridcraft", open: "office", ready: "craft" },
+  { key: "slides", plugin: "office", title: "Slides", panelKey: "slides", app: "deckcraft", open: "office", ready: "craft" },
+  { key: "vector", plugin: "creative", title: "Vector", panelKey: "vector", app: "vectorcraft", open: "creative", ready: "craft" },
+  { key: "pdf", plugin: "creative", title: "PDF", panelKey: "pdf", app: "pdfcraft", open: "creative", ready: "craft" },
+  { key: "design", plugin: "creative", title: "Design", panelKey: "design", app: "figcraft", open: "creative", ready: "craft" },
+  { key: "photos", plugin: "creative", title: "Photo library", panelKey: "photos", app: "lightcraft", open: "library", ready: "craft" },
+  { key: "video", plugin: "media", title: "Video", panelKey: "video", app: "filmcraft", open: "video", ready: "craft" },
+  { key: "motion", plugin: "media", title: "Motion", panelKey: "motion", app: "effectcraft", open: "motion", ready: "craft" },
+];
+
+/** The other panels the job pictures and measures: Mochi Maker, MOSS Editor, the 3D panel (with its 3D files buttons: scene and scene-files)
+ *  and Device preview (a macOS tool: elsewhere its honest state is the picture). They open on their own, with no document of the job's. */
+export const OTHER_PANELS: readonly EditorSpec[] = [
+  { key: "mochi", plugin: "mochi-maker", title: "Mochi Maker", panelKey: "mochi-maker", app: "", open: "none", ready: "mochi", label: "Mochi Maker" },
+  { key: "vscode", plugin: "vscode", title: "MOSS Editor", panelKey: "vscode", app: "", open: "none", ready: "vscode", label: "MOSS Editor" },
+  { key: "scene", plugin: "scene", title: "3D", panelKey: "scene", app: "", open: "none", ready: "scene", label: "3D (with the 3D files buttons)" },
+  { key: "preview", plugin: "preview", title: "Device preview", panelKey: "preview", app: "", open: "none", ready: "preview", system: "darwin", label: "Device preview" },
+];
+
+/** Every panel the job knows: the nine Craft editors, then the others. */
+export const ALL_PANELS: readonly EditorSpec[] = [...EDITORS, ...OTHER_PANELS];
+
+/** The `editors` input: a comma list of keys, empty or `all` for every panel. Throws on a word that is no panel. */
+export function parseEditors(input: string | undefined): EditorSpec[] {
+  const words = (input ?? "").split(",").map((w) => w.trim().toLowerCase()).filter((w) => w !== "");
+  if (words.length === 0 || words.includes("all")) return [...ALL_PANELS];
+  const bad = words.filter((w) => !ALL_PANELS.some((e) => e.key === w));
+  if (bad.length > 0) throw new Error(`no panel named ${bad.join(", ")} (the panels are ${ALL_PANELS.map((e) => e.key).join(", ")})`);
+  return ALL_PANELS.filter((e) => words.includes(e.key));
+}
+
+/** The selectors of an editor panel: its view in the window, and its root, state, button, name and progress in the plugin's frame. */
+export function selectorsOf(e: EditorSpec): { view: string; root: string; stateAttr: string; primary: string; name: string; progress: string; dirty: string } {
+  return {
+    view: `[data-view="${e.plugin}#${e.panelKey}"]`,
+    root: `[data-${e.plugin}-panel=${e.app}]`,
+    stateAttr: `data-${e.plugin}-state`,
+    primary: `button.${e.plugin}__primary`,
+    name: `.${e.plugin}__name`,
+    progress: `[data-${e.plugin}-progress]`,
+    dirty: `[data-${e.plugin}-dirty]`,
+  };
+}
+
+export type Scheme = "light" | "dark";
+export const SCHEMES: readonly Scheme[] = ["light", "dark"];
+
+/** The panel layouts. `full` is the panel alone at the window's full height (the Files panel closed). `drawer` is the drawer's default (shell styles.css `.cl-window[data-panel-mode="drawer"] .cl-window__panel`, 460 px);
+ *  `column` is whatever the column layout gives at the window's width (`minmax(360px, 2fr) minmax(0, 3fr)`). */
+export type Width = "drawer" | "column" | "full";
+export const DRAWER_WIDTH = 460;
+/** The window the pictures are taken in (content size, CSS pixels); the column layout's picture is taken here as it stands. */
+export const WINDOW = { width: 1440, height: 900 } as const;
+/** How near the panel's measured width must come to the asked one (a pixel or two of rounding and a border). */
+export const WIDTH_TOLERANCE = 3;
+
+/** The window width that should give the panel `target` px: the width now, moved by what the panel is off by. In the column layout the
+ *  panel is three fifths of the room, and the main column holds at its 360 px minimum when the room is small, so the panel moves by
+ *  between 0.6 and 1 of the window's change: a few corrections land it. Never below `min` (the window's own smallest). */
+export function nextWindowWidth(current: number, measured: number, target: number, min = 700): number {
+  return Math.max(min, Math.round(current + (target - measured)));
+}
+
+/** Whether a measured panel width is near enough the asked one. */
+export const widthReached = (measured: number, target: number): boolean => Math.abs(measured - target) <= WIDTH_TOLERANCE;
+
+/** `<panel>-<width>-<light|dark>.png`: `documents-460-light.png`, `sheets-column-dark.png`, `vector-full-light.png`, `files-column-light.png`. */
+export function pictureName(panel: string, width: Width, scheme: Scheme): string {
+  return `${panel}-${width === "drawer" ? String(DRAWER_WIDTH) : width}-${scheme}.png`;
+}
+
+/** Every picture a full run makes: each panel x 3 layouts x 2 schemes, and the Files panel alone once per scheme. */
+export function expectedPictures(editors: readonly EditorSpec[], withFiles = true): string[] {
+  const names: string[] = [];
+  for (const e of editors) for (const w of ["drawer", "column", "full"] as const) for (const s of SCHEMES) names.push(pictureName(e.key, w, s));
+  if (withFiles) for (const s of SCHEMES) names.push(pictureName("files", "column", s));
+  return names;
+}
+
+/** The pixel size a PNG's header says; undefined when it is no PNG. */
+export function pngSize(png: Uint8Array): { width: number; height: number } | undefined {
+  const b = Buffer.from(png.buffer, png.byteOffset, png.byteLength);
+  if (b.length < 24 || b[0] !== 0x89 || b.toString("latin1", 1, 4) !== "PNG") return undefined;
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+}
+
+/** What share of a picture's pixels the most common colour holds, and how many colours hold at least `minShare` of the picture. */
+export function colourSpread(png: Uint8Array, minShare = 0.001): { top: number; colours: number; width: number; height: number } {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const counts = new Map<number, number>();
+  for (const line of rows) {
+    for (let x = 0; x < width; x++) {
+      const o = x * bpp;
+      // The channels' top four bits: a smooth edge or a faint gradient does not make a flat fill look drawn.
+      const key = ((line[o]! >> 4) << 8) | ((line[o + 1]! >> 4) << 4) | (line[o + 2]! >> 4);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  const total = width * height;
+  let top = 0;
+  let colours = 0;
+  for (const n of counts.values()) {
+    top = Math.max(top, n);
+    if (n / total >= minShare) colours++;
+  }
+  return { top: total === 0 ? 1 : top / total, colours, width, height };
+}
+
+/** A picture that is (near) one colour: the most common colour holds 99.5 % of it or more and fewer than 4 colours each hold a thousandth (a mostly white window with text and a list is not).
+ *  A whole MOSS window with an editor in it is never that. Says why in `reason`. */
+export function blankPicture(png: Uint8Array): { blank: boolean; reason: string } {
+  const s = colourSpread(png);
+  const blank = s.top >= 0.995 && s.colours < 4;
+  return { blank, reason: `${s.width}x${s.height}, the commonest colour holds ${(s.top * 100).toFixed(1)}%, ${s.colours} colours each hold 0.1% or more` };
+}
+
+/** The version in a download's title (`WordCraft 0.21.0 (word processor)`), else the whole title. */
+export function versionOf(title: string): string {
+  return /\b(\d+\.\d+\.\d+(?:[-+][\w.]+)?)\b/.exec(title)?.[1] ?? title;
+}
+
+export interface PictureLine {
+  file: string;
+  panel: string;
+  width: string;
+  scheme: Scheme;
+  /** The editor's version, or `MOSS` for the Files panel. */
+  version: string;
+  /** The panel's measured width in px, the window's content width, and the picture's size. */
+  panelWidth?: number;
+  window?: string;
+  size?: string;
+}
+
+/** The artifact's index.md: each picture with the editor's version, and what each editor's run said. */
+export function indexMarkdown(o: { when: string; ref: string; os?: string; measures?: readonly Measure[]; windowSize: string; lines: readonly PictureLine[]; editors: readonly { key: string; title: string; version: string; source: string; note: string }[]; problems: readonly string[] }): string {
+  const out: string[] = [];
+  out.push("# Craft editor pictures", "");
+  out.push(`Taken ${o.when} from ${o.ref}. The window is ${o.windowSize} (content size); each picture is the whole MOSS window, captured by the app's own capture, with the Files panel and the editor's panel open.`);
+  out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size, the Files panel and the panel one above the other; `full` is the panel alone at the window's full height (the Files panel closed). Appearance is the app's own Theme setting (light or dark).", "");
+  if (o.os !== undefined) out.push(`System: ${o.os}.`, "");
+  if (o.measures !== undefined && o.measures.length > 0) out.push("## Measures", "", measuresMarkdown(o.measures), "");
+  out.push("## Panels", "", "| key | panel | version | files from | note |", "|---|---|---|---|---|");
+  for (const e of o.editors) out.push(`| ${e.key} | ${e.title} | ${e.version} | ${e.source} | ${e.note.replace(/\|/g, "/")} |`);
+  out.push("", "## Pictures", "", "| file | panel | width | appearance | version | panel px | window | picture |", "|---|---|---|---|---|---|---|---|");
+  for (const l of o.lines) out.push(`| ${l.file} | ${l.panel} | ${l.width} | ${l.scheme} | ${l.version} | ${l.panelWidth ?? ""} | ${l.window ?? ""} | ${l.size ?? ""} |`);
+  out.push("", "## Problems", "");
+  if (o.problems.length === 0) out.push("none");
+  else for (const p of o.problems) out.push(`- ${p}`);
+  out.push("");
+  return out.join("\n");
+}
+
+/** One panel's measures: how long its first open took (from the press that opens it to the plugin's frame answering ready) and its second
+ *  (warm), and whether the first open went to the network or asked the person for anything. */
+export interface Measure {
+  key: string;
+  panel: string;
+  plugin: string;
+  os: string;
+  status: "opened" | "did not open";
+  /** Why a panel did not open (the plugin's own words), or what honest state it showed. */
+  reason: string;
+  firstMs?: number;
+  /** What the first open counted: a press of "Get the editor" and the engine's download, the engine's download alone, or a start only. */
+  firstIncludes: string;
+  warmMs?: number;
+  network: "yes" | "no";
+  networkWhat: string;
+  asked: "yes" | "no";
+  askedWhat: string;
+  /** Mean lightness (0 to 1) of the panel's own region in the light and in the dark appearance, and whether light is clearly lighter. */
+  theme?: { light: number; dark: number; follows: boolean };
+  /** The share of strongly saturated pixels in the panel's top strip (its own toolbar), light and dark. */
+  accent?: { light: number; dark: number };
+  /** Other facts the job read (a library's count, and the like). */
+  facts: string[];
+}
+
+/** The margin by which light must be lighter than dark to count as following the theme. */
+export const THEME_MARGIN = 0.1;
+/** A panel whose light appearance is this dark or darker, or whose dark appearance is this light or lighter, is flagged. */
+export const DARK_IN_LIGHT = 0.5;
+export const LIGHT_IN_DARK = 0.6;
+export const themeFollows = (light: number, dark: number): boolean => light - dark >= THEME_MARGIN;
+/** A strip's saturated share above this flags an accent of the panel's own (MOSS is neutral). */
+export const ACCENT_FLAG = 0.04;
+
+/** A rectangle in the window's CSS pixels. */
+export interface Rect { x: number; y: number; width: number; height: number }
+
+/** The mean lightness (relative luminance, 0 to 1) and the share of strongly saturated pixels (saturation 0.5 or more, not near black) in a
+ *  rectangle of a picture; `scale` is the picture's pixels per CSS pixel. Reads pixels only, never text. */
+export function regionStats(png: Uint8Array, rect: Rect, scale: number): { lightness: number; saturated: number; pixels: number } {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const x0 = Math.max(0, Math.floor(rect.x * scale)), y0 = Math.max(0, Math.floor(rect.y * scale));
+  const x1 = Math.min(width, Math.ceil((rect.x + rect.width) * scale)), y1 = Math.min(height, Math.ceil((rect.y + rect.height) * scale));
+  let n = 0, lum = 0, sat = 0;
+  for (let y = y0; y < y1; y++) {
+    const line = rows[y]!;
+    for (let x = x0; x < x1; x++) {
+      const o = x * bpp;
+      const r = line[o]! / 255, g = line[o + 1]! / 255, b = line[o + 2]! / 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      lum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (max >= 0.25 && (max - min) / max >= 0.5) sat++;
+      n++;
+    }
+  }
+  return n === 0 ? { lightness: 0, saturated: 0, pixels: 0 } : { lightness: lum / n, saturated: sat / n, pixels: n };
+}
+
+/** The measures as a table for index.md. */
+export function measuresMarkdown(rows: readonly Measure[]): string {
+  const out = ["| panel | opened | first open (ms) | the first open counted | warm open (ms) | network on first open | asked the person | lightness light / dark | follows the theme | saturated share, top strip (light / dark) | other facts |", "|---|---|---|---|---|---|---|---|---|---|---|"];
+  for (const m of rows) {
+    const opened = m.status === "opened" ? `yes${m.reason !== "" ? ` (${m.reason})` : ""}` : `did not open: ${m.reason}`;
+    out.push(`| ${m.panel} | ${opened.replace(/\|/g, "/")} | ${m.firstMs ?? ""} | ${m.firstIncludes} | ${m.warmMs ?? ""} | ${m.network}${m.networkWhat !== "" ? `: ${m.networkWhat}` : ""} | ${m.asked}${m.askedWhat !== "" ? `: ${m.askedWhat}` : ""} | ${m.theme === undefined ? "" : `${m.theme.light.toFixed(2)} / ${m.theme.dark.toFixed(2)}`} | ${m.theme === undefined ? "" : [m.theme.follows ? "yes" : "NO: light is not clearly lighter than dark", m.theme.light < DARK_IN_LIGHT ? "DARK IN LIGHT" : "", m.theme.dark > LIGHT_IN_DARK ? "LIGHT IN DARK" : ""].filter((x) => x !== "").join("; ").replace(/^yes; /, "yes, but ")} | ${m.accent === undefined ? "" : `${(m.accent.light * 100).toFixed(1)}% / ${(m.accent.dark * 100).toFixed(1)}%${Math.max(m.accent.light, m.accent.dark) >= ACCENT_FLAG ? " ACCENT" : ""}`} | ${m.facts.join("; ").replace(/\|/g, "/")} |`.replace(/\n/g, " "));
+  }
+  return out.join("\n");
+}
+
+/** Resource addresses a page loaded that left the computer: the host of each http(s) address that is not this computer's own. */
+export function outsideHosts(urls: readonly string[]): string[] {
+  const hosts = new Set<string>();
+  for (const u of urls) {
+    let url: URL;
+    try { url = new URL(u); } catch { continue; }
+    if (url.protocol !== "http:" && url.protocol !== "https:") continue;
+    const h = url.hostname;
+    if (h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1" || h.endsWith(".localhost")) continue;
+    hosts.add(h);
+  }
+  return [...hosts].sort();
+}
+
+/** The systems the job runs on, and the runner each is. */
+export const SYSTEMS = ["linux", "windows", "macos"] as const;
+export type System = (typeof SYSTEMS)[number];
+export const parseSystem = (v: string | undefined): System => {
+  const w = (v ?? "").trim().toLowerCase();
+  if (w === "") return "linux";
+  if ((SYSTEMS as readonly string[]).includes(w)) return w as System;
+  throw new Error(`no system named ${w} (linux, windows or macos)`);
+};
+export const systemOfPlatform = (p: NodeJS.Platform = process.platform): System => (p === "win32" ? "windows" : p === "darwin" ? "macos" : "linux");
+/** Whether a panel can show anything here (Device preview is a macOS tool). */
+export const panelHere = (e: EditorSpec, sys: System): boolean => e.system === undefined || (e.system === "darwin" && sys === "macos");

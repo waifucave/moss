@@ -33,3 +33,8 @@
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-round);
 }
+
+/* A panel drawn alone in a story's frame fills the frame's height, as it does beside a window's conversation. */
+.g-frame > .cl-panel {
+  height: 100%;
+}

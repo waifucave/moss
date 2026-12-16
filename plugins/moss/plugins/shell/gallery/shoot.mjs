@@ -417,9 +417,9 @@ for (const [id, label] of presses) {
     problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
   }
 }
-// A screen whose button's menu must show open names the button (`data-press-open`): pressed with a real click just before that
-// screen's own shot, in each theme (one open menu at a time: a press anywhere else closes it), and checked to show inside the frame.
-const opens = new Map(await page.$$eval("[data-story] [data-press-open]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-open")])));
+// A story that names its subject (`data-subject`, a selector) must DRAW it: a story whose subject is missing fails the run instead of being shot.
+const subjects = await page.$$eval("[data-subject]", (els) => els.map((e) => [e.getAttribute("data-story"), e.getAttribute("data-subject"), e.querySelector(e.getAttribute("data-subject")) !== null]));
+for (const [id, selector, drawn] of subjects) if (!drawn) problems.push(`${id}: its subject (${selector}) is not drawn`);
 // A screen whose panel edge must show focused names it (`data-focus-edge`): the edge is focused with the keyboard's own focus just before that
 // screen's shot, in each theme (a page has one focus), so the focus line shows as a person's Tab would draw it.
 const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
@@ -539,28 +539,6 @@ for (const theme of ["light", "dark"]) {
       if (r.covering.length > 0) problems.push(`${theme}/${id}: option buttons over the row's label: ${r.covering.join(" | ")}`);
       if (r.options > 0 && r.outside.length === 0 && r.covering.length === 0) console.log(`  ${theme}/${id}: ${r.options} option buttons, all inside the dialog and clear of their labels`);
     }
-    const openName = opens.get(id);
-    if (openName !== undefined) {
-      try {
-        const button = page.locator(`[data-story="${id}"] [data-own-menu][aria-label=${JSON.stringify(openName)}]`).first();
-        await button.click();
-        const menu = page.locator(`[data-story="${id}"] [role="menu"]`).first();
-        await menu.waitFor({ state: "visible", timeout: 10_000 });
-        const [m, f] = [await menu.boundingBox(), await frame.boundingBox()];
-        if (!m || !f || m.width < 20 || m.height < 20 || m.x < f.x || m.y < f.y || m.x + m.width > f.x + f.width || m.y + m.height > f.y + f.height) problems.push(`${theme}/${id}: the "${openName}" menu's box ${JSON.stringify(m)} is not inside the frame ${JSON.stringify(f)}`);
-        else if (id.startsWith("screen/own-panels-corner")) {
-          // The press at the first item's centre must reach that item (the session tab's corner once painted over it).
-          const first = page.locator(`[data-story="${id}"] [role="menu"] [data-own-panel]`).first();
-          const b = await first.boundingBox();
-          const hit = b ? await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-own-panel]")?.getAttribute("data-own-panel") ?? document.elementFromPoint(x, y)?.className ?? "nothing", [b.x + b.width / 2, b.y + b.height / 2]) : "no box";
-          const want = await first.getAttribute("data-own-panel");
-          if (hit !== want) problems.push(`${theme}/${id}: a press at the first item's centre reaches ${hit}, not ${want}`);
-          else console.log(`  ${theme}/${id}: the first item (${want}) is what a press at its centre reaches`);
-        } else console.log(`  ${theme}/${id}: the "${openName}" menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
-      } catch (e) {
-        problems.push(`${theme}/${id}: the "${openName}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
-      }
-    }
     if (focusEdges.has(id)) {
       try {
         // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
@@ -630,7 +608,6 @@ for (const theme of ["light", "dark"]) {
       if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
       else console.log(`  ${theme}/${id}: picture rows above the shape ${px.above} / below it to the line ${px.below}`);
     }
-    if (openName !== undefined) await page.keyboard.press("Escape");
     console.log(`  ${theme}/${id}`);
   }
 }

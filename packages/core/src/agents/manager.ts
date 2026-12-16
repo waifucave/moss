@@ -32,6 +32,8 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { MOSS_CODE_ID } from "./moss-code/backend";
+import { DEFAULT_SHELL_MODE, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
@@ -128,6 +130,11 @@ export interface AgentManagerOptions {
   watchTools?: (fn: () => void) => () => void;
   /** A computer's level (§9.1), for an agent that acts without asking; read-only when it isn't known. */
   levelOf?: (computer: string) => Level | undefined;
+  /** The person's stored `computers.mode`, live: a MOSS coding session made now records the mode it names (an unknown or
+   *  missing value: the product's default). A session already made keeps its own. */
+  shellMode?: () => string | undefined;
+  /** The device the session `session` (a delegating bot's) is attached to now: a session it starts begins there. */
+  attachedOf?: (session: string) => string | undefined;
   /** Tells the manager the levels changed (the computer registry's `watch`), so running sessions follow straight away
    *  (`levelsChanged`); without it they follow at their next turn. */
   watchLevels?: (fn: () => void) => () => void;
@@ -579,11 +586,16 @@ export class AgentManager {
     transcript.writeRecord(record);
     const entry = this.#entry(id, backend, transcript, record, daemon, rootPath);
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
+    // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
+    // its delegating session's current computer.
+    const shellMode = backend.id === MOSS_CODE_ID ? (this.#o.shellMode === undefined ? undefined : shellModeOf(this.#o.shellMode() ?? DEFAULT_SHELL_MODE)) : undefined;
+    const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     this.#o.host.open({
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
+      ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
     }, entry.driver);
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
@@ -1113,6 +1125,17 @@ export class AgentManager {
   /** The level the session's permission requests are judged at: the stricter of its own (a routine's) and its
    *  computer's level now. A routine started at `automatic` drops with its computer (INT, #292 review S1): another
    *  computer's routine level, and this computer's own, count only when they aren't above the computer's (remote.ts). */
+  /** What the coding backend needs of the session's record to serve the door (`AcpStartSpec.sessionRouting`). */
+  #routingOf(e: Entry): NonNullable<AcpStartSpec["sessionRouting"]> {
+    const view = this.#o.host.get(e.id);
+    const host = this.#o.host as unknown as { update?(id: string, patch: { attachedComputer: string }): unknown };
+    return {
+      computer: e.computer, kind: e.bot === undefined ? "coding" : "agent",
+      ...(view?.shellMode === undefined ? {} : { shellMode: view.shellMode }), ...(view?.attachedComputer === undefined ? {} : { attachedComputer: view.attachedComputer }),
+      attachedChanged: (device) => { try { host.update?.(e.id, { attachedComputer: device }); } catch { /* an ended session records nothing */ } },
+    };
+  }
+
   #levelOf(e: Entry): Level {
     const own = this.#o.levelOf?.(e.computer) ?? "read-only";
     return peerLevel(e.level, own);
@@ -1485,6 +1508,8 @@ export class AgentManager {
       ...(reattach ? { reattach } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
+      // How this session picks its computer, as recorded for it, and where an attach is recorded (MOSS's coding agent serves the door).
+      ...(e.backend.id === MOSS_CODE_ID ? { sessionRouting: this.#routingOf(e) } : {}),
       // A backend that holds its own tool calls (the in-process ones, which ask nothing for a read) holds on this.
       ...(this.#gateFor(e) === undefined ? {} : { pause: this.#gateFor(e)! }),
       admitted,

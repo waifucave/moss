@@ -28,7 +28,9 @@ public actor CoreEngineClient: EngineClient {
     /// Sessions followed live (`session.attach`) and the last event seen in each, re-attached after a reconnect.
     private var attached: [String: UInt64] = [:]
     private var attachOrder: [String] = []
-    private static let attachMax = 16
+    /// Twice the tab bar's 16: the bar's sessions (pinned, never dropped for another) and the conversations opened beside them.
+    private static let attachMax = 32
+    private var pinned: Set<String> = []
     /// The oldest event of each session's pages read so far: where "earlier" starts (the screens page by time).
     private var oldestSeq: [String: Int64] = [:]
     /// What the status line and the message roles need: which sessions are bots' and their bots' names.
@@ -305,15 +307,30 @@ public actor CoreEngineClient: EngineClient {
     }
 
     private func follow(_ c: ConnectionLink, _ session: String) async {
-        guard attached[session] == nil else { return }
+        if attached[session] != nil {
+            // Used again: to the back of the line, so the most recently used stay followed.
+            attachOrder.removeAll { $0 == session }
+            attachOrder.append(session)
+            return
+        }
         guard let last = try? await c.attach(session: session, since: nil) else { return }
         attached[session] = last
         attachOrder.append(session)
-        if attachOrder.count > Self.attachMax {
-            let old = attachOrder.removeFirst()
+        // Room is made from the oldest that is not pinned by the bar (never the one just followed).
+        while attachOrder.count > Self.attachMax, let old = attachOrder.first(where: { !pinned.contains($0) && $0 != session }) {
+            attachOrder.removeAll { $0 == old }
             attached[old] = nil
             try? await c.detach(session: old)
         }
+    }
+
+    /// The tab bar's sessions: followed whatever else is opened.
+    public func keepFollowing(_ sessions: [String]) async { pinned = Set(sessions) }
+    /// A conversation the bar let go of: no longer followed (never one the bar keeps).
+    public func stopFollowing(session: String) async {
+        guard attached[session] != nil, !pinned.contains(session), let c = conn else { return }
+        unfollow(session)
+        try? await c.detach(session: session)
     }
 
     public func events() async -> AsyncStream<EngineEvent> {
@@ -404,8 +421,9 @@ public actor CoreEngineClient: EngineClient {
         try? factory.wipeStore()
         // Nothing of that computer stays in this app's own settings either (the pinned bots were its bots).
         DefaultsPinStore.clear()
+        DefaultsBarStore.clearAll()   // the tab bar named that computer's sessions
         shelf.clear()
-        attached = [:]; attachOrder = []; oldestSeq = [:]; pairings = [:]
+        attached = [:]; attachOrder = []; pinned = []; oldestSeq = [:]; pairings = [:]
     }
 
     public func connectionState() async -> ConnectionState {
@@ -622,6 +640,12 @@ public actor CoreEngineClient: EngineClient {
             let row = try? await c.sessions().first { $0.id == session }
             return ComposerOffers(efforts: models.first { $0.id == row?.model }?.efforts ?? [], models: models, model: row?.model)
         }
+    }
+    /// `session.setIcon`: the person's icon for a session, `nil` to clear it. The change comes back to every device as the
+    /// session's own `sessionChanged`. A computer whose engine doesn't offer it (an older one) can't keep icons.
+    public func setSessionIcon(session: String, icon: String?) async throws {
+        let c = try await link()
+        do { try await c.setSessionIcon(session: session, icon: icon) } catch let e as LinkError where e.isNotOffered { throw IconsNotKept() }
     }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()
