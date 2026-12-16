@@ -505,7 +505,7 @@ describe("Settings", () => {
     e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "words", peerName: "Pixel", words: ["amber", "river", "lantern", "moss"] });
     await until(() => engine.view().pairing?.checking === true);
     await redraw();
-    expect(r.container.querySelector("[data-pair-checking]")?.textContent).toContain("Pixel is in. A card in this window asks you");
+    expect(r.container.querySelector("[data-pair-checking]")?.textContent).toContain("Pixel is in. Compare the four words on the card");
     expect(r.container.textContent).not.toMatch(/amber|lantern/);
     expect(JSON.stringify(engine.view())).not.toMatch(/amber|lantern/);
     expect(r.container.querySelector("[data-pair-confirm]")).toBeNull();

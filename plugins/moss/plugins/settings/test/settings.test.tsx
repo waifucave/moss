@@ -184,7 +184,7 @@ describe("the settings window", () => {
     // Another device is in: the page says a card has the words; it has none to show and no button that confirms.
     rerender(<SettingsModal {...props} onPairBegin={onPairBegin} pairing={{ checking: true, peerName: "Pixel" }} />);
     expect(screen.getByRole("status").textContent).toContain("Pixel is in");
-    expect(screen.getByRole("status").textContent).toContain("The words are on the card, not on this page");
+    expect(screen.getByRole("status").textContent).toContain("Compare the four words on the card");
     expect(screen.queryByRole("button", { name: "They match" })).toBeNull();
   });
 });

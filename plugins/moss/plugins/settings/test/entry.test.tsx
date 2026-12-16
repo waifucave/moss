@@ -431,7 +431,7 @@ describe("settings on the runtime", () => {
     expect(screen.queryByText(/Stranger/)).toBeNull();
     // The engine's step brings the other device's name; if the words came with it anyway the page would still not draw them.
     await act(async () => { core.emit("pairing_changed", { pairingId: "p1", step: "words", peerName: "Pixel", words: ["amber", "river", "lantern", "moss"] }); await settle(); });
-    expect(screen.getByText(/Pixel is in\. A card on this computer asks you/)).toBeTruthy();
+    expect(screen.getByText(/Pixel is in\. Compare the four words on the card/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/amber|lantern/);
     expect(screen.queryByRole("button", { name: "They match" })).toBeNull();
     await act(async () => { core.emit("pairing_changed", { pairingId: "p1", step: "card", peerName: "Pixel" }); await settle(); });
@@ -449,7 +449,7 @@ describe("settings on the runtime", () => {
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.pair.join").map((c) => c.params)).toEqual([{ code: "KQ7-M2P" }]);
-    expect(screen.getByText(/A card on this computer asks you to compare four words/)).toBeTruthy();
+    expect(screen.getByText(/Compare the four words on the card with the other device's screen/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/amber|lantern/);
     await act(async () => { core.emit("pairing_changed", { pairingId: "p2", step: "failed", reason: "the words didn't match" }); await settle(); });
     expect(screen.getByText("The pairing didn't finish: the words didn't match")).toBeTruthy();
