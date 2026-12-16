@@ -111,9 +111,11 @@ Write-Output "[wme] status.before.saysInstallWinFsp=$saysAbsent"
 $setup = Invoke-Captured "first run for $name, by the administrator" $icore @('sandbox', 'first-run', '--owner', $ownerSid) 1200
 if ($setup.code -ne 0) { throw "the first run for the standard user exited $($setup.code)" }
 if (-not (Test-Path -LiteralPath (Join-Path $prot "winfsp-$WinFspVersion.msi"))) { throw "the first run did not copy WinFsp's installer to the protected copy" }
-# WinFsp is no longer installed by the sandbox's setup: the runner asks for it on purpose (the product asks through a prompt when the person picks by-folder).
-$ins = Invoke-Captured "install WinFsp for $name, by the administrator" $icore @('sandbox', 'install-winfsp') 1200
-$installedBySetup = $ins.out -match "sandbox install-winfsp: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
+# WinFsp is no longer installed by the sandbox's setup: the product asks for it on purpose when the person picks by-folder
+# (installWinFspWithPrompt). Run that for real here, from a folder whose name has a space (the pinned installer copied there):
+# the real PowerShell, the real elevated msiexec; the live folder rows below then run on the WinFsp it installed.
+$prompt = Invoke-Captured "WinFsp through the product's own prompt step, from a folder with a space in its name" $bun @("`"$(Join-Path $PSScriptRoot 'winfsp-prompt.ts')`"", "`"$msi`"", '"C:\moss test\winfsp"') 1200
+$installedBySetup = ($prompt.code -eq 0) -and ($prompt.out -match 'prompt\.result=\{"kind":"installed"')
 $dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
 Write-Output "[wme] setup.installedWinFsp=$installedBySetup dll=$dll"
 $after = Status-AsUser 'status-after'
@@ -151,7 +153,7 @@ Write-Output "[wme] remove.exit=$removeCode"
 
 if ($absentExit -ne 0) { throw 'the WinFsp-absent row failed' }
 if (-not $saysAbsent) { throw "sandbox status did not say what to install while WinFsp was absent" }
-if (-not ($installedBySetup -and $dll)) { throw "sandbox setup did not leave WinFsp installed" }
+if (-not ($installedBySetup -and $dll)) { throw "the product's own WinFsp step (from a folder with a space) did not leave WinFsp installed" }
 if (-not $saysAvailable) { throw "sandbox status did not say live folders are available once WinFsp was installed" }
 if (-not $readyAfter) { throw "sandbox status did not say the sandbox is set up after the first run" }
 if (-not $leftAlone -or $again.code -ne 0) { throw "a second first run did not leave the installed WinFsp as it is" }
