@@ -35,6 +35,19 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .automatic: "bolt.shield"
         }
     }
+    /// The policy string `session.setPolicy` takes for this level.
+    var policy: String {
+        switch self {
+        case .readOnly: "plan"
+        case .ask: "ask"
+        case .askRisky: "auto"
+        case .acceptEdits: "accept-edits"
+        case .automatic: "bypass"
+        }
+    }
+    /// The one level that asks once, plainly, before it applies.
+    var needsConfirmation: Bool { self == .automatic }
+
     /// The level a stored policy string means (`session.list`'s `policy`); `nil` for any other, the internal "chat" among them:
     /// no level is shown then. (To be confirmed against the Mac's own mapping of policy to level before it ships.)
     static func of(policy: String?) -> PermissionLevel? {
@@ -213,6 +226,8 @@ struct PermissionSheet: View {
     let current: PermissionLevel?
     var canChange = ComposerControls.phoneMaySetPermission
     var onPick: (PermissionLevel) -> Void = { _ in }
+    /// What the last change said (applies when the turn ends; or why it could not be made), under the rows.
+    var note: String?
     let onDone: () -> Void
     @State private var confirming = false
 
@@ -233,6 +248,11 @@ struct PermissionSheet: View {
                         }
                     }
                     .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    if let note {
+                        Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                            .padding(.top, 14).padding(.horizontal, 12)
+                            .accessibilityIdentifier("permission-note")
+                    }
                     if !canChange {
                         Text(ComposerControls.permissionReadOnlyLine)
                             .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
@@ -255,7 +275,7 @@ struct PermissionSheet: View {
 
     private func pick(_ level: PermissionLevel) {
         guard canChange, level != current else { return }
-        if level == .automatic { confirming = true } else { onPick(level) }
+        if level.needsConfirmation { confirming = true } else { onPick(level) }
     }
 
     private func row(_ level: PermissionLevel) -> some View {

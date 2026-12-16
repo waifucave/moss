@@ -627,6 +627,21 @@ public actor FakeEngineClient: EngineClient {
         followedSeq[session] = nil
     }
 
+    /// The calls to `setSessionPolicy`, in order; and whether this fake plays an older engine that refuses it from a phone.
+    public private(set) var policyCalls: [(session: String, policy: String)] = []
+    public private(set) var olderEngine = false
+    public func setOlderEngine(_ on: Bool) { olderEngine = on }
+    public func setSessionPolicy(session: String, policy: String) async throws -> PolicyChange {
+        try await maybeFail()
+        if olderEngine { throw PolicyNotOffered() }
+        policyCalls.append((session, policy))
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return PolicyChange() }
+        let crossesBypass = (sessionList[i].policy == "bypass") != (policy == "bypass")
+        sessionList[i].policy = policy
+        emit(.sessionChanged(sessionList[i]))
+        return PolicyChange(appliesWhenTurnEnds: crossesBypass && statusLines[session] != nil)
+    }
+
     public func setSessionIcon(session: String, icon: String?) async throws {
         try await maybeFail()
         iconCalls.append((session, icon))

@@ -54,3 +54,46 @@ final class ComposerControlsTests: XCTestCase {
         XCTAssertEqual(m.offers?.effort, "low")
     }
 }
+
+@MainActor
+final class PermissionChangeTests: XCTestCase {
+    private func model(_ c: FakeEngineClient) -> ConversationModel {
+        ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c2" }!), client: c)
+    }
+
+    func testEveryLevelHasItsPolicyAndOnlyFullyAutomaticAsksFirst() {
+        XCTAssertEqual(PermissionLevel.allCases.map(\.policy), ["plan", "ask", "auto", "accept-edits", "bypass"])
+        for level in PermissionLevel.allCases { XCTAssertEqual(PermissionLevel.of(policy: level.policy), level) }
+        XCTAssertEqual(PermissionLevel.allCases.filter(\.needsConfirmation), [.automatic])
+    }
+
+    func testAPhoneSetsALevelAndTheComputerShowsIt() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        await m.setPermission(.acceptEdits)
+        let calls = await c.policyCalls
+        XCTAssertEqual(calls.first?.session, "c2"); XCTAssertEqual(calls.first?.policy, "accept-edits")
+        XCTAssertEqual(m.policy, "accept-edits")
+        let row = try? await c.sessions().first { $0.id == "c2" }
+        XCTAssertEqual(row?.policy, "accept-edits", "the computer's own row says the same")
+        XCTAssertNil(m.permissionNote)
+    }
+
+    func testALevelChangedWhileATurnRunsSaysItAppliesWhenTheTurnEnds() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        await c.send(session: "c2", text: "go", clientMessageId: "x")      // a turn starts (status line)
+        await m.setPermission(.automatic)
+        XCTAssertEqual(m.permissionNote, "Applies when this turn ends.")
+    }
+
+    func testAnOlderEngineSaysSoPlainlyAndNothingChanges() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        await c.setOlderEngine(true)
+        let m = model(c)
+        let before = m.policy
+        await m.setPermission(.readOnly)
+        XCTAssertEqual(m.permissionNote, "Update MOSS on the computer to change this here.")
+        XCTAssertEqual(m.policy, before, "the level shown is still the one in force")
+    }
+}

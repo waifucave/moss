@@ -289,6 +289,24 @@ public final class ConversationModel {
 
     // MARK: Composer
 
+    /// What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next.
+    public private(set) var permissionNote: String?
+
+    /// The phone sets the session's approval level (`session.setPolicy`). The computer's row comes back as `sessionChanged`; until it does
+    /// the level is shown as chosen. An older engine says so plainly and nothing changes. (`automatic` is confirmed by the sheet first.)
+    public func setPermission(_ level: PermissionLevel) async {
+        permissionNote = nil
+        do {
+            let result = try await client.setSessionPolicy(session: sessionID, policy: level.policy)
+            policy = level.policy
+            if result.appliesWhenTurnEnds { permissionNote = "Applies when this turn ends." }
+        } catch let e as PolicyNotOffered {
+            permissionNote = e.errorDescription
+        } catch {
+            permissionNote = "That didn't work."
+        }
+    }
+
     private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
 
     public func loadComposer() async {
