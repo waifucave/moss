@@ -119,7 +119,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(74); // with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, and the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer)
+    expect(screenStories.length).toBe(111); // with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
     expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
@@ -173,8 +173,11 @@ describe("the gallery", () => {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Panel"]]);
       } else {
         const open = frame.querySelector(".cl-window__panel .cl-panel") !== null;
-        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", "Panel"]]);
-        if (open) expect([story.id, [...frame.querySelectorAll(".cl-panel-tabs > [data-shortcut]")].map((b) => b.getAttribute("aria-label"))]).toEqual([story.id, ["Terminal", "Changes", "Files"]]);
+        // The polish screens have the browser plugin too (its Browser shortcut joins the bar's).
+        const browser = story.id.startsWith("screen/polish-") ? ["Browser"] : [];
+        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", ...browser, "Panel"]]);
+        // The shortcuts are the bar's while the panel is closed; the panel's row draws none.
+        if (open) expect([story.id, frame.querySelectorAll(".cl-panel-tabs [data-shortcut]").length]).toEqual([story.id, 0]);
         if (OPEN_PANEL.includes(story.id)) expect([story.id, open]).toEqual([story.id, true]);
       }
     }
@@ -185,7 +188,7 @@ describe("the gallery", () => {
     // Every story that names a subject draws it (the picture-taker fails the run otherwise).
     for (const el of root!.querySelectorAll("[data-subject]")) expect([el.getAttribute("data-story"), el.querySelector(el.getAttribute("data-subject")!) !== null]).toEqual([el.getAttribute("data-story"), true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 65]); // with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 102]); // with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {

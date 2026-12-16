@@ -604,7 +604,11 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
 
   // The person: the window on that coding session, its Browser panel open, the panel's device menu, Phone.
   await toCodingSession(cdp, code, press);
-  if ((await inPanel<boolean>("(() => { const t = document.querySelector('button.cl-panel-toggle[aria-label=Browser]'); return !!t && t.getAttribute('aria-pressed') === 'true'; })()")) === undefined) await press("the Browser toggle", "button.cl-panel-toggle[aria-label=Browser][aria-pressed=false]");
+  // The bar draws its shortcuts only while the panel is closed: with it open on another tab the panel button closes it first.
+  if ((await inPanel<boolean>("!!document.querySelector('.cl-panel__view[data-view=browser]:not([hidden])')")) === undefined) {
+    if ((await inPanel<boolean>("!!document.querySelector('button.cl-panel-toggle[aria-label=Browser]')")) === undefined) await press("the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
+    await press("the Browser toggle", "button.cl-panel-toggle[aria-label=Browser]");
+  }
   await until("the panel showing the session's tab live (its placeholder gone)", 45_000, async () => {
     const st = JSON.parse(await panelState().catch(() => "{}") || "{}") as { placeholder?: boolean; frame?: string };
     return st.frame !== undefined && st.placeholder === false ? true : undefined;
