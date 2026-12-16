@@ -23,7 +23,8 @@ import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
 import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledManifest } from "./bundled-plugins-dir";
-import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
+import { SERVER_STOP_GRACE_MS } from "./plugin-host/api/outside-process";
+import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stageEvidence, placedViewOf, stagedBotChoice, stagedBundledDir, stagedManifest, type StageResult } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -4123,8 +4124,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // code requirement; the `--version` check still runs on it. `MOSS_TEST_ENGINE_COPY_CHECK=pass`.
     ...(typeof __MOSS_TEST_BUILD__ === "string" && process.env.MOSS_TEST_ENGINE_COPY_CHECK === "pass" ? { check: () => true } : {}),
   };
+  /** How long an update's swap waits for the programs of placed folders to exit: their stop's grace (then a kill) and a little more. */
+  const PLACED_STOP_BOUND_MS = SERVER_STOP_GRACE_MS + 3_000;
   const releaseHome: EngineReleaseHome = new EngineReleaseHome({
-    home: dirs.home, engine: engineRelease, clock: new SystemClock(), place: defaultPlace(dirs.home, releasePolicy), log: (line) => console.error(line),
+    home: dirs.home, engine: engineRelease, clock: new SystemClock(), place: defaultPlace(dirs.home, releasePolicy, async () => {
+      // Right before the renames, once the new set is staged and checked: what runs from a placed folder of the tree stops (Windows
+      // can't rename a folder that holds a running program), bounded; a rename that still fails leaves the old tree in use, and
+      // the servers stopped here start again from it (the answer is the step's undo).
+      return (await pluginHost?.stopPlaced(PLACED_STOP_BOUND_MS))?.restart;
+    }), log: (line) => console.error(line),
   });
   let releaseRestartNow: () => void = () => {};
   const releaseRestart = new Promise<void>((resolve) => { releaseRestartNow = resolve; });
@@ -4666,7 +4674,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // starting" for what the staging, now off the event loop, would otherwise leave unanswered a little longer.
   let stagingSettled: () => void = () => {};
   const stagingDone = new Promise<void>((resolve) => { stagingSettled = resolve; });
-  const stageBundled = async (): Promise<{ dir: string; digests: ReadonlyMap<string, string> } | undefined> => {
+  const stageBundled = async (): Promise<{ dir: string; digests: ReadonlyMap<string, string>; inPlace: StageResult["inPlace"]; evidence: string } | undefined> => {
     const log = (line: string) => console.error(`[plugins] ${line}`);
     let source: { root: string; manifest: BundledManifest } | undefined;
     if (DIST_BUILD) {
@@ -4683,13 +4691,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       source = devBundledSource(mossHome);
     }
     if (source === undefined) return undefined;
+    const stageFrom = performance.now();
     const staged = await during("plugins: stage the bundled trees", () => stageBundledPluginsAsync({ ...source, out: stagedBundledDir(mossHome), log }));
+    const evidence = stageEvidence(Math.round(performance.now() - stageFrom), staged);
     if (staged.dir === undefined) return undefined;
     log(`bundled: ${staged.staged.join(", ") || "none"}${staged.refused.length > 0 ? ` (refused ${staged.refused.length})` : ""}`);
-    return { dir: staged.dir, digests: staged.digests };
+    return { dir: staged.dir, digests: staged.digests, inPlace: staged.inPlace, evidence };
   };
   // What staging verified this run (the staged folder and its files' digests): the bot side's test of a bundled plugin.
-  let bundledStaged: { dir: string; digests: ReadonlyMap<string, string> } | undefined;
+  let bundledStaged: { dir: string; digests: ReadonlyMap<string, string>; inPlace: StageResult["inPlace"] } | undefined;
   const startPlugins = async (): Promise<OpenedRegistry["registry"] | undefined> => {
     if (opts.plugins === false) return undefined;
     // The plugins folder and the bundled plugins (B-M1's registry, signed with the store's key), the bundled ones loaded
@@ -4703,6 +4713,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     bundledStaged = bundled;
     stagingSettled();
+    // The stage's evidence (time, files written and in place, memory): logged where the start goes on, behind its stopping check.
+    if (bundled !== undefined) console.error(`[plugins] ${bundled.evidence}`);
     mkdirSync(join(mossHome, "plugins"), { recursive: true, mode: 0o700 });
     // An install a run before left half done (a crash mid-copy): its staging folder goes (#394's review).
     sweepInstallStages(installStagingDir(mossHome), join(mossHome, "plugins"));
@@ -4777,7 +4789,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A plugin's own question (`confirm`, `confirmCard`): a sealed card through the same broker. Without it every
       // host half's confirm answered "not served on this computer" (the acceptance's add-ons row, 2026-11-13).
       approvals: pluginsBroker,
-      ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir } : {}),
+      ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir, bundledInPlace: bundled.inPlace } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
       // The API's areas on the other lanes' services, which come up with the links after this: read at each call.
@@ -4824,6 +4836,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const hostSettings = pluginHost.settings;
     pluginUiParts = pluginUi({
       registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot) => hostSettings.layerSet(id, key, value, bot) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
+      // A bundled plugin's placed folders (registry/placed.ts): its view names them, and the app serves their files from there.
+      ...(bundled !== undefined ? { placed: (r) => placedViewOf(r, bundled.dir, bundled.inPlace) } : {}),
       // A component's watch values: to the one layer connection that opened it (its follows), never any other.
       emitTo: (follows, event) => void mossServer?.coreEvent(event, { to: (conn) => conn.follows === follows }),
       log: (line) => console.error(`[plugins] ${line}`),

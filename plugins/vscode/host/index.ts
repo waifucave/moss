@@ -7,10 +7,12 @@
 //   start(api) / stop()    the idle count, from the moment the host half starts
 //   ui                     what the panel calls: open (answers the page to frame), beat (it is still open: it serves the editor
 //                          again, with the page to frame, when the server isn't running), release (it closed)
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { posix, win32 } from "node:path";
+import { dirname, posix, win32 } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
-import { nativeFolder, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
+import { nativeFolder, pageUrl, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
+import { MACHINE_SETTINGS } from "../shared/look";
 import { IdleStop, realIdleClock, type IdleClock } from "./idle";
 
 /** The parts of the plugin API this half uses. */
@@ -21,8 +23,6 @@ export interface EditorHostApi {
     stop(name: string): Promise<void>;
   };
   readonly storage: { readonly dataFolder?: string };
-  /** The plugin's own downloads (its manifest's `downloads`): the server's archive, fetched and checked before it runs. */
-  readonly downloads: { fetch(name: string): Promise<unknown> };
 }
 
 /** What this half takes from the computer: its system, the user's home and a clock. Tests give their own. */
@@ -44,8 +44,6 @@ export class EditorHost {
   readonly #world: EditorWorld;
   readonly #entry: ServerEntry | undefined;
   readonly #idle: IdleStop;
-  /** The archive was fetched (and found placed) by this host half: a later open doesn't ask for it again. */
-  #fetched = false;
 
   constructor(api: EditorHostApi, world: EditorWorld = realEditorWorld()) {
     this.#api = api;
@@ -68,6 +66,25 @@ export class EditorHost {
     return this.#idle.open();
   }
 
+  /** The editor's look (`shared/look.ts`, from the panel's live tokens), kept as the server's machine settings in the plugin's data
+   *  folder, where the person's own settings still win. Written only when it changed; the running workbench reads it live. */
+  look(args: unknown): { written: boolean } {
+    const settings = (args as { settings?: unknown } | null)?.settings;
+    const data = this.#api.storage.dataFolder;
+    if (data === undefined || typeof settings !== "object" || settings === null || Array.isArray(settings)) return { written: false };
+    const join = this.#world.platform === "win32" ? win32.join : posix.join;
+    const file = join(data, "server", ...MACHINE_SETTINGS);
+    const text = `${JSON.stringify(settings, null, 2)}\n`;
+    try {
+      if (readFileSync(file, "utf8") === text) return { written: false };
+    } catch { /* none yet */ }
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+    return { written: true };
+  }
+
   /** A panel opens: the page to frame, or why there is none. */
   async open(args: unknown): Promise<OpenAnswer> {
     const a = (typeof args === "object" && args !== null ? args : {}) as Partial<OpenArgs>;
@@ -80,15 +97,12 @@ export class EditorHost {
     const data = this.#api.storage.dataFolder;
     if (data === undefined) return { kind: "failed", message: "MOSS gave this plugin no folder of its own to keep the editor's state in" };
     this.#idle.touch(lease);
+    // Its look first, so the workbench's first frame is MOSS's; a file it can't write never stops the editor opening.
+    try { this.look({ settings: a.look }); } catch { /* the editor's own look */ }
     try {
-      // The archive is fetched the first time (checked against its pin before anything is unpacked); a later call finds it placed.
-      if (!this.#fetched) {
-        await this.#api.downloads.fetch(this.#entry.name);
-        this.#fetched = true;
-      }
       const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, this.#world.platform === "win32" ? win32.join : posix.join), { env: SERVE_ENV, name: this.#entry.name });
       const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
-      return { kind: "ready", src: panelUrl(url, token, folder), server: url };
+      return { kind: "ready", src: panelUrl(url, token, folder), page: pageUrl(url, folder), server: url };
     } catch (err) {
       return { kind: "failed", message: err instanceof Error ? err.message : String(err) };
     }
@@ -134,4 +148,5 @@ export const ui = {
   open: (a: unknown) => ready().open(a),
   beat: (a: unknown) => ready().beat(a),
   release: (a: unknown) => { ready().release(a); },
+  look: (a: unknown) => ready().look(a),
 };
