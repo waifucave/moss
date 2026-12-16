@@ -1,5 +1,4 @@
-    // An installed package reached by a relative path is the tree's install, not one of its files.
-    .filter((i) => (i.path.startsWith("./") || i.path.startsWith("../")) && !i.path.includes("/node_modules/"))// What brings this checkout's harness into an older tree for the upgrade pair's old half (upgrade.ts). The old half runs
+// What brings this checkout's harness into an older tree for the upgrade pair's old half (upgrade.ts). The old half runs
 // this checkout's run.ts inside the old tree, so the old tree's product code (everything outside scripts/) is what it
 // drives. The copy carries the whole scripts/acceptance folder but the old core's own daemon seam (daemon.ts stays the old
 // tree's), and every other file under scripts/ that run.ts reaches through local imports, transitively, at the same path.
