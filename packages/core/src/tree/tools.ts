@@ -27,7 +27,7 @@ import { notText, strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
 import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
-import { withAnswer, type AnswerAsker } from "./judge";
+import { withAnswer, type AnswerAsker, type CardNotice } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
 
@@ -50,6 +50,8 @@ export interface TreeToolContext {
   answer?: SignedCardAnswer;
   /** Run after the user answered a holder's card, before the call goes again with the answer; it throws to stop it. */
   afterAnswer?: () => Promise<void>;
+  /** Told when a holder's card for this call goes up and comes down on this computer (`tree/judge.ts` `CardNotice`): the state and the computer whose card it is, nothing else. */
+  cardNotice?: CardNotice;
   /** The lease epoch the call was made under (§6.4). */
   epoch?: number;
   /** What started the session's turn, for a card shown here when another computer needs the user's answer; left
@@ -101,6 +103,13 @@ export interface TreeToolsOptions {
   fence?: ActFence;
   ask?: AnswerAsker;
 }
+
+/** What a caller says when the other computer's MOSS is too old to open a path outside its home (`disk/<Computer>/…`). */
+export const OLDER_HOLDER_DISK = (computer: string): string => `${computer} needs a newer MOSS to open files outside its home: update MOSS on ${computer}, or read it with a command in your shell, which runs on ${computer}.`;
+
+/** What an older holder's link service says when the path's shape isn't one it knows: its parameter check naming the call and the old
+ *  pattern (`home` and `bots` only). Nothing a current holder or this computer's own checks say matches it. */
+const OLD_HOLDER_PATH_REFUSAL = /^tree\.\w+: .*\(home\|bots\)/;
 
 /** What a caller says when an older holder's default timeout ended a command that asked to run in the background. */
 export const TIMED_OUT_OLDER_HOLDER = "this command was ended by the other computer's default time limit: its MOSS is older and runs a background command under it";
@@ -373,7 +382,7 @@ export class TreeTools {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }),
       // In-process only: this computer's judgement for what the call does on this disk (never sent to a holder elsewhere).
       ...(ctx.here === undefined ? {} : { here: ctx.here }),
     };
@@ -507,7 +516,18 @@ export class TreeTools {
           throw new ContractError("not_installed", `${tool} doesn't run on the folder tree`);
       }
     } catch (e) {
-      if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx, tool) };
+      if (isContractError(e)) {
+        const computer = safeWhere(where, i, ctx, tool);
+        // An older holder doesn't know `disk/…` paths: its link service's parameter check refuses the path's shape, in its own words
+        // (`tree.<call>: …must match pattern /^(home|bots)…/`, no detail). Only that refusal, from the other computer, for a call that
+        // named a disk path, says "update"; every other `invalid` (an Edit that found no old_string, a folder read as a file, a write
+        // over the cap…) keeps its own message and detail.
+        if (e.code === "invalid" && e.detail === undefined && OLD_HOLDER_PATH_REFUSAL.test(e.message) && computer !== this.#o.directory.self()
+          && [i.file_path, i.path, i.pattern, i.glob].some((p) => typeof p === "string" && p.startsWith("disk/"))) {
+          return { output: { error: e.code, message: OLDER_HOLDER_DISK(computer), detail: { computer, reason: "older_holder" } }, isError: true, computer };
+        }
+        return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer };
+      }
       throw e;
     }
   }
@@ -527,7 +547,7 @@ export class TreeTools {
     const opts = {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }),
     };
     const tree = this.#o.tree;
     const computer = tree.computersFor([path])[0]!;
@@ -625,7 +645,7 @@ export class TreeTools {
     const callKey = `${ctx.session}\0${ctx.callId}`;
     this.#calls.set(callKey, { link, computer: loc.computer, chain: Promise.resolve() });
     try {
-      const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }) };
+      const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }) };
       const r = await withAnswer(ctx.answer === undefined ? this.#o.ask : undefined, askCtx, (answer) => link.request<{ output: unknown; isError: boolean }>("tool.run", {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
@@ -660,7 +680,7 @@ export class TreeTools {
     await this.#o.tree.list(cwd, {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.here === undefined ? {} : { here: ctx.here }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }), ...(ctx.here === undefined ? {} : { here: ctx.here }),
     });
   }
 
@@ -713,7 +733,7 @@ export class TreeTools {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
       // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }),
       ...(ctx.here === undefined ? {} : { here: ctx.here }),
     };
     const verb = d.move ? "mv" : "cp";

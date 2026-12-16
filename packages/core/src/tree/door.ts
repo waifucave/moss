@@ -3,6 +3,7 @@
 // holder judgement and read rules. A session hands it a `DoorHost`: who it is, its router, how it is paused, how this
 // computer judges what a call does on its own disk. It never waits on a disk, a link or a process on the engine's main
 // thread: what it reads is in memory and every wait is a promise.
+import { posix } from "node:path";
 import type { Level, SessionKind } from "@waifucave/moss-protocol";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
@@ -19,6 +20,12 @@ import { TOOL_INPUT_CLOSED } from "./tool-input";
 /** The tree tools the door uses. */
 export type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally" | "transferFiles" | "checkFolder" | "input" | "files">>;
 
+/** THE CARD HOOK: a holder's card for a call goes `up` (shown to the user) or `down` (answered, refused or dropped, always), with
+ *  the call's id and the computer whose card it is, and nothing else: no card text, no file names, no tool input. The
+ *  calling computer shows the holder's card itself (R1), so it knows this first-hand and nothing crosses a link. G4's
+ *  `exec_card` takes `callId` and `state`; the transcript's "waiting for you on <computer>" takes `computer` too. */
+export type CardNoticeHook = (n: { callId: string; state: "up" | "down"; computer: string }) => void;
+
 /** What a session gives the door about the tree (`BotDriverDeps.tree` is this plus the driver's own). */
 export type DoorTreeDeps = TreeRouteDeps & {
   /** The node's tree tools: a call on another computer's path runs there, fenced and judged by that computer. */
@@ -31,6 +38,8 @@ export type DoorTreeDeps = TreeRouteDeps & {
   deviceOf?(computer: string): string | undefined;
   nameOfDevice?(device: string): string | undefined;
   runtimeHints?: RuntimeComputerHintsSink;
+  /** THE CARD HOOK (`CardNoticeHook`): told for every call of the door, a direct one and a hook's. */
+  onCard?: CardNoticeHook;
 };
 
 /** A call through THE DOOR: one of the tree's tools (Bash, Read, Write, Edit, Glob, Grep) with its input; `computer`, for this
@@ -65,7 +74,7 @@ export interface RoutedStart {
 
 /** What `patchFiles` gives `apply_patch` for the computer a session is attached to. */
 export type RoutedFiles =
-  | { kind: "files"; computer: string; folder: string; files: TreeFiles }
+  | { kind: "files"; computer: string; folder: string; files: TreeFiles; resolve(cwd: string, path: string): string }
   | { kind: "denied"; reason: string }
   /** The path is on this computer: the caller works on its own disk. */
   | { kind: "local" };
@@ -155,6 +164,8 @@ export class TreeDoor {
       // This computer's judgement for what the call does on this disk (lane XC's C), made here, never sent.
       ...((here) => (here === undefined ? {} : { here }))(this.#h.here(o.judged, o.signal)),
       ...(this.#h.origin() === undefined ? {} : { origin: this.#h.origin()! }),
+      // A holder's card for this call going up or down on this computer: the one hook, never sent over a link.
+      ...(this.#tree.onCard === undefined ? {} : { cardNotice: (n: { state: "up" | "down"; computer: string }) => this.#tree.onCard!({ callId: o.callId, state: n.state, computer: n.computer }) }),
       ...(this.#h.epoch === undefined ? {} : { epoch: this.#h.epoch() }),
       // After the user's answer on the holder's card, before the call goes with it: the pause and the lease again.
       afterAnswer: async () => {
@@ -364,8 +375,17 @@ export class TreeDoor {
       const refused = this.#tree.remoteFloor?.("Write", { file_path: path }, route.cwd);
       if (refused !== undefined) throw new Error(refused);
     };
+    // A patch's path is read as a file tool's is (`TreeRouter.route` on a Write): `/…`, `~` and `C:\\…` are the computer's own (its disk, as
+    // `disk/<Computer>/…`, when outside its home), a tree path names itself, and a relative one is the folder's. One answer for both tools.
+    const resolve = (cwd: string, path: string): string => {
+      const at = this.#router.route("Write", { file_path: path, content: "" }, { computer: route.computer });
+      if (at.kind === "refused") throw new Error(at.reason);
+      if (at.kind !== "other") throw new Error(`this patch is for ${route.computer}; ${path} is on this computer`);
+      if (typeof at.input?.file_path === "string") return posix.normalize(at.input.file_path);
+      return at.cwd === undefined ? posix.normalize(path) : posix.normalize(posix.join(cwd, path));
+    };
     return {
-      kind: "files", computer: route.computer, folder: spec.folder,
+      kind: "files", computer: route.computer, folder: spec.folder, resolve,
       files: { ...files, writeText: async (path, text) => { floor(path); await files.writeText(path, text); }, remove: async (path) => { floor(path); await files.remove(path); } },
     };
   }

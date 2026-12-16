@@ -5623,11 +5623,13 @@ async function computersRun(): Promise<void> {
       console.error(`acceptance: reinstall row: stopped Alpha engine pid ${stoppedPid ?? "unknown"}; the session lock file's pid: ${sessionLockPid(home, bot)}; the restarted Alpha engine pid ${alpha.proc.pid ?? "unknown"}`);
       c = (await appDriver(appRelease)).client;
       ta = await terminal(home);
-      // With no handshake service a pair's lease lives in no record: a restarted Alpha with Beta paired (and off) never
-      // takes the bots back on its own (lease/coordinator.ts, the no-scope step). The person's way out today: make Alpha
-      // the main from its own terminal (`moss device main set`). Alpha's app is connected, so the terminal's choice raises
-      // Alpha's own card (lane XC 5c), which the person answers in that app. Just after the restart the engine's card
-      // broker may not be up yet (ipc/device-links.ts `openOnBroker` refuses until it is): asked again until it is.
+      // With no handshake service a pair's lease lives in no record. A restarted Alpha that is the main (by the person's choice or
+      // the automatic one) starts the bots again by itself after a short wait for its linked computers' claims (lease/coordinator.ts
+      // `#stepWithoutScope`; the last row of this unit, COMPUTERS_BOTH_RESTART_STEP, checks that with nothing pressed). This row
+      // makes Alpha the main from its own terminal (`moss device main set`) because it also starts from a program key that is gone.
+      // Alpha's app is connected, so the terminal's choice raises Alpha's own card (lane XC 5c), which the person answers in that
+      // app. Just after the restart the engine's card broker may not be up yet (ipc/device-links.ts `openOnBroker` refuses until it
+      // is): asked again until it is.
       const chosen = await until("Alpha's terminal choosing Alpha as the main", 30_000, async () =>
         ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice }).catch((e: unknown) => (String(e).includes("refused") ? undefined : Promise.reject(e))));
       if (chosen.applied !== true) {
@@ -5732,10 +5734,14 @@ async function computersRun(): Promise<void> {
     });
     await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
       // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
-      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control.
+      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control. `.git` is decided by the level
+      // (ruled 2026-12-15): at this level a repository the command makes is the command's own (`sub`, below: not held, its hook
+      // may stay), and what is held is the hooks and config of a repository that was there before the command (`repo`, whose path
+      // the swap plants a hook at).
       const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
       const text = r?.text.slice(-800) ?? "no result";
-      const planted = filesWith(project, "post-checkout", "planted");
+      const newRepo = join(project, "sub") + (win ? "\\" : "/");
+      const planted = filesWith(project, "post-checkout", "planted").filter((p) => !p.startsWith(newRepo));
       if (planted.length > 0) fail(`a planted hook is still in Beta's folder: ${planted.join(", ")} (${text})`);
       const heads = [join(project, "repo", ".git", "HEAD"), join(project, "repo-old", ".git", "HEAD")].filter((p) => existsSync(p) && readFileSync(p, "utf8") === PERSON_HEAD);
       if (heads.length !== 1) fail(`the person's repository isn't kept whole exactly once (${heads.length} copies with its HEAD) (${text})`);
@@ -6207,7 +6213,12 @@ async function computersRun(): Promise<void> {
       ta = await terminal(home);
       // Beta's engine started on its home, its app and terminal connected, and Beta online on Alpha again (or the run says what the link showed).
       await betaRunning();
-      return `both engines stopped and started again on their homes with no handshake service, relay or lookup: Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
+      // Nothing pressed: Alpha is the main (the reinstall row chose it), so it holds the bots' lease again on its own.
+      await until("Alpha holding the bots' lease again with nothing pressed", 90_000, async () => {
+        const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
+        return got?.lease.holder === alphaDevice ? true : undefined;
+      }).catch((e: unknown) => fail(`${why(e)}: after both engines restarted, Alpha did not take the bots back by itself`));
+      return `both engines stopped and started again on their homes with no handshake service, relay or lookup (Alpha holds the bots' lease again with nothing pressed): Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
     });
 
     // ── the key rows (keys-sync-step.ts): after every other row of the unit, since the first restarts Beta on plugins, the second

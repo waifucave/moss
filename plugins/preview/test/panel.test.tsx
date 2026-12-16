@@ -99,6 +99,15 @@ describe("the panel's states", () => {
     expect(f.calls.map((c) => c.name)).toContain("fetchTool");
   });
 
+  test("off a Mac it says in one plain sentence that it needs a Mac with Xcode's iOS Simulator, with no button and no RpcCallError text", async () => {
+    const f = fakes({ tool: { kind: "mac-only" }, devices: [] }, STREAMING);
+    mount(f);
+    await flush();
+    expect(status()?.textContent).toBe("Device preview works on a Mac with Xcode's iOS Simulator; it is not available on this computer.");
+    expect(status()?.textContent).not.toMatch(/RpcCallError|not for this computer|baguette/);
+    expect(document.querySelector("button")).toBeNull();
+  });
+
   test("a failed fetch shows its reason", async () => {
     const f = fakes({ tool: { kind: "needs-tool", state: "failed", size: 1, error: "checksum did not match" }, devices: [] }, STREAMING);
     mount(f);

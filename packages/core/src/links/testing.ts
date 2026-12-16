@@ -31,6 +31,9 @@ export function recordFor(key: DeviceKey, name: string): Omit<DeviceRecord, "add
 }
 
 /** Devices named `names`, each paired with every other one (unless `pairAll` is false), on one memory network. */
+/** The setup date every cluster computer says (a fixed past one). */
+export const CLUSTER_SETUP = 1_700_000_000_000;
+
 export async function makeLinkCluster(
   names: readonly string[],
   opts: { clock: Clock; net?: MemoryNetwork; pairAll?: boolean; planner?: DialPlanner; transport?: Partial<LinkTransportOptions>; perDevice?: Record<string, Partial<LinkTransportOptions>> },
@@ -43,7 +46,7 @@ export async function makeLinkCluster(
   for (const k of keys.values()) byId.set(k.id, k);
   for (const name of names) {
     const key = keys.get(name)!;
-    const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-cluster-")), key, clock: opts.clock, self: { name } });
+    const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-cluster-")), key, clock: opts.clock, self: { name }, setupDate: CLUSTER_SETUP });
     const endpoint = net.endpoint(key.publicKey);
     const transport = new MossLinkTransport({
       self: key.id,
@@ -67,6 +70,9 @@ export async function makeLinkCluster(
     const db = devices.get(b)!;
     await da.registry.add(recordFor(db.key, b), { via: "terminal" });
     await db.registry.add(recordFor(da.key, a), { via: "terminal" });
+    // Every computer here says the same setup date, so the automatic main is the lowest id as it was before dates, with nothing waited for.
+    da.registry.applySince(db.id, { [db.id]: CLUSTER_SETUP });
+    db.registry.applySince(da.id, { [da.id]: CLUSTER_SETUP });
   };
   if (opts.pairAll !== false) for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) await pair(names[i]!, names[j]!);
   return {

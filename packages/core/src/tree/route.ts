@@ -57,6 +57,9 @@ export interface TreeRouteDeps {
   /** A real path on a computer as its tree path (`CoreTree.toTreePath`); null outside that computer's home. Attached, a
    *  path in a call means the attached computer's, and this is how its real path becomes a tree path. */
   toTreePath?(computer: string, realPath: string): string | null;
+  /** Any absolute real path on a computer as its `disk/<Computer>/…` tree path (`CoreTree.toDiskPath`): an attached session's
+   *  file tools reach the whole disk of the computer they are attached to, as a command there does. */
+  toDiskPath?(computer: string, realPath: string): string | null;
   /** Whether a path is one of the places THIS computer's engine named to the session (its scratch folder, memory, saved tool
    *  output, copies, what the person sent, a plugin's skills: `tree/engine-places.ts`). Attached, those open here. */
   here?(path: string): boolean;
@@ -218,9 +221,12 @@ export class TreeRouter {
 
   /** The path with `home/<memory in any case>/` spelt `home/memory/`, or undefined when it doesn't name the tree. */
   #treeSpelling(path: string): string | "unknown" | undefined {
-    const head = /^(home|bots)\/([^/\\]+)(?=[/\\]|$)/.exec(path);
+    const head = /^(home|bots|disk)\/([^/\\]+)(?=[/\\]|$)/.exec(path);
     if (!head) return undefined;
     const [, area, name] = head;
+    // `disk/<Computer>/…` is the attached computer's whole disk: it names the tree only in an attached session, and for a computer
+    // the tree knows (an ordinary relative folder named `disk` is never taken for it).
+    if (area === "disk") return this.#shell === "attached" && this.#d.directory.get(name!) !== undefined ? path : undefined;
     if (area === "home") {
       if (name!.toLowerCase() === MEMORY_FOLDER) return `home/${MEMORY_FOLDER}${path.slice(head[0].length)}`;
       return this.#d.directory.get(name!) !== undefined ? path : "unknown";
@@ -277,9 +283,14 @@ export class TreeRouter {
     }
     const t = this.#d.toTreePath?.(at, real);
     if (typeof t === "string") return { tree: t };
-    return { refused: what === "workdir"
-      ? `${path} is outside ${at}'s home; a workdir is a folder under home/${at}/… (a command in your shell, which runs on ${at}, reaches the rest of its disk)`
-      : `${path} is outside ${at}'s home; the file tools reach home/${at}/… only — read it with a command (cat, ls) in your shell, which runs on ${at}.` };
+    // A file tool's path outside the home folder is the attached computer's own disk, served as a command there reads it
+    // (`disk/<Computer>/…`; the holder judges it by its own fence, rules and level). A workdir stays a folder under home.
+    if (what === "file") {
+      const d = this.#d.toDiskPath?.(at, real);
+      if (typeof d === "string") return { tree: d };
+      return { refused: `${path} isn't a path ${at} can serve (an absolute path with no \`.\` or \`..\` parts, on a drive on Windows)` };
+    }
+    return { refused: `${path} is outside ${at}'s home; a workdir is a folder under home/${at}/… (a command in your shell, which runs on ${at}, reaches the rest of its disk)` };
   }
 
   #otherOn(at: string, cwd: string, input?: Record<string, unknown>): TreeRoute {
@@ -556,9 +567,9 @@ export class TreeRouter {
 }
 
 /** A search pattern's leading literal folders, when they name the tree: `home/memory/**\/*.md` is `home/memory` and
- *  `**\/*.md`. Undefined when the pattern doesn't begin with `home/` or `bots/`, or has no literal folder part. */
+ *  `**\/*.md`. Undefined when the pattern doesn't begin with `home/`, `bots/` or `disk/`, or has no literal folder part. */
 function splitPattern(pattern: string): { root: string; rest: string } | undefined {
-  if (!/^(home|bots)\//.test(pattern)) return undefined;
+  if (!/^(home|bots|disk)\//.test(pattern)) return undefined;
   const parts = pattern.split("/");
   let n = 0;
   while (n < parts.length - 1 && !GLOB_CHARS.test(parts[n]!)) n++;
@@ -583,7 +594,7 @@ export function elsewhereHint(command: string, here: string, names: readonly str
     const path = m[1]!.replace(/\/+$/, "");
     const parts = path.split("/");
     const folder = parts.length > 3 ? parts.slice(0, -1).join("/") : path;
-    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, read the files through home/${name}/… in your shell, or copy them with transfer_files.`;
+    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, name the computer for that call, or use transfer_files.`;
     return `${path} is on ${name}; this command ran on ${here}. Run it there (\`cd ${folder} && <command>\`) or copy the files here first (\`cp ${path} <a folder here>\`).`;
   }
   return undefined;

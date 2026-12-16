@@ -2,7 +2,7 @@
 // keeps its stdin for the call's port and records the cancel it receives.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { NO_HOOKS } from "../../src/runtime-sdk/turn-loop/hooks";
 import { TreeDoor, type DoorHost, type DoorTreeDeps } from "../../src/tree/door";
 import { TreeRouter } from "../../src/tree/route";
@@ -37,6 +37,7 @@ function doorOn(studio: TestComputer) {
     },
     deviceOf: (name) => n.registry.get(name)?.device, nameOfDevice: (device) => n.registry.byDevice(device)?.name,
     toTreePath: (computer, real) => n.tree.toTreePath(computer, real),
+    toDiskPath: (computer, real) => n.tree.toDiskPath(computer, real),
   };
   const router = new TreeRouter(tree, caller, { shell: "attached", attached: "Laptop1" });
   const host: DoorHost = {
@@ -96,5 +97,35 @@ describe("through the real tree", () => {
     expect(foreign.isError).toBe(true);
     expect(foreign.text).toContain("this patch is for Laptop1");
     expect(existsSync(join(studio.home, "x.txt"))).toBe(false);
+  });
+
+  test_("an absolute path outside the attached computer's home: apply_patch gets the answer Write gets there", async () => {
+    const { door, laptop, studio } = await setup();
+    const outside = join(dirname(laptop.home), "outside");
+    mkdirSync(outside, { recursive: true });
+    const exec = createMossExecTools({ local: () => async () => { throw new Error("nothing runs here"); }, patch: { tempDir: () => studio.home, home: studio.home }, engineStartId: "t2" });
+    const session = {
+      id: "s_alpha", folder: studio.home,
+      attached: {
+        computer: "Laptop1", folder: "home/Laptop1/proj",
+        run: (c: Parameters<TreeDoor["dispatchRoutedCall"]>[0], signal: AbortSignal) => door.dispatchRoutedCall(c, signal),
+        start: (c: Parameters<TreeDoor["startRoutedCall"]>[0], opts: Parameters<TreeDoor["startRoutedCall"]>[1]) => door.startRoutedCall(c, opts),
+        files: (callId: string, signal: AbortSignal) => door.patchFiles({ callId, computer: "Laptop1", folder: "home/Laptop1/proj" }, signal),
+      },
+    };
+    const signal = new AbortController().signal;
+    const written = await door.dispatchRoutedCall({ name: "Write", input: { file_path: join(outside, "w.txt"), content: "same\n" }, callId: "exec-s_alpha-t2-w" }, signal);
+    expect(["answered", "denied"]).toContain(written.kind);
+    const patched = await exec.apply_patch(session, { input: `*** Begin Patch\n*** Add File: ${join(outside, "p.txt")}\n+same\n*** End Patch\n` }, signal);
+    // Both reach that computer's disk at that path, or neither does; and the patch never lands under the folder it started in.
+    const writeLanded = existsSync(join(outside, "w.txt"));
+    expect(existsSync(join(outside, "p.txt"))).toBe(writeLanded);
+    expect(patched.isError).toBe(!writeLanded);
+    if (writeLanded) {
+      expect(readFileSync(join(outside, "p.txt"), "utf8")).toBe(readFileSync(join(outside, "w.txt"), "utf8"));
+      expect(patched.text).toContain("A ");
+    }
+    expect(patched.text).not.toContain("this patch is for");
+    expect(existsSync(join(laptop.home, "proj", outside))).toBe(false);
   });
 });

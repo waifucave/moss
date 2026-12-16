@@ -39,7 +39,7 @@ function setup(extra: Partial<TreeHandOffTools> & { floor?: (path: string) => st
   };
   const directory = { self: () => "Alpha", get: (n: string) => (NAMES.includes(n) ? { name: n, aliases: [], online: true, level: "automatic" as never, home, os: "macos" as never } : undefined) };
   const tree: DoorTreeDeps = {
-    directory, resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }), names: () => NAMES, toTreePath: () => null, tools,
+    directory, resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }), names: () => NAMES, toTreePath: () => null, toDiskPath: (c: string, real: string) => (real.startsWith("/") ? `disk/${c}${real}` : null), tools,
     ...(floor === undefined ? {} : { remoteFloor: (_t: string, i: unknown) => floor((i as { file_path: string }).file_path) }),
   };
   const caller = { kind: "session", sessionId: "s_1", sessionKind: "bot", bot: "luna" } as const;
@@ -164,6 +164,16 @@ describe("patchFiles", () => {
     await expect(got.files.remove("home/Alpha/x.txt")).rejects.toThrow("is on Alpha");
     await expect(got.files.readText("/etc/passwd")).rejects.toThrow("isn't in the folder tree");
     expect(written).toEqual([]);
+  });
+
+  test("a path is read as a Write reads it: an absolute one is the attached computer's disk, a relative one the folder's, a tree path itself", async () => {
+    const { door } = setup({ files: () => files([]) });
+    const got = await door.patchFiles({ callId: "p5", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);
+    if (got.kind !== "files") throw new Error("expected files");
+    expect(got.resolve("home/Beta/proj", "/etc/hosts")).toBe("disk/Beta/etc/hosts");
+    expect(got.resolve("home/Beta/proj", "sub/a.txt")).toBe("home/Beta/proj/sub/a.txt");
+    expect(got.resolve("home/Beta/proj", "home/Beta/other/b.txt")).toBe("home/Beta/other/b.txt");
+    expect(got.resolve("home/Beta/proj", "disk/Beta/var/log/c")).toBe("disk/Beta/var/log/c");
   });
 
   test("without tree files, or for this computer, it says so", async () => {

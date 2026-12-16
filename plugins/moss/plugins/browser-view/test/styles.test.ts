@@ -7,7 +7,11 @@ import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./cs
 const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
-const LEAVES: string[] = [".cl-browser-icon"];
+const LEAVES: string[] = [
+  // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
+  ".cl-browser-tabs__title",
+  ".cl-browser-icon"
+];
 
 /** Nothing leaves the flow: the annotate tools are a strip below the page, never over it. */
 const POSITIONED: string[] = [];

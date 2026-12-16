@@ -137,7 +137,7 @@ describe("moss device main (lane XC 5c: the person's way back after a main compu
   });
 
   test("main set prints the engine's sentence when the main computer can't move there, and says nothing changed", async () => {
-    const sentence = "This computer can't become the main computer now: it can't reach the handshake service, which the main computer's lease moves through. Try again once this computer reaches the service.";
+    const sentence = "Your bots are paused: this computer can't reach your other computers, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.";
     const d = fakeDaemon();
     const conn: DeviceConn = { ...d.conn, request: async <T>(method: string, params?: unknown): Promise<T> => {
       if (method === "main.set") throw Object.assign(new Error(sentence), { code: -32600 });

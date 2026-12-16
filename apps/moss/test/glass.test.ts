@@ -52,11 +52,19 @@ describe("the glass tint and blur are MOSS Code's, one source of numbers", () =>
   test("the blur is the catalog's title bar blur", () => {
     expect(token("light", "--glass-blur")).toBe(String(tokenInfo("titlebar.blur")!.default));
   });
-  test("the bars use that tint and that blur, over the column they float on", () => {
+  test("the bars float over the column and back themselves with the content plane at a high alpha under a heavy blur, so a line scrolled under one is not readable", () => {
     const rule = /\.conversation__head, \.page__head, \.panel__head \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(rule).toContain("position: absolute");
-    expect(rule).toContain("background: var(--glass-tint)");
-    expect(rule).toContain("backdrop-filter: blur(var(--glass-blur)) saturate(1.6)");
+    expect(rule).toContain("background: var(--bar-tint)");
+    expect(rule).toContain("backdrop-filter: blur(var(--bar-blur)) saturate(1.6)");
+    for (const scheme of ["light", "dark"] as const) {
+      const tint = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(token(scheme, "--bar-tint") ?? "");
+      expect(tint, `${scheme} bar tint`).not.toBeNull();
+      // The plane the bar floats over (`--bg`), at 90% or more.
+      expect(tint![1]!.toLowerCase()).toBe((token(scheme, "--bg") ?? "").replace("#", "").toLowerCase());
+      expect(parseInt(tint![2]!, 16) / 255).toBeGreaterThanOrEqual(0.9);
+    }
+    expect(Number.parseInt(token("light", "--bar-blur") ?? "0", 10)).toBeGreaterThanOrEqual(20);
   });
 });
 

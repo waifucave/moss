@@ -222,7 +222,7 @@ export interface DaemonPartsInput {
   peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
   /** The engine's notice door (engine-notices/store.ts): what a peer's command left in a folder MOSS couldn't check is told
    *  to the person here, beside its log line. */
-  notices?: Pick<EngineNoticeStore, "add">;
+  notices?: Pick<EngineNoticeStore, "add" | "dismiss">;
   /** The daemon's update gate: the bot side's running turns keep an update waiting. */
   updateGate?: BotSideOptions["updateGate"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
@@ -425,8 +425,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // The lease's main computer, as lane D reads it; a lone computer (no links, or no lease here) is its own.
     let main: MainComputer | undefined;
     if (links?.main && computer !== undefined) {
-      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d) });
+      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d), otherComputers: () => links.main!.otherComputers(), waitingOnPeer: () => links.main!.coordinator.handOverUnconfirmed(), expected: () => links.main!.choice.expected() });
       closers.push(() => m.close());
+      // Until the bot side exists (below) this computer can't run the bots, so a peer isn't handed them ("ready" says no).
+      links.main.setCanRun(() => false);
       main = m;
     }
     // This computer's name, one for the node's broker, the bot side and the agents.
@@ -670,6 +672,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c), input: (session, callId, data, eof) => n.tools.input(session, callId, data, eof), files: (c) => n.tools.files(c) },
                   deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
                   toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
+                  toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
                   attachments,
                 },
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
@@ -824,8 +827,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       if (links?.main) {
         const handle = links.main;
-        handle.setHandBack(() => s.bots.handBack());
+        handle.setHandBack((o) => s.bots.handBack(o));
         closers.push(() => handle.setHandBack(undefined));
+        // "Ready": the bot side exists here and can start the bots (a peer asks before it lets them go to this computer).
+        handle.setCanRun(() => true);
+        closers.push(() => handle.setCanRun(undefined));
+        // The person's choice is kept but waits for that computer's bot side: told as an engine notice (its name in `where`), cleared when the bots move.
+        let waitingNotice: string | undefined;
+        handle.setWaitingNotice({
+          raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The computer you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
+          clear: () => { if (waitingNotice !== undefined) input.notices?.dismiss(waitingNotice); waitingNotice = undefined; },
+        });
+        closers.push(() => handle.setWaitingNotice(undefined));
       }
       if (links) {
         const lease = links.main?.lease;

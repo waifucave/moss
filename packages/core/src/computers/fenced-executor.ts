@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { join, win32 } from "node:path";
-import type { Caller, Os } from "@waifucave/moss-protocol";
+import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
 import { mkdirNoLinks } from "../fence/fenced-process";
 import { pathWithin } from "../fence/fold";
@@ -181,14 +181,14 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
    *  as each path opens), Linux (the agent runtime's own sandbox holds them, as for a local bot: the peer spawner's
    *  `peerFolderSpawnerLinux`) and Windows (the fence stamps what exists and the peer spawner checks the folder by
    *  identity before and after the run, `peerFolderSpawnerWindows`, which says itself when the folder can't be given). */
-  const prepare = (folder: string): { folder: PeerWriteFolder } | { why: string } => {
+  const prepare = (folder: string, level?: Level): { folder: PeerWriteFolder } | { why: string } => {
     const held = (os: Os | undefined) => os === "macos" || os === "linux" || os === "windows";
     if (floor === undefined || !held(floor.os) || !held(o.os) || floor.os !== o.os) return { why: `this computer gives another computer's commands no folder, so it ran without access to ${folder}` };
     let real: string;
     try { real = realpathSync.native(folder); } catch { real = ""; }
     if (real !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return { why: `${folder} changed before the command started, so it ran without access to it` };
     const f = { ...floor, pathFolders: floor.pathFolders() };
-    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f) } };
+    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f, level) } };
   };
   return {
     ...(floor === undefined ? {} : {
@@ -232,7 +232,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           const parent = peerFolderParent(o.temp, o.mossHome);
           mkdirNoLinks(parent);
           peerRoot = mkdtempSync(join(parent, "peer-"));
-          ready = wants === undefined ? undefined : prepare(wants);
+          ready = wants === undefined ? undefined : prepare(wants, ctx.level);
           if (ready !== undefined && "why" in ready) note = ready.why;
           const folder = ready !== undefined && "folder" in ready ? ready.folder : undefined;
           spawner = folder === undefined ? o.peerSpawner(peerRoot) : o.peerSpawner(peerRoot, folder);

@@ -32,7 +32,7 @@ export const GROUP_DESCRIPTIONS: Readonly<Record<GroupToolName, string>> = {
   attach_computer: "Attaches this session to a computer: exec_command, apply_patch and view_image, and the paths you give, act there from now on, until you attach another. Attach to this computer to detach.",
   exec_command: "Runs a command on the computer you are attached to (this computer when you are not), in its working folder. `computer` runs this one call elsewhere; the attachment stays.",
   write_stdin: "Sends input to a command exec_command left running, on the computer it runs on, or reads its new output.",
-  apply_patch: "Applies a patch to files on the computer you are attached to (this computer when you are not). `computer` patches elsewhere for this one call; the attachment stays.",
+  apply_patch: "Applies a patch to files on the computer you are attached to (this computer when you are not). A path in it is that computer's own (/…, ~, C:\\… or a relative one, which starts in the working folder), outside its home folder too. `computer` patches elsewhere for this one call; the attachment stays.",
   view_image: "Shows a picture file from the computer you are attached to (this computer when you are not). `computer` is for this one call; the attachment stays.",
   transfer_files: "Copies or moves files between the user's computers, straight from one to the other; a folder goes whole and nothing already there is overwritten.",
 };

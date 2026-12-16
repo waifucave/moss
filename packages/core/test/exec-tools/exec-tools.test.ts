@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import type { ExecSession } from "../../src/contracts/exec-tools";
 import { createMossExecTools, type LocalStarter, TTY_NOTE } from "../../src/exec-tools";
 import type { CommandHandle } from "../../src/exec-tools/table";
@@ -236,7 +236,7 @@ function door(computer: string, folder: string, run: FakeRun, files?: TreeFiles)
         },
       };
     },
-    files: async (): Promise<RoutedFiles> => (files === undefined ? { kind: "denied", reason: "no files here" } : { kind: "files", computer, folder, files }),
+    files: async (): Promise<RoutedFiles> => (files === undefined ? { kind: "denied", reason: "no files here" } : { kind: "files", computer, folder, files, resolve: (cwd, p) => posix.normalize(/^home\//.test(p) ? p : posix.join(cwd, p)) }),
   };
 }
 

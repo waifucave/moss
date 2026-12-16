@@ -8,7 +8,7 @@
 //
 // No read-first rule (the controller's ruling): a patch needs no earlier Read of the file. A file's line endings, its byte-order mark and a
 // missing final newline are kept, as the runtime does (`applyHunks`); a file that is not UTF-8 text is refused and left as it is.
-import { posix, relative, isAbsolute, sep } from "node:path";
+import { relative, isAbsolute, sep } from "node:path";
 import { ApplyPatchError, applyPatchOps, localPatchIo, parsePatchOrRefuse, type ApplyPatchResult, type PatchIo } from "@waifucave/clover-agent-runtime";
 import type { ExecSession, ExecToolResult } from "../contracts/exec-tools";
 import type { TreeFiles } from "../tree/tools";
@@ -75,7 +75,8 @@ export async function applyPatchFor(session: ExecSession, patch: string, signal:
         const base = got.folder.replace(/\/+$/, "");
         const result = await applyPatchOps(ops, treePatchIo(got.files), {
           cwd: base,
-          resolvePath: (cwd, p) => (/^home\//.test(p) ? posix.normalize(p) : posix.normalize(posix.join(cwd, p))),
+          // As a file tool's path is read there (the door's router): `/…` and `~` are that computer's own, outside its home too.
+          resolvePath: (cwd, p) => got.resolve(cwd, p),
         });
         return text(patchSummary(result, (p) => (p.startsWith(`${base}/`) ? p.slice(base.length + 1) : p)));
       }

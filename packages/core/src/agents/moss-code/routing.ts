@@ -20,6 +20,9 @@ import { NO_HOOKS, type TurnHooks } from "../../runtime-sdk/turn-loop/hooks";
 import type { CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
 import type { HereJudge } from "../../tree/here-judge";
+import { isAbsolute, join } from "node:path";
+import { stat as statAsync } from "node:fs/promises";
+import { secretPlaceOf } from "../../fence/secret-reads";
 import { TreeRouter, shellModeOf } from "../../tree/route";
 import type { AgentPauseGate } from "../manager";
 
@@ -69,6 +72,21 @@ export interface AgentRouting {
   door: TreeDoor;
 }
 
+/** A path (absolute or `~`) this computer holds, as its tree path (`home/<This>/…`), or undefined: only inside the user's home, never
+ *  one of the secret places, looked at without blocking (`fs/promises`). For the hint a READ that missed on the attached computer gets. */
+export async function hereHintOf(path: string, tree: Pick<DoorTreeDeps, "directory" | "toTreePath">, os: Os): Promise<string | undefined> {
+  if (tree.toTreePath === undefined) return undefined;
+  const self = tree.directory.self();
+  const home = tree.directory.get(self)?.home;
+  if (home === undefined) return undefined;
+  let real = path;
+  if (path === "~" || path.startsWith("~/") || path.startsWith("~\\")) real = path === "~" ? home : join(home, path.slice(2));
+  if (!isAbsolute(real)) return undefined;
+  if (secretPlaceOf(real, { userHome: home, os, cwd: home }) !== undefined) return undefined;
+  try { await statAsync(real); } catch { return undefined; }
+  return tree.toTreePath(self, real) ?? undefined;
+}
+
 export interface AgentRoutingDeps {
   tree: DoorTreeDeps;
   /** The MOSS home and this computer's OS: the places MOSS named to a session open here (`tree/engine-places.ts`). */
@@ -111,6 +129,8 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       hooks: d.hooks ?? NO_HOOKS,
       hookSession: { id: s.sessionId, kind: s.kind, caller, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer },
       ...(s.attachedChanged === undefined ? {} : { attachedChanged: s.attachedChanged }),
+      // A READ that missed on the attached computer: where this computer holds that path (the hint a bot's session gets too).
+      hereHint: (path) => hereHintOf(path, tree, d.os),
     }, router, tree);
     const marked = new Set<string>();
     // Calls whose path this hook already made this computer's own real path: the trailing pass (`mergedHooks`' `last`) runs this

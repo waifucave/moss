@@ -126,7 +126,7 @@ export function hearsShell(plugin: { id: string; capabilities: ReadonlySet<strin
 }
 
 /** A report from the shell, kept only as the data it must be: a tab, a bot id, the sidebar's fold and width, the panels' names, the safe area, the app buttons. */
-export function cleanReport(v: unknown): { state: ShellState; apps: ShellApp[]; account?: ShellAccount } | undefined {
+export function cleanReport(v: unknown): { state: ShellState; apps: ShellApp[]; account?: ShellAccount; tabs?: { panel: number; sessions: number } } | undefined {
   const r = obj(v);
   const s = obj(r.state);
   const tab = obj(s.tab);
@@ -144,7 +144,10 @@ export function cleanReport(v: unknown): { state: ShellState; apps: ShellApp[]; 
     const o = obj(x);
     return typeof o.id === "string" && ID.test(o.id) && typeof o.title === "string" && o.title.length <= 64 ? [{ id: o.id, title: o.title, ...(typeof o.icon === "string" && o.icon.length <= 512 ? { icon: o.icon } : {}) }] : [];
   });
+  const count = obj(r.tabs);
+  const n = (x: unknown): number => (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 4096 ? x : 0);
   return {
+    ...(r.tabs !== undefined ? { tabs: { panel: n(count.panel), sessions: n(count.sessions) } } : {}),
     state: {
       tab: { kind, ...(typeof tab.id === "string" && ID.test(tab.id) ? { id: tab.id } : {}) },
       ...(typeof s.bot === "string" && ID.test(s.bot) ? { bot: s.bot } : {}),
