@@ -1036,3 +1036,74 @@ describe("making a bot", () => {
     r.unmount();
   });
 });
+
+// ---- A bot's settings are its own panel, not a Settings section (the owner, 2026-12-16) ----
+
+const { settingsPlace } = await import("../src/window/settings/SettingsPage");
+const { BotPanel } = await import("../src/window/bots/BotPanel");
+
+describe("a bot's own settings panel", () => {
+  test("every old link into Settings still lands on its tab, with its row", () => {
+    const rows: [string | undefined, unknown][] = [
+      [undefined, { section: "account" }],
+      ["general", { section: "account" }],
+      ["setup", { section: "account" }],
+      ["sandbox", { section: "account" }],
+      ["erase", { section: "account" }],
+      ["keys", { section: "keys" }],
+      ["sign-ins", { section: "keys" }],
+      ["keys/moss/model-anthropic#0", { section: "keys", item: "moss/model-anthropic#0" }],
+      ["levels/Laptop", { section: "levels", item: "Laptop" }],
+      ["level", { section: "levels" }],
+      ["relay", { section: "devices" }],
+      ["screen", { section: "devices" }],
+      ["pairing", { section: "devices" }],
+      ["archived", { section: "archived" }],
+      ["bot:juniper", { bot: "juniper" }],
+      ["nothing-like-this", { section: "account" }],
+    ];
+    for (const [where, place] of rows) expect([where, settingsPlace(where)]).toEqual([where, place]);
+  });
+
+  test("a secondary click on a bot's row opens its menu, whose first item opens the bot's settings; Escape closes it and gives the row back its focus", async () => {
+    const { engine } = await setup();
+    const asked: string[] = [];
+    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {}, onBotSettings: (b: string) => asked.push(b) }));
+    const row = r.container.querySelector("[data-bot-row=juniper]") as HTMLElement;
+    expect(row.getAttribute("aria-haspopup")).toBe("menu");
+    await act(async () => { fireEvent.contextMenu(row, { clientX: 40, clientY: 60 }); });
+    const menu = r.container.querySelector("[data-bot-menu=juniper]")!;
+    expect(menu.getAttribute("role")).toBe("menu");
+    expect([...menu.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Juniper's settings", "Open conversation"]);
+    await act(async () => { fireEvent.keyDown(menu, { key: "Escape" }); });
+    expect(r.container.querySelector("[data-bot-menu]")).toBeNull();
+    expect(document.activeElement).toBe(row);
+    // By the keyboard: Shift+F10 on the row, then its first item.
+    await act(async () => { fireEvent.keyDown(row, { key: "F10", shiftKey: true }); });
+    await click(r.container.querySelector("[data-bot-menu=juniper] [data-bot-menu-settings]"));
+    expect(asked).toEqual(["juniper"]);
+    expect(r.container.querySelector("[data-bot-menu]")).toBeNull();
+    r.unmount();
+  });
+
+  test("the top of a conversation has the bot's settings, and the panel draws the bot's page and closes on Escape", async () => {
+    const { engine } = await setup();
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    let opened = 0;
+    const c = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {}, onSettings: () => { opened++; } }));
+    const gear = c.container.querySelector("[data-bot-settings]") as HTMLButtonElement;
+    expect(gear.getAttribute("aria-label")).toBe("Juniper's settings");
+    await click(gear);
+    expect(opened).toBe(1);
+    c.unmount();
+    let closed = 0;
+    const p = render(h(BotPanel, { bot, onClose: () => { closed++; } }));
+    const panel = p.container.querySelector("[data-bot-panel=juniper]")!;
+    expect(panel.getAttribute("role")).toBe("dialog");
+    expect(panel.getAttribute("aria-label") ?? panel.textContent).toContain("Juniper's settings");
+    await until(() => p.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
+    await act(async () => { fireEvent.keyDown(panel, { key: "Escape" }); });
+    expect(closed).toBe(1);
+    p.unmount();
+  });
+});

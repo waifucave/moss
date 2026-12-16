@@ -35,7 +35,10 @@ export const MOSS_SECTIONS = ["account", "keys", "devices", "levels"] as const;
 export function settingsPlace(where: string | undefined): { section: string; item?: string } | { bot: string } {
   if (where === undefined || where === "") return { section: "account" };
   if (where.startsWith("bot:")) return { bot: where.slice(4) };
-  const [id, item] = where.split("/", 2) as [string, string | undefined];
+  // The item may hold slashes itself (a plugin's id, `keys/moss/model-anthropic#0`): only the first one ends the section.
+  const cut = where.indexOf("/");
+  const id = cut < 0 ? where : where.slice(0, cut);
+  const item = cut < 0 ? undefined : where.slice(cut + 1);
   const section = ({ general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
