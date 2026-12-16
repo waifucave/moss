@@ -78,7 +78,8 @@ export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
 }
 
-export function cardsAt(now: number): Card[] {
+/** `third`: one more card waiting (Cobalt's), for the strip scene with three cards. */
+export function cardsAt(now: number, third = false): Card[] {
   return [
     sealedCard({
       id: "card_juniper_book", kind: "tool", computer: "Studio", session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null,
@@ -102,6 +103,19 @@ export function cardsAt(now: number): Card[] {
       },
       options: [{ id: "allow_once", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }],
     }),
+    ...(third
+      ? [sealedCard({
+          id: "card_cobalt_sync", kind: "tool", computer: "Studio", session: "bot:cobalt", bot: "cobalt", origin: "user", issuedAt: now - 150_000, expiresAt: null,
+          fields: {
+            title: { type: "text", text: "Copy the backup to the external drive?" },
+            what: { type: "text", text: "Bash" },
+            command: { type: "code", code: "rsync -a ~/Documents/ /Volumes/Backup/Documents/", language: "sh" },
+            risk: { type: "text", text: "Writes 18 GB to the Backup drive" },
+            computer: { type: "text", text: "Studio" },
+          },
+          options: [{ id: "allow_once", kind: "approve", label: "Copy" }, { id: "deny", kind: "deny", label: "Not now" }],
+        })]
+      : []),
   ];
 }
 

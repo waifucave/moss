@@ -362,6 +362,28 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
     r.unmount();
   });
+
+  test("a window too short for every card in the strip folds the later ones to their line, with no frame in the page; the press gives that card its frame and folds the other", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = (() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    try {
+      const r = await draw(view({ cards: [{ id: "card_s1", bot: "juniper", kind: "tool", place: "strip" }, { id: "card_s2", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "maple", hasMore: false, messages: [] });
+      const items = () => [...r.container.querySelectorAll(".strip__item")];
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, true]);
+      // Whole: its frame; folded: who needs you, Open and the press, and no frame at all (nothing hides it: it is not there).
+      expect(r.container.querySelector(".strip [data-card=card_s1]")).not.toBeNull();
+      expect(r.container.querySelector("[data-card=card_s2]")).toBeNull();
+      expect(items()[1]!.textContent).toContain("Kite needs you");
+      expect([...items()[1]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open", "Show what it asks"]);
+      await act(async () => { (items()[1]!.querySelector("[data-open-card]") as HTMLButtonElement).click(); });
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([true, false]);
+      expect(r.container.querySelector("[data-card=card_s1]")).toBeNull();
+      expect(r.container.querySelector(".strip [data-card=card_s2]")).not.toBeNull();
+      r.unmount();
+    } finally {
+      window.matchMedia = real;
+    }
+  });
 });
 
 describe("the composer and dropped things", () => {

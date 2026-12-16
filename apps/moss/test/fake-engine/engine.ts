@@ -64,6 +64,8 @@ export interface FakeEngineOptions {
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** A third card waiting (Cobalt's): the strip scene with three cards. */
+  thirdCard?: boolean;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
@@ -218,7 +220,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pub.frame(o.picturePng);
     pictureId = pub.id;
   }
-  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now)).map((c) => [c.id, c]));
+  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now, o.thirdCard === true)).map((c) => [c.id, c]));
   for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
 
   const conns = new Map<number, Conn>();

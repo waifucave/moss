@@ -50,7 +50,7 @@ const engine = readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), peerPid: () => pid,
     // Maple reads the grocery list: the status line says the file's name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-"), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-"), thirdCard: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("three-strip"), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: { bot: "maple", messages: 60, text: longText },
   // Two more bots at work, so the status line shows other phrases: reading a file and reading a site.
   running: {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },

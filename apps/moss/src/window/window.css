@@ -238,6 +238,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   box-shadow: 0 8px 8px -8px var(--ring); }
 .strip__who { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; }
 .strip__who .text-button { padding: 2px 9px; font-size: 12px; }
+/* A folded card's press: the quiet text button, the rest of the line's weight. */
+.strip__who .strip__open { margin-left: auto; padding: 2px 4px; border-color: transparent; background: none; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .strip .card { margin: 0; }
 
 .composer { padding: 8px 18px 16px; flex: none; }
