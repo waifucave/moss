@@ -661,8 +661,8 @@
 /* The picture of a pairing's text for a phone to scan, on white whatever the theme (a camera needs the contrast), and the text under it. */
 .cl-settings__qr {
   display: block;
-  inline-size: 11rem;
-  block-size: 11rem;
+  inline-size: 14rem;
+  block-size: 14rem;
   max-inline-size: 100%;
   margin: 0 0 var(--moss-space-m);
   border-radius: var(--moss-radius-small);

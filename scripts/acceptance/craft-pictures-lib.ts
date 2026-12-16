@@ -224,9 +224,13 @@ export const ACCENT_FLAG = 0.04;
 /** A rectangle in the window's CSS pixels. */
 export interface Rect { x: number; y: number; width: number; height: number }
 
+/** Whether CSS point (x, y) is inside one of the rectangles. */
+const insideAny = (x: number, y: number, rects: readonly Rect[]): boolean => rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+
 /** The mean lightness (relative luminance, 0 to 1) and the share of strongly saturated pixels (saturation 0.5 or more, not near black) in a
- *  rectangle of a picture; `scale` is the picture's pixels per CSS pixel. Reads pixels only, never text. */
-export function regionStats(png: Uint8Array, rect: Rect, scale: number): { lightness: number; saturated: number; pixels: number } {
+ *  rectangle of a picture; `scale` is the picture's pixels per CSS pixel. `skip`: rectangles left out of both measures (only an editor's
+ *  code text, whose syntax colours are the file's content). Reads pixels only, never text. */
+export function regionStats(png: Uint8Array, rect: Rect, scale: number, skip: readonly Rect[] = []): { lightness: number; saturated: number; pixels: number } {
   const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
   const x0 = Math.max(0, Math.floor(rect.x * scale)), y0 = Math.max(0, Math.floor(rect.y * scale));
   const x1 = Math.min(width, Math.ceil((rect.x + rect.width) * scale)), y1 = Math.min(height, Math.ceil((rect.y + rect.height) * scale));
@@ -234,6 +238,7 @@ export function regionStats(png: Uint8Array, rect: Rect, scale: number): { light
   for (let y = y0; y < y1; y++) {
     const line = rows[y]!;
     for (let x = x0; x < x1; x++) {
+      if (skip.length > 0 && insideAny(x / scale, y / scale, skip)) continue;
       const o = x * bpp;
       const r = line[o]! / 255, g = line[o + 1]! / 255, b = line[o + 2]! / 255;
       const max = Math.max(r, g, b), min = Math.min(r, g, b);

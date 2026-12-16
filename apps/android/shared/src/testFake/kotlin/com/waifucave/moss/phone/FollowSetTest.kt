@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.model.EarlierShown
 import com.waifucave.moss.phone.model.FollowSet
 import org.junit.Assert.*
 import org.junit.Test
@@ -92,5 +93,17 @@ class FollowSetTest {
         assertEquals(listOf("b" to 25L, "c" to 30L, "a" to 10L), f.catchUp())
         f.forget("c")
         assertEquals(listOf("b" to 25L, "a" to 10L), f.catchUp())
+    }
+
+    /** A conversation showing records the computer set aside (seqs from 2^50): the link coming back follows it from the log's own last seq, so the core replays everything missed. */
+    @Test fun aShownSetAsideSeqIsNeverTheSeqFollowedFrom() {
+        val f = FollowSet()
+        f.follow("a", EarlierShown.BASE + 1)
+        assertEquals(0L, f.lastSeq("a"))
+        f.heard("a", 12)
+        f.heard("a", EarlierShown.BASE)
+        f.heard("a", EarlierShown.BASE + 7)
+        f.follow("a", EarlierShown.BASE + 9)
+        assertEquals(listOf("a" to 12L), f.catchUp())
     }
 }
