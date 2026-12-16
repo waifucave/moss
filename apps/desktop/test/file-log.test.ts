@@ -172,6 +172,10 @@ const KEPT: string[] = [
   "layers: props for m4 were too large and were dropped",
   "layers: m3 (moss/shell): refused a load of an address it replaced (its frame has the newer one)",
   "layers: m3 (core) reported a height of 480",
+  "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
+  "test: quit seam asks for a Quit (cancel)",
+  "quit (menu): unsaved work in 2 panel(s), kept open",
+  "quit (os): unsaved work in 1 panel(s), quit anyway",
   "layers: m3 (moss/shell) already holds 8 parts, the most it may: a sidebar instance of it gets no part placed and shows its fallback",
   "layers: refused moss/shell: its layer is shell, not sidebar",
   "layers: moss/pill may not place the browser view (it needs the browser capability)",
@@ -439,9 +443,9 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 188, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 189, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
-      "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
+      "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
