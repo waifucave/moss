@@ -488,6 +488,9 @@ describe("a server whose program is in a placed folder (registry/placed.ts)", ()
     const { servers, world: w, lines } = setup([r], { staged, home });
     const a = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
     expect((await fetch(a.url, { headers: { "x-token": a.token } })).status).toBe(200);
+    // A cold open says what its first-use check cost and how long the program took to be ready.
+    expect(lines.some((l) => /editor: server web: its folder checked in \d+ ms \(2 files, 2 read and hashed, /.test(l))).toBe(true);
+    expect(lines.some((l) => /editor: server web started \(pid \d+\) on 127\.0\.0\.1:\d+, ready \d+ ms after its launch/.test(l))).toBe(true);
     // A server elsewhere is not stopped; this one is, and has exited by the time the promise settles.
     expect(servers.stopUnder([join(home, "elsewhere")], "test").names).toEqual([]);
     const stop = servers.stopUnder([folder], "MOSS is updating");
@@ -498,6 +501,8 @@ describe("a server whose program is in a placed folder (registry/placed.ts)", ()
     const b = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
     expect(w.started.length).toBe(2);
     expect(b.url).toMatch(/^http/);
+    // The second check of the unchanged folder reads nothing.
+    expect(lines.filter((l) => l.includes("its folder checked in")).at(-1)).toContain("(2 files, 0 read and hashed, 0.0 MB)");
     servers.close();
   });
 });

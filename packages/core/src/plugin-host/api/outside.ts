@@ -147,7 +147,11 @@ function sha256OfFile(path: string): Promise<string> {
 /** `resolveStagedProgram` for a program the engine starts and keeps running (a server, a spawn): the same checks, the same
  *  answers, but each file is read asynchronously in pieces, and a file already checked this run (the same size, modification
  *  time and digest) is not read again, so a start after the first costs a listing, not a hash of the whole folder. */
-export async function resolveStagedProgramAsync(program: string, path: string, pluginId: string, staged: StagedPrograms | undefined): Promise<string> {
+export async function resolveStagedProgramAsync(
+  program: string, path: string, pluginId: string, staged: StagedPrograms | undefined, measured?: (m: StagedCheck) => void,
+): Promise<string> {
+  const from = performance.now();
+  const m = { files: 0, hashed: 0, bytes: 0 };
   const site = stagedSite(program, path, pluginId, staged);
   const { at, folder, tree } = site;
   const digests = staged!.digests;
@@ -165,9 +169,12 @@ export async function resolveStagedProgramAsync(program: string, path: string, p
       const want = st.isFile() ? digests.get(p) : undefined;
       if (want === undefined) throw changed(rel);
       const stamp = `${st.size}:${st.mtimeMs}:${want}`;
+      m.files++;
       if (seenBefore!.get(p) !== stamp) {
         if ((await sha256OfFile(p)) !== want) throw changed(rel);
         seenBefore!.set(p, stamp);
+        m.hashed++;
+        m.bytes += st.size;
       }
       seen.add(p);
     }
@@ -179,8 +186,16 @@ export async function resolveStagedProgramAsync(program: string, path: string, p
     throw changed(relative(tree, folder).split(sep).join("/"));
   }
   for (const p of digests.keys()) if (p.startsWith(prefix) && !seen.has(p)) throw changed(relative(tree, p).split(sep).join("/"));
+  measured?.({ ms: Math.round(performance.now() - from), ...m });
   return at;
 }
+
+/** What a staged program's check cost: its time, the files of its folder, and the ones read and hashed (not already checked this run). */
+export interface StagedCheck { readonly ms: number; readonly files: number; readonly hashed: number; readonly bytes: number }
+
+/** One phrase for a log line: what the check of a staged program's folder cost. */
+export const stagedCheckText = (c: StagedCheck): string =>
+  `its folder checked in ${c.ms} ms (${c.files} files, ${c.hashed} read and hashed, ${(c.bytes / 1_048_576).toFixed(1)} MB)`;
 
 /** `resolveOutsideProgram` for a server or a spawn: a staged file is checked by `resolveStagedProgramAsync`, and its folder is the
  *  `cwd` the program runs in (the signed app's own files: it is given nothing to write there). Anything else as `resolveOutsideProgram`. */
@@ -188,11 +203,12 @@ export async function resolveOutsideProgramAsync(
   program: string,
   ctx: { pluginId: string; record: Pick<PluginRecord, "manifest" | "folder"> | undefined },
   o: { mossHome: string; path: string | undefined; writable: readonly string[]; downloads?: Pick<PluginDownloads, "program">; staged?: StagedPrograms },
-): Promise<{ at: string; downloadDir?: string; cwd?: string }> {
+): Promise<{ at: string; downloadDir?: string; cwd?: string; check?: StagedCheck }> {
   const s = parseStagedProgram(program);
   if (s === undefined) return resolveOutsideProgram(program, ctx, o);
-  const at = await resolveStagedProgramAsync(program, s.path, ctx.pluginId, o.staged);
-  return { at, cwd: dirname(at) };
+  let check: StagedCheck | undefined;
+  const at = await resolveStagedProgramAsync(program, s.path, ctx.pluginId, o.staged, (c) => { check = c; });
+  return { at, cwd: dirname(at), ...(check !== undefined ? { check } : {}) };
 }
 
 /** Where a program named in `host.outside` is, for the engine to start it as the person: a file of one of the plugin's

@@ -33,7 +33,7 @@ import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../co
 import type { PluginDownloads } from "../../plugin-downloads";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
 import { pluginPath } from "../paths";
-import { envValue, outsideOf, resolveOutsideProgramAsync, userEnv, type StagedPrograms } from "./outside";
+import { envValue, outsideOf, resolveOutsideProgramAsync, stagedCheckText, userEnv, type StagedPrograms } from "./outside";
 import { endChild, readInto, restartRulesOf, Ring, SERVER_RING_LINES, SERVER_STOP_GRACE_MS, spawnChild, type ServerChild } from "./outside-process";
 
 // What a server and a spawn share (starting, ending, the ring, the restart rules) is `outside-process.ts`; these are what this file has always exported.
@@ -252,6 +252,8 @@ export class PluginServers {
       ...(this.#o.downloads !== undefined ? { downloads: this.#o.downloads } : {}),
       ...(this.#o.staged !== undefined ? { staged: this.#o.staged } : {}),
     });
+    // What a cold open spends before the program runs: the first-use check of a staged program's folder (time and bytes).
+    if (resolved.check !== undefined) this.#log(`[plugins] ${pluginId}: server ${name}: ${stagedCheckText(resolved.check)}`);
     // A download's files are placed without the execute bit: its declared program gets it (its size and time stay).
     if (resolved.downloadDir !== undefined) {
       const mode = statSync(resolved.at).mode;
@@ -353,6 +355,7 @@ export class PluginServers {
 
   async #launch(s: Server): Promise<ServeAnswer> {
     s.ring.clear();
+    const launchedAt = performance.now();
     let child: ServerChild;
     try {
       child = this.#world.spawn(s.argv, { cwd: s.cwd ?? this.#o.userHome, env: s.env });
@@ -413,7 +416,7 @@ export class PluginServers {
     s.restarts.started(Date.now());
     const restarted = s.ready;
     s.ready = true;
-    this.#log(`[plugins] ${s.pluginId}: server ${s.name} ${restarted ? "started again" : "started"} (pid ${child.pid}) on ${SERVER_HOST}:${s.port}`);
+    this.#log(`[plugins] ${s.pluginId}: server ${s.name} ${restarted ? "started again" : "started"} (pid ${child.pid}) on ${SERVER_HOST}:${s.port}, ready ${Math.round(performance.now() - launchedAt)} ms after its launch`);
     const answer = { url: url(s.port), token: s.token };
     settled = true;
     // It may have ended in the moment since it was found ready.

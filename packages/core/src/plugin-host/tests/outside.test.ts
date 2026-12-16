@@ -433,7 +433,7 @@ test("a staged program of a placed folder runs where the build's copy keeps it, 
   const staged = { dir, digests, built: (id: string) => id === "kit", inPlace: new Map([["kit", { tree, folders: ["server"] }]]) };
   const o = { mossHome: home, path: undefined, writable: [], staged };
   const ctx = { pluginId: "kit", record: undefined };
-  expect(await resolveOutsideProgramAsync("staged:server/node", ctx, o)).toEqual({ at: join(folder, exe), cwd: folder });
+  expect(await resolveOutsideProgramAsync("staged:server/node", ctx, o)).toMatchObject({ at: join(folder, exe), cwd: folder, check: { files: 2, hashed: 2 } });
   // A file of its folder that the build didn't ship: it doesn't start, and says why in plain words.
   writeFileSync(join(folder, "out", "planted.js"), "x");
   await expect(resolveOutsideProgramAsync("staged:server/node", ctx, o)).rejects.toThrow("isn't what the build shipped");

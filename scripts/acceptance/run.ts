@@ -559,7 +559,9 @@ function printLoopLines(name: string, log: string, mossHome?: string): void {
   try { text = readFileSync(log, "utf8"); } catch { return; }
   // The start's staging evidence (registry/bundled-stage.ts `stageEvidence`) and what the home holds after it: the before/after
   // measure of where the bundled plugins' bytes go (lane CE6). Printed beside the [loop] lines, outside their cap.
-  for (const l of text.split(/\r?\n/).filter((x) => x.includes("[plugins] stage evidence: "))) say(`${name}: ${l.slice(0, 300)}`);
+  // The start's evidence, and what a server's cold open spent: its staged folder's first-use check, and its launch to ready.
+  const evidence = (x: string) => x.includes("[plugins] stage evidence: ") || x.includes("[plugins] before the update's swap") || /\[plugins\] [^ ]+: server [^ ]+(: its folder checked in | started .* ms after its launch)/.test(x);
+  for (const l of text.split(/\r?\n/).filter(evidence)) say(`${name}: ${l.slice(0, 300)}`);
   if (mossHome !== undefined) say(`${name}: home bytes: ${["", "bin/plugins", "run/bundled-plugins", "run/dev-bundled"].map((rel) => { const t = treeBytes(join(mossHome, ...rel.split("/").filter(Boolean))); return `${rel || "all"} ${(t.bytes / 1024 / 1024).toFixed(1)} MB in ${t.files} files`; }).join("; ")}`);
   const lines = text.split(/\r?\n/).filter((l) => l.includes("[loop] "));
   if (lines.length === 0) { say(`${name} ended: its [loop] lines: none`); return; }
