@@ -22,6 +22,9 @@ import previewManifest from "../../../../preview/moss.json";
 import sceneManifest from "../../../../scene/moss.json";
 import vscodeManifest from "../../../../vscode/moss.json";
 import screenViewManifest from "../../screen-view/moss.json";
+import browserManifest from "../../browser-view/moss.json";
+import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
+import "../../browser-view/client/styles.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
@@ -123,6 +126,14 @@ const Reactions: EntryComponent = ({ props }) =>
   ) : null;
 const Badge: EntryComponent = () => null;
 
+// The real Browser panel (browser-view) over a stand-in browser that holds one empty tab: the screen shows what a person sees with the plugin on.
+const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
+  pluginId: "browser-view",
+  capabilities: ["browser"],
+  components: { BrowserPanel: BrowserPanel as EntryComponent },
+  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "BrowserPanel", pluginName: browserManifest.name, order: 100, fields: { title: "Browser" } }],
+};
+
 const TAROT: NonNullable<WorldOptions["extra"]>[number] = {
   pluginId: "tarot-panel",
   capabilities: ["conversation.read"],
@@ -204,7 +215,7 @@ function Screen({ config }: { config: ScreenConfig }) {
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
-  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-conv__viewport", files: ".cl-files", "two-panels": [".cl-diff", ".cl-term"],
+  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": [".cl-diff", ".cl-term"],
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]",
   "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
@@ -255,7 +266,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   },
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
-  { id: "browser", title: "The browser panel, with no browser plugin yet", notes: "The browser panel is another plugin's. While nothing fills its key there is no Browser toggle, and a panel left open for it closes.", config: code(["browser"]) },
+  { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [BROWSER_PLUGIN] } } },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the computer that holds it.", config: code(["files"]) },
   { id: "two-panels", title: "Two panels at once", notes: "The changes over the terminal, each with its own header.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },

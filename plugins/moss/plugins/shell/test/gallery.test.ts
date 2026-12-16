@@ -136,9 +136,9 @@ describe("the gallery", () => {
     const frame = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
     expect(frame("terminal").querySelector(".cl-panel .cl-term")).toBeTruthy();
     expect(frame("diff").querySelector(".cl-panel .cl-diff")).toBeTruthy();
-    // No browser plugin is in this build: no toggle for it, and a browser panel asked for is not left open on the placeholder.
-    expect(frame("browser").querySelector(".cl-panel")).toBeNull();
-    expect(frame("browser").querySelector('.cl-panel-toggle[aria-label="Browser"]')).toBeNull();
+    // The browser screen has the Browser plugin on: its toggle, and its panel open with the tab row and the address line.
+    expect(frame("browser").querySelector(".cl-panel .cl-browser-panel .cl-browser")).toBeTruthy();
+    expect(frame("browser").querySelector('.cl-panel-toggle[aria-label="Browser"]')).toBeTruthy();
     expect(frame("files").querySelector(".cl-panel .cl-files")).toBeTruthy();
     expect(frame("two-panels").querySelectorAll(".cl-panel__view")).toHaveLength(2);
     expect(frame("code").querySelector(".cl-window__side .cl-session")).toBeTruthy();
@@ -189,6 +189,9 @@ describe("the gallery", () => {
         // Every plugin's button draws its own picture, never the stock glyph (the row for "the same icon on every button").
         const bare = [...frame.querySelectorAll(".cl-panel-toggles--own button.cl-panel-toggle")].filter((b) => b.querySelector(".cl-panel-toggle__image") === null && b.getAttribute("aria-label") !== "Other panels").map((b) => b.getAttribute("aria-label"));
         expect([story.id, bare]).toEqual([story.id, []]);
+      } else if (story.id.startsWith("screen/browser-")) {
+        // The Browser plugin is on in this screen only: its toggle beside the stock ones.
+        expect([story.id, toggles(frame).sort()]).toEqual([story.id, ["Avatar", "Browser", "Changes", "Files", "Session", "Terminal"]]);
       } else {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
       }
