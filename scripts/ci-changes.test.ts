@@ -413,8 +413,8 @@ describe("CI for the lanes", () => {
   });
 
   test("a head that does not typecheck starts no macOS job: each job with a macOS leg waits for the typecheck, runs when it was skipped, and a queue group runs it whatever the typecheck did", () => {
-    // (`parity` calls a workflow with one macOS leg among its Windows ones: a called workflow cannot need a job of this one, so it is left as it was; `transfer-speed` is a manual measurement run (`only=transfer-speed`) that runs no typecheck at all)
-    const mac = Object.keys(ci.jobs).filter((id) => id !== "parity" && id !== "transfer-speed" && runnersOf(ci.jobs[id]!).some((r) => r.startsWith("macos")));
+    // (`parity` calls a workflow with one macOS leg among its Windows ones: a called workflow cannot need a job of this one, so it is left as it was; `transfer-speed` and `acceptance-upgrade` are manual runs (`only=transfer-speed`, `only=acceptance-upgrade`) that run no typecheck at all)
+    const mac = Object.keys(ci.jobs).filter((id) => id !== "parity" && id !== "transfer-speed" && id !== "acceptance-upgrade" && runnersOf(ci.jobs[id]!).some((r) => r.startsWith("macos")));
     expect(mac.sort()).toEqual(["acceptance", "acceptance-packaged", "installers", "machine", "macos", "mount-tests", "preview-device", "sealed-core", "swift", "swift-cowork-launcher"]);
     for (const id of mac) {
       expect(needsOf(id), id).toEqual(["changes", "typecheck"]);
