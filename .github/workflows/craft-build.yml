@@ -43,6 +43,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Design integration points at v0.20.0
         run: |
           set -euo pipefail
@@ -50,20 +53,29 @@ jobs:
           cd design
           git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
           git checkout -q FETCH_HEAD
-          echo "== pins"
-          grep -m2 'storytold/craft-libs' Cargo.toml
-          grep -m1 'storytold/egui' Cargo.lock
-          ls apps crates apps/figcraft-web/src
-          git ls-files | grep -Ei '([/](theme|palette|chrome|home|top_bar|toolbar|tabs|framework|shortcuts|host|web|canvas|shell|brand|about|style|start)[./]|LICENSE|NOTICE|ATTRIBUTION)' | head -180 || true
-          echo "== entry points"
-          git grep -nE 'Message::Open|fn (update|logic|show_home|show_tabs|show_top_bar|apply_theme|draw_toolbar|show_toolbar|show_title_bar|show_start|draw_top_bar)|library_theme|discord.gg|edit.undo|history.undo' -- 'apps/*web/src/*.rs' 'crates/*/src/*.rs' | cut -c1-180 | head -160 || true
+          echo "== Design"
+          cd crates/ui-egui/src
+          git grep -nE '::(home|tabs|toolbar)::|home::|tabs::|toolbar::|library_theme|fn (logic|ui|update)\(|[Dd]iscord|[Aa]rt[Cc]raft|[Ss]how_home|home_open|home_visible|[Tt]itle[Bb]ar|tab_strip|[Ss]how_tabs' -- '*.rs' ':!*test*' ':!i18n/*' | cut -c1-190 | head -150 || true
+          echo "== colours"
+          grep -nE 'fn |struct |pub [a-z_]+:|const ' theme.rs | head -185
+          grep -nE 'theme|[Cc]olor32|fill|background' canvas/background.rs | head -40
+          echo "== framework"
+          grep -nE 'fn |theme|brand|home|title|sample|icon|tabs|menu_bar' framework.rs | head -110
+          echo "== host"
+          cd ../../../apps/figcraft-web/src
+          grep -nE 'Message::|fn |theme|[Hh]ome|[Ss]ample|[Cc]hrome|[Tt]abs|[Dd]ark|[Bb]ridge' host.rs web.rs hostmode.rs | head -140
+          cd ../../..
+          grep -nE 'serde_json|craft-theme|craft-web-host|egui' crates/ui-egui/Cargo.toml apps/figcraft-web/Cargo.toml | head -40
+          grep -inE 'craft|discord|loading' apps/figcraft-web/index.html | cut -c1-180 | head -35
           rev=$(grep -m1 'storytold/craft-libs' Cargo.toml | grep -oE '[a-f0-9]{40}' | head -1)
           git init -q ../libs
           cd ../libs
           git fetch --depth 1 https://github.com/storytold/craft-libs.git "$rev"
           git checkout -q FETCH_HEAD
           echo "== shared"
-          git grep -nEi 'discord.gg|fn (title_bar|tab_strip|library_theme|show_logo|show_home|show_tabs|show_toolbar|shortcut_text)|struct (TitleBar|TabStrip|HomePage)' -- 'crates/*/src/*.rs' | cut -c1-180 | head -120 || true
+          git grep -nE 'discord.gg|fn (title_bar|tab_strip|library_theme|show_logo|show_home|show_tabs|show_toolbar|shortcut_text)|struct (TitleBar|TabStrip|HomePage)' -- 'crates/*/src/*.rs' | cut -c1-180 | head -65 || true
+          for patch in "$GITHUB_WORKSPACE"/vendor/craft/libs/patches/*.patch; do git apply --check "$patch" && git apply "$patch"; done
+
 
   prepare:
     if: inputs.targets != 'design-inputs'
