@@ -195,6 +195,47 @@ export class DeliveryLog {
   }
 }
 
+/** The seqs the engine shows what a computer set aside under while it waits to be copied (core `EARLIER_SHOWN_BASE`). */
+export const EARLIER_SHOWN_BASE = 2 ** 50;
+
+/** What a conversation's messages already shown were, by id, so a sign that the engine's log of it was set back on this
+ *  computer (another computer runs the bot now, and this one's own part was set aside for it) is seen: a message at a seq
+ *  this window holds that isn't the one it holds (the runner's records take the places this computer's had), or one the
+ *  engine shows from what was set aside that this window never read. The window then reads the conversation again. */
+export class RebaseWatch {
+  private held = new Map<string, string>();
+
+  /** A message read on a page: remembered. */
+  read(m: Message): void {
+    this.keep(m.id, sigOf(m));
+  }
+
+  /** A message heard live: true when the window must read the conversation again. */
+  heard(m: Message): boolean {
+    if (m.seq === undefined) return false;
+    const was = this.held.get(m.id);
+    if (was === undefined) {
+      this.keep(m.id, sigOf(m));
+      return m.seq >= EARLIER_SHOWN_BASE;
+    }
+    return was !== sigOf(m);
+  }
+
+  clear(): void {
+    this.held.clear();
+  }
+
+  private keep(id: string, sig: string): void {
+    this.held.delete(id);
+    this.held.set(id, sig);
+    if (this.held.size > 4_000) this.held.delete(this.held.keys().next().value!);
+  }
+}
+
+function sigOf(m: Message): string {
+  return `${m.from}\u0000${m.at}`;
+}
+
 /** How a coding agent's end reads after its name (the same words MOSS Code's conversation uses), and how the card is tinted. */
 const AGENT_ENDS: Record<string, { phrase: string; tone: "ok" | "bad" | "quiet" }> = {
   end_turn: { phrase: "finished", tone: "ok" },
@@ -299,6 +340,10 @@ export class MossEngine {
   private elsewhereSaid = new Set<string>();
   private elsewhereListeners = new Set<(card: { id: string; bot?: string; botName?: string }) => void>();
   private messageListeners = new Set<(bot: string, m: Message) => void>();
+  /** The window reads a bot's conversation again (`RebaseWatch`). */
+  private resetListeners = new Set<(bot: string) => void>();
+  /** Per session, what its messages already shown were (`RebaseWatch`). */
+  private rebases = new Map<string, RebaseWatch>();
   private frameListeners = new Set<(f: PictureFrameView) => void>();
   /** The tool call running now on a bot's main session (the open bot's), for the status line: its name and the safe
    *  detail and title only (status-line.ts), never its arguments. Cleared by its result, a reply or the turn's end. */
@@ -442,6 +487,18 @@ export class MossEngine {
   onMessage(fn: (bot: string, m: Message) => void): () => void {
     this.messageListeners.add(fn);
     return () => this.messageListeners.delete(fn);
+  }
+
+  /** A bot's conversation must be read again: the engine's log of it was set back here (`RebaseWatch`). */
+  onConversationReset(fn: (bot: string) => void): () => void {
+    this.resetListeners.add(fn);
+    return () => this.resetListeners.delete(fn);
+  }
+
+  private rebaseOf(session: string): RebaseWatch {
+    let w = this.rebases.get(session);
+    if (w === undefined) { w = new RebaseWatch(); this.rebases.set(session, w); }
+    return w;
   }
 
   /** One request to the engine, for the take-over (rejects with the engine's refusal; an engine not connected rejects too). */
@@ -906,7 +963,8 @@ export class MossEngine {
   /** A bot's main session's own event: a new bubble in its conversation. */
   private sessionEvent(params: unknown): void {
     const e = params as Record<string, unknown>;
-    if (e?.sessionId === this.attached && typeof e.seq === "number" && e.seq > (this.attachedSeq ?? -1)) this.attachedSeq = e.seq;
+    // A reconnect attaches from the log's own last seq, never from one the engine shows from what was set aside.
+    if (e?.sessionId === this.attached && typeof e.seq === "number" && e.seq < EARLIER_SHOWN_BASE && e.seq > (this.attachedSeq ?? -1)) this.attachedSeq = e.seq;
     const bot = typeof e?.sessionId === "string" ? this.sessionBot.get(e.sessionId) : undefined;
     if (bot === undefined) return;
     // The running call, for the status line only (a tool call is never drawn as a row).
@@ -924,6 +982,12 @@ export class MossEngine {
     const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
     if (first === undefined) return;
     const m = log.apply(first);
+    if (this.rebaseOf(e.sessionId as string).heard(m)) {
+      // The log was set back here: the window reads the whole conversation again rather than show this beside the old.
+      this.rebaseOf(e.sessionId as string).clear();
+      for (const l of this.resetListeners) l(bot);
+      return;
+    }
     for (const l of this.messageListeners) l(bot, m);
   }
 
@@ -959,13 +1023,17 @@ export class MossEngine {
     // What later events said about messages (a turn took them, they were dropped) is read first, whichever page it is on.
     for (const e of r.events) log.change(e);
     const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot)); return m === undefined ? [] : [e.type === "question_asked" ? m : log.apply(m)]; });
+    const rebase = this.rebaseOf(r.session);
+    if (before === undefined) rebase.clear();
+    for (const m of messages) rebase.read(m);
     const first = r.events.find((e) => typeof e.seq === "number");
     const last = [...r.events].reverse().find((e) => typeof e.seq === "number");
+    const lastOwn = [...r.events].reverse().find((e) => typeof e.seq === "number" && e.seq < EARLIER_SHOWN_BASE);
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
     if (before === undefined) {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
       this.attached = r.session;
-      this.attachedSeq = typeof last?.seq === "number" ? last.seq : undefined;
+      this.attachedSeq = typeof lastOwn?.seq === "number" ? lastOwn.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);
     }
     return { bot, messages, hasMore: r.hasMore, ...(first !== undefined ? { before: first.seq as number } : {}) };

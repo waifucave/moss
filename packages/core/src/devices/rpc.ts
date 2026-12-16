@@ -449,10 +449,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       return { ok: true as const };
     }),
 
-    // TODO(H-M3, lane B's heldBy): once lane B's follow-up (lane/b-m1-followups, fd143e92e) is on main, `LeaseView` has
-    // `heldBy`: fill it here and in `lease_changed` below, from this computer's registry: `self` for this device, a
-    // known computer by its name, `unknown` for a holder it doesn't know (not paired yet, or removed), null with none.
-    [M.mainGet.name]: handler(M.mainGet, () => ({ lease: mustMain(deps).lease.state() })),
+    [M.mainGet.name]: handler(M.mainGet, () => ({ lease: withHeldBy(mustMain(deps).lease.state(), registry) })),
 
     [M.mainSet.name]: handler(M.mainSet, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "choose the main computer");
@@ -658,6 +655,15 @@ function linkOf(t: Pick<LinkTransport, "links">, id: string): LinkView | undefin
 /** The computer the device list marks as main (`isMain`, which Settings > Devices reads to hide its "Make main" button there): with a lease record
  *  the lease's main; with none (no handshake service), the computer the bots are expected to start on (the person's choice, else where they ran
  *  last, else the automatic main), the same one the refusal line names. */
+/** The lease with who holds it as this computer knows them (`heldBy`): itself, a computer it knows by name, or one it doesn't; null with no holder. */
+export function withHeldBy<L extends { holder: string | null }>(lease: L, registry: { self(): { id: string }; get(id: string): { name: string; computer?: string; revokedAt?: number } | undefined }): L & { heldBy: { kind: "self" } | { kind: "computer"; computer: string } | { kind: "unknown" } | null } {
+  const h = lease.holder;
+  if (h === null) return { ...lease, heldBy: null };
+  if (h === registry.self().id) return { ...lease, heldBy: { kind: "self" } };
+  const d = registry.get(h);
+  return { ...lease, heldBy: d !== undefined && d.revokedAt === undefined && d.computer !== undefined ? { kind: "computer", computer: d.computer } : { kind: "unknown" } };
+}
+
 export function mainForList(main: Pick<MainComputerHandle, "lease" | "coordinator">): string | null {
   return main.lease.hasScope() ? main.lease.state().main : main.coordinator.choice.expected();
 }
@@ -720,8 +726,7 @@ export function devicesEvents(
       const key = JSON.stringify(lease);
       if (key === last) return;
       last = key;
-      // TODO(H-M3, lane B's heldBy): `heldBy` as in `main.get` once B's follow-up is on main.
-      emit({ type: "lease_changed", ts: ts(), lease });
+      emit({ type: "lease_changed", ts: ts(), lease: withHeldBy(lease, deps.registry) });
     }));
   }
   return () => {

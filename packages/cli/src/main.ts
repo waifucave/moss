@@ -4,7 +4,7 @@ import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
 import { basename, dirname, join, resolve } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
 import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginStatus, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem, printAndOpenUrl, installUnhandledRejectionGuard } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
@@ -2288,9 +2288,15 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       // WinFsp's block (win-winfsp.ts): off until the Windows mount is wired.
       if (WINFSP_BLOCK) { const w = await winfspCliStep("add", { run, poolDir: poolStateDir(programData, ownerSid), ownerSid, systemRoot }); console.log(`sandbox setup: ${w.message}`); }
-      // WinFsp for live folders (mount/winfsp-setup.ts): installed when absent or older, never failing setup.
-      console.log(`sandbox setup: ${winfspSetupLine(await ensureWinFsp({ run, logPath: join(poolStateDir(programData, ownerSid), "winfsp-install.log") }))}`);
+      // WinFsp is no longer installed here: it is added when the person picks the by-folder mode (Settings), through one Windows prompt
+      // (mount/winfsp-setup.ts `installWinFspWithPrompt`); a WinFsp that is already installed is left as it is.
       console.log("Bash is set up under MOSS's fence");
+      return;
+    }
+    // WinFsp installed on purpose (an administrator's, and CI's): the pinned installer beside this moss-core, quietly; one already there is
+    // left as it is. The product asks for it itself when the person picks the by-folder mode (one Windows prompt), never at `setup`.
+    case "install-winfsp": {
+      console.log(`sandbox install-winfsp: ${winfspSetupLine(await ensureWinFsp({ run, logPath: join(tmpdir(), "winfsp-install.log") }))}`);
       return;
     }
     // The elevated step of the app's setup button (fence/win-first-run.ts): the protected copy, then its `setup`.

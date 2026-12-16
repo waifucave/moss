@@ -27,6 +27,12 @@ export interface MainComputer {
   expectedRunner?(): string | undefined;
   /** Whether there is no handshake to ask (no lease record: no account and no account-less pair), so the lease lives on the links alone. */
   noHandshake?(): boolean;
+  /** Whether there is a lease record (an account's or a group's) and its service can't be reached from this computer now. */
+  serviceOutOfReach?(): boolean;
+  /** Whether the bots were handed to another computer that hasn't said it runs them (no handshake): they run nowhere until it does. */
+  waitingOnPeer?(): boolean;
+  /** The names of the other paired computers, for the sentence that says what the bots wait for. */
+  otherComputers?(): string[];
   /** Whether this computer runs the bots now. */
   runsHere(): boolean;
   /** The lease epoch every record carries (§6.4 "Events carry their lease epoch"); none without a lease. */
@@ -55,8 +61,11 @@ export interface LeaseMainComputerOptions {
   self: string;
   /** A device's computer name (lane H's `DeviceRecord.computer`); undefined for one that runs no core. */
   computerOf(device: string): string | undefined;
+  otherComputers?(): string[];
   /** The device that should run the bots while nobody holds the lease (the main choice's `expected`). */
   expected?(): string | null;
+  /** Whether the bots were handed to a computer that hasn't said it runs them. */
+  waitingOnPeer?(): boolean;
 }
 
 /** The runner, read from lane H's lease. */
@@ -85,6 +94,19 @@ export class LeaseMainComputer implements MainComputer {
   /** With no handshake service only (a real lease that reports no scope); a fake or a lease with a record keeps the order it always had. */
   noHandshake(): boolean {
     return (this.#o.lease as { hasScope?: () => boolean }).hasScope?.() === false;
+  }
+
+  otherComputers(): string[] {
+    return this.#o.otherComputers?.() ?? [];
+  }
+
+  waitingOnPeer(): boolean {
+    return this.#o.waitingOnPeer?.() === true;
+  }
+
+  serviceOutOfReach(): boolean {
+    const l = this.#o.lease as { hasScope?: () => boolean; reachable?: boolean };
+    return l.hasScope?.() === true && l.reachable === false;
   }
 
   runner(): string | undefined {

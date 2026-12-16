@@ -6,7 +6,7 @@
 // No runtime is started.
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
@@ -79,6 +79,7 @@ function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: Attachme
       tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc), checkFolder: (f, rc) => n.tools.checkFolder(f, rc) },
       deviceOf: (name) => n.registry.get(name)?.device, nameOfDevice: (device) => n.registry.byDevice(device)?.name,
       toTreePath: (computer, real) => n.tree.toTreePath(computer, real),
+      toDiskPath: (computer, real) => n.tree.toDiskPath(computer, real),
       ...(o.hints === undefined ? {} : { runtimeHints: { apply: async (session: string, h: { localName: string; attachedComputer: string }) => { await Bun.sleep(30); o.hints!.push({ session, ...h, at: Date.now() }); } } }),
       judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
     },
@@ -660,7 +661,8 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     const attach = await s.tool("attach_computer", { computer: "Beta" });
     // The attach text: the computer, its system, the working folder and the rule, in two lines.
     expect(attach.text.split("\n")).toHaveLength(2);
-    expect(attach.text).toContain("Files outside Beta's home are reached with a command (cat, ls) in your shell, not with the file tools.");
+    expect(attach.text).toContain("Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between computers.");
+    expect(attach.text).not.toContain("not with the file tools");
     expect(attach.text).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\.$/m);
     expect(attach.text).toContain("A path you give (/…, ~, C:\\… or a relative one) is Beta's; this computer's own files are home/Alpha/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here.");
 
@@ -670,10 +672,17 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     expect(textOf(await s.bash(`cat '${fixture}'`))).toBe("Beta");
     expect(ran.Beta.at(-1)!.command).toBe(`cat '${fixture}'`);
     expect(textOf(await s.call("Read", { file_path: "proj/who" }))).toContain("Beta");
-    // A file of this computer's, named by its real path: not Beta's, and said so (never read from here without a word).
+    // A file of this computer's, named by its real path, is looked for on Beta's disk, as a path outside Beta's home is Beta's too (its file tools
+    // take absolute paths there now, judged by Beta). The cluster's computers share one disk here, so Beta's disk holds the same file and the read
+    // finds it; the miss hint for a file Beta's disk lacks is `tree/read-hint.test.ts`'s.
     const mine = await s.call("Read", { file_path: join(alpha.home, "proj", "who") });
-    expect(mine.kind).toBe("refused");
-    expect((mine as { reason: string }).reason).toContain("is outside Beta's home; the file tools reach home/Beta/… only — read it with a command (cat, ls) in your shell, which runs on Beta.");
+    expect(mine.kind).not.toBe("refused");
+    expect(textOf(mine)).toContain("Alpha");
+    expect(textOf(mine)).not.toMatch(/outside .* home/);
+    // A file outside Beta's home folder is served from Beta's disk, as a command there reads it.
+    const outside = join(dirname(beta.home), "outside-beta.txt");
+    writeFileSync(outside, "Beta's, outside its home");
+    expect(textOf(await s.call("Read", { file_path: outside }))).toContain("Beta's, outside its home");
     // An absolute workdir is a folder on the attached computer.
     expect(textOf(await s.call("Bash", { command: "cat who", workdir: join(beta.home, "proj") }))).toBe("Beta");
     expect(ran.Beta.at(-1)!.cwd).toBe(join(beta.home, "proj"));
@@ -686,8 +695,9 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     ];
     for (const path of own) expect([path, (await door("Read", { file_path: path })).kind]).toEqual([path, "local"]);
     expect((await door("Write", { file_path: join(paths.scratch, "out.txt"), content: "x" })).kind).toBe("local");
-    // The same name in a folder MOSS didn't name is Beta's.
-    expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("denied");
+    // The same name in a folder MOSS didn't name is Beta's: asked of Beta's disk through the door (answered there; the cluster's computers share
+    // one disk, so the file is found), never read here.
+    expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("answered");
     expect(ran.Alpha).toEqual([]);
 
     // Detached: this computer's paths again, and the reverse said.

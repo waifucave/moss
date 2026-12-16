@@ -104,6 +104,11 @@ export class FakeTree implements Tree {
   resolve(path: string): TreeLocation {
     const parts = splitTreePath(path);
     if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    if (parts.area === "disk") {
+      const name = this.#computerName(parts.name);
+      if (!name) throw new ContractError("not_found", `no computer ${parts.name}`);
+      return { computer: name, path: `/${parts.rest}`, area: "disk" };
+    }
     if (parts.area === "home") {
       const name = this.#computerName(parts.name);
       if (!name) throw new ContractError("not_found", `no computer ${parts.name}`);
@@ -116,6 +121,13 @@ export class FakeTree implements Tree {
     const c = this.#computers.get(name)!;
     const root = c.botsRoot ?? `${c.home}/.moss/bots`;
     return { computer: name, path: normalizePosix(`${root}/${pluginIdToSegment(bot)}${parts.rest ? `/${parts.rest}` : ""}`), area: "bot", bot };
+  }
+
+  toDiskPath(computer: string, realPath: string): string | null {
+    const name = this.#computerName(computer);
+    if (!name || !realPath.startsWith("/")) return null;
+    const parts = normalizePosix(realPath).split("/").slice(1).filter((p) => p !== "");
+    return parts.length === 0 ? `disk/${name}` : `disk/${name}/${parts.join("/")}`;
   }
 
   toTreePath(computer: string, realPath: string): string | null {
