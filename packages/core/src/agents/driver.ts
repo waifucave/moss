@@ -101,7 +101,11 @@ const CALLS_KEPT = 256;
 
 /** What the driver records in the session's log. */
 export type AgentLogEvent =
-  | { type: "agent_text"; text: string }
+  /** A piece of the agent's reply. With `reply` it is one of several the reply was recorded in as it came (a crash keeps what
+   *  was said); the reply's `agent_text_end` closes it. With none it is the whole reply (a short one, or a log from before). */
+  | { type: "agent_text"; text: string; reply?: string }
+  /** The end of a reply recorded in pieces: its whole text, one message on the wire (the pieces show live as streaming text). */
+  | { type: "agent_text_end"; reply: string; text: string }
   /** One thought, closed where the agent's kind of output switched; `blockId` is the live `thinking_delta`s' block. */
   | { type: "agent_thought"; text: string; blockId?: string; truncated?: boolean; durationMs?: number }
   /** The live half of a thought (TRANSIENT: the host broadcasts it and never stores it); the wire shows the stored
@@ -464,6 +468,9 @@ class TextRuns {
   #blocksMade = 0;
   #startedAt = 0;
   #truncated = false;
+  /** The reply being said: its id, the pieces recorded so far, and all its text. */
+  #reply: { id: string; pieces: number; whole: string } | undefined;
+  #repliesMade = 0;
 
   constructor(
     readonly record: (e: AgentLogEvent) => void,
@@ -504,12 +511,16 @@ class TextRuns {
         this.#thought(e.text);
         return;
       }
+      if (e.text === "") return;
+      this.#reply ??= { id: `acp-r-${Date.now().toString(36)}-${++this.#repliesMade}`, pieces: 0, whole: "" };
+      this.#reply.whole += e.text;
       this.#text += e.text;
-      if (this.#text.length >= 4096) this.flush();
-      else this.#timer ??= setTimeout(() => this.flush(), this.ms);
+      if (this.#text.length >= 4096) this.#piece();
+      else this.#timer ??= setTimeout(() => this.#piece(), this.ms);
       return;
     }
-    this.flush();
+    // Only what the person reads in order closes a reply: a tool call or its end, a subagent. Usage and progress don't.
+    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent") this.flush();
     switch (e.type) {
       case "tool_call":
         this.record({ type: "agent_tool_call", id: e.id, kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }) });
@@ -528,7 +539,34 @@ class TextRuns {
     }
   }
 
+  /** The text said since the last piece, recorded as a piece of the open reply (what a crash keeps; the app shows it as
+   *  streaming text). The reply stays open. */
+  #piece(): void {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.#reply === undefined || this.#text === "") return;
+    this.#reply.pieces++;
+    this.record({ type: "agent_text", text: this.#text, reply: this.#reply.id });
+    this.#text = "";
+  }
+
+  /** Closes what is open: a thought's block, or a reply (one record if it was said in one piece, else its last piece and
+   *  its end with the whole text). */
   flush(): void {
+    if (this.#kind === "agent_text" && this.#reply !== undefined) {
+      if (this.#timer) clearTimeout(this.#timer);
+      this.#timer = undefined;
+      if (this.#reply.pieces === 0) {
+        if (this.#text !== "") this.record({ type: "agent_text", text: this.#text });
+      } else {
+        this.#piece();
+        this.record({ type: "agent_text_end", reply: this.#reply.id, text: this.#reply.whole });
+      }
+      this.#reply = undefined;
+      this.#kind = undefined;
+      this.#text = "";
+      return;
+    }
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = undefined;
     if (this.#kind && this.#text) this.record(this.#kind === "agent_thought" && this.#block !== undefined ? { type: "agent_thought", text: this.#text, blockId: this.#block.id, ...(this.#truncated ? { truncated: true } : {}), durationMs: Math.max(0, Date.now() - this.#startedAt) } : { type: this.#kind, text: this.#text });
