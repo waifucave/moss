@@ -24,6 +24,7 @@
 // clover-sdk's ACP package (plan §4 K) once that package exists; K-M3 adds the agent side there for the inherited
 // coding agent.
 import { realpathSync } from "node:fs";
+import { realHome } from "../real-home";
 import { join } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
 import type { AgentBackend } from "../contracts/agent-backend";
@@ -163,7 +164,7 @@ function realOrSelf(path: string): string {
 export function homeFoldersOf(home: string): string[] {
   let real = home;
   try {
-    real = realpathSync(home);
+    real = realHome(home);
   } catch {
     // Not made yet: the written path is all there is.
   }
