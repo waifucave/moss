@@ -394,7 +394,7 @@ import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStam
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 import { installUnhandledRejectionGuard } from "./unhandled-rejections";
-import { blocking, during, setSyncPathKinds, startLoopWatch } from "./loop-watch";
+import { blocking, during, point, setSyncPathKinds, startLoopWatch } from "./loop-watch";
 import { installSyncClock } from "./sync-clock";
 
 export { CORE_VERSION } from "./version";
@@ -4745,6 +4745,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }));
     partsRegistry = opened;
     stoppedHere();
+    // Where the plugins' start is, for a block with no named step (the loop watch's points).
+    point("plugins: the registry is open; wiring it");
     // The plugin indexes the user added (§5.1): read from their last good copies (`indexes` above), then fetched once now;
     // a failure keeps the copies. Nothing updates on its own (the owner's ruling, 2026-11-13): the Plugins page lists
     // the updates and the user's click applies one.
@@ -4779,6 +4781,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     notifyService = notify;
     // What the plugin processes left in their temp folders before this start is cleared first, before any process starts.
     clearPluginTemp(mossHome, (line) => console.error(line));
+    point("plugins: the plugin host starting");
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets,
       // The engine's notice as the island's line, answered by the engine itself for the bundled island alone (engine-notices/island.ts).
@@ -4821,6 +4824,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The app's side of plugins with UI: `plugin.ui`, `plugin.layer.api`, and the nudge when a plugin's UI changes.
     // The registry's load-time build of a TypeScript client entry (a plugin with the user's OK for its tree): the view
     // names the module once it lands.
+    point("plugins: the plugin host is up; wiring its parts");
     clientBuilds = new ClientBuilds({ mossHome, registry: opened.registry, log: (line) => console.error(`[plugins] ${line}`) });
     // The `usage.sources` entries (a plugin's tool readers): the usage service asks them through the host, only now it is up.
     const usageHost = pluginHost;
@@ -5096,6 +5100,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       fetch: pinnedFetch(httpSeam), localFetch: pinnedFetch(undefined, { localNames: true }), log: (line) => console.error(`[plugins] ${line}`),
     });
     // A-M3: the plugins' host MCP servers, for the bots (`daemonBots`).
+    point("plugins: plugin MCP made next");
     pluginMcp = new PluginMcp({
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
@@ -5124,6 +5129,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pluginLog: (pluginId, line) => host.pluginLog(pluginId, [line]),
     });
     void pluginMcp.refresh();
+    point("plugins: plugin MCP asked; the rest wired next");
     // A stdio server's command, arguments and environment may name the plugin's settings and secrets (`${setting:…}`,
     // `${secret:…}`, `${secretFile:…}`): one that couldn't be listed while its key was unset is listed as soon as the
     // user sets it (the app's key dialog), not at the next restart. Only the servers that name the key that changed
@@ -6272,6 +6278,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(line),
       });
       console.error("[parts] the computer node, the browser and the agents are up");
+      point("parts: the computer node, the browser and the agents are up");
       // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
       // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
       {

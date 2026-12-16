@@ -903,7 +903,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     return { runs, release, spawner };
   };
   const make = (spawner: FencedSpawner, session: string, wakes: unknown[], allowWrite?: (moss: string, cwd: string) => string[],
-    more: { bot?: string; sessionKind?: string; level?: () => Level | undefined } = {}) => {
+    more: { bot?: string; sessionKind?: string; level?: () => Level | undefined; sandboxReady?: () => Promise<void> } = {}) => {
     const cwd = mkdtempSync(join(tmpdir(), "ws7-bg-"));
     const moss = mkdtempSync(join(tmpdir(), "ws7-moss-"));
     const caller = { kind: "session", sessionId: session, sessionKind: more.sessionKind ?? "bot", bot: more.bot ?? "luna" } as Extract<Caller, { kind: "session" }>;
@@ -912,6 +912,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
       sandbox: () => (allowWrite === undefined ? {} : { filesystem: { allowWrite: allowWrite(moss, cwd) } }),
       wake: async (w) => { wakes.push(w); },
       ...(more.level === undefined ? {} : { level: more.level }),
+      ...(more.sandboxReady === undefined ? {} : { sandboxReady: more.sandboxReady }),
     }).map((x) => [x.name, x]));
     return { t, cwd, moss };
   };
@@ -1056,6 +1057,16 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(ok.isError).toBe(false);
     await stopWindowsBackground("bg-e", /win_bg_[0-9a-f]{8}/.exec(ok.text)![0]);
   }, 30_000);
+  test("with the draw's look made ready first (a wait before each command), three started at once still run at most two", async () => {
+    const s = slow();
+    const ready = () => new Promise<void>((r) => setTimeout(r, 20));
+    const [a, b, c] = ["bg-g1", "bg-g2", "bg-g3"].map((id) => make(s.spawner, id, [], undefined, { sandboxReady: ready }));
+    const all = await Promise.all([a!, b!, c!].map((x) => x.t.Bash!.run({ command: "x", run_in_background: true })));
+    expect(all.filter((r) => r.isError).length).toBe(1);
+    expect(all.find((r) => r.isError)!.text).toContain("running on this computer already");
+    expect(s.runs).toHaveLength(2);
+    for (const session of ["bg-g1", "bg-g2", "bg-g3"]) for (const id of windowsBackgroundOf(session)) await stopWindowsBackground(session, id);
+  });
   test("the whole engine runs at most two (the pool's four accounts less two kept for ordinary commands), across sessions", async () => {
     expect(WIN_SHELL_BACKGROUND_ENGINE).toBe(2);
     const s = slow();

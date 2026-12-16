@@ -36,7 +36,7 @@ export const NOTE_SINK = Symbol.for("moss.syncClock.note");
 /** Where the watch takes an import a module resolved, by the importing module's package name. */
 export const MODULE_SINK = Symbol.for("moss.syncClock.module");
 export type NoteSink = (line: string) => void;
-export type ModuleSink = (pkg: string) => void;
+export type ModuleSink = (pkg: string, coreFile?: string) => void;
 /** The lines kept for a watch not yet registered. */
 const NOTES_KEPT = 32;
 
@@ -237,6 +237,15 @@ export function databaseKind(filename: unknown): string {
 
 /** The package a module belongs to, by its file: the package under its last `node_modules`, the checkout's `packages/<name>`,
  *  "scripts", "the program" (a compiled binary's own root) or "other" (anywhere else: never a folder's name). */
+/** A module of the core's own source, by its path under `packages/core/src` (a block names which of its files imported);
+ *  undefined for any other file, whose path is never said. */
+export function coreFileOf(file: unknown): string | undefined {
+  if (typeof file !== "string") return undefined;
+  const f = file.replace(/\\/g, "/");
+  const at = f.lastIndexOf("/packages/core/src/");
+  return at < 0 || f.includes("/node_modules/") ? undefined : f.slice(at + "/packages/core/src/".length) || undefined;
+}
+
 export function packageOf(file: unknown): string {
   if (typeof file !== "string" || file === "") return "other";
   const f = file.replace(/\\/g, "/");
@@ -398,7 +407,7 @@ function watchModules(): void {
     setup(build) {
       build.onResolve({ filter: /.*/ }, (args) => {
         const sink = g[MODULE_SINK] as ModuleSink | undefined;
-        if (sink !== undefined) sink(packageOf(args.importer));
+        if (sink !== undefined) sink(packageOf(args.importer), coreFileOf(args.importer));
         return undefined;
       });
     },

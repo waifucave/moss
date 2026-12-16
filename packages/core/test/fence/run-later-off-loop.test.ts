@@ -15,7 +15,7 @@ afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true
 beforeEach(() => forgetScanListings());
 afterEach(() => { for (const p of liveMounts.points()) liveMounts.remove(p); });
 
-const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+const os: "windows" | "macos" | "linux" = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
 const home = "/nonexistent-home";
 const posix = process.platform !== "win32";
 

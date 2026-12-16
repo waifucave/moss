@@ -58,7 +58,7 @@ import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { open as openAsync } from "node:fs/promises";
+import { open as openAsync, readFile as readFileAsync } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -645,6 +645,8 @@ export interface WinFencedDeps {
   /** A short helper process (srt-win's acl and status, reg): exit code and output. */
   exec(argv: readonly string[], o?: { stdin?: string; timeoutMs?: number }): Promise<{ code: number; stdout: string; stderr: string }>;
   readFile(path: string): string | null;
+  /** `readFile` off the event loop, for a look that repeats (the reset watch's poll); `readFile` itself when left out. */
+  readFileLater?(path: string): Promise<string | null>;
   /** A path's owner and access list as SDDL, from the OS (locale-proof: `platform/win-acl.ts` `sddlOf`); null when it can't be read. */
   sddlOf?(path: string): string | null;
   /** The COM block's check, overridable in tests (default: the machine's launch and access restrictions through `reg query`, with `dcomProblem`). */
@@ -745,6 +747,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
       }
     },
     readFile: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
+    readFileLater: (p) => readFileAsync(p, "utf8").catch(() => null),
     // `r+`: the file must already be there (setup made it; the owner can't make one in that folder).
     // The write and the flush to disk (FlushFileBuffers, 0.2-1.8 s on a busy machine; only when `flush`) run on the runtime's work pool: the event loop is never held for them.
     writeFile: async (p, text, flush) => {
@@ -2143,14 +2146,16 @@ export function winFencedSpawner(o: {
       if (remade && resetAskedHere.get(k) === usedGen) resetAskedHere.delete(k);
       for (const r of releases) { try { r(); } catch { /* each one alone */ } }
     };
-    const look = (): void => {
+    // The generation is read off the event loop (a second's poll for up to the watch's time, on a disk that can stall).
+    const readGen = (): Promise<string | null> => deps.readFileLater !== undefined ? deps.readFileLater(files.gen) : Promise.resolve(deps.readFile(files.gen));
+    const look = async (): Promise<void> => {
       // Remade: a generation is there and it is another (an unreadable one, or the one used, is not remade).
-      const remade = isFreshGeneration(deps.readFile(files.gen), usedGen);
+      const remade = isFreshGeneration(await readGen(), usedGen);
       if (remade || "why" in install()) { done(remade); return; }
-      const t = setTimeout(look, Date.now() < until ? poll : poll * 30);
+      const t = setTimeout(() => void look(), Date.now() < until ? poll : poll * 30);
       (t as { unref?: () => void }).unref?.();
     };
-    const t = setTimeout(look, poll);
+    const t = setTimeout(() => void look(), poll);
     (t as { unref?: () => void }).unref?.();
   };
   /** After an account's reset was asked: the moment its generation is remade (the reset ended every process of the account and checked that

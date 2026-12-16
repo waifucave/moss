@@ -96,7 +96,7 @@ export interface LoopWatch {
    *  installed later misses calls of functions imported by name, and says nothing when it saw none. */
   syncClockOn(complete: boolean): void;
   /** A module of package `pkg` resolved an import now (the sync-call clock's module watch): a block names the packages. */
-  moduleResolved(pkg: string): void;
+  moduleResolved(pkg: string, coreFile?: string): void;
   /** One tick: says a line when this call came more than a second after it was due. */
   tick(): void;
   /** Starts the clock again from now (the first tick of a timer started late); a new start's summary is armed again. */
@@ -284,10 +284,13 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   // The newest module resolutions, a ring: the package and the time of each.
   const modPkg: string[] = new Array<string>(MODULES_KEPT);
   const modAt = new Float64Array(MODULES_KEPT);
+  /** The core's own importing file of each (`coreFileOf`), when it is one. */
+  const modFile: (string | undefined)[] = new Array<string | undefined>(MODULES_KEPT);
   let modNext = 0, modKept = 0;
   /** The packages whose modules resolved imports from `from` to `to`, as the block line says them; undefined when none. */
   const modulesIn = (from: number, to: number): string | undefined => {
     const byPkg = new Map<string, number>();
+    const byFile = new Map<string, number>();
     let n = 0, oldestIn = false;
     for (let i = 0; i < modKept; i++) {
       const at = modAt[(modNext - 1 - i + MODULES_KEPT) % MODULES_KEPT]!;
@@ -295,6 +298,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       if (at > to) continue;
       const pkg = modPkg[(modNext - 1 - i + MODULES_KEPT) % MODULES_KEPT]!;
       byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + 1);
+      const file = modFile[(modNext - 1 - i + MODULES_KEPT) % MODULES_KEPT];
+      if (file !== undefined) byFile.set(file, (byFile.get(file) ?? 0) + 1);
       n++;
       oldestIn = i === modKept - 1;
     }
@@ -303,7 +308,10 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const atLeast = oldestIn && modKept === MODULES_KEPT ? "at least " : "";
     const top = [...byPkg].sort((a, b) => b[1] - a[1]).slice(0, MODULE_PACKAGES_SAID).map(([p, k]) => `${p} ×${k}`);
     const more = byPkg.size > MODULE_PACKAGES_SAID ? ` and ${byPkg.size - MODULE_PACKAGES_SAID} more` : "";
-    return `modules loaded in it: ${atLeast}${n} imports resolved (${top.join(", ")}${more})`;
+    // Which of the core's own files imported (a lazy import's module runs its top level in the block).
+    const files = [...byFile].sort((a, b) => b[1] - a[1]).slice(0, MODULE_PACKAGES_SAID).map(([f, k]) => `${f} ×${k}`);
+    const from = files.length === 0 ? "" : `; the core's importing files: ${files.join(", ")}${byFile.size > MODULE_PACKAGES_SAID ? ` and ${byFile.size - MODULE_PACKAGES_SAID} more` : ""}`;
+    return `modules loaded in it: ${atLeast}${n} imports resolved (${top.join(", ")}${more})${from}`;
   };
   let summarised = false;
   let lastAt = now();
@@ -379,8 +387,9 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     syncClockOn(complete: boolean): void {
       if (syncOn !== "all") syncOn = complete ? "all" : "some";
     },
-    moduleResolved(pkg: string): void {
+    moduleResolved(pkg: string, coreFile?: string): void {
       modPkg[modNext] = pkg;
+      modFile[modNext] = coreFile;
       modAt[modNext] = now();
       modNext = (modNext + 1) % MODULES_KEPT;
       if (modKept < MODULES_KEPT) modKept++;
@@ -481,7 +490,7 @@ const shared = createLoopWatch({
   const g = globalThis as unknown as Record<symbol, unknown>;
   if (g[SYNC_SINK] === undefined) {
     g[SYNC_SINK] = ((t, n, a, ms, where) => shared.syncCall(t, n, a, ms, where)) satisfies SyncSink;
-    g[MODULE_SINK] = ((pkg) => shared.moduleResolved(pkg)) satisfies ModuleSink;
+    g[MODULE_SINK] = ((pkg, coreFile) => shared.moduleResolved(pkg, coreFile)) satisfies ModuleSink;
     // The clock's lines (a database's settings), the ones said before this file loaded first.
     g[NOTE_SINK] = sayShared satisfies NoteSink;
     const notes = syncClockState().notes;

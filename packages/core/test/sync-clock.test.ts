@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
-import { FRAMES_SAMPLED, NOTE_SINK, callerFrames, clearFrameSamples, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
+import { FRAMES_SAMPLED, NOTE_SINK, callerFrames, clearFrameSamples, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, coreFileOf, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -357,6 +357,27 @@ describe("the rest of the class: a native call that can wait on the main thread"
     k.c.t += 3_150;
     w.tick();
     expect(said.find((l) => l.startsWith("[loop] the longest block so far: 3.0 s"))).toContain("no named step; points passed in it: asked; modules loaded in it: 1 imports resolved (core ×1);");
+  });
+
+  test("a block names which of the core's own files imported in it, and no other path", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    k.c.t += 100;
+    w.moduleResolved("core", "daemon.ts");
+    w.moduleResolved("core", "daemon.ts");
+    w.moduleResolved("core", "plugin-host/daemon-host.ts");
+    w.moduleResolved("zod");
+    k.c.t += 2_150;
+    k.c.cpu += 1_900;
+    w.tick();
+    expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith("modules loaded in it: 4 imports resolved (core ×3, zod ×1); the core's importing files: daemon.ts ×2, plugin-host/daemon-host.ts ×1");
+    expect(coreFileOf("/w/moss/packages/core/src/registry/open.ts")).toBe("registry/open.ts");
+    expect(coreFileOf("C:\\w\\moss\\packages\\core\\src\\daemon.ts")).toBe("daemon.ts");
+    expect(coreFileOf("/w/moss/node_modules/zod/packages/core/src/x.ts")).toBeUndefined();
+    expect(coreFileOf("/home/someone/project/a.ts")).toBeUndefined();
+    expect(coreFileOf(undefined)).toBeUndefined();
   });
 
   test("a line said before a watch takes them is kept, and said when one does", () => {

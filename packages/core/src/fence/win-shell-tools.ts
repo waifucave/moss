@@ -287,6 +287,10 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (typeof i.command !== "string" || i.command.trim() === "") return { text: `${name}: no command`, isError: true };
       const escape = i.dangerouslyDisableSandbox === true;
       const inBackground = i.run_in_background === true;
+      // The draw's look made ready off the loop first, before the checks below: from them to the command's start (its
+      // background slot taken, its account asked) nothing waits, so two commands can't both pass a check meanwhile.
+      // With nothing to make ready, nothing is awaited at all.
+      if (o.sandboxReady !== undefined) await o.sandboxReady();
       if (inBackground && escape) return { text: `${name}: a command outside the sandbox runs in the foreground; run it without run_in_background`, isError: true };
       if (inBackground && o.wake === undefined) return { text: `${name}: this session can't be told when a background command ends; run it in the foreground`, isError: true };
       if (inBackground && background.size >= WIN_SHELL_BACKGROUND_ENGINE) {
@@ -300,7 +304,6 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (escape && o.kind !== "bot") return { text: `${name}: this session's commands never leave the sandbox`, isError: true };
       const asked = typeof i.timeout === "number" && Number.isFinite(i.timeout) && i.timeout > 0 ? Math.floor(i.timeout) : WIN_SHELL_DEFAULT_TIMEOUT_MS;
       count("bot command started (Windows)"); // draws per command = "bot sandbox: drawn for a Windows command" over this
-      await o.sandboxReady?.();
       const base = blocking("bot sandbox: drawn for a Windows command", () => o.sandbox());
       const sandbox = escape ? escapedSandbox(base, o) : base;
       const cwd = o.cwd();
