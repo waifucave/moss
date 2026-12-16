@@ -219,6 +219,18 @@ async function sessionIn(ctx: ExampleCtx, folder: string): Promise<string> {
   return started.session ?? (await until(`the coding session in ${folder}`, 30_000, list)).id;
 }
 
+/** The state rows' two sessions, started early (from the open row, before the editor's panel is ever open: a session started from
+ *  outside right after the panel closed has hung the window on a runner). A failure here is the state rows' alone: they start them again. */
+export async function prepareStateSessions(ctx: ExampleCtx): Promise<void> {
+  try {
+    st.code = await sessionIn(ctx, TRUSTED_FOLDER);
+    st.untrusted = await sessionIn(ctx, UNTRUSTED_FOLDER);
+    out(`state_sessions_started=${st.code},${st.untrusted}`);
+  } catch (e) {
+    out(`state_sessions_early_failed=${(e as Error).message.slice(0, 200)}`);
+  }
+}
+
 /** The editor's startup trust question for a folder opened the first time, if it is asked: its buttons printed, and "No" pressed, as a
  *  person who decides later does (the folder stays in Restricted Mode). Never "Yes": trust is given on the trust page. */
 async function declineStartupQuestion(ctx: ExampleCtx, s: string, label: string): Promise<void> {

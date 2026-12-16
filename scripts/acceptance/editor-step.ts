@@ -13,6 +13,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { dirname, join, relative } from "node:path";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { prepareStateSessions } from "./editor-state-step";
 
 export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (the plugin has no download, its server is a file MOSS ships): the panel's frame is on the server's page for the session's folder, with no token in its address; the cold and the warm open times are printed";
 export const EDITOR_EDIT_STEP = "editor: the editor's workbench is drawn in the panel, a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
@@ -311,6 +312,8 @@ export async function editorOpenStep(ctx: ExampleCtx): Promise<string> {
     await noFetch(ctx);
 
     const code = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("this run could not start a coding session");
+    // The state rows' own two sessions, started now with the first (editor-state-step.ts says why).
+    await prepareStateSessions(ctx);
     const folder = join(dirname(ctx.home), FILES_FOLDER);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, EDITOR_FILE), "first line\n");
