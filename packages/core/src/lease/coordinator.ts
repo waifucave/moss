@@ -568,6 +568,12 @@ export class LeaseCoordinator {
     const others = this.#otherComputers();
     const readEvery = this.#o.readEveryMs ?? 15_000;
     if (!lease.holds()) this.#autoSince = undefined;
+    // Holding them: no computer is deciding to hand them over to this one any more, and a take that came is spent. (Left over, either would block or skip
+    // the wait the next time this computer has to start them.)
+    if (lease.holds()) {
+      this.#askedBy.clear();
+      this.#takeNow = false;
+    }
     // The chosen computer holds the bots: what the person was told it waited for is over.
     if (lease.holds() && this.choice.current() === this.#o.self) this.#clearWaiting();
     if (!lease.holds()) {

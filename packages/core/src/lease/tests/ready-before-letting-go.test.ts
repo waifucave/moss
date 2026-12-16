@@ -245,3 +245,47 @@ describe("Make main on B while A runs the bots and A can't let go (a turn that l
     await waitFor(() => w.b.lease.canAct(), 10_000);
   }, 40_000);
 });
+
+describe("what a computer remembers once it holds the bots (two real coordinators, no service)", () => {
+  async function movedToB() {
+    const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
+    stops.push(() => c.close());
+    const [alpha, beta] = [c.devices.get("Alpha")!, c.devices.get("Beta")!];
+    const start = (d: typeof alpha) => {
+      const home = mkdtempSync(join(tmpdir(), "moss-memory-"));
+      mkdirSync(join(home, "lease"), { recursive: true });
+      writeFileSync(join(home, "lease", "main.json"), JSON.stringify({ lastRunner: d.id }));
+      const mc = startMainComputer({ home, self: d.id, registry: d.registry, transport: d.transport, clock, scope: () => undefined, monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS });
+      stops.push(() => mc.close());
+      return mc;
+    };
+    const a = start(alpha);
+    const b = start(beta);
+    await alpha.transport.connect(beta.id);
+    await a.coordinator.chooseSelf();
+    await waitFor(() => a.lease.canAct(), 15_000);
+    await waitFor(() => b.choice.current() === alpha.id, 5_000);
+    await b.coordinator.chooseSelf();
+    await waitFor(() => b.lease.canAct() && !a.lease.canAct(), 15_000);
+    return { alpha, beta, a, b };
+  }
+
+  test("the bots moved to B and then away again within minutes, with B's choice standing: B runs them again, not blocked by the old hand-over", async () => {
+    const w = await movedToB();
+    // The bots leave B (moved back, then the computer they went to stopped): nobody runs them, and B is the chosen main.
+    await w.b.lease.release();
+    await waitFor(() => w.b.lease.canAct(), 8_000);
+  }, 40_000);
+
+  test("a take that came while B already held them doesn't skip the next wait for a holder that is still asking", async () => {
+    const w = await movedToB();
+    const toB = await w.alpha.transport.connect(w.beta.id);
+    toB.notify(LEASE_LINK.take, {});
+    await Bun.sleep(600);
+    await w.b.lease.release();
+    // A is asking again whether B is ready, as a holder deciding to hand the bots over does.
+    await toB.request(LEASE_LINK.ready, { scope: "local" }, { timeoutMs: 2_000 });
+    await Bun.sleep(1_800);
+    expect(w.b.lease.canAct()).toBe(false);
+  }, 40_000);
+});
