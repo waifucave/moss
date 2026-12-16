@@ -1,0 +1,283 @@
+// MOSS Editor keeps the person's state over an app restart (lane CE9): their folder trust, a setting, a keybinding, the file left
+// open and the side bar's width. Everything is done as a person does it, in the editor's own page inside MOSS's real panel: the
+// Trust button of the editor's trust page, the editor's own settings and keybindings files typed and saved, a file opened from
+// the Explorer, the side bar's edge dragged. Nothing is written for the person by the host or this row. Then the app and its
+// engine are quit and started again (`ctx.restartApp`): the window's browser storage is in memory, so it starts empty, and the
+// engine gives the editor's server a new port. What comes back comes from the editor's server-side user data (moss-editor's
+// patch 0008, the plugin's `<home>/plugin-data/vscode/server/data`), keyed by no port.
+//
+// Every fact is an evidence line, `editor <os> state_<fact>=<value>`.
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fail, sleep, until, type ExampleCtx } from "./example-steps";
+import { chord, EDITOR_FILE, frameSrc, openFile, openFrame, osName, out, PLUGIN_ID, pressInTree, workbench, workbenchFacts } from "./editor-step";
+import { ensureCodingSession, toCodingSession } from "./ui-steps";
+
+/** The keybinding the person adds: Ctrl+Alt+Shift+J toggles the editor's bottom panel (no default binding has that chord). */
+export const STATE_KEY = { key: "ctrl+alt+shift+j", command: "workbench.action.togglePanel" } as const;
+/** The setting the person adds: no breadcrumbs above the editor (on by default, and not one of the keys MOSS's look writes). */
+export const STATE_SETTING = { key: "breadcrumbs.enabled", value: false } as const;
+/** A second folder, opened in the editor and never trusted. */
+export const UNTRUSTED_FOLDER = "alpha-editor-untrusted";
+/** How far the side bar's edge is dragged, in CSS pixels. */
+const WIDEN_BY = 80;
+
+/** The port of a panel frame's address (`http://127.0.0.1:<port>/…`), or undefined. */
+export function portOf(src: string | undefined): number | undefined {
+  const m = /^http:\/\/127\.0\.0\.1:(\d+)\//.exec(src ?? "");
+  return m === null ? undefined : Number(m[1]);
+}
+
+/** What the editor's trust page says of the folder: its header names Restricted Mode, or says the folder is trusted. */
+export function trustPageSays(header: string): "restricted" | "trusted" | "unknown" {
+  if (/restricted mode/i.test(header)) return "restricted";
+  if (/\btrust(ed)?\b/i.test(header)) return "trusted";
+  return "unknown";
+}
+
+/** A width kept within a pixel or two (the grid rounds). */
+export const widthKept = (before: number, after: number): boolean => Math.abs(before - after) <= 2;
+
+/** The rows' state, kept between them. */
+const st: { code?: string; untrusted?: string; port?: number; width?: number; widthDefault?: number; panelBefore?: boolean; failed?: string } = {};
+
+const userDir = (ctx: ExampleCtx): string => join(ctx.home, "plugin-data", PLUGIN_ID, "server", "data", "User");
+
+/** The page's facts the rows read: trust as the page shows it, and the parts a person sees. */
+interface PageFacts { ready: boolean; restrictedBadge: boolean; restrictedBanner: boolean; tabs: string[]; breadcrumbs: boolean; minimap: boolean; panel: boolean; sidebar: number }
+const FACTS_JS = `JSON.stringify((() => {
+  const shown = (e) => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
+  const status = document.querySelector('.monaco-workbench .part.statusbar');
+  const rows = document.querySelectorAll('.explorer-folders-view .monaco-list-row').length;
+  const items = [...document.querySelectorAll('.monaco-workbench .part.statusbar .statusbar-item')];
+  const banner = document.querySelector('.monaco-workbench .part.banner');
+  const sidebar = document.querySelector('.monaco-workbench .part.sidebar');
+  return {
+    ready: shown(status) && rows > 0,
+    restrictedBadge: items.some((i) => shown(i) && /restricted mode/i.test(i.innerText || i.getAttribute('aria-label') || '')),
+    restrictedBanner: shown(banner) && /restricted mode/i.test(banner.innerText || ''),
+    tabs: [...document.querySelectorAll('.monaco-workbench .tabs-container .tab')].map((t) => (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80)),
+    breadcrumbs: [...document.querySelectorAll('.monaco-workbench .editor-group-container .monaco-breadcrumbs')].some(shown),
+    minimap: [...document.querySelectorAll('.monaco-workbench .editor-instance .minimap')].some(shown),
+    panel: shown(document.querySelector('.monaco-workbench .part.panel')),
+    sidebar: shown(sidebar) ? Math.round(sidebar.getBoundingClientRect().width) : 0,
+  };
+})())`;
+
+async function facts(ctx: ExampleCtx, s: string): Promise<PageFacts> {
+  const v = await ctx.cdp.evaluate(s, FACTS_JS);
+  return JSON.parse(String(v)) as PageFacts;
+}
+
+/** The workbench drawn with the folder listed (the status bar shown and the Explorer's rows in): a "no badge" read is only ever made then. */
+async function readyWorkbench(ctx: ExampleCtx): Promise<string> {
+  const s = await until("the editor's workbench drawn in the panel", 60_000, () => workbench(ctx), () => workbenchFacts(ctx));
+  await ctx.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, s).catch(() => undefined);
+  await until("the workbench's status bar and the folder's Explorer rows", 60_000, async () => ((await facts(ctx, s).catch(() => undefined))?.ready === true ? true : undefined), async () => JSON.stringify(await facts(ctx, s).catch(() => "unreadable")));
+  return s;
+}
+
+const enter = async (ctx: ExampleCtx, s: string): Promise<void> => {
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, s);
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, s);
+};
+
+/** A command run from the editor's own command palette (F1, its name, Enter), as a person runs one. */
+async function palette(ctx: ExampleCtx, s: string, command: string): Promise<void> {
+  await chord(ctx, s, "F1", "F1", 112, false);
+  await until("the command palette open", 10_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined));
+  await ctx.cdp.send("Input.insertText", { text: command }, s);
+  await sleep(900);
+  await enter(ctx, s);
+  await sleep(1_200);
+}
+
+/** The editor's trust page opened from the palette, its header read (the editor's own word on the folder's trust). */
+async function trustPage(ctx: ExampleCtx, s: string): Promise<string> {
+  await palette(ctx, s, "Workspaces: Manage Workspace Trust");
+  return until("the editor's trust page", 20_000, async () => {
+    const t = await ctx.cdp.evaluate(s, "(() => { const h = document.querySelector('.workspace-trust-editor .workspace-trust-header'); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : ''; })()").catch(() => "");
+    return typeof t === "string" && t !== "" ? t : undefined;
+  });
+}
+
+/** The ctrl+alt+shift+J chord pressed in the page, as the editor's keybinding service sees a key. */
+async function pressStateKey(ctx: ExampleCtx, s: string): Promise<void> {
+  const base = { key: "J", code: "KeyJ", windowsVirtualKeyCode: 74, nativeVirtualKeyCode: 74, modifiers: 1 | 2 | 8 };
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base }, s);
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base }, s);
+  await sleep(1_000);
+}
+
+/** One of the editor's own JSON files (opened by its palette command) replaced with `text` and saved: select all, the text, Save. */
+async function writeOwnFile(ctx: ExampleCtx, s: string, command: string, text: string, onDisk: string, has: string): Promise<void> {
+  await palette(ctx, s, command);
+  await until(`${command}'s file open in the editor`, 20_000, async () => ((await ctx.cdp.evaluate(s, "(() => { const a = document.activeElement; return !!a && a.classList.contains('inputarea'); })()").catch(() => false)) === true ? true : undefined));
+  await chord(ctx, s, "a", "KeyA", 65);
+  await ctx.cdp.send("Input.insertText", { text }, s);
+  await sleep(500);
+  await chord(ctx, s, "s", "KeyS", 83);
+  const saved = (): boolean => existsSync(onDisk) && readFileSync(onDisk, "utf8").includes(has);
+  for (let t = 0; t < 6_000 && !saved(); t += 500) await sleep(500);
+  if (!saved()) {
+    await palette(ctx, s, "File: Save");
+    for (let t = 0; t < 8_000 && !saved(); t += 500) await sleep(500);
+  }
+  out(`state_${command.replace(/\W+/g, "_").toLowerCase()}_on_disk=${saved()}`);
+  if (!saved()) fail(`${command}: the saved file isn't in the server's user data (${onDisk}): ${existsSync(onDisk) ? JSON.stringify(readFileSync(onDisk, "utf8").slice(0, 200)) : "no file"}`);
+}
+
+/** The side bar's edge dragged right by `by` pixels, as a person drags it. */
+async function widenSidebar(ctx: ExampleCtx, s: string, by: number): Promise<void> {
+  const at = await ctx.cdp.evaluate(s, `JSON.stringify((() => {
+    const side = document.querySelector('.monaco-workbench .part.sidebar').getBoundingClientRect();
+    const sash = [...document.querySelectorAll('.monaco-workbench .monaco-sash.vertical')].map((e) => e.getBoundingClientRect()).filter((b) => b.height > 100).sort((a, b) => Math.abs(a.left + a.width / 2 - side.right) - Math.abs(b.left + b.width / 2 - side.right))[0];
+    return sash ? { x: sash.left + sash.width / 2, y: sash.top + sash.height / 2 } : null;
+  })())`);
+  const p = JSON.parse(String(at)) as { x: number; y: number } | null;
+  if (p === null) fail("the side bar's edge wasn't found");
+  const mouse = (type: string, x: number, buttons: number) => ctx.cdp.send("Input.dispatchMouseEvent", { type, x, y: p!.y, button: "left", buttons, clickCount: 1 }, s);
+  await mouse("mouseMoved", p!.x, 0);
+  await mouse("mousePressed", p!.x, 1);
+  for (let i = 1; i <= 8; i++) { await mouse("mouseMoved", p!.x + (by * i) / 8, 1); await sleep(40); }
+  await mouse("mouseReleased", p!.x + by, 0);
+  await sleep(600);
+}
+
+/** The newest change time of the server's UI state databases (application and workspace storage). */
+function stateWritten(ctx: ExampleCtx): number {
+  const dbs = [join(userDir(ctx), "globalStorage", "state.vscdb")];
+  const ws = join(userDir(ctx), "workspaceStorage");
+  try { for (const d of readdirSync(ws)) dbs.push(join(ws, d, "state.vscdb")); } catch { /* none yet */ }
+  return Math.max(0, ...dbs.filter((f) => existsSync(f)).map((f) => statSync(f).mtimeMs));
+}
+
+/** The coding session in the folder no one trusts: made once (its folder under the run's root, beside the files folder). */
+async function untrustedSession(ctx: ExampleCtx): Promise<string> {
+  const list = async () => (await ctx.rpc.request<{ sessions: { id: string; kind?: string; root?: string }[] }>("session.list", { kinds: ["agent", "coding"] })).sessions.find((x) => x.kind === "coding" && (x.root ?? "").endsWith(`/${UNTRUSTED_FOLDER}`));
+  const have = await list();
+  if (have !== undefined) return have.id;
+  const computer = (await ctx.rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+  const dir = join(dirname(ctx.home), UNTRUSTED_FOLDER);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "untrusted.txt"), "a folder no one trusted\n");
+  await ctx.rpc.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${UNTRUSTED_FOLDER}` }, 60_000);
+  return (await until("the untrusted folder's coding session", 30_000, list)).id;
+}
+
+const pressIn = (ctx: ExampleCtx) => (what: string, selector: string, text?: string, ms?: number): Promise<void> => pressInTree(ctx, what, selector, text, ms);
+
+/** The panel open on a coding session's folder, and its workbench ready. */
+async function editorOn(ctx: ExampleCtx, session: string): Promise<{ s: string; port: number | undefined }> {
+  await toCodingSession(ctx.cdp, session, pressIn(ctx));
+  await openFrame(ctx);
+  const port = portOf(await frameSrc(ctx));
+  return { s: await readyWorkbench(ctx), port };
+}
+
+export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
+  try {
+    if (ctx.restartApp === undefined) fail("this run's app can't be quit and started again (no restartApp: only a unit's own window can), so the restart rows can't run");
+    const code = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("no coding session");
+    st.code = code;
+    const { s, port } = await editorOn(ctx, code);
+    st.port = port;
+    out(`state_port_before=${port}`);
+    // Before: the folder isn't trusted (the badge shown on a drawn workbench), the file has breadcrumbs, the chord does nothing.
+    out(`state_file_opened_by=${await openFile(ctx, s)}`);
+    await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
+    const f0 = await facts(ctx, s);
+    out(`state_before restricted_badge=${f0.restrictedBadge} banner=${f0.restrictedBanner} breadcrumbs=${f0.breadcrumbs} minimap=${f0.minimap} panel=${f0.panel} sidebar=${f0.sidebar}`);
+    if (!f0.restrictedBadge) fail("the folder wasn't in Restricted Mode before it was trusted (no Restricted Mode in the status bar): the row can't show trust coming back");
+    if (!f0.breadcrumbs) fail("the file showed no breadcrumbs before the setting");
+    await pressStateKey(ctx, s);
+    const f0k = await facts(ctx, s);
+    out(`state_key_before_binding panel=${f0k.panel} (was ${f0.panel})`);
+    if (f0k.panel !== f0.panel) fail("Ctrl+Alt+Shift+J already did something before the person bound it");
+    st.panelBefore = f0k.panel;
+    const header0 = await trustPage(ctx, s);
+    out(`state_trust_page_before=${JSON.stringify(header0)} says=${trustPageSays(header0)}`);
+    if (trustPageSays(header0) !== "restricted") fail(`the editor's trust page doesn't say Restricted Mode before the trust: ${header0}`);
+    // The person trusts the folder: the trust page's own "Trust" button (never "Trust Parent").
+    const button = await until("the trust page's Trust button", 15_000, () => ctx.cdp.centerOf(s, ".workspace-trust-editor .workspace-trust-buttons-row .monaco-button", "=Trust"));
+    await ctx.cdp.click(s, button.x, button.y);
+    const header1 = await until("the trust page saying the folder is trusted", 20_000, async () => {
+      const t = await ctx.cdp.evaluate(s, "(() => { const h = document.querySelector('.workspace-trust-editor .workspace-trust-header'); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : ''; })()").catch(() => "");
+      return typeof t === "string" && trustPageSays(t) === "trusted" ? t : undefined;
+    });
+    out(`state_trust_page_after_press=${JSON.stringify(header1)}`);
+    // A setting and a keybinding, in the editor's own files.
+    await writeOwnFile(ctx, s, "Preferences: Open User Settings (JSON)", `{ "${STATE_SETTING.key}": ${STATE_SETTING.value}, "editor.minimap.enabled": true }`, join(userDir(ctx), "settings.json"), STATE_SETTING.key);
+    await writeOwnFile(ctx, s, "Preferences: Open Keyboard Shortcuts (JSON)", `[{ "key": "${STATE_KEY.key}", "command": "${STATE_KEY.command}" }]`, join(userDir(ctx), "keybindings.json"), STATE_KEY.command);
+    // The editors closed but the file, left open; then the side bar widened.
+    await palette(ctx, s, "View: Close All Editors");
+    out(`state_file_reopened_by=${await openFile(ctx, s)}`);
+    await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
+    const w0 = (await facts(ctx, s)).sidebar;
+    await widenSidebar(ctx, s, WIDEN_BY);
+    const f1 = await facts(ctx, s);
+    st.widthDefault = w0;
+    st.width = f1.sidebar;
+    out(`state_set tabs=${JSON.stringify(f1.tabs)} breadcrumbs=${f1.breadcrumbs} minimap=${f1.minimap} restricted_badge=${f1.restrictedBadge} sidebar=${w0}->${f1.sidebar}`);
+    if (f1.sidebar - w0 < WIDEN_BY / 2) fail(`the side bar didn't widen (${w0} px, then ${f1.sidebar} px)`);
+    if (f1.restrictedBadge) fail("the folder still shows Restricted Mode after the Trust button");
+    if (f1.breadcrumbs) fail("the breadcrumbs are still shown after the setting");
+    // The UI state reaches the server's databases (it is flushed every 5 s): written after the last change.
+    const changed = Date.now();
+    const flushed = await until("the UI state written to the server's databases", 30_000, async () => (stateWritten(ctx) >= changed ? stateWritten(ctx) : undefined)).then(() => true, () => false);
+    out(`state_ui_state_flushed=${flushed} waited_ms=${Date.now() - changed}`);
+    // A second folder, opened in the editor and left untrusted.
+    const other = await untrustedSession(ctx);
+    st.untrusted = other;
+    const o = await editorOn(ctx, other);
+    const fo = await facts(ctx, o.s);
+    out(`state_untrusted_before restricted_badge=${fo.restrictedBadge}`);
+    if (!fo.restrictedBadge) fail("the second folder isn't in Restricted Mode though no one trusted it");
+    // Back to the first session, as the person leaves it.
+    await toCodingSession(ctx.cdp, code, pressIn(ctx));
+    return `editor ${osName()}: the session's folder showed Restricted Mode and was trusted with the trust page's Trust button; ${STATE_SETTING.key}: ${STATE_SETTING.value} and the ${STATE_KEY.key} keybinding were typed into the editor's own settings and keybindings files and saved (both in the server's user data); ${EDITOR_FILE} was left open and the side bar widened ${w0}→${f1.sidebar} px; a second folder was opened and left in Restricted Mode (the editor's server on port ${port})`;
+  } catch (e) {
+    st.failed = "set";
+    throw e;
+  }
+}
+
+export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
+  if (st.failed !== undefined || st.code === undefined || st.untrusted === undefined) fail(`needs the row before (${st.failed ?? "not run"})`);
+  const restart = ctx.restartApp ?? fail("this run's app can't be quit and started again");
+  let opened = { s: "", port: undefined as number | undefined };
+  for (let round = 1; round <= 2; round++) {
+    await restart();
+    out(`state_app_restarted=true round=${round}`);
+    opened = await editorOn(ctx, st.code!);
+    out(`state_port_after=${opened.port} before=${st.port}`);
+    if (opened.port !== undefined && opened.port !== st.port) break;
+    if (round === 2) fail(`the editor's server came back on the same port twice (${opened.port}): the row can't show a new port`);
+  }
+  const s = opened.s;
+  const tabs = await until(`${EDITOR_FILE}'s tab back`, 20_000, async () => { const f = await facts(ctx, s); return f.tabs.some((t) => t.includes(EDITOR_FILE)) ? f.tabs : undefined; }, async () => JSON.stringify((await facts(ctx, s)).tabs)).catch(() => undefined);
+  const f = await facts(ctx, s);
+  out(`state_after tabs=${JSON.stringify(f.tabs)} breadcrumbs=${f.breadcrumbs} minimap=${f.minimap} restricted_badge=${f.restrictedBadge} banner=${f.restrictedBanner} panel=${f.panel} sidebar=${f.sidebar} (set ${st.width}, default ${st.widthDefault})`);
+  // Evidence only: whether a key MOSS's look also writes (the minimap) follows the person's own setting or MOSS's machine settings.
+  out(`state_person_setting_over_moss_look minimap_shown=${f.minimap} (the person set it on; MOSS's look sets it off)`);
+  const problems: string[] = [];
+  if (tabs === undefined) problems.push(`${EDITOR_FILE} isn't open again (tabs: ${JSON.stringify(f.tabs)})`);
+  if (!widthKept(st.width!, f.sidebar)) problems.push(`the side bar is ${f.sidebar} px, not the ${st.width} px it was left at (default ${st.widthDefault})`);
+  if (f.breadcrumbs) problems.push(`the setting ${STATE_SETTING.key}: ${STATE_SETTING.value} didn't come back (breadcrumbs shown)`);
+  if (f.restrictedBadge || f.restrictedBanner) problems.push("the trusted folder shows Restricted Mode again");
+  await pressStateKey(ctx, s);
+  const fk = await facts(ctx, s);
+  out(`state_key_after panel=${fk.panel} (was ${f.panel})`);
+  if (fk.panel === f.panel) problems.push(`the keybinding ${STATE_KEY.key} didn't come back (the panel stayed ${f.panel ? "shown" : "hidden"})`);
+  const header = await trustPage(ctx, s);
+  out(`state_trust_page_after=${JSON.stringify(header)} says=${trustPageSays(header)}`);
+  if (trustPageSays(header) !== "trusted") problems.push(`the editor's trust page says ${trustPageSays(header)}: ${header}`);
+  // The folder no one trusted: still in Restricted Mode (no trust invented).
+  const o = await editorOn(ctx, st.untrusted!);
+  const fo = await facts(ctx, o.s);
+  const headerO = await trustPage(ctx, o.s);
+  out(`state_untrusted_after restricted_badge=${fo.restrictedBadge} trust_page=${JSON.stringify(headerO)} says=${trustPageSays(headerO)}`);
+  if (!fo.restrictedBadge || trustPageSays(headerO) !== "restricted") problems.push("the folder no one trusted isn't in Restricted Mode after the restart");
+  if (problems.length > 0) fail(problems.join("; "));
+  return `editor ${osName()}: after the app and its engine were quit and started again, the editor's server on port ${opened.port} (it was ${st.port}) and the window's browser storage new, the trusted folder had no Restricted Mode and its trust page said "${header.slice(0, 60)}", ${STATE_SETTING.key} was off, ${STATE_KEY.key} toggled the panel, ${EDITOR_FILE} was open again and the side bar was ${f.sidebar} px (left at ${st.width}); the folder no one trusted was still in Restricted Mode`;
+}

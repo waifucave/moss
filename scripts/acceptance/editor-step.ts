@@ -17,19 +17,22 @@ import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (the plugin has no download, its server is a file MOSS ships): the panel's frame is on the server's page for the session's folder, with no token in its address; the cold and the warm open times are printed";
 export const EDITOR_EDIT_STEP = "editor: the editor's workbench is drawn in the panel, a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
 export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the panel's close, the editor server's own folder in MOSS's build holds the same files: the same names, sizes and SHA-256 as before it was opened";
-export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP] as const;
+/** The person's editor state over an app restart (editor-state-step.ts runs them; the names live here so the unit lists them). */
+export const EDITOR_STATE_SET_STEP = "editor: before a restart, as a person does it in the editor itself: the session's folder shows Restricted Mode and is trusted with the editor's own Trust button; a setting and a keybinding are added in the editor's own settings and keybindings files and saved; a file is left open and the side bar widened; a second folder is opened in the editor and left untrusted";
+export const EDITOR_STATE_BACK_STEP = "editor: after the app and its engine are quit and started again (the window's browser storage empty, the editor's server on a new port), all of it is back with nothing done by the person: the folder is trusted (no Restricted Mode, the editor's trust page says so), the setting and the keybinding work, the file is open again and the side bar keeps its width; the second folder is still in Restricted Mode";
+export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_STATE_SET_STEP, EDITOR_STATE_BACK_STEP] as const;
 
 export const PLUGIN_ID = "vscode";
-const TITLE = "MOSS Editor";
-const VIEW = `[data-view="${PLUGIN_ID}#${PLUGIN_ID}"]`;
+export const TITLE = "MOSS Editor";
+export const VIEW = `[data-view="${PLUGIN_ID}#${PLUGIN_ID}"]`;
 export const EDITOR_FILE = "editor-row.txt";
 export const EDITOR_MARK = "EDITOR-ROW-77";
 /** The slowest a person should wait for the editor on a runner (a cold start, the server starting and the workbench loading). */
 const OPEN_LIMIT_MS = 60_000;
 /** How long the workbench is waited for before the row says what the frame holds (a cold start on a runner is far under this). */
 
-const osName = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux");
-const out = (line: string): void => console.error(`editor ${osName()} ${line.replace(/\s+/g, " ").slice(0, 600)}`);
+export const osName = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux");
+export const out = (line: string): void => console.error(`editor ${osName()} ${line.replace(/\s+/g, " ").slice(0, 600)}`);
 
 /** The unit's state, kept between its rows. */
 const run: { folder?: string; before?: string; failed?: string } = {};
@@ -70,13 +73,13 @@ const serverFolder = (ctx: ExampleCtx): string => {
 /** The run's staged copy of the plugin's server folder, which a placed folder never has. */
 const stagedCopyOfServer = (ctx: ExampleCtx): string => join(ctx.home, "run", "bundled-plugins", PLUGIN_ID, "server");
 
-const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
+export const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
   for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(sel)})`).catch(() => false)) === true) return true;
   return false;
 };
 
 /** A press on the first element of the window's tree that matches, as a person's click. */
-async function pressInTree(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
+export async function pressInTree(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
   const at = await until(what, ms, async () => {
     for (const d of await treeDocs(ctx.cdp)) {
       const c = await ctx.cdp.centerOf(d.session, selector, text).catch(() => undefined);
@@ -90,7 +93,7 @@ async function pressInTree(ctx: ExampleCtx, what: string, selector: string, text
 
 /** The workbench's own document: a frame on the loopback server that holds `.monaco-workbench` (a webview of the editor is on the
  *  same origin but holds none). */
-async function workbench(ctx: ExampleCtx): Promise<string | undefined> {
+export async function workbench(ctx: ExampleCtx): Promise<string | undefined> {
   for (const f of ctx.cdp.frames.values()) {
     if (f.type !== "iframe" && f.type !== "page") continue;
     if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(f.url)) continue;
@@ -101,7 +104,7 @@ async function workbench(ctx: ExampleCtx): Promise<string | undefined> {
 }
 
 /** What the server's frame holds and answers, for a row that waits in vain for the workbench. */
-async function workbenchFacts(ctx: ExampleCtx): Promise<string> {
+export async function workbenchFacts(ctx: ExampleCtx): Promise<string> {
     const loop = [...ctx.cdp.frames.values()].filter((f) => /^http:\/\/127\.0\.0\.1:\d+\//.test(f.url));
     const seen: string[] = [];
     for (const f of loop) {
@@ -212,7 +215,7 @@ async function answerTrust(ctx: ExampleCtx, session: string): Promise<void> {
 }
 
 /** A key press as the page's own shortcuts see it (Cmd on a Mac, Ctrl elsewhere). */
-async function chord(ctx: ExampleCtx, session: string, key: string, code: string, vk: number, withModifier = true): Promise<void> {
+export async function chord(ctx: ExampleCtx, session: string, key: string, code: string, vk: number, withModifier = true): Promise<void> {
   const modifiers = !withModifier ? 0 : process.platform === "darwin" ? 4 : 2;
   const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
   await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base }, session);
@@ -221,7 +224,7 @@ async function chord(ctx: ExampleCtx, session: string, key: string, code: string
 
 /** Opens `EDITOR_FILE` in the editor: its row in the Explorer pressed, or, when the Explorer shows no such row, Quick Open (the
  *  shortcut and the name). */
-async function openFile(ctx: ExampleCtx, session: string): Promise<string> {
+export async function openFile(ctx: ExampleCtx, session: string): Promise<string> {
   const row = await until("the file's row in the Explorer", 30_000, async () => ctx.cdp.centerOf(session, ".monaco-list-row", `=${EDITOR_FILE}`), async () => "no row of that name").catch(() => undefined);
   if (row !== undefined) {
     await ctx.cdp.click(session, row.x, row.y);
@@ -273,7 +276,7 @@ async function noFetch(ctx: ExampleCtx): Promise<void> {
 }
 
 /** The panel's frame address (the editor's page with the token and the folder), once the panel has one. */
-async function frameSrc(ctx: ExampleCtx): Promise<string | undefined> {
+export async function frameSrc(ctx: ExampleCtx): Promise<string | undefined> {
   for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
     const v = await ctx.cdp.evaluate(d.session, "(document.querySelector('iframe[data-vscode=frame]') || {}).src || ''").catch(() => "");
     if (typeof v === "string" && v !== "") return v;
@@ -282,7 +285,7 @@ async function frameSrc(ctx: ExampleCtx): Promise<string | undefined> {
 }
 
 /** The panel opened, timed from the press to its frame being on the server's address; and what the server answers that address. */
-async function openFrame(ctx: ExampleCtx): Promise<{ ms: number; src: string; answer: string }> {
+export async function openFrame(ctx: ExampleCtx): Promise<{ ms: number; src: string; answer: string }> {
   const t0 = Date.now();
   if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
   const src = await until("the panel's frame on the editor's server", OPEN_LIMIT_MS, () => frameSrc(ctx));
