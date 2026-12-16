@@ -64,6 +64,8 @@ export interface FakeEngineOptions {
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
+  names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
@@ -187,6 +189,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
   for (const b of readme ? README_BOTS : BOTS) {
     const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
+    if (o.names?.[v.id] !== undefined) await bots.edit(v.id, { name: o.names[v.id]! });
     const session = v.mainSession;
     const events: Record<string, unknown>[] = [];
     const start = now - b.ago * 60_000 - b.talk.length * 90_000;
