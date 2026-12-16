@@ -553,6 +553,10 @@ async function sayOpened(ctx: ExampleCtx, label: string): Promise<Inspected> {
   const now = await inspectProject(ctx);
   out(`${label} media=${JSON.stringify(now.media ?? []).slice(0, 400)} beside_loaded=${JSON.stringify(now.beside?.loaded ?? []).slice(0, 200)} beside_missing=${JSON.stringify(now.beside?.missing ?? [])}`);
   for (const line of now.beside?.steps ?? []) out(`${label} step: ${line}`);
+  // How many panels (frames) the plugin's host half knows and which project each holds: a call can be answered by another one than the
+  // call before it, and then the lines above would be about two different editors.
+  const panels = await tool(ctx, "MediaStatus", { part: "panels" }).catch((e: unknown) => ({ text: `not readable: ${String(e).slice(0, 100)}` }));
+  out(`${label} panels=${panels.text.replace(/\s+/g, " ").slice(0, 700)}`);
   return now;
 }
 
