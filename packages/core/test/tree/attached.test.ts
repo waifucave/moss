@@ -138,9 +138,10 @@ describe("what a session is taught", () => {
     for (const word of ["list_computers", "attach_computer", "transfer_files", "does not move you", "computer offline"]) expect(attached).toContain(word);
     expect(attached).not.toContain("start the command with");
     expect(attached).not.toContain("only `cp` and `mv`");
+    // Attached mode never speaks of a live folder, whether or not this computer can make one: nothing is mounted for it.
     const mounted = otherComputersLine({ ...base, shell: "attached", mount: { writeNote: "the project's folder" } });
-    expect(mounted).toContain("/s/home/<Computer>/");
-    expect(mounted).toContain("the project's folder");
+    expect(mounted).toBe(attached);
+    expect(mounted).not.toMatch(/live folder|\/s\/home\/<Computer>\//);
     expect(mounted).not.toContain("start the command with");
     // By-folder, and nothing said: the same text, still teaching `cd home/<Computer>/…` and not the attach tools.
     expect(otherComputersLine({ ...base, shell: "by-folder" })).toBe(otherComputersLine(base));
@@ -155,6 +156,8 @@ describe("what a session is taught", () => {
     const attached = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached");
     expect(attached).toContain("attach_computer");
     expect(attached).toContain("transfer_files");
+    expect(attached).toContain("name the computer for that call");
+    expect(attached).not.toMatch(/live folder|in your shell/);
     expect(attached).not.toContain("cd home/Beta/work");
   });
 

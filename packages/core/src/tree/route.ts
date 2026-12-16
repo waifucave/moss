@@ -583,7 +583,7 @@ export function elsewhereHint(command: string, here: string, names: readonly str
     const path = m[1]!.replace(/\/+$/, "");
     const parts = path.split("/");
     const folder = parts.length > 3 ? parts.slice(0, -1).join("/") : path;
-    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, read the files through home/${name}/… in your shell, or copy them with transfer_files.`;
+    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, name the computer for that call, or use transfer_files.`;
     return `${path} is on ${name}; this command ran on ${here}. Run it there (\`cd ${folder} && <command>\`) or copy the files here first (\`cp ${path} <a folder here>\`).`;
   }
   return undefined;

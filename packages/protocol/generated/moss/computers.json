@@ -12337,6 +12337,49 @@
         "additionalProperties": false
       }
     },
+    "computers.mountStatus": {
+      "doc": "This computer's live-folder mount: off (the mode is attached and no by-folder session needs it), ready, installing, waiting-for-approval (Windows: the WinFsp prompt is up), declined, failed or unsupported, with one plain sentence. Per computer, never synced; read it when the page opens, then follow `computers_mount_changed`.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "capability": "computers.read",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ready",
+              "installing",
+              "waiting-for-approval",
+              "declined",
+              "failed",
+              "unsupported"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "status",
+          "detail"
+        ],
+        "additionalProperties": false
+      }
+    },
     "tool.cancel": {
       "doc": "Cancels a running call; if the link is down, the holding computer stops it when the link returns (§6.4).",
       "owner": "J",
@@ -14672,6 +14715,54 @@
     }
   },
   "events": {
+    "computers_mount_changed": {
+      "doc": "This computer's live-folder mount changed state (its Settings row follows it; nothing polls).",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "capability": "computers.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "computers_mount_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ready",
+              "installing",
+              "waiting-for-approval",
+              "declined",
+              "failed",
+              "unsupported"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "status",
+          "detail"
+        ]
+      }
+    },
     "computer_changed": {
       "doc": "A computer was added or changed state, level or name.",
       "owner": "J",
