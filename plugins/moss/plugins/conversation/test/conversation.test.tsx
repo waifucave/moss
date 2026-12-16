@@ -971,6 +971,19 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
     expect(container.querySelector('.cl-conv__unit[data-unit="approval"]')?.hasAttribute("data-pending")).toBe(false);
   });
 
+  test("waiting cards are one stack, in order and drawn once; the oldest keeps its words when the room is short, and the transcript holds none of them", () => {
+    const second = approval(at(0, 16, 4), { cardId: "card-second" });
+    const third = approval(at(0, 16, 5), { cardId: "card-third" });
+    const { container } = renderView({ items: [...APPROVAL_PENDING, second, third] });
+    const stack = container.querySelector<HTMLElement>(".cl-conv__stack")!;
+    expect(stack.getAttribute("data-count")).toBe("3");
+    const units = [...stack.querySelectorAll<HTMLElement>(":scope > .cl-conv__unit")];
+    expect(units.map((u) => u.hasAttribute("data-keeps"))).toEqual([true, false, false]);
+    expect(units.every((u) => u.hasAttribute("data-pending"))).toBe(true);
+    // Never drawn twice: no waiting card in the transcript's column.
+    expect(container.querySelectorAll(".cl-conv__column .cl-conv__unit[data-pending]")).toHaveLength(0);
+  });
+
   test("a card that starts waiting is brought into view, to the nearest edge below the bar", async () => {
     const calls: { el: Element; arg: unknown }[] = [];
     const original = HTMLElement.prototype.scrollIntoView;

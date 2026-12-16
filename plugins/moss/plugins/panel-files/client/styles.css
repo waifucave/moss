@@ -263,21 +263,33 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
 }
 
+/* The folder keeps at least 40px of its name (it takes the cut after the computer has given way). */
 .cl-files-title__name {
-  min-width: 0;
+  flex: 0 1 auto;
+  min-width: 40px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The computer gives way first: it shrinks before the folder's name does, and while it is cut it fades out at its end. */
 .cl-files-title__computer {
-  flex: none;
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--moss-color-text-muted);
+  white-space: nowrap;
+}
+
+.cl-files-title__computer[data-clipped] {
+  mask-image: linear-gradient(to right, CanvasText calc(100% - 20px), transparent);
 }
 
 .cl-files__preview {

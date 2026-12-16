@@ -7,12 +7,23 @@ import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./cs
 const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
-const LEAVES: string[] = [];
+const LEAVES: string[] = [".cl-files-title__computer"];
 
 /** None. */
 const POSITIONED: string[] = [];
 
 describe("the panel-files stylesheet", () => {
+  test("the header: the computer's name gives way first and fades out while it is cut; the folder's name keeps at least 40px", () => {
+    const rules = parseCss(css);
+    const decl = (selector: string, property: string) => rules.find((r) => r.prelude.trim() === selector)?.declarations.find((d) => d.property === property)?.value.trim();
+    expect(decl(".cl-files-title", "overflow")).toBe("hidden");
+    expect(decl(".cl-files-title__name", "min-width")).toBe("40px");
+    expect(decl(".cl-files-title__name", "flex")).toBe("0 1 auto");
+    expect(decl(".cl-files-title__computer", "flex")).toBe("0 100 auto");
+    expect(decl(".cl-files-title__computer", "text-overflow")).toBeUndefined();
+    expect(decl(".cl-files-title__computer[data-clipped]", "mask-image")).toContain("transparent");
+  });
+
   test("uses exactly the tokens tokens.ts names", () => {
     const used = new Set([...css.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]));
     const listed = new Set(TOKENS.map(cssVariable));

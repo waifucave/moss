@@ -155,8 +155,10 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s))");
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
     expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 1 auto");
-    // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room.
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("0");
+    // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
+    // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 97px)");
+    expect(decl(".cl-conv__stack > .cl-conv__unit[data-keeps]", "flex-shrink")).toBe("0.1");
     expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
     expect(decl(".cl-conv-approval__card", "box-sizing")).toBe("border-box");
     expect(decl(".cl-conv-approval__body", "min-height")).toBe("0");
@@ -166,6 +168,19 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "overflow-y")).toBe("");
     // A hairline between one card and the next.
     expect(decl(".cl-conv__stack > .cl-conv__unit + .cl-conv__unit", "border-top")).toBe("1px solid var(--moss-color-hairline)");
+  });
+  test("when the room cannot hold every card at its floor the later ones fold to their title and buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
+    const rules = parseCss(css);
+    const folded = (count: number) => rules.find((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container")));
+    // Two cards need a view of 670px, three 957px, four 1244px, five 1531px (a typical card is 270px, 17px between cards, 113px of the view's own).
+    for (const [count, height] of [[2, 669], [3, 956], [4, 1243], [5, 1530]] as const) expect(folded(count)?.context.join(" ")).toContain(`(max-height: ${height}px)`);
+    const body = rules.find((r) => r.prelude.includes('.cl-conv__stack:not([data-count="1"]') && r.prelude.includes(".cl-conv-approval__body"));
+    expect(body?.declarations.find((d) => d.property === "display")?.value).toBe("none");
+    // Six or more fold at any size; the press that opens one is drawn only while it is folded.
+    expect(decl(".cl-conv-approval__open", "display")).toBe("none");
+    expect(rules.some((r) => r.prelude.includes(".cl-conv-approval__open") && r.prelude.includes(":not([data-keeps])") && r.declarations.some((d) => d.property === "display" && d.value === "inline-flex"))).toBe(true);
+    // The press is the button's own, never a card's frame: the stack reads it by `data-open-card`.
+    expect(readFileSync(join(import.meta.dir, "../client/messages/ApprovalMessage.tsx"), "utf8")).toContain("data-open-card");
   });
   test("the stack's edge below it is a shadow in the surface token (a band under the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
     expect(decl(".cl-conv__stack", "box-shadow")).toBe("0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)");

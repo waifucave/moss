@@ -27,13 +27,29 @@ export const folderName = (path: string) => path.replace(/[\\/]+$/, "").split(/[
 
 /** The panel's header: the session's folder and the computer that holds it. */
 export function FilesTitle({ root, computer }: FilesTitleProps) {
+  // The computer's name gives way when the header is narrow (the folder's name and the header's buttons keep their room): while it is cut,
+  // it fades out at its end (`data-clipped`), never "...".
+  const where = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = where.current;
+    if (!el) return;
+    const look = () => el.toggleAttribute("data-clipped", el.scrollWidth > el.clientWidth + 1);
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const watcher = new ResizeObserver(look);
+    watcher.observe(el);
+    if (el.parentElement) watcher.observe(el.parentElement);
+    return () => watcher.disconnect();
+  }, [computer]);
   return (
     <div className="cl-files-title" title={root} aria-label={S.title(folderName(root), computer)}>
       <Folder className="cl-files-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
       <span className="cl-files-title__name">
         <ShowHidden text={folderName(root)} />
       </span>
-      <span className="cl-files-title__computer">{S.on(computer)}</span>
+      <span className="cl-files-title__computer" ref={where}>
+        {S.on(computer)}
+      </span>
     </div>
   );
 }

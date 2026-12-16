@@ -79,6 +79,8 @@ export const S = {
   // Approvals.
   approvalPending: "Needs your OK",
   approvalShowAll: "Show everything this approves",
+  /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
+  approvalOpen: "Show what it asks",
   approvalApproved: "Approved",
   approvalDenied: "Denied",
   approvalExpired: "Denied: no answer in time",

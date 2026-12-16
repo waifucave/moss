@@ -159,6 +159,11 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
             <div className="cl-conv-approval__title">
               <Card.Field name="title" />
             </div>
+            {/* Drawn only while the card is folded to this row and its buttons (the stack's room is short, and an older card keeps its words):
+                the stack takes the press (`data-open-card`) and gives this card the words. */}
+            <button type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
+              {S.approvalOpen}
+            </button>
           </div>
           <div className="cl-conv-approval__body" ref={bodyRef}>
           {tool ? (

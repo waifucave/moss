@@ -12,7 +12,7 @@ import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -119,6 +119,13 @@ const CARDS_TWO_ITEMS: ConversationItem[] = [
   approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
   ...AFTER_CARDS,
 ];
+const CARDS_THREE_ITEMS: ConversationItem[] = [
+  ...LONG_ITEMS,
+  ...APPROVAL_PENDING,
+  approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  approval(at(0, 16, 2), { cardId: THIRD_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  ...AFTER_CARDS,
+];
 
 // -------------------------------------------------------------------------------------------------
 // An add-on plugin, for the add-ons screen: it adds to the parts without replacing them (spec §5.5)
@@ -222,6 +229,7 @@ const SIZES = [
 /** The M1 screens, now through the runtime. */
 const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "card-long", title: "The longest waiting card, the transcript scrolled past it", notes: "The longest card the stock card draws, pinned below the bar. Its height is its words' up to the room under the bar; past that it scrolls inside itself. The gallery job checks that its buttons are inside its box, that its edge is a fade in the surface token, and that a line under the bar does not read through the bar.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_LONG_ITEMS, running: true } }, cards: [waitingCard(LONG_CARD, "session-panels")] } } },
+  { id: "cards-three", title: "Three waiting cards: the oldest keeps its words, the others fold", notes: "Three cards wait at once. The oldest shows its title, what it asks and its buttons; when the room cannot hold every card whole, the later ones fold to their title, their buttons and a press, Show what it asks, that gives that card the words and folds the first. The gallery job presses it.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_THREE_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels"), waitingCard(THIRD_CARD, "session-panels")] } } },
   { id: "cards-two", title: "Two waiting cards, the transcript scrolled past them", notes: "Two cards wait at once, each pinned below the bar as the transcript scrolls under it; each shows its buttons and a faded edge.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_TWO_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels")] } } },
   { id: "code", title: "The code side, a run folded into one line", notes: "A coding session with the session column open: where it runs (the computer and its level), context, connectors, outputs, changes.", config: code(["session"]) },
   {
@@ -357,7 +365,19 @@ const OWN_PANEL_PLUGINS = [
 ];
 const ownPanels = (start: ShellStart): ScreenConfig => ({ start: { route: CODE_TAB, ...start }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS } });
 /** The side panel with the plugins' panels: the options page that lists every one (with the picture each plugin gives), and four mixed tabs. */
+// The Files panel at 460 px with the longest computer name the header meets: the folder's name keeps its room, the header's buttons stay
+// pressable, and the computer's name gives way (it fades out, never "...").
+const LONG_COMPUTER = "Laptop in the upstairs reading room";
+const FILES_LONG: ScreenConfig = {
+  start: { route: { route: "agent", params: { session: "session-long-computer" } }, panels: ["files"] },
+  world: {
+    transcripts: { "session-long-computer": { items: CODE_ITEMS } },
+    extraSessions: [{ id: "session-long-computer", kind: "coding", computer: LONG_COMPUTER, backend: "Codex", root: "home/Studio/projects/moss", title: "Files on a long-named computer", model: "openai/gpt-6", effort: "high", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 600_000 }],
+    settings: { panelWidth: 460 },
+  },
+};
 const PANEL_BAR: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [
+  { id: "files-long-computer-460", title: "The Files panel at 460 px, a long computer name", notes: "Laptop in the upstairs reading room: the folder's name keeps at least 40 px, the header's buttons are uncovered and pressable, and the computer's name gives way, fading out at its end (never \"...\"). The gallery job reads the boxes.", width: 1440, height: 900, config: FILES_LONG },
   { id: "panel-options-1024", title: "The panel's options page, a 1024 window", notes: "The panel opened with its button and no tab yet: every panel the session can open, the stock ones and eight plugins' (Office 3, Creative 4, Media 2, four with one), each with its own picture, then the session column. No plugin has a button in the bar.", width: 1024, height: 700, config: ownPanels({ options: true }) },
   { id: "panel-options-1440", title: "The panel's options page, a wide window", notes: "The same page in a wide window.", width: 1440, height: 900, config: ownPanels({ options: true }) },
   { id: "panel-tabs-1024", title: "One panel, four mixed tabs, a 1024 window", notes: "The changes, the terminal, the files and a plugin's Sheets as tabs of one panel, Sheets in front; the shortcuts sit in the row beside the tabs, or fold into the + menu when the row is narrow.", width: 1024, height: 700, config: ownPanels({ panels: ["diff", "terminal", "files", "office#sheets"] }) },
@@ -432,7 +452,7 @@ export const screenStories: Story[] = [
     })),
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, render: () => <Screen config={s.config} /> })),
-  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
+  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title__computer" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, render: () => <Screen config={s.config} /> }))),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, render: () => <Screen config={s.config} /> })),
 ];

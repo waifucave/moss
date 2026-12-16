@@ -83,8 +83,8 @@ async function checkLayers(page, id) {
     if (!viewport || !bar || units.length === 0) return { has: false };
     const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const failures = [];
-    // A waiting card that is missing from the stack fails the story: the stack holds as many cards as the story waits on (two in `cards-two`, one elsewhere).
-    const expected = id.startsWith("screen/cards-two-") ? 2 : 1;
+    // A waiting card that is missing from the stack fails the story: the stack holds as many cards as the story waits on (three in `cards-three`, two in `cards-two`, one elsewhere).
+    const expected = id.startsWith("screen/cards-three-") ? 3 : id.startsWith("screen/cards-two-") ? 2 : 1;
     if (units.length !== expected) failures.push(`the stack holds ${units.length} waiting card(s), the story waits on ${expected}`);
     for (const [n, unit] of units.entries()) {
       const parts = unit.querySelectorAll('iframe[data-moss-sealed^="button:"]').length;
@@ -101,6 +101,10 @@ async function checkLayers(page, id) {
     let straddled = 0;
     let buttonsChecked = 0;
     const at0 = viewport.scrollTop;
+    // A card opens at the top of its words (the app never scrolls them): the checks before this one scrolled sealed frames into view, which moved
+    // the words boxes; put them back, so what is checked and shot is the card as it opens.
+    for (const b of story.querySelectorAll(".cl-conv-approval__body")) b.scrollTop = 0;
+    await settle();
     for (const unit of units) {
       const stack = unit.closest(".cl-conv__stack");
       if (!stack) { failures.push("a waiting card is not in the pinned stack"); continue; }
@@ -150,6 +154,27 @@ async function checkLayers(page, id) {
           if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
         } else if (!body.hasAttribute("data-more")) failures.push("a capped card's words have more behind them but carry no mark (data-more)");
       }
+      // A card that shows its words opens at their top, shows what it asks first (its first words whole, inside the box) and at least two lines;
+      // one folded to its title and buttons shows the press that opens it.
+      if (card && body) {
+        const shows = getComputedStyle(body).display !== "none";
+        const openBtn = unit.querySelector("[data-open-card]");
+        if (shows) {
+          const lh = Number.parseFloat(getComputedStyle(body).lineHeight) || (Number.parseFloat(getComputedStyle(body).fontSize) || 14) * 1.38;
+          if (body.scrollTop !== 0) failures.push(`a card's words are scrolled (${body.scrollTop}) when it opens: it does not start with what it asks`);
+          if (body.clientHeight < 2 * lh - 1) failures.push(`a card shows ${body.clientHeight.toFixed(1)} px of words, under two lines (${(2 * lh).toFixed(1)})`);
+          const first = [...body.children].find((k) => k.getBoundingClientRect().height > 0);
+          const br = body.getBoundingClientRect();
+          if (first) {
+            const fr = first.getBoundingClientRect();
+            if (fr.top < br.top - 1 || (fr.bottom > br.bottom + 1 && fr.height <= br.height)) failures.push(`a card's first words (${fr.top.toFixed(1)}-${fr.bottom.toFixed(1)}) are not whole inside the words box (${br.top.toFixed(1)}-${br.bottom.toFixed(1)})`);
+          }
+          if (openBtn && openBtn.getBoundingClientRect().height > 0) failures.push("a card that shows its words also draws the press that opens it");
+        } else {
+          const ob = openBtn?.getBoundingClientRect();
+          if (!ob || ob.height === 0) failures.push("a folded card draws no press that opens it");
+        }
+      }
       // The lines of the transcript that the card's bottom edge passes through.
       const box = unit.getBoundingClientRect();
       for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
@@ -161,6 +186,12 @@ async function checkLayers(page, id) {
         }
       }
     }
+    // Never several cards that all show cut lines: at most one card's words go on past its box (the rest fit, or are folded).
+    const cut = units.filter((u) => {
+      const w = u.querySelector(".cl-conv-approval__body");
+      return w && getComputedStyle(w).display !== "none" && w.scrollHeight > w.clientHeight + 1;
+    }).length;
+    if (cut > 1) failures.push(`${cut} waiting cards show cut lines at once: only one may`);
     // With two or more waiting cards, at the end of the transcript and at its start: every card's title row and every button is inside the view,
     // and what lies at the centre of each is that card's own (a title row, a button frame), never another card.
     if (units.length > 1) {
@@ -607,6 +638,70 @@ for (const theme of ["light", "dark"]) {
       }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2]);
       if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
       else console.log(`  ${theme}/${id}: picture rows above the shape ${px.above} / below it to the line ${px.below}`);
+    }
+    if (id === "screen/files-long-computer-460") {
+      // The Files header at a 460 px panel with a long computer name: the folder's name has at least 40 px drawn, the header's buttons are uncovered (what lies
+      // at the centre of each is that button), and the computer's name gives way: cut at the header's edge, faded out, never past the name.
+      const g = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const panel = story?.querySelector(".cl-panel");
+        const title = story?.querySelector(".cl-files-title");
+        const name = story?.querySelector(".cl-files-title__name");
+        const where = story?.querySelector(".cl-files-title__computer");
+        const head = story?.querySelector(".cl-panel__head");
+        if (!panel || !title || !name || !where || !head) return { missing: [!panel && "panel", !title && "title", !name && "name", !where && "computer", !head && "head"].filter(Boolean).join(", ") };
+        const n = name.getBoundingClientRect();
+        const w = where.getBoundingClientRect();
+        const t = title.getBoundingClientRect();
+        const h = head.getBoundingClientRect();
+        const buttons = [...head.querySelectorAll("button")].map((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { label: b.getAttribute("aria-label") ?? b.textContent, ok: r.width > 0 && !!hit && (hit === b || b.contains(hit)) };
+        });
+        return { panelWidth: panel.getBoundingClientRect().width, nameWidth: n.width, nameRight: n.right, whereLeft: w.left, whereRight: w.right, titleRight: t.right, headRight: h.right, clipped: where.hasAttribute("data-clipped"), mask: getComputedStyle(where).maskImage, ellipsis: getComputedStyle(where).textOverflow, buttons, text: where.textContent };
+      }, id);
+      if (g.missing) problems.push(`${theme}/${id}: the header is not drawn (${g.missing})`);
+      else {
+        if (Math.abs(g.panelWidth - 460) > 3) problems.push(`${theme}/${id}: the panel is ${g.panelWidth.toFixed(1)} px wide, not 460`);
+        if (g.nameWidth < 40) problems.push(`${theme}/${id}: the folder's name has ${g.nameWidth.toFixed(1)} px drawn (at least 40)`);
+        if (g.nameRight > g.whereLeft + 0.5) problems.push(`${theme}/${id}: the computer's name starts (${g.whereLeft.toFixed(1)}) before the folder's name ends (${g.nameRight.toFixed(1)})`);
+        if (g.titleRight > g.headRight + 0.5) problems.push(`${theme}/${id}: the title (${g.titleRight.toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
+        if (!g.clipped) problems.push(`${theme}/${id}: the long computer name is not cut, so the header never needed it to give way (${g.text})`);
+        else if (!g.mask || g.mask === "none") problems.push(`${theme}/${id}: the cut computer name does not fade out`);
+        if (g.ellipsis !== "clip") problems.push(`${theme}/${id}: the computer name's text-overflow is ${g.ellipsis}, not clip (no "...")`);
+        for (const b of g.buttons) if (!b.ok) problems.push(`${theme}/${id}: the header's ${b.label} button is covered or has no box`);
+        console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer cut and faded, ${g.buttons.length} header button(s) uncovered`);
+      }
+    }
+    if (id.startsWith("screen/cards-three-")) {
+      // After the shot: a folded card's press opens it. The second card is opened; it then keeps its words and the first folds. The first card's press puts it back.
+      try {
+        const units = page.locator(`[data-story="${id}"] .cl-conv__stack > .cl-conv__unit`);
+        const n = await units.count();
+        if (n !== 3) problems.push(`${theme}/${id}: the stack holds ${n} cards, three wait`);
+        else {
+          const kept = async () => units.evaluateAll((us) => us.map((u) => u.hasAttribute("data-keeps") && getComputedStyle(u.querySelector(".cl-conv-approval__body")).display !== "none"));
+          const before = await kept();
+          if (before[0] !== true) problems.push(`${theme}/${id}: the oldest card does not keep its words (${before.join(",")})`);
+          const second = units.nth(1).locator("[data-open-card]");
+          if (!(await second.isVisible())) problems.push(`${theme}/${id}: the second card is not folded (no press to open it)`);
+          else {
+            await second.click();
+            await page.waitForTimeout(150);
+            const after = await kept();
+            if (after[1] !== true || after[0] !== false) problems.push(`${theme}/${id}: pressing "Show what it asks" on the second card did not give it the words (${after.join(",")})`);
+            else console.log(`  ${theme}/${id}: pressing the second card's "Show what it asks" gave it the words and folded the first`);
+            const firstBtn = units.nth(0).locator("[data-open-card]");
+            if (await firstBtn.isVisible()) {
+              await firstBtn.click();
+              await page.waitForTimeout(150);
+            }
+          }
+        }
+      } catch (e) {
+        problems.push(`${theme}/${id}: opening a folded card failed (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
     }
     console.log(`  ${theme}/${id}`);
   }
