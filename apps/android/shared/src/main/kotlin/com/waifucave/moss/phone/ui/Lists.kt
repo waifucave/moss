@@ -57,14 +57,16 @@ fun BotsScreen(
     val q = query.trim().lowercase()
     val found = model.rows.filter { q.isEmpty() || it.bot.name.lowercase().contains(q) || (it.summary?.last?.text?.lowercase()?.contains(q) ?: false) }
     val since = (model.connection as? ConnectionState.Unreachable)?.since
+    val reconnecting = LocalReconnecting.current
 
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item("top") { TopBar(cards.waitingCount, "New bot", onSettings, onBell, { searching = true }, onNew) }
             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
             if (searching) item("search") { SearchField(query, { query = it }, "Search bots and what was said") { searching = false; query = "" } }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) item("unreachable") {
-                UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp))
+            if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
             }
             if (!searching && model.pinned.isNotEmpty()) item("pinned") {
                 val perRow = if (large) 1 else 3
@@ -193,14 +195,16 @@ fun SessionsScreen(
         if (hit.isEmpty()) null else SessionGroup(g.project, hit)
     }
     val since = (model.connection as? ConnectionState.Unreachable)?.since
+    val reconnecting = LocalReconnecting.current
 
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item("top") { TopBar(cards.waitingCount, "New session", onSettings, onBell, { searching = true }, onNew) }
             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
             if (searching) item("search") { SearchField(query, { query = it }, "Search sessions") { searching = false; query = "" } }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) item("unreachable") {
-                UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp))
+            if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
             }
             for (g in groups) {
                 item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
@@ -268,3 +272,15 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
     }
 }
 
+
+/**
+ * Whether the link is coming back now (the root's [com.waifucave.moss.phone.vm.LinkKeeper]): the lists keep what they showed with
+ * a quiet line in place of the "Can't reach" notice.
+ */
+val LocalReconnecting = compositionLocalOf { false }
+
+/** The quiet line a list shows while the link comes back: the status line's own style, no new chrome. */
+@Composable
+fun ReconnectingLine() {
+    StatusLine(com.waifucave.moss.phone.vm.RECONNECTING_TEXT, Modifier.padding(horizontal = SIDE + 4.dp, vertical = 10.dp))
+}
