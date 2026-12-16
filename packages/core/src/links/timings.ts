@@ -37,3 +37,20 @@ export const LINK_IDLE_TIMEOUT_MS = 10_000;
  *  measured against the short pair, so neither gets it. */
 export const LEGACY_KEEPALIVE_MS = 5_000;
 export const LEGACY_IDLE_TIMEOUT_MS = 20_000;
+
+/** How soon a link to a paired computer is dialled again after a loss (`PeerLink`'s redial timer): the early ladder, then, for a dial that knocks on the
+ *  addresses this computer kept for it (`<home>/devices/addresses.json`, no directory or relay in the way), 5 s steps for the first ten minutes after
+ *  the computer went away, and again for ten minutes after this computer's own wake or a network change; after that the slow steps of today's ladder
+ *  (30 s). A directory's or a relay's dial keeps today's ladder. Timers only: this only says how long to wait. */
+export const FAST_REDIAL_WINDOW_MS = 10 * 60_000;
+export const FAST_REDIAL_STEP_MS = 5_000;
+export const REDIAL_LADDER_MS: readonly number[] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000];
+
+export function redialDelayMs(attempt: number, o: { ladder?: readonly number[]; knownOnly?: boolean; sinceWindowMs?: number; windowMs?: number; stepMs?: number } = {}): number {
+  const ladder = o.ladder ?? REDIAL_LADDER_MS;
+  const today = ladder[Math.min(attempt, ladder.length - 1)] ?? 30_000;
+  if (o.knownOnly !== true) return today;
+  if ((o.sinceWindowMs ?? Number.POSITIVE_INFINITY) >= (o.windowMs ?? FAST_REDIAL_WINDOW_MS)) return today;
+  return Math.min(today, o.stepMs ?? FAST_REDIAL_STEP_MS);
+}
+

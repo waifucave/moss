@@ -109,6 +109,8 @@ export interface DialTarget {
   direct?: readonly string[];
   /** The peer's home relay's URL; a dial that names it may go through the relay. */
   relay?: string;
+  /** Every address here was kept by this computer from an earlier link (`KnownAddresses`): no directory and no relay is behind it. Only a hint for how soon to knock again. */
+  knownOnly?: boolean;
 }
 
 export interface DialOptions {

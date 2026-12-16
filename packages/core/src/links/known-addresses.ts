@@ -121,6 +121,8 @@ export class KnownAddresses {
  *  as `direct`), none twice. The directory's own addresses stay first. */
 export function withKnownAddresses(target: DialTarget, known: readonly string[], isPrivate: (addr: string) => boolean): DialTarget {
   if (known.length === 0) return target;
+  // A target with nothing of its own (no address, no relay) gets only what this computer kept: those knocks are the known-address dial.
+  const bare = (target.lan ?? []).length === 0 && (target.direct ?? []).length === 0 && target.relay === undefined;
   const lan = [...(target.lan ?? [])];
   const direct = [...(target.direct ?? [])];
   for (const a of known) {
@@ -131,5 +133,6 @@ export function withKnownAddresses(target: DialTarget, known: readonly string[],
     ...target,
     ...(lan.length > 0 ? { lan } : {}),
     ...(direct.length > 0 ? { direct } : {}),
+    ...(bare ? { knownOnly: true } : {}),
   };
 }

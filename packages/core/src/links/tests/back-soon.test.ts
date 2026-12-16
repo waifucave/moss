@@ -49,7 +49,7 @@ async function freePort(): Promise<number> {
 interface Side { name: string; home: string; store: MemorySecretStore; links?: DeviceLinks; port?: number }
 
 /** Two paired computers: Alpha measures, Beta goes away and comes back. `staleDirectory`: Alpha's directory keeps the address Beta had when they paired (a Wi-Fi change that Alpha has not heard of). */
-async function pair(o: { staleDirectory?: boolean } = {}) {
+async function pair(o: { staleDirectory?: boolean; noDirectory?: boolean } = {}) {
   const where = new Map<string, DeviceLinks>();
   const old = new Map<string, string[]>();
   const directory = {
@@ -63,7 +63,7 @@ async function pair(o: { staleDirectory?: boolean } = {}) {
   const side = (name: string): Side => ({ name, home: mkdtempSync(join(tmpdir(), `moss-back-${name}-`)), store: new MemorySecretStore() });
   const start = async (s: Side, bind: string): Promise<DeviceLinks> => {
     const l = await startDeviceLinks({
-      home: s.home, store: s.store, clock, self: { name: s.name }, directory,
+      home: s.home, store: s.store, clock, self: { name: s.name }, ...(o.noDirectory === true ? {} : { directory }),
       sidecar: { binary: BIN, relay: "disabled", bind, n0Lookup: false },
     });
     s.links = l;
@@ -107,7 +107,7 @@ function record(from: DeviceLinks, peer: string): { events: { t: number; up: boo
 const CASE_LIMIT_MS = BOUND_MS + 300_000;
 
 /** The measured part, from `t0` (the far side reachable again). Prints one line and asserts the command works in the end. */
-async function measure(label: string, mode: Mode, from: DeviceLinks, peer: string, rec: ReturnType<typeof record>, goneAt: number, t0: number, other?: { downT: number }): Promise<void> {
+async function measure(label: string, mode: Mode, from: DeviceLinks, peer: string, rec: ReturnType<typeof record>, goneAt: number, t0: number, other?: { downT: number }): Promise<{ up: number | undefined; online: number | undefined; command: number | undefined }> {
   // `other`: the near side is itself the restarted engine, whose transport is new; the link's loss was seen by the far side's transport.
   const down = other !== undefined ? { t: other.downT } : rec.events.find((e) => !e.up && e.t >= goneAt);
   let seenUp: number | undefined;
@@ -164,6 +164,7 @@ async function measure(label: string, mode: Mode, from: DeviceLinks, peer: strin
     + `link up ${neverDown ? "(it never went down)" : rel(up)} after the far side was reachable again; the app's device list online ${online === undefined ? "never" : sec(online)}; `
     + `${mode === "command first" ? "first command that worked" : "one command sent once it was online, took"} ${command === undefined ? "NEVER" : sec(command)}`);
   expect(command).toBeDefined();
+  return { up: up === undefined ? undefined : up - t0, online, command };
 }
 
 describe.skipIf(!built || process.platform === "win32")("a computer that comes back is used again by itself (measured; prints the times)", () => {
@@ -210,6 +211,26 @@ describe.skipIf(!built || process.platform === "win32")("a computer that comes b
         process.kill(pid, "SIGCONT");
         await measure(`Beta sleeps ${label}`, mode, w.a.links!, peer, rec, goneAt, t0);
       }, CASE_LIMIT_MS + ms);
+    }
+
+    if (mode === "by itself") {
+      // Nobody tells this computer where Beta is (no directory): it knocks on the addresses it kept, in 5 s steps for ten minutes after Beta went away.
+      test("Beta sleeps 3 min, and Alpha knows only the addresses it kept (no directory): back within a redial step (by itself)", async () => {
+        const w = await pair({ noDirectory: true });
+        const peer = w.b.links!.key.id;
+        const pid = w.b.links!.sidecarPid()!;
+        stops.push(() => { try { process.kill(pid, "SIGCONT"); } catch { /* gone */ } });
+        const rec = record(w.a.links!, peer);
+        const goneAt = Date.now();
+        process.kill(pid, "SIGSTOP");
+        await Bun.sleep(180_000);
+        const t0 = Date.now();
+        process.kill(pid, "SIGCONT");
+        const r = await measure("Beta sleeps 3 min, kept addresses only", mode, w.a.links!, peer, rec, goneAt, t0);
+        // A dial in flight when Beta woke may take up to its 5 s timeout, then one 5 s step: ten seconds is the bound; the first measured run had 14 s of 30 s steps.
+        expect(r.up).toBeDefined();
+        expect(r.up!).toBeLessThanOrEqual(12_000);
+      }, CASE_LIMIT_MS + 180_000);
     }
 
     test(`Beta comes back on another address; Alpha's directory still has the old one (${mode})`, async () => {

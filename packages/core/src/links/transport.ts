@@ -30,7 +30,7 @@ import { toBase64Url } from "../identity/bytes";
 import { decode, encode } from "./codec";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { FrameReader, frame } from "./frames";
-import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "./timings";
+import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, redialDelayMs } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -102,6 +102,9 @@ export interface LinkTransportOptions {
   helloTimeoutMs?: number;
   retireGraceMs?: number;
   redialBackoffMs?: readonly number[];
+  /** Tests: the fast redial window and its step for a dial that only knocks on kept addresses (`timings.ts`'s defaults otherwise). */
+  fastRedialWindowMs?: number;
+  fastRedialStepMs?: number;
   /** How long after this side added a peer its "not paired yet" refusal means "try again" (it may not have added
    *  this device yet); after that it is a failure and the link stops being wanted. */
   unpairedGraceMs?: number;
@@ -265,7 +268,7 @@ export class MossLinkTransport implements LinkTransport {
     if (this.#closed) return;
     this.networkChanges++;
     this.#o.wire.networkChanged();
-    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow();
+    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow({ restartFastWindow: true });
   }
 
   async close(): Promise<void> {
@@ -439,6 +442,9 @@ class PeerLink implements Link {
   #lastDialFailedAt = Number.NEGATIVE_INFINITY;
   #redialTimer: TimerHandle | undefined;
   #attempt = 0;
+  /** Whether the last dial's target was only the addresses kept for this peer, and when the fast redial window began (the link went down, or this computer woke or changed network). */
+  #knownOnly = false;
+  #windowStart: number | undefined;
   #since: number | undefined;
   #lastView = "";
   /** The start mark of the last session adopted that carried one: what the peer's engine said of its start. */
@@ -613,7 +619,7 @@ class PeerLink implements Link {
     if (this.#best === s) {
       const next = [...this.sessions].filter((x) => x.isReady && !x.retiring).sort(rank)[0];
       this.#best = next;
-      if (!next) this.#since = this.#t.opts.clock.now();
+      if (!next) { this.#since = this.#t.opts.clock.now(); this.#windowStart = this.#t.opts.clock.monotonic(); }
       this.#changed();
       if (!next && this.wanted && !this.revoked && !this.#t.closedFlag) this.#scheduleRedial();
     }
@@ -642,7 +648,12 @@ class PeerLink implements Link {
     this.#changed();
   }
 
-  redialNow(): void {
+  redialNow(o: { restartFastWindow?: boolean } = {}): void {
+    // This computer woke or changed network: the fast redial window begins again, from the early ladder.
+    if (o.restartFastWindow === true) {
+      this.#windowStart = this.#t.opts.clock.monotonic();
+      this.#attempt = 0;
+    }
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
@@ -657,8 +668,15 @@ class PeerLink implements Link {
 
   #scheduleRedial(): void {
     if (this.#redialTimer || this.#dialing) return;
-    const backoff = this.#t.opts.redialBackoffMs;
-    const ms = backoff[Math.min(this.#attempt, backoff.length - 1)] ?? 30_000;
+    const o = this.#t.opts;
+    // A computer that was never up this run (it was off when this one started) has its window begin at the first failed dial.
+    this.#windowStart ??= o.clock.monotonic();
+    const ms = redialDelayMs(this.#attempt, {
+      ladder: o.redialBackoffMs, knownOnly: this.#knownOnly,
+      ...(this.#windowStart === undefined ? {} : { sinceWindowMs: o.clock.monotonic() - this.#windowStart }),
+      ...(o.fastRedialWindowMs === undefined ? {} : { windowMs: o.fastRedialWindowMs }),
+      ...(o.fastRedialStepMs === undefined ? {} : { stepMs: o.fastRedialStepMs }),
+    });
     this.#attempt++;
     this.#redialTimer = this.#t.opts.clock.setTimeout(() => {
       this.#redialTimer = undefined;
@@ -731,6 +749,7 @@ class PeerLink implements Link {
     const o = this.#t.opts;
     const target = await o.directory.target(this.peer);
     if (!target) throw new ContractError("offline", `no address is known for ${this.peer}`, { peer: this.peer });
+    this.#knownOnly = target.knownOnly === true;
     const steps = await o.planner.plan(this.peer, target);
     const conn = await runPlan(o.wire, target, steps, o.clock, o.dialTimeoutMs);
     if ((await deviceIdFor(conn.peerKey)) !== this.peer) {
