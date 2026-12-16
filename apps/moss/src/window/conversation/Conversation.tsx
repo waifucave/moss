@@ -37,6 +37,8 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
+  /** How many times the engine said this conversation must be read again whole (its log was set back on this computer). */
+  const [rereads, setRereads] = useState(0);
   const end = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
@@ -62,22 +64,30 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         if (r.ok) { clearTimeout(pressTimer.current); pressTimer.current = setTimeout(() => { pressing.current = false; }, 3_000); } else pressing.current = false;
       });
   }, [id]);
+  useEffect(() => bridge().onConversationReset?.((bot) => { if (bot === id) setRereads((n) => n + 1); }), [id]);
+  const readFor = useRef<{ id: string; rereads: number } | undefined>(undefined);
   useEffect(() => {
     let live = true;
+    // Read again (the same bot, its log set back): what is shown stays until the new read replaces it whole, so nothing
+    // leaves the person's view meanwhile.
+    const again = readFor.current?.id === id && readFor.current.rereads !== rereads;
+    readFor.current = { id, rereads };
     const gen = more.current.gen + 1;
     more.current = { hasMore: false, loading: false, gen };
     anchor.current = undefined;
-    lastId.current = undefined;
-    setState("loading");
-    setOlder("idle");
-    setMessages([]);
-    setPressWhy(undefined);
+    if (!again) {
+      lastId.current = undefined;
+      setState("loading");
+      setOlder("idle");
+      setMessages([]);
+      setPressWhy(undefined);
+    }
     void bridge().conversation(id).then((page) => {
       if (!live) return;
       if ("waiting" in page) { setState("waiting"); return; }
       more.current = { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore && page.before !== undefined, loading: false, gen };
-      if (!more.current.hasMore) setOlder("start");
-      setMessages((now) => merge(page.messages, now));
+      setOlder(more.current.hasMore ? "idle" : "start");
+      setMessages((now) => (again ? page.messages : merge(page.messages, now)));
       setState("ready");
     });
     const off = bridge().onMessage((bot, m) => {
@@ -92,7 +102,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     });
     bridge().markRead(id);
     return () => { live = false; off(); };
-  }, [id]);
+  }, [id, rereads]);
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
     const m = more.current;

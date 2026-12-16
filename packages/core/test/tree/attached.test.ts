@@ -19,6 +19,8 @@ function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
     resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }),
     names: () => NAMES,
     toTreePath,
+    // Any absolute path on a computer as its `disk/<Computer>/…` tree path (`CoreTree.toDiskPath`).
+    toDiskPath: (c: string, real: string) => (real.startsWith("/") ? `disk/${c}${real === "/" ? "" : real}` : null),
     // The places this computer's engine named to the session: its scratch folder and its saved tool output.
     here: (p) => p.startsWith("/engine/scratch/") || p.startsWith("/engine/sdk/projects/"),
   }, LUNA, shell === undefined ? {} : { shell });
@@ -59,12 +61,26 @@ describe("attached: where each call goes", () => {
     expect(r.route("Write", { file_path: "./out.txt", content: "x" })).toEqual(beta);
     expect(r.route("Glob", { pattern: "*.ts" })).toEqual(beta);
     expect(r.route("Grep", { pattern: "x" })).toEqual(beta);
-    // An absolute path or `~` means the attached computer's too, as its tree path; one outside its home folder is refused, never run here.
+    // An absolute path or `~` means the attached computer's too, as its tree path; one outside its home folder is its disk's (`disk/Beta/…`),
+    // served as a command there reads it, and never run here.
     expect(r.route("Read", { file_path: "/Users/beta/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
     expect(r.route("Read", { file_path: "~/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
     expect(r.route("Write", { file_path: "/Users/beta/out.txt", content: "x" })).toEqual(betaIn({ file_path: "home/Beta/out.txt", content: "x" }));
-    expect(r.route("Read", { file_path: "/etc/hosts" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("/etc/hosts is outside Beta's home; the file tools reach home/Beta/… only — read it with a command (cat, ls) in your shell, which runs on Beta.") });
-    expect(r.route("Read", { file_path: "/Users/alpha/x" })).toMatchObject({ kind: "refused" });
+    expect(r.route("Read", { file_path: "/etc/hosts" })).toEqual(betaIn({ file_path: "disk/Beta/etc/hosts" }));
+    expect(r.route("Write", { file_path: "/etc/hosts", content: "x" })).toEqual(betaIn({ file_path: "disk/Beta/etc/hosts", content: "x" }));
+    expect(r.route("Edit", { file_path: "/var/log/app.log", old_string: "a", new_string: "b" })).toEqual(betaIn({ file_path: "disk/Beta/var/log/app.log", old_string: "a", new_string: "b" }));
+    // Another computer's home is not this path's on Beta: it is just a path on Beta's disk.
+    expect(r.route("Read", { file_path: "/Users/alpha/x" })).toEqual(betaIn({ file_path: "disk/Beta/Users/alpha/x" }));
+    // A search outside the home folder searches Beta's disk there.
+    expect(r.route("Glob", { pattern: "/etc/*.conf" })).toEqual(betaIn({ pattern: "*.conf", path: "disk/Beta/etc" }));
+    expect(r.route("Grep", { pattern: "x", path: "/var/log" })).toEqual(betaIn({ pattern: "x", path: "disk/Beta/var/log" }));
+    // A search pattern or glob written as a disk path names Beta's disk (not home): its fixed folder is the tree path.
+    expect(r.route("Glob", { pattern: "disk/Beta/etc/*.conf" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(router("by-folder").route("Glob", { pattern: "disk/Beta/etc/*.conf" })).toEqual({ kind: "local" });
+    // A `disk/…` path the model wrote itself is the same thing (and only in an attached session).
+    expect(r.route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(router("by-folder").route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "local" });
+    expect(router(undefined).route("Read", { file_path: "/etc/hosts" })).toEqual({ kind: "local" });
     // The places MOSS named to the session open here, though the same path may exist on Beta; this computer is also home/Alpha/….
     expect(r.route("Read", { file_path: "/engine/scratch/luna/out.txt" })).toEqual({ kind: "local" });
     expect(r.route("Read", { file_path: "/engine/sdk/projects/k/s_1/tool-results/a.txt" })).toEqual({ kind: "local" });
@@ -138,9 +154,10 @@ describe("what a session is taught", () => {
     for (const word of ["list_computers", "attach_computer", "transfer_files", "does not move you", "computer offline"]) expect(attached).toContain(word);
     expect(attached).not.toContain("start the command with");
     expect(attached).not.toContain("only `cp` and `mv`");
+    // Attached mode never speaks of a live folder, whether or not this computer can make one: nothing is mounted for it.
     const mounted = otherComputersLine({ ...base, shell: "attached", mount: { writeNote: "the project's folder" } });
-    expect(mounted).toContain("/s/home/<Computer>/");
-    expect(mounted).toContain("the project's folder");
+    expect(mounted).toBe(attached);
+    expect(mounted).not.toMatch(/live folder|\/s\/home\/<Computer>\//);
     expect(mounted).not.toContain("start the command with");
     // By-folder, and nothing said: the same text, still teaching `cd home/<Computer>/…` and not the attach tools.
     expect(otherComputersLine({ ...base, shell: "by-folder" })).toBe(otherComputersLine(base));
@@ -155,6 +172,8 @@ describe("what a session is taught", () => {
     const attached = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached");
     expect(attached).toContain("attach_computer");
     expect(attached).toContain("transfer_files");
+    expect(attached).toContain("name the computer for that call");
+    expect(attached).not.toMatch(/live folder|in your shell/);
     expect(attached).not.toContain("cd home/Beta/work");
   });
 

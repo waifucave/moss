@@ -56,7 +56,7 @@ import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings"
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
-import { downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
+import { declaredDownloadNames, downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
 import { hostProcessLaunch, spawnHostProcess, type HostProcessLaunch } from "./launch";
@@ -693,8 +693,11 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   });
   // A plugin's pinned downloads (`downloads.*`): fetched when it asks, removed with it.
   const downloads = new PluginDownloads({ home: o.home, log });
+  /** Set below, once the servers and spawns exist: it asks them what still runs from a download. */
+  let sweepDownloads: (id: string) => void = () => {};
   const offDownloadsRegistry = o.registry.watch((c) => {
-    if (c.type === "removed") void downloads.forget(c.id);
+    if (c.type === "removed") return void downloads.forget(c.id);
+    if (c.type === "plugin") sweepDownloads(c.id);
   });
   const syncedStores = new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged });
   // A plugin's own servers (`host.outside.servers`, `outside.serve`): started as the person and kept running by the engine. It
@@ -715,6 +718,16 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     declared: (id) => outsideOf(o.registry.get(id)).spawns,
     resolve: (id, record, program) => resolveOutsideProgramAsync(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: o.picked?.(id)?.write ?? [], downloads, ...(staged !== undefined ? { staged } : {}) }),
   });
+  // A manifest the registry loaded and accepted names the downloads that are its own: the folders of any other name are orphans
+  // (a download the manifest dropped) and go, but not while a server or spawn of the plugin runs from them. A manifest that failed to
+  // load names nothing (`declaredDownloadNames`), so nothing is dropped. Asked for every plugin now (those loaded before this watch) and at each change.
+  sweepDownloads = (id) => {
+    const names = declaredDownloadNames(o.registry.get(id));
+    if (names === undefined) return;
+    const running = (name: string) => [...servers.programsOf(id), ...spawns.programsOf(id)].some((p) => p.startsWith(`download:${name}/`));
+    void downloads.dropUndeclared(id, names, running).catch((err) => log(`downloads: ${id}: ${(err as Error).message}`));
+  };
+  for (const r of o.registry.list()) sweepDownloads(r.id);
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(syncedStores),
