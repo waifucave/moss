@@ -117,12 +117,28 @@ describe("lane start", () => {
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
     const scoped = lane(["start", "--scoped"]);
-    expect(scoped.err).toContain(`scoped run: your changes since ${mergeBase.slice(0, 9)}`);
+    // no --why on a lane/** branch: it says plainly that the run will be an own run (the workflow decides and says so in its scope line)
+    expect(scoped.err).toContain("no --why: the scoped run you asked for will be an OWN run");
+    expect(scoped.err).toContain(`own run: your own checks for your changes since ${mergeBase.slice(0, 9)}`);
     expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(`-f only=all -f scope=scoped -f base=${mergeBase}`);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).not.toContain("-f why=");
+
+    // with a reason it is asked as scoped, and the reason goes to the workflow
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    const reasoned = lane(["start", "--scoped", "--why", "the probe"]);
+    expect(reasoned.err).not.toContain("no --why");
+    expect(reasoned.err).toContain(`scoped run (why: the probe): your changes since ${mergeBase.slice(0, 9)}`);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(`-f only=all -f scope=scoped -f base=${mergeBase} -f why=the probe`);
+    // --why is for --scoped and --all only, and needs text
+    expect(lane(["start", "--why", "x"]).code).toBe(2);
+    expect(lane(["start", "--scoped", "--why", " "]).code).toBe(2);
 
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
     // every start says what --all leaves out
+    expect(lane(["start", "--all"]).err).toContain("no --why: the all run you asked for will be an OWN run");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
     expect(lane(["start", "--all"]).err).toContain("parked areas (swift: the old Chrome extension's native host; cowork: Cowork's launcher and libkrun queue): run ONLY when their own sources changed");
     // --all runs every area but the parked ones; the base goes too, so those take their own sources from the lane's diff.
     expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(`-f only=all -f scope=all -f base=${mergeBase}`);

@@ -220,7 +220,7 @@ class ViewModelTest {
 
     @Test fun pairingHappyPath() = runTest {
         val c = fake(Scenario.unpaired)
-        val p = PairingModel(c)
+        val p = PairingModel(c, PhoneApp.moss)
         p.scanned("moss-pair:abc")
         val step = p.step as PairingModel.Step.Confirming
         assertEquals(4, step.proposal.words.size)
@@ -231,7 +231,7 @@ class ViewModelTest {
 
     @Test fun pairingRejectsForeignCodeAndCanCancel() = runTest {
         val c = fake(Scenario.unpaired)
-        val p = PairingModel(c)
+        val p = PairingModel(c, PhoneApp.moss)
         p.scanned("https://example.com")
         assertEquals(PairingModel.Step.Failed(PairingError.unreadableCode), p.step)
         p.retry()

@@ -2,6 +2,10 @@ package com.waifucave.moss.phone.ui.openui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +84,8 @@ fun VisualBlock(
     blocks: ReplyBlocks,
     accent: String? = null,
     fallback: @Composable () -> Unit,
+    /** How wide the block is drawn: MOSS's bubbles fill their column; MOSS Code's reading column lets a form and a small card be narrower. */
+    width: VisualWidth = VisualWidth.Fill,
 ) {
     if (code.length > VisualLibrary.MAX_BLOCK || blocks.verdict(key) == false) {
         fallback()
@@ -98,15 +104,74 @@ fun VisualBlock(
     // The bot's colour: given here, else the conversation's (null in a coding session, whose replies have no bot face).
     val botAccent = accent ?: LocalReplyInterface.current?.accent
     CompositionLocalProvider(LocalVisualBlock provides api, LocalCardAccent provides botAccent) {
-        Box(Modifier.fillMaxWidth().semantics { contentDescription = VisualStrings.REGION; isTraversalGroup = true }) {
-            OpenUIView(
-                source = code,
-                isStreaming = false,
-                library = VisualLibrary.library,
-                state = blocks.state(key),
-                onAction = gate::handle,
-                onError = { errors -> blocks.judge(key, VisualLibrary.drawable(errors)) },
-            )
+        val drawn: @Composable () -> Unit = {
+            Box(Modifier.fillMaxWidth().semantics { contentDescription = VisualStrings.REGION; isTraversalGroup = true }) {
+                OpenUIView(
+                    source = code,
+                    isStreaming = false,
+                    library = VisualLibrary.library,
+                    state = blocks.state(key),
+                    onAction = gate::handle,
+                    onError = { errors -> blocks.judge(key, VisualLibrary.drawable(errors)) },
+                )
+            }
         }
+        when (width) {
+            VisualWidth.Fill -> drawn()
+            VisualWidth.Readable -> Box(Modifier.widthIn(max = VisualWidth.READABLE_MAX.dp).fillMaxWidth()) { drawn() }
+            VisualWidth.Content -> HugWidth(VisualWidth.CONTENT_MIN.dp.value, drawn)
+        }
+    }
+}
+
+/**
+ * How wide an interactive block is drawn in MOSS Code's reading column (the desktop's rule): a block with a table or a chart
+ * takes the whole column, one with a form keeps a readable width (560 dp), any other is as wide as its content (never under
+ * 240 dp). In a bubble (MOSS) every block fills the bubble's column.
+ */
+enum class VisualWidth {
+    Fill, Readable, Content;
+
+    companion object {
+        const val READABLE_MAX = 560
+        const val CONTENT_MIN = 240
+
+        /** Read from the program's own components (a table or chart wins over a form). */
+        fun of(code: String): VisualWidth = when {
+            uses(code, listOf("Table", "BarChart", "LineChart")) -> Fill
+            uses(code, listOf("Form")) -> Readable
+            else -> Content
+        }
+
+        /** A component is used where its name stands alone before an opening bracket (`t = Table(`, `[Table(`), not as part of a longer name. */
+        private fun uses(code: String, names: List<String>): Boolean {
+            for (name in names) {
+                val n = "$name("
+                var from = 0
+                while (true) {
+                    val i = code.indexOf(n, from)
+                    if (i < 0) break
+                    if (i == 0 || !(code[i - 1].isLetterOrDigit() || code[i - 1] == '_')) return true
+                    from = i + 1
+                }
+            }
+            return false
+        }
+    }
+}
+
+/**
+ * As wide as the content wants, never wider than offered and not narrower than `minDp` (or what is offered): CSS's
+ * `fit-content`. A content that cannot say how wide it wants to be (it measures lazily) fills what is offered.
+ */
+@Composable
+private fun HugWidth(minDp: Float, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val child = measurables.firstOrNull() ?: return@Layout layout(0, 0) {}
+        val ideal = try { child.maxIntrinsicWidth(constraints.maxHeight) } catch (e: IllegalStateException) { Constraints.Infinity }
+        val min = (minDp * density).toInt()
+        val w = minOf(constraints.maxWidth, maxOf(ideal, min))
+        val p = child.measure(Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = constraints.maxHeight))
+        layout(p.width, p.height) { p.place(0, 0) }
     }
 }

@@ -161,6 +161,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func stop(session: String) async throws
     func setModel(session: String, model: String, effort: String?) async throws
+    /// `session.setIcon`: the person's icon for a session (an id of the icon set); `nil` clears it.
+    func setSessionIcon(session: String, icon: String?) async throws
     func composerOffers(session: String) async throws -> ComposerOffers
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
@@ -197,6 +199,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
 public extension ConnectionLink {
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    /// A link that doesn't know icons can't keep one.
+    func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     /// A link that doesn't know the notices has none.
     func notices() async throws -> [EngineNotice] { [] }
