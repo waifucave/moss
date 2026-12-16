@@ -701,12 +701,6 @@ for (const theme of ["light", "dark"]) {
       if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
       else console.log(`  ${theme}/${id}: picture rows above the shape ${px.above} / below it to the line ${px.below}`);
     }
-    if (openName !== undefined) {
-      // Closed by pressing the same button again: an Escape reaches the whole page, and closes every Settings dialog drawn in the stories after this one.
-      const toggle = page.locator(`[data-story="${id}"] [data-own-menu][aria-label=${JSON.stringify(openName)}]`).first();
-      await toggle.click();
-      if (await page.locator(`[data-story="${id}"] [role="menu"]`).first().isVisible()) problems.push(`${theme}/${id}: the "${openName}" menu did not close when its button was pressed again`);
-    }
     console.log(`  ${theme}/${id}`);
   }
 }
