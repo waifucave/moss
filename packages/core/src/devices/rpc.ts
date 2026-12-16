@@ -9,7 +9,7 @@
 // computer, which shows its own card (`mountMainChoiceRequests`), since its main choice is its own to take. The peer
 // methods (`peer.*`, `sync.*`) ride the link and aren't here.
 import {
-  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp,
+  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp, ADD_CARD_WORDS_LEAD, ADD_CARD_ROW_LABELS,
   type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec, type Program,
 } from "@waifucave/moss-protocol";
 import { answerKeyWords } from "../identity/sas";
@@ -208,11 +208,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       watchPairings();
       const ctl = new AbortController();
       withdraw.set(pairingId, ctl);
-      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `Check that these four words are the same on the other device's screen: ${real.join(" ")}`, [
-        { label: "The name it gives itself", value: peer.name, name: true },
-        { label: "What it says it is", value: peer.kind },
-        { label: "It would join", value: registry.self().name, name: true },
-      ]), { signal: ctl.signal });
+      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
+        { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
+        { label: ADD_CARD_ROW_LABELS.kind, value: peer.kind },
+        { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
+      ], undefined, { thisOnly: true }), { signal: ctl.signal });
       if (!opened.card) {
         // Answered before its id was known: still a card's answer, never the user's terminal.
         if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
