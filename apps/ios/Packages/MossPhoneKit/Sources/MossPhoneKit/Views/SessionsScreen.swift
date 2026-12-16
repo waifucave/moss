@@ -37,12 +37,7 @@ public struct SessionsScreen: View {
     public var body: some View {
         let waiting = waiting
         List {
-            TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: { searching = true }, onPlus: onNew)
-                .listRow()
             if let notices, !notices.notices.isEmpty, !searching { NoticesRow(model: notices, onOpen: onNotices).listRow() }
-            if searching {
-                SearchField(text: $query, prompt: "Search sessions", onCancel: { searching = false; query = "" }).listRow(top: 8, bottom: 8)
-            }
             if model.loadFailed || model.connection != .connected {
                 UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
             }
@@ -51,6 +46,7 @@ public struct SessionsScreen: View {
                     ForEach(group.sessions) { s in
                         NavigationLink(value: s) { SessionListRow(session: s, now: now, waiting: waiting.contains(s.id)) }
                             .navigationLinkIndicatorVisibility(.hidden)
+                            .accessibilityIdentifier("list-row")
                             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
@@ -86,6 +82,13 @@ public struct SessionsScreen: View {
             } else if searching, groups.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 80) }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
+        .listTop {
+            TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: { searching = true }, onPlus: onNew)
+            if searching {
+                SearchField(text: $query, prompt: "Search sessions", onCancel: { searching = false; query = "" }).padding(.vertical, 8)
+            }
+        }
         .task { model.start() }
     }
 }

@@ -60,6 +60,66 @@ struct TopBar: View {
     }
 }
 
+/// A first screen's fixed top: the top row, and the search field while searching, on the same header a bot's conversation has
+/// (`BotTopBar`): an opaque band in the page colour, then a soft fade. It is a `safeAreaBar`, so the list scrolls under it and
+/// its first row starts below it; the list is cleared of the fade at rest (`ListTopChrome`). Read first by VoiceOver.
+struct ListTop<Content: View>: View {
+    /// The soft fade below the band; the list's first row starts below it.
+    static var fade: CGFloat { 28 }
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("list-top")
+            .background(alignment: .top) {
+                VStack(spacing: 0) {
+                    Color(uiColor: .systemBackground)
+                    LinearGradient(colors: [Color(uiColor: .systemBackground), Color(uiColor: .systemBackground).opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.fade)
+                }
+                .padding(.bottom, -Self.fade)
+                .ignoresSafeArea(edges: .top)
+            }
+    }
+}
+
+/// A first screen's list under its fixed top (`ListTop`): the top as a `safeAreaBar`, the list's content kept clear of its fade.
+struct ListTopChrome<Top: View>: ViewModifier {
+    @ViewBuilder let top: () -> Top
+    @Environment(\.conversationScrollBy) private var scrollBy
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.top, ListTop<EmptyView>.fade, for: .scrollContent)
+            .modifier(ListScrollByHook(by: scrollBy))
+            .safeAreaBar(edge: .top, spacing: 0) { ListTop(content: top) }
+    }
+}
+
+/// For pictures and tests (`-scrollBy`, a Debug launch argument; nil in every real run, which then adds nothing): a moment after
+/// the list opens, its content moves up by `by` points.
+private struct ListScrollByHook: ViewModifier {
+    let by: CGFloat?
+    @State private var position = ScrollPosition()
+    @State private var offsetY: CGFloat = 0
+    func body(content: Content) -> some View {
+        if let by, by != 0 {
+            content
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offsetY = y }
+                .task { try? await Task.sleep(for: .seconds(2.5)); position.scrollTo(y: offsetY + by) }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// A first screen's fixed top over its list (`ListTop`).
+    func listTop<Top: View>(@ViewBuilder _ top: @escaping () -> Top) -> some View { modifier(ListTopChrome(top: top)) }
+}
+
 struct SearchField: View {
     @Binding var text: String
     let prompt: String
