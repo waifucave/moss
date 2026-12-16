@@ -82,6 +82,8 @@ const sideThreadWords = "a side thread takes no messages from the user";
 const STAGED_KEEP_RECORDS = 2_000;
 
 const HISTORY_SCAN_STEP = 200;
+/** At most how many of the log's records `session.attach` replays to a client whose last event was a shown set-aside one. */
+const SHOWN_REPLAY_MAX = 500;
 /** How many records `session.attach` reads at a time while it replays. */
 const REPLAY_PAGE = 500;
 
@@ -286,10 +288,14 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
         const opts = { kind: v.kind, sealed: sealed(ctx) };
-        // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) has read the log's
-        // own up to its end: nothing of the log is replayed.
-        if (from !== undefined && !isShownEarlierSeq(from)) {
-          for (let after = from; after < host.length(id) - 1; after += REPLAY_PAGE) {
+        // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) doesn't say how far
+        // into the log it read (a reconnect, an app that keeps the highest seq): the log's records since the run was set
+        // aside are replayed, at most the newest SHOWN_REPLAY_MAX, and the client keeps each message once by its seq.
+        const replayFrom = from !== undefined && isShownEarlierSeq(from)
+          ? Math.max(Math.min(...host.earlier(id).map((e) => e.fromSeq)) - 1, host.length(id) - 1 - SHOWN_REPLAY_MAX, -1)
+          : from;
+        if (replayFrom !== undefined) {
+          for (let after = replayFrom; after < host.length(id) - 1; after += REPLAY_PAGE) {
             for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream!.send(event);
           }
         }
