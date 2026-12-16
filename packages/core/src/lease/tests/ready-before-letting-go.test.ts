@@ -145,3 +145,86 @@ describe("the chosen peer's bot side comes up late (two real coordinators, no se
     expect(noticed).toEqual(["raised Beta", "cleared"]);
   }, 60_000);
 });
+
+describe("Make main on B while A runs the bots (two real coordinators)", () => {
+  for (const service of [false, true]) {
+    test(`${service ? "with" : "without"} the service: B starts only after A has let go, the two never run them at once, and the bots end up on B`, async () => {
+      const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
+      stops.push(() => c.close());
+      const lease = service ? new MemoryLeaseService(clock, { minTtlSec: 0 }) : undefined;
+      const [alpha, beta] = [c.devices.get("Alpha")!, c.devices.get("Beta")!];
+      const start = (d: typeof alpha) => {
+        const home = mkdtempSync(join(tmpdir(), "moss-makemain-"));
+        mkdirSync(join(home, "lease"), { recursive: true });
+        writeFileSync(join(home, "lease", "main.json"), JSON.stringify({ lastRunner: d.id }));
+        const scope = lease?.scope(d.id);
+        const mc = startMainComputer({ home, self: d.id, registry: d.registry, transport: d.transport, clock, scope: () => scope, monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS });
+        stops.push(() => mc.close());
+        return mc;
+      };
+      const a = start(alpha);
+      const b = start(beta);
+      await alpha.transport.connect(beta.id);
+      await a.coordinator.chooseSelf();
+      await waitFor(() => a.lease.canAct(), 15_000);
+      // B has heard that Alpha runs them (what a person's seconds of delay give it).
+      await waitFor(() => b.choice.current() === alpha.id, 5_000);
+      await b.coordinator.chooseSelf();
+      let both = 0;
+      const end = Date.now() + 12_000;
+      while (Date.now() < end && !(b.lease.canAct() && !a.lease.canAct())) {
+        if (a.lease.canAct() && b.lease.canAct()) both++;
+        await Bun.sleep(10);
+      }
+      console.log(`[make main on B] ${service ? "with" : "without"} the service: both ran at ${both} looks`);
+      expect(both).toBe(0);
+      expect({ alpha: a.lease.canAct(), beta: b.lease.canAct() }).toEqual({ alpha: false, beta: true });
+    }, 60_000);
+  }
+});
+
+describe("Make main on B while A runs the bots and A can't let go (a turn that lasts)", () => {
+  async function busy() {
+    const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
+    stops.push(() => c.close());
+    const [alpha, beta] = [c.devices.get("Alpha")!, c.devices.get("Beta")!];
+    const start = (d: typeof alpha) => {
+      const home = mkdtempSync(join(tmpdir(), "moss-busy-"));
+      mkdirSync(join(home, "lease"), { recursive: true });
+      writeFileSync(join(home, "lease", "main.json"), JSON.stringify({ lastRunner: d.id }));
+      const mc = startMainComputer({ home, self: d.id, registry: d.registry, transport: d.transport, clock, scope: () => undefined, monotonic: () => performance.now(), watchSleep: false, timings: { ...TIMINGS, makeMainWaitMs: 2_500 } });
+      stops.push(() => mc.close());
+      return mc;
+    };
+    const a = start(alpha);
+    const b = start(beta);
+    await alpha.transport.connect(beta.id);
+    await a.coordinator.chooseSelf();
+    await waitFor(() => a.lease.canAct(), 15_000);
+    // A's turn doesn't end: its hand-back never completes.
+    a.setHandBack(() => new Promise<void>(() => {}));
+    await waitFor(() => b.choice.current() === alpha.id, 5_000);
+    return { c, beta, a, b };
+  }
+
+  test("A stays linked but doesn't let go in time: B does not start a second copy, the press says the bots are still on A, and the choice is kept", async () => {
+    const w = await busy();
+    const pressed = await w.b.coordinator.chooseSelf().then(() => "", (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    expect(pressed).toBe("Your bots are still running on Alpha, so they stay there for now. Your choice is kept: they move when the turn there ends.");
+    expect(w.b.choice.current()).toBe(w.beta.id);
+    let both = 0;
+    const end = Date.now() + 3_000;
+    while (Date.now() < end) { if (w.a.lease.canAct() && w.b.lease.canAct()) both++; await Bun.sleep(20); }
+    expect({ both, alpha: w.a.lease.canAct(), beta: w.b.lease.canAct() }).toEqual({ both: 0, alpha: true, beta: false });
+  }, 40_000);
+
+  test("A's link drops while B waits: B does not wait for it to come back, it decides as for any lost peer", async () => {
+    const w = await busy();
+    const press = w.b.coordinator.chooseSelf().then(() => "", (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    await Bun.sleep(300);
+    w.c.net.partition(w.beta.key.publicKey);
+    const said = await press;
+    expect(said).toBe("");
+    await waitFor(() => w.b.lease.canAct(), 10_000);
+  }, 40_000);
+});
