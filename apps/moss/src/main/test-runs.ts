@@ -220,17 +220,16 @@ const STRIP_FOLD_CHECK = `(async () => {
       if (!e.querySelector(".strip__who strong") || ![...e.querySelectorAll("button")].some((b) => b.textContent === "Open")) throw new Error("a folded card lacks who needs you and Open");
       const press = e.querySelector("[data-open-card]");
       if (!press || press.textContent !== "Show what it asks") throw new Error("a folded card lacks its press");
-      if (!e.getAttribute("data-size")) throw new Error("a card was folded before its frame reported a height");
-    } else {
+          } else {
       const f = e.querySelector("iframe[data-card-frame]");
       if (!f) throw new Error("a card that is not folded draws no frame");
       const r = f.getBoundingClientRect();
       const s = strip.getBoundingClientRect();
       // Whole or folded, never cut: a drawn card's frame is inside the strip, its buttons in view.
-      if (r.bottom > s.bottom + 1 || r.top < s.top - 1) throw new Error("a whole card's frame (" + r.top + "-" + r.bottom + ") is not inside the strip (" + s.top + "-" + s.bottom + "): its buttons are out of view");
+      if (r.bottom > s.bottom + 1 || r.top < s.top - 1) throw new Error("a whole card's frame (" + r.top + "-" + r.bottom + ") is not inside the strip (" + s.top + "-" + s.bottom + "): its buttons are out of view [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
     }
   }
-  if (strip.scrollHeight > strip.clientHeight + 1 && n > 1) throw new Error("the strip scrolls (" + strip.scrollHeight + " in " + strip.clientHeight + ")");
+  if (strip.scrollHeight > strip.clientHeight + 1 && n > 1) throw new Error("the strip scrolls (" + strip.scrollHeight + " in " + strip.clientHeight + ") [room " + strip.dataset.room + "]");
   const press = strip.querySelector("[data-open-card]");
   if (press) {
     const target = press.closest(".strip__item");
@@ -238,7 +237,7 @@ const STRIP_FOLD_CHECK = `(async () => {
     press.click();
     await new Promise((r) => setTimeout(r, 1200));
     if (target.hasAttribute("data-folded") || !target.querySelector("iframe")) throw new Error("pressing a folded card did not give it its frame");
-    if (!keeper.hasAttribute("data-folded") || keeper.querySelector("iframe")) throw new Error("pressing a folded card did not fold the other");
+    if (!keeper.hasAttribute("data-folded") || keeper.querySelector("iframe")) throw new Error("pressing a folded card did not fold the other [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
     const back = keeper.querySelector("[data-open-card]");
     back.click();
     await new Promise((r) => setTimeout(r, 1200));

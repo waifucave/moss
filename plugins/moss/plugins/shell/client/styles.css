@@ -1024,7 +1024,9 @@ button.cl-tab--start[data-selected] {
   min-height: 0;
 }
 
-.cl-panel__view + .cl-panel__view {
+/* A line only between two views that are drawn: a hidden view (a tab behind) before the front one must not leave its line under the tab row, where it
+   would stack on the row's own bottom line (two lines, 2 px). */
+.cl-panel__view:not([hidden]) ~ .cl-panel__view:not([hidden]) {
   border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 

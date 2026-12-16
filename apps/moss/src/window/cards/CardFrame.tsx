@@ -6,9 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 import type { CardRow } from "../../shared/view";
 
+/** A card's frame before it reports anything: the height it is drawn at (the engine reports only a growth past it, so a card that never grows never reports). */
+export const CARD_DEFAULT_HEIGHT = 220;
+
 export function CardFrame(props: { card: CardRow; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
-  const [height, setHeight] = useState(props.height ?? 220);
+  const [height, setHeight] = useState(props.height ?? CARD_DEFAULT_HEIGHT);
   const [said, setSaid] = useState<string | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -53,16 +56,16 @@ export function measureRoom(strip: HTMLElement): number | undefined {
 }
 
 /** Which cards are whole: the keeper first, then the others in order, each while its real frame height (reported by the frame itself) still fits what is left
- *  of the strip's room. A card whose frame has not reported a height yet is drawn (that is how it reports one). The keeper is always whole. */
+ *  of the strip's room. A card whose frame has not reported is counted at the height it is drawn at (CARD_DEFAULT_HEIGHT). The keeper is always whole. */
 export function wholeCards(cards: readonly { id: string }[], keeper: string, heights: Readonly<Record<string, number>>, room: number): Set<string> {
   const whole = new Set<string>();
   let used = 0;
   const order = [...cards.filter((c) => c.id === keeper), ...cards.filter((c) => c.id !== keeper)];
   for (const c of order) {
-    const h = heights[c.id];
-    if (h === undefined || c.id === keeper || used + h + ITEM_EXTRA <= room) {
+    const h = heights[c.id] ?? CARD_DEFAULT_HEIGHT;
+    if (c.id === keeper || used + h + ITEM_EXTRA <= room) {
       whole.add(c.id);
-      used += (h ?? 0) + ITEM_EXTRA;
+      used += h + ITEM_EXTRA;
     }
   }
   return whole;
@@ -99,14 +102,15 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
   }, [props.cards.length]);
   if (props.cards.length === 0) return null;
   const keeper = props.cards.some((c) => c.id === opened) ? opened! : props.cards[0]!.id;
-  const whole = props.cards.length > 1 && windowHeight > 0 ? wholeCards(props.cards, keeper, heights, measured ?? windowHeight - UNMEASURED_ABOVE) : new Set(props.cards.map((c) => c.id));
+  const room = measured ?? windowHeight - UNMEASURED_ABOVE;
+  const whole = props.cards.length > 1 && windowHeight > 0 ? wholeCards(props.cards, keeper, heights, room) : new Set(props.cards.map((c) => c.id));
   return (
-    <section ref={box} className="strip" aria-label="Needs you" data-opened={opened !== undefined && keeper === opened ? "" : undefined} data-folded={whole.size < props.cards.length ? "" : undefined}>
+    <section ref={box} className="strip" aria-label="Needs you" data-room={Math.round(room)} data-opened={opened !== undefined && keeper === opened ? "" : undefined} data-folded={whole.size < props.cards.length ? "" : undefined}>
       {props.cards.map((c) => {
         const name = c.bot !== undefined ? props.botName(c.bot) : undefined;
         const folded = !whole.has(c.id);
         return (
-          <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? undefined}>
+          <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? CARD_DEFAULT_HEIGHT}>
             <p className="strip__who">
               {name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}
               {c.bot !== undefined ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>Open</button> : null}

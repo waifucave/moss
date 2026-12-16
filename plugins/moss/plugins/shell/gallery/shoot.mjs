@@ -28,6 +28,8 @@ const scaleTol = (m) => Math.max(1, m.scale);
 
 /** Screens whose transcript goes on past the waiting card: at the end, the card must be pinned. */
 const PINNED = new Set(["screen/card-under-bar-1512"]);
+/** One story per kind of panel: the line under the panel's tab row is one 1 px line (a plugin's panel, Changes, Terminal, Files, Browser, the picker). */
+const TAB_RULE = new Set(["screen/panel-tabs-1440", "screen/polish-compact-1440", "screen/polish-picker-1440", "screen/panel-options-1440", "screen/diff-1440", "screen/terminal-1440", "screen/files-1440", "screen/browser-1440"]);
 
 /** Scrolls a screen's transcript and checks its waiting card against the title bar; see the top. */
 async function checkCard(page, id) {
@@ -335,6 +337,41 @@ async function checkEdgePixels(page, id) {
   return { has: true, failures, worst };
 }
 
+/** The line under the panel's tab row, read from drawn pixels (not styles): the band around the row's bottom edge is shot across the whole window and every pixel
+ *  column is scanned for a run of the rule's colour; a run taller than one CSS pixel (two lines touching) fails, and some column must show the line at all. */
+async function checkTabRule(page, id) {
+  const geo = await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const tabs = story?.querySelector(".cl-window__panel .cl-panel-tabs");
+    const win = story?.querySelector(".cl-window");
+    if (!tabs || !win) return undefined;
+    const t = tabs.getBoundingClientRect(), w = win.getBoundingClientRect();
+    const rgb = getComputedStyle(tabs).borderBottomColor.match(/[\d.]+/g).map(Number);
+    return { x: w.left, w: w.width, y: t.bottom - 5, h: 12, rgb };
+  }, id);
+  if (!geo) return { has: false };
+  const shot = await page.screenshot({ clip: { x: geo.x, y: geo.y, width: geo.w, height: geo.h }, animations: "disabled", caret: "hide" });
+  const res = await page.evaluate(async ([b64, rgb]) => {
+    const img = new Image();
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; });
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    const near = (x, y) => { const i = (y * img.width + x) * 4; return Math.max(Math.abs(d[i] - rgb[0]), Math.abs(d[i + 1] - rgb[1]), Math.abs(d[i + 2] - rgb[2])) <= 3; };
+    let longest = 0, atX = -1, drawn = 0;
+    for (let x = 0; x < img.width; x++) {
+      let run = 0, best = 0;
+      for (let y = 0; y < img.height; y++) { if (near(x, y)) { run++; best = Math.max(best, run); } else run = 0; }
+      if (best > 0) drawn++;
+      if (best > longest) { longest = best; atX = x; }
+    }
+    return { longest, atX, drawn, width: img.width, scale: img.height / 12 };
+  }, [shot.toString("base64"), geo.rgb]);
+  return { has: true, ...res };
+}
+
 /** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
  *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
 async function checkBarBacking(page, id) {
@@ -592,6 +629,15 @@ for (const theme of ["light", "dark"]) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
         else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
         if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
+      }
+    }
+    if (TAB_RULE.has(id)) {
+      const rule = await checkTabRule(page, id);
+      if (!rule.has) problems.push(`${theme}/${id}: no panel tab row to read the line under`);
+      else {
+        if (rule.drawn === 0) problems.push(`${theme}/${id}: no pixel of the line under the panel's tab row is drawn`);
+        if (rule.longest > rule.scale * 1.5) problems.push(`${theme}/${id}: the line under the panel's tab row is ${(rule.longest / rule.scale).toFixed(1)} px thick at column ${rule.atX} (two lines touch; one is 1 px)`);
+        console.log(`  ${theme}/${id}: the line under the panel's tab row, drawn pixels: ${rule.drawn} of ${rule.width} columns carry it, the longest run ${(rule.longest / rule.scale).toFixed(1)} px`);
       }
     }
     if (id.startsWith("screen/own-panels")) {
