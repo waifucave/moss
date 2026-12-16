@@ -64,11 +64,11 @@ To check a file: `gh attestation verify <file> --repo waifucave/moss-craft`, and
 ## How MOSS pins a release
 
 MOSS's plugins declare these files in their `moss.build.json` as a URL and its SHA-256. MOSS's
-`scripts/craft/pin-release.ts --tag <tag> --write` writes those entries from GitHub's API alone. It checks that every file
-`SHA256SUMS` names is in the release and not empty, and that GitHub's own SHA-256 of it is the one in `SHA256SUMS`. It also
-checks that GitHub holds build provenance for that SHA-256, made by this repository's release workflow at that tag. Only
-then does it write the URL and hash. Nothing is typed by hand. MOSS's own release checks each file against its pinned hash
-again when it fetches it.
+`scripts/craft/pin-release.ts --tag <tag> --write` writes those entries without downloading the files. Through GitHub's
+API it reads, for every file `SHA256SUMS` names, GitHub's own size and SHA-256 of it, and checks that the file is not
+empty and that the SHA-256 is the one in `SHA256SUMS`. It also reads the file's build provenance statement and checks
+that it names that SHA-256 and this repository's release workflow at that tag. Only then does it write the URL and hash.
+Nothing is typed by hand. MOSS checks each file against its pinned hash again when it fetches it.
 
 ## Licences
 
