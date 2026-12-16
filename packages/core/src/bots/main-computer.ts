@@ -29,6 +29,8 @@ export interface MainComputer {
   noHandshake?(): boolean;
   /** Whether there is a lease record (an account's or a group's) and its service can't be reached from this computer now. */
   serviceOutOfReach?(): boolean;
+  /** Whether the bots were handed to another computer that hasn't said it runs them (no handshake): they run nowhere until it does. */
+  waitingOnPeer?(): boolean;
   /** The names of the other paired computers, for the sentence that says what the bots wait for. */
   otherComputers?(): string[];
   /** Whether this computer runs the bots now. */
@@ -62,6 +64,8 @@ export interface LeaseMainComputerOptions {
   otherComputers?(): string[];
   /** The device that should run the bots while nobody holds the lease (the main choice's `expected`). */
   expected?(): string | null;
+  /** Whether the bots were handed to a computer that hasn't said it runs them. */
+  waitingOnPeer?(): boolean;
 }
 
 /** The runner, read from lane H's lease. */
@@ -94,6 +98,10 @@ export class LeaseMainComputer implements MainComputer {
 
   otherComputers(): string[] {
     return this.#o.otherComputers?.() ?? [];
+  }
+
+  waitingOnPeer(): boolean {
+    return this.#o.waitingOnPeer?.() === true;
   }
 
   serviceOutOfReach(): boolean {

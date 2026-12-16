@@ -907,3 +907,28 @@ describe("the mount manager: an end says why, and a command that meets one waits
     expect(lines.filter((l) => l.includes("the engine stops"))).toEqual([`mount: ended Studio at ${join(scratch, "home", "Studio")}: the engine stops; the helper's end failed: unmount refused`]);
   });
 });
+
+describe("the place belongs to the by-folder sessions that use it", () => {
+  test("a bot's by-folder session keeps the place; an attached session of the bot (it never calls before, and its close finds nothing) neither starts it nor keeps it", async () => {
+    const scratch = scratchDir();
+    const { m, live } = make();
+    // Only a by-folder session asks for a live folder (the driver's gate): the attached one is never attached to the place.
+    await m.before("by-folder", scratch);
+    expect(m.sessionCount()).toBe(1);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    await m.close("attached"); // an attached session ending: nothing of its own to let go
+    expect(m.sessionCount()).toBe(1);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    await m.close("by-folder");
+    expect(m.sessionCount()).toBe(0);
+  });
+
+  test("an attached session alone leaves no place and no count", async () => {
+    const scratch = scratchDir();
+    const { m, live } = make();
+    await m.close("attached");
+    expect(m.sessionCount()).toBe(0);
+    expect(live.points()).toEqual([]);
+    expect(existsSync(join(scratch, "home"))).toBe(false);
+  });
+});

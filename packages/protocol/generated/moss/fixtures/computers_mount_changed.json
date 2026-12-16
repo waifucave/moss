@@ -1,0 +1,6 @@
+{
+  "type": "computers_mount_changed",
+  "ts": 1781270000000,
+  "status": "waiting-for-approval",
+  "detail": "Windows is asking for your OK to add the file system the live folders use."
+}
