@@ -9,7 +9,7 @@
 // Every fact is an evidence line, `editor <os> state_<fact>=<value>`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fail, sleep, until, type ExampleCtx } from "./example-steps";
+import { fail, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { chord, EDITOR_FILE, frameSrc, openFile, openFrame, osName, out, PLUGIN_ID, pressInTree, workbench, workbenchFacts } from "./editor-step";
 import { toCodingSession } from "./ui-steps";
 
@@ -215,8 +215,8 @@ async function sessionIn(ctx: ExampleCtx, folder: string): Promise<string> {
   const dir = join(dirname(ctx.home), folder);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, EDITOR_FILE), "first line\n");
-  await ctx.rpc.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${folder}` }, 60_000);
-  return (await until(`the coding session in ${folder}`, 30_000, list)).id;
+  const started = await ctx.rpc.request<{ session?: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${folder}` }, 60_000);
+  return started.session ?? (await until(`the coding session in ${folder}`, 30_000, list)).id;
 }
 
 /** The editor's startup trust question for a folder opened the first time, if it is asked: its buttons printed, and "No" pressed, as a
@@ -241,9 +241,32 @@ async function declineStartupQuestion(ctx: ExampleCtx, s: string, label: string)
 
 const pressIn = (ctx: ExampleCtx) => (what: string, selector: string, text?: string, ms?: number): Promise<void> => pressInTree(ctx, what, selector, text, ms);
 
+/** The window's sidebar to a coding session: its row looked for again and again (a session just started reaches the list a moment
+ *  later, and its project group may come folded: each look opens folded groups), pressed, and then the sidebar's current row. */
+async function toSession(ctx: ExampleCtx, session: string): Promise<void> {
+  const at = await until(`the coding session ${session}'s row in the sidebar`, 90_000, async () => {
+    for (const d of await treeDocs(ctx.cdp)) {
+      const c = await ctx.cdp.sessionRowCenter(d.session, session).catch(() => undefined);
+      if (c !== undefined) return { d: d.session, c };
+    }
+    return undefined;
+  }, async () => {
+    const rows: string[] = [];
+    for (const d of await treeDocs(ctx.cdp)) {
+      const v = await ctx.cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('.cl-sidebar .cl-sidebar__row')].map((e) => (e.getAttribute('data-session') || '-') + ':' + (e.textContent || '').trim().slice(0, 30)))").catch(() => "");
+      if (typeof v === "string" && v !== "" && v !== "[]") rows.push(v);
+    }
+    const listed = (await ctx.rpc.request<{ sessions: { id: string; kind?: string; root?: string }[] }>("session.list", { kinds: ["agent", "coding"] }).catch(() => ({ sessions: [] }))).sessions.map((x) => `${x.id}:${x.kind}:${x.root}`);
+    return `the sidebar's rows: ${rows.join(" ").slice(0, 600)}; the engine lists: ${listed.join(", ").slice(0, 400)}`;
+  });
+  await ctx.cdp.click(at.d, at.c.x, at.c.y);
+  await sleep(700);
+  await toCodingSession(ctx.cdp, session, pressIn(ctx));
+}
+
 /** The panel open on a coding session's folder (one of the rows' own), and its workbench ready. */
 async function editorOn(ctx: ExampleCtx, session: string, folder: string): Promise<{ s: string; port: number | undefined }> {
-  await toCodingSession(ctx.cdp, session, pressIn(ctx));
+  await toSession(ctx, session);
   await openFrame(ctx);
   const src = await until(`the panel's frame on ${folder}`, 60_000, async () => { const v = await frameSrc(ctx); return v !== undefined && v.includes(encodeURIComponent(folder)) ? v : undefined; }, async () => `the frame is on ${(await frameSrc(ctx)) ?? "nothing"}`);
   return { s: await readyWorkbench(ctx, folder), port: portOf(src) };
@@ -313,7 +336,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     out(`state_untrusted_before restricted_badge=${fo.restrictedBadge}`);
     if (!fo.restrictedBadge) fail("the second folder isn't in Restricted Mode though no one trusted it");
     // Back to the first session, as the person leaves it.
-    await toCodingSession(ctx.cdp, code, pressIn(ctx));
+    await toSession(ctx, code);
     return `editor ${osName()}: the session's folder showed Restricted Mode and was trusted with the trust page's Trust button; ${STATE_SETTING.key}: ${STATE_SETTING.value} and the ${STATE_KEY.key} keybinding were typed into the editor's own settings and keybindings files and saved (both in the server's user data); ${EDITOR_FILE} was left open and the side bar widened ${w0}→${f1.sidebar} px; a second folder was opened and left in Restricted Mode (the editor's server on port ${port})`;
   } catch (e) {
     st.failed = "set";
