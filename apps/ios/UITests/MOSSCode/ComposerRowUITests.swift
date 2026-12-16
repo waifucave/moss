@@ -7,13 +7,13 @@ final class ComposerRowUITests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "tabBar"] + ["-stillMotion", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        let row = app.descendants(matching: .any).matching(identifier: "composer-row").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "the composer row is drawn")
+        let row = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the composer's bar is drawn")
         // Steady: the same frame twice, half a second apart.
         var last = CGRect.zero
         for _ in 0..<20 { if row.frame == last { break }; last = row.frame; Thread.sleep(forTimeInterval: 0.5) }
         let box = row.frame
-        print("IW composer row: \(box)")
+        print("IW composer bar: \(box)")
         var seen = 0
         for e in row.descendants(matching: .any).allElementsBoundByIndex where e.exists && !e.frame.isEmpty && e.frame != box {
             let f = e.frame

@@ -131,8 +131,6 @@ struct ComposerView: View {
         }
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: wide ? nil : Self.restingHeight)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("composer-row")
         .modifier(ComposerChrome(horizontal: wide ? 12 : 36, bottom: wide ? 12 : 6, radius: wide ? 28 : 999))
         .animation(.snappy(duration: 0.25), value: isExpanded)
         .animation(.snappy(duration: 0.2), value: sliderOpen)
@@ -212,7 +210,7 @@ struct ComposerView: View {
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
         ZStack(alignment: .leading) {
             if model.draft.isEmpty {
-                Text(placeholder).font(.body).foregroundStyle(.secondary)
+                Text(placeholder).font(.body).foregroundStyle(Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
