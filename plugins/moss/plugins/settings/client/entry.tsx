@@ -11,13 +11,13 @@
 import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, OWN_SETTING_KEYS, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsModal } from "./SettingsModal";
 import { S } from "./strings";
-import type { ExtraSection, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
+import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
 
 /** `tool.permissions`' answer. */
 /** A bot's id as a name when nothing better is known: `alpha` -> `Alpha`, `crew/luna` -> `Luna`. */
@@ -185,6 +185,8 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     setBusy(new Set(busyRef.current));
     if (!ok) setFailed((f) => new Set(f).add(path));
   };
+  // The sandbox row's door to the core, kept the same between draws.
+  const sandboxCall = useMemo(() => (core ? (m: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, {}) : undefined), [core]);
   const [themePick, setThemePick] = useState<"light" | "dark" | "system" | undefined>(undefined);
   const [computers, setComputers] = useState<Awaited<ReturnType<NonNullable<NonNullable<typeof api.computers>["list"]>>>>([]);
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
@@ -211,6 +213,23 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   }, [section, core, oneRev, revision]);
   const toolsCall = (m: string, p: unknown): void => {
     void (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p).then(() => setToolsRev((r) => r + 1), () => setFailure(S.choiceFailed(S.section.tools)));
+  };
+  // Keys and sign-ins: every enabled plugin's (`plugin.auth.list`), read when the section is open and after each change.
+  const [keys, setKeys] = useState<KeyRow[] | undefined>(undefined);
+  const [keysRev, setKeysRev] = useState(0);
+  useEffect(() => {
+    if (section !== "keys" || core === undefined || loaded === undefined) return;
+    let live = true;
+    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string }[] }>;
+    void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
+      const connected = a.state === "signed-in";
+      return { id: `${p.id}#${a.index}`, name: plain(p.name), method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
+    }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
+    return () => { live = false; };
+  }, [section, core, loaded, keysRev]);
+  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
+    const at = id.lastIndexOf("#");
+    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
   };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
@@ -469,6 +488,15 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           }
         : {})}
       {...(pairing ? { pairing } : {})}
+      {...(sandboxCall ? { sandboxCall } : {})}
+      keys={keys}
+      {...(core
+        ? {
+            onKeySave: (id: string, key: string) => keyCall(id, "plugin.auth.signIn", { key }).then((r) => { setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSavedNote : S.keysNotTaken; }),
+            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
+            onKeyRemove: (id: string) => keyCall(id, "plugin.auth.signOut").then(() => { setKeysRev((n) => n + 1); return S.keysCardNote; }),
+          }
+        : {})}
       {...(relay ? { relay } : {})}
       {...(core ? { screenCall: (method: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, {}) } : {})}
       relayPlugins={(loaded?.plugins ?? []).filter((p) => p.id !== "moss" && p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}

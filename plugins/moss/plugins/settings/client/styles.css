@@ -32,11 +32,8 @@
   height: min(100%, 500px);
 }
 
-.cl-settings button,
-.cl-languages button,
-.cl-settings input,
-.cl-settings select,
-.cl-languages input {
+/* Controls take the page's face; `:where` keeps this at no weight, so a control's own class sets its size. */
+:where(.cl-settings, .cl-languages) :where(button, input, select, textarea) {
   font: inherit;
 }
 
@@ -296,7 +293,7 @@
   border-radius: var(--moss-radius-round);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
-  line-height: 18px;
+  line-height: var(--moss-font-line-body);
 }
 
 .cl-settings__state[data-state="found"],
@@ -621,7 +618,7 @@
   box-sizing: border-box;
   padding: var(--moss-space-xs) var(--moss-space-m);
   color: var(--moss-color-text-secondary);
-  font-size: 0.85em;
+  font-size: var(--moss-font-size-caption);
   cursor: pointer;
 }
 
@@ -632,7 +629,7 @@
 .cl-settings__three-option[aria-checked="true"] {
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
-  font-weight: 600;
+  font-weight: var(--moss-font-weight-medium);
 }
 
 .cl-settings__three-option[data-value="deny"][aria-checked="true"] {
@@ -655,7 +652,7 @@
   gap: var(--moss-space-s);
   margin-block-start: var(--moss-space-xs);
   color: var(--moss-color-text-secondary);
-  font-size: 0.85em;
+  font-size: var(--moss-font-size-caption);
 }
 
 /* The picture of a pairing's text for a phone to scan, on white whatever the theme (a camera needs the contrast), and the text under it. */
@@ -691,4 +688,25 @@
 .cl-settings__relay-options {
   flex-wrap: wrap;
   margin-block: var(--moss-space-s);
+}
+
+/* Keys and sign-ins: a key's field opens in the row's place; the providers not connected sit under "Add a provider", with a search. */
+.cl-settings__key .cl-settings__control {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cl-settings__key .cl-settings__input {
+  min-width: 0;
+  width: 16rem;
+}
+
+.cl-settings__keys-add {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--moss-space-l);
+}
+
+.cl-settings__keys-add > .cl-settings__search {
+  max-width: 20rem;
 }

@@ -3,7 +3,7 @@
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
@@ -13,16 +13,17 @@ import { qrEncode, qrPath } from "./qr";
 import { SandboxRow } from "./SandboxRow";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
-import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
+import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
-export const SECTIONS: readonly SettingsSection[] = ["account", "devices", "appearance", "notifications", "plugins", "tools", "levels"];
+export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "levels"];
 
 /** Where the section list breaks into groups, as the dividers show. */
 const GROUP_ENDS: ReadonlySet<SettingsSection> = new Set(["devices", "notifications", "levels"]);
 
 /** The settings each page holds, for the search box. */
 const INDEX: Record<SettingsSection, string[]> = {
-  account: [S.name, S.main, S.setupGuide],
+  account: [S.name, S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
+  keys: [S.keysAdd, S.keysFind, "key", "sign in"],
   devices: [S.devices],
   appearance: [S.theme, S.themePlugin, S.textSize, S.language],
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
@@ -31,10 +32,10 @@ const INDEX: Record<SettingsSection, string[]> = {
   levels: [S.levels],
 };
 
-export function sectionsMatching(query: string): SettingsSection[] {
+export function sectionsMatching(query: string, among: readonly SettingsSection[] = SECTIONS): SettingsSection[] {
   const q = query.trim().toLowerCase();
-  if (q.length === 0) return [...SECTIONS];
-  return SECTIONS.filter((s) => S.section[s].toLowerCase().includes(q) || INDEX[s].some((label) => label.toLowerCase().includes(q)));
+  if (q.length === 0) return [...among];
+  return among.filter((s) => S.section[s].toLowerCase().includes(q) || INDEX[s].some((label) => label.toLowerCase().includes(q)));
 }
 
 /** What marks the row a place opened Settings at. */
@@ -434,8 +435,97 @@ function Relay({ props }: { props: SettingsModalProps }) {
         </button>
         {saved && held?.mode === mode && <span className="cl-settings__detail" role="status">{S.relaySaved}</span>}
       </div>
-      {(props.relayPlugins ?? []).length > 0 && <p className="cl-settings__note" data-relay-plugins="">{S.relayPluginNote}</p>}
     </section>
+  );
+}
+
+/** How many providers "Add a provider" lists before a search narrows them. */
+export const KEYS_SHOWN = 12;
+
+/** One provider: its name and state, and its one control (a key's field opens in place; a browser sign-in starts from its button). */
+function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalProps; item: string | undefined }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const say = (p: Promise<string | undefined> | undefined) => void p?.then((n) => setNote(n), () => setNote(S.choiceFailed(row.name)));
+  const send = () => {
+    const key = draft.trim();
+    setDraft("");
+    if (key === "" || !props.onKeySave) return;
+    setEditing(false);
+    say(props.onKeySave(row.id, key));
+  };
+  const askKey = row.method === "api-key" && editing;
+  return (
+    <div className="cl-settings__row cl-settings__key" role="group" aria-label={row.name} data-key-row={row.id} data-connected={row.connected || undefined} data-method={row.method} {...marks(item, row.id)}>
+      <div className="cl-settings__text">
+        <span className="cl-settings__label">
+          {row.name}
+          {row.connected ? <span className="cl-settings__state" data-state="running">{row.status}</span> : null}
+        </span>
+        {row.lines}
+        {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
+      </div>
+      <div className="cl-settings__control">
+        {askKey ? (
+          <>
+            <input
+              className="cl-settings__input" type="password" placeholder={S.keysPaste} aria-label={S.keysKeyFor(row.name)} value={draft} autoFocus autoComplete="off" spellCheck={false} data-key-field
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); send(); } if (e.key === "Escape") { e.stopPropagation(); setDraft(""); setEditing(false); } }}
+            />
+            <button type="button" className="cl-settings__button" disabled={draft.trim() === ""} onClick={send}>{S.keysSave}</button>
+            <button type="button" className="cl-settings__button" onClick={() => { setDraft(""); setEditing(false); }}>{S.keysCancel}</button>
+          </>
+        ) : row.method === "api-key" ? (
+          <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
+        ) : row.method !== "core" && !row.connected ? (
+          <button type="button" className="cl-settings__button" data-key-sign-in onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysSignIn}</button>
+        ) : null}
+        {row.connected && row.method !== "core" && !askKey ? (
+          <button type="button" className="cl-settings__button" data-key-remove onClick={() => say(props.onKeyRemove?.(row.id))}>{row.method === "api-key" ? S.keysRemove : S.keysSignOut}</button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Keys and sign-ins: the connected ones first; the rest only by a search or "Add a provider", never a wall of empty fields. */
+function KeysPage({ props }: { props: SettingsModalProps }) {
+  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
+  const rows = props.keys;
+  // A place that names a provider opens it among the rest.
+  useEffect(() => { if (props.item !== undefined && rows?.some((r) => r.id === props.item && !r.connected)) setAdding(true); }, [props.item, rows]);
+  if (rows === undefined) return <p className="cl-settings__note">{S.keysLoading}</p>;
+  const connected = rows.filter((r) => r.connected);
+  const q = query.trim().toLowerCase();
+  const rest = rows.filter((r) => !r.connected).sort((a, b) => a.name.localeCompare(b.name));
+  const found = q === "" ? rest : rest.filter((r) => r.name.toLowerCase().includes(q));
+  const marked = props.item !== undefined ? found.find((r) => r.id === props.item) : undefined;
+  const shown = [...(marked !== undefined ? [marked] : []), ...found.filter((r) => r !== marked)].slice(0, KEYS_SHOWN);
+  return (
+    <>
+      <Subhead title={S.section.keys} help={S.keysHelp} />
+      {rows.length === 0 ? <p className="cl-settings__note">{S.keysNoneAtAll}</p> : connected.length === 0 ? <p className="cl-settings__note" data-keys-none>{S.keysNone}</p> : null}
+      {connected.map((r) => <KeyRowView key={r.id} row={r} props={props} item={props.item} />)}
+      {rest.length > 0 ? (
+        adding ? (
+          <section className="cl-settings__keys-add" aria-label={S.keysAdd} data-keys-add>
+            <label className="cl-settings__search">
+              <IconSearch />
+              <input className="cl-settings__search-input" type="search" autoFocus placeholder={S.keysFind} aria-label={S.keysFind} value={query} onChange={(e) => setQuery(e.target.value)} data-keys-find />
+            </label>
+            {shown.map((r) => <KeyRowView key={r.id} row={r} props={props} item={props.item} />)}
+            {found.length === 0 ? <p className="cl-settings__note">{S.keysNoMatch}</p> : found.length > shown.length ? <p className="cl-settings__note" data-keys-more>{S.keysMore(found.length - shown.length)}</p> : null}
+          </section>
+        ) : (
+          <button type="button" className="cl-settings__button cl-settings__button--wide" data-keys-add-open onClick={() => setAdding(true)}>
+            {S.keysAdd}
+          </button>
+        )
+      ) : null}
+    </>
   );
 }
 
@@ -468,20 +558,24 @@ function Page({ props }: { props: SettingsModalProps }) {
       return (
         <>
           {props.account ? <AccountRow account={props.account} /> : null}
-          <Row label={S.name} help={S.nameDetail}>
-            <input className="cl-settings__input" aria-label={S.name} value={values.account.name} onChange={(e) => onChange("account.name", e.target.value)} />
-          </Row>
-          <Row label={S.main} help={S.mainDetail}>
-            <span className="cl-settings__value">{values.account.main}</span>
-          </Row>
+          {props.hideRows?.includes("name") ? null : (
+            <Row label={S.name} help={S.nameDetail}>
+              <input className="cl-settings__input" aria-label={S.name} value={values.account.name} onChange={(e) => onChange("account.name", e.target.value)} />
+            </Row>
+          )}
+          {props.hideRows?.includes("main") ? null : (
+            <Row label={S.main} help={S.mainDetail}>
+              <span className="cl-settings__value">{values.account.main}</span>
+            </Row>
+          )}
           {props.onOpenSetup ? (
             <Row label={S.setupGuide} help={S.setupGuideDetail}>
-              <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
+              <button type="button" className="cl-settings__button" data-open-setup onClick={props.onOpenSetup}>
                 {S.setupGuideOpen}
               </button>
             </Row>
           ) : null}
-          <SandboxRow />
+          <SandboxRow call={props.sandboxCall} />
           {props.onDeleteAccount ? (
             <Row label={S.deleteAccount} detail={S.deleteAccountDetail} help={S.deleteAccountHelp}>
               <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>
@@ -511,12 +605,14 @@ function Page({ props }: { props: SettingsModalProps }) {
           <Row label={S.textSize}>
             <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
           </Row>
-          <Row label={S.language} help={S.languageDetail}>
-            <span className="cl-settings__value">{values.language.name}</span>
-            <button type="button" className="cl-settings__button" onClick={props.onOpenLanguage}>
-              {S.change}
-            </button>
-          </Row>
+          {props.onOpenLanguage ? (
+            <Row label={S.language} help={S.languageDetail}>
+              <span className="cl-settings__value">{values.language.name}</span>
+              <button type="button" className="cl-settings__button" onClick={props.onOpenLanguage}>
+                {S.change}
+              </button>
+            </Row>
+          ) : null}
         </>
       );
     case "notifications":
@@ -577,6 +673,8 @@ function Page({ props }: { props: SettingsModalProps }) {
           )}
         </>
       );
+    case "keys":
+      return <KeysPage props={props} />;
     case "tools":
       return <ToolsPage tools={props.tools} onSet={props.onSetTool} onSetAvailability={props.onSetAvailability} onTakeBack={props.onTakeBackRule} item={props.item} />;
     case "levels":
@@ -588,6 +686,11 @@ function Page({ props }: { props: SettingsModalProps }) {
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
             return (
               <Row stacked key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+                {props.onWatchScreen && !l.here ? (
+                  <button type="button" className="cl-settings__button" data-watch-screen aria-label={S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
+                    {S.watchScreen}
+                  </button>
+                ) : null}
                 {/* A pick only asks: the level that holds stays marked until the card is answered. */}
                 <Choice wrap label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} disabled={!props.onRequestLevel} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
               </Row>
@@ -651,9 +754,13 @@ export function SettingsModal(props: SettingsModalProps) {
     shownItem.current = key;
     row.scrollIntoView?.({ block: "center" });
   });
-  const shown = sectionsMatching(query);
+  // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
+  const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.onKeySave !== undefined || props.onKeySignIn !== undefined);
   const q = query.trim().toLowerCase();
-  const extras = (props.extraSections ?? []).filter((x) => q.length === 0 || x.title.toLowerCase().includes(q));
+  const replaced = new Map((props.extraSections ?? []).filter((x) => (SECTIONS as readonly string[]).includes(x.id)).map((x) => [x.id, x]));
+  const shown = sectionsMatching(query, among.filter((s) => !replaced.has(s))).concat(among.filter((s) => replaced.has(s) && (q.length === 0 || S.section[s].toLowerCase().includes(q) || (replaced.get(s)!.index ?? []).some((w) => w.toLowerCase().includes(q)))));
+  shown.sort((a, b) => among.indexOf(a) - among.indexOf(b));
+  const extras = (props.extraSections ?? []).filter((x) => !replaced.has(x.id) && (q.length === 0 || x.title.toLowerCase().includes(q) || (x.index ?? []).some((w) => w.toLowerCase().includes(q))));
   const title = (SECTIONS as readonly string[]).includes(section) ? S.section[section as SettingsSection] : (props.extraSections?.find((x) => x.id === section)?.title ?? "");
   return (
     <div
@@ -686,8 +793,8 @@ export function SettingsModal(props: SettingsModalProps) {
             {shown.map((s) => {
               const Icon = SECTION_ICONS[s];
               return (
-                <li key={s} data-group-end={(GROUP_ENDS.has(s) && query.length === 0) || undefined}>
-                  <button type="button" className="cl-settings__section" aria-current={s === section ? "page" : undefined} onClick={() => onSection(s)}>
+                <li key={s} data-group-end={(GROUP_ENDS.has(s) && query.length === 0 && among.indexOf(s) < among.length - 1) || undefined}>
+                  <button type="button" className="cl-settings__section" data-section={s} aria-current={s === section ? "page" : undefined} onClick={() => onSection(s)}>
                     <Icon />
                     <span>{S.section[s]}</span>
                   </button>
@@ -696,8 +803,8 @@ export function SettingsModal(props: SettingsModalProps) {
             })}
             {extras.map((x) => (
               <li key={x.id}>
-                <button type="button" className="cl-settings__section" aria-current={x.id === section ? "page" : undefined} onClick={() => onSection(x.id)}>
-                  <IconPlugin />
+                <button type="button" className="cl-settings__section" data-section={x.id} aria-current={x.id === section ? "page" : undefined} onClick={() => onSection(x.id)}>
+                  {x.icon ?? <IconPlugin />}
                   <span>{x.title}</span>
                 </button>
               </li>

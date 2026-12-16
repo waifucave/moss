@@ -15,13 +15,13 @@ const wrap: CSSProperties = { position: "relative", display: "inline-flex", vert
 const button: CSSProperties = {
   display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", width: 16, height: 16, padding: 0,
   border: "1px solid var(--moss-color-hairline-raised)", borderRadius: "var(--moss-radius-round)", background: "transparent",
-  color: "var(--moss-color-text-muted)", font: "inherit", fontSize: "var(--moss-font-size-caption)", lineHeight: 1, cursor: "help",
+  color: "var(--moss-color-text-muted)", fontFamily: "var(--moss-font-sans)", fontSize: "var(--moss-font-size-caption)", lineHeight: "var(--moss-font-line-tight)", cursor: "help",
 };
 const tip: CSSProperties = {
   position: "absolute", insetBlockStart: "calc(100% + 6px)", insetInlineStart: 0, zIndex: 20, width: "max-content", maxWidth: 280,
   padding: "var(--moss-space-s) var(--moss-space-m)", border: "1px solid var(--moss-color-hairline-raised)", borderRadius: "var(--moss-radius-medium)",
   background: "var(--moss-color-surface)", color: "var(--moss-color-text)", boxShadow: "var(--moss-shadow-float)",
-  fontSize: "var(--moss-font-size-control)", fontWeight: "normal", lineHeight: 1.4, textAlign: "start",
+  fontFamily: "var(--moss-font-sans)", fontSize: "var(--moss-font-size-control)", fontWeight: "var(--moss-font-weight-regular)", lineHeight: "var(--moss-font-line-body)", textAlign: "start",
 };
 
 export function HelpMark({ text, label = "More about this" }: HelpMarkProps) {

@@ -28,7 +28,8 @@ describe("the settings window", () => {
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length);
+    // Keys and sign-ins is listed only where the host gives its doors (the Keys tab's own test).
+    expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length - 1);
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Approval level",
     ]);
@@ -120,7 +121,7 @@ describe("the settings window", () => {
   test("a level that cannot be changed here says where it can; one that can says nothing of the kind", () => {
     const h = setup({ section: "levels", onRequestLevel: undefined });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
-    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
+    expect(screen.getByText("Change a level in MOSS, under Approval level.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("A change raises a card");
     cleanup();
     setup({ section: "levels", onRequestLevel: h.onRequestLevel });
@@ -267,8 +268,11 @@ describe("the Tools tab", () => {
 
   test("two short lines say what the controls leave out: a tool that only reads, and an always-allowed tool in routines and after an update (the same words as MOSS's Plugins page)", () => {
     setup({ section: "tools", tools });
-    expect(screen.getByText("A tool that only reads may run without a card at Ask.")).toBeTruthy();
-    expect(screen.getByText("An always-allowed tool also runs in routines, and after its plugin is updated or edited.")).toBeTruthy();
+    // Behind the question mark beside the page's title: shown on focus.
+    fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    const tip = screen.getByRole("tooltip").textContent ?? "";
+    expect(tip).toContain("A tool that only reads may run without a card at Ask.");
+    expect(tip).toContain("An always-allowed tool also runs in routines, and after its plugin is updated or edited.");
   });
 
   test("each tool also has whether it is offered: off, on demand or always on, the plugin's own default marked, and it never reads as Always block", () => {
@@ -330,7 +334,8 @@ describe("one at a time (spec §5.4)", () => {
     const group = screen.getByRole("radiogroup", { name: "Deck mode" });
     expect(within(group).getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["First", "true"], ["Second", "false"]]);
     expect(screen.queryByRole("radiogroup", { name: "Lone" })).toBeNull();
-    expect(screen.getByText("Only one of these is used at a time.")).toBeTruthy();
+    fireEvent.focus(within(screen.getByRole("region", { name: "Deck mode" })).getByRole("button", { name: "More about this" }));
+    expect(screen.getByRole("tooltip").textContent).toBe("Only one of these is used at a time.");
     fireEvent.click(within(group).getByRole("radio", { name: "Second" }));
     expect(onPickActive).toHaveBeenCalledWith("deck.mode", { pluginId: "two", entryId: "two" });
   });
@@ -338,5 +343,84 @@ describe("one at a time (spec §5.4)", () => {
   test("a pick that isn't running: the one standing in is pressed, and the row says so", () => {
     setup({ section: "plugins", oneAtATime: [point({ chosen: { pluginId: "three", entryId: "three" } })] });
     expect(screen.getByText("The one you picked isn't running, so First is used for now.")).toBeTruthy();
+  });
+});
+
+describe("Keys and sign-ins", () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    id: `p${i}#0`, name: i === 0 ? "Anthropic" : i === 1 ? "OpenAI" : `Provider ${String(i).padStart(2, "0")}`,
+    method: (i === 1 ? "oauth-pkce" : "api-key") as "api-key" | "oauth-pkce", connected: i < 2, status: i === 0 ? "Key saved" : "you@example.com",
+  }));
+
+  test("listed after Account where the host gives its doors; the connected ones first and the rest only behind Add a provider", () => {
+    const onKeySave = mock(async (_id: string, _key: string) => "Key saved.");
+    setup({ section: "keys", keys: rows, onKeySave, onKeySignIn: async () => undefined, onKeyRemove: async () => undefined });
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent).slice(0, 2)).toEqual(["Account", "Keys and sign-ins"]);
+    // Two rows, never a wall of 28 empty fields.
+    expect(document.querySelectorAll("[data-key-row]")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-key-field]")).toHaveLength(0);
+    expect(screen.getByRole("group", { name: "Anthropic" }).textContent).toContain("Key saved");
+    expect(within(screen.getByRole("group", { name: "OpenAI" })).getByRole("button", { name: "Sign out" })).toBeTruthy();
+    // Add a provider: a search and the first twelve, then one found by name.
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
+    expect(document.querySelectorAll("[data-key-row]:not([data-connected])")).toHaveLength(12);
+    expect(screen.getByText("16 more: type to find one.")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a provider" }), { target: { value: "provider 27" } });
+    const found = screen.getByRole("group", { name: "Provider 27" });
+    // A key's field opens in the row on its press, and goes once, emptied.
+    fireEvent.click(within(found).getByRole("button", { name: "Add key" }));
+    const field = within(found).getByLabelText("Provider 27's key") as HTMLInputElement;
+    expect(field.type).toBe("password");
+    fireEvent.change(field, { target: { value: "sk-dummy" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onKeySave).toHaveBeenCalledWith("p27#0", "sk-dummy");
+    expect(document.querySelector("[data-key-field]")).toBeNull();
+  });
+
+  test("a link that names a provider opens it among the rest, marked", () => {
+    setup({ section: "keys", item: "p20#0", keys: rows, onKeySave: async () => undefined });
+    const row = document.querySelector('[data-key-row="p20#0"]');
+    expect(row?.getAttribute("data-marked")).toBe("true");
+  });
+
+  test("a host that shows only some sections lists only them, and an added section with a section's id draws that page in its place", () => {
+    setup({ section: "devices", sections: ["account", "keys", "devices", "levels"], keys: [], onKeySave: async () => undefined, extraSections: [{ id: "devices", title: "Devices", render: () => <p>MOSS's own devices</p> }, { id: "archived", title: "Archived bots", render: () => <p>none</p> }] });
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Account", "Keys and sign-ins", "Devices", "Approval level", "Archived bots"]);
+    expect(screen.getByText("MOSS's own devices")).toBeTruthy();
+    expect(within(nav).getByRole("button", { name: "Devices" }).getAttribute("data-section")).toBe("devices");
+  });
+});
+
+describe("the question mark", () => {
+  test("opens on hover, on focus and on a press, is a button with a name, and its text is tied to it", () => {
+    setup({ section: "account", onOpenSetup: () => undefined });
+    const row = document.querySelector('[data-help-mark]')!;
+    const mark = within(row as HTMLElement).getByRole("button", { name: "More about this" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseEnter(row);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    expect(mark.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+    fireEvent.mouseLeave(row);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(mark);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    fireEvent.blur(mark);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(mark);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+  });
+
+  test("no explanation longer than about twelve words stays visible on any page, unless it warns", () => {
+    for (const section of ["account", "appearance", "notifications", "plugins", "levels"] as const) {
+      cleanup();
+      setup({ section, onOpenSetup: () => undefined, onEraseEverything: () => undefined, onRequestLevel: () => undefined });
+      const page = document.querySelector(".cl-settings__page")!;
+      // A plugin's OKs are what it may do (what a setting exposes): a list of states, kept.
+      const lines = [...page.querySelectorAll(".cl-settings__detail:not(.cl-settings__oks), .cl-settings__note")].map((e) => e.textContent ?? "");
+      const warns = ["Deletes everything MOSS keeps on this computer, keys too."];
+      expect(lines.filter((l) => l.split(/\s+/).length > 12 && !warns.includes(l)), section).toEqual([]);
+    }
   });
 });

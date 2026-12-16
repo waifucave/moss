@@ -269,7 +269,7 @@ describe("settings on the runtime", () => {
     const group = screen.getAllByRole("radiogroup")[0]!;
     expect(within(group).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
     expect(within(group).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
-    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
+    expect(screen.getByText("Change a level in MOSS, under Approval level.")).toBeTruthy();
     cleanup();
     const dv = await mount({ section: "devices" });
     expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();

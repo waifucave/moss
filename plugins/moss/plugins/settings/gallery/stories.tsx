@@ -5,6 +5,7 @@ import { SettingsModal } from "../client/SettingsModal";
 import type { SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import type { Story } from "./story";
+import { keysStories } from "./keys-stories";
 
 const noop = () => undefined;
 
@@ -69,4 +70,5 @@ export const settingsStories: Story[] = [
     height: 580,
     render: () => <LanguageChooser languages={LANGUAGES} current="en-US" onPick={noop} onClose={noop} />,
   },
+  ...keysStories,
 ];
