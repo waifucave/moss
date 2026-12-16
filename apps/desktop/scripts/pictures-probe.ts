@@ -752,7 +752,9 @@ export async function run(ctx: Ctx): Promise<void> {
       await press(cdp, `the ${label} toggle`, `${on}[aria-pressed=false]`, undefined, 10_000).catch(() => press(cdp, `the ${label} toggle`, on, undefined, 10_000));
       await sleep(2_500);
       await shoot(cdp, "02", `session-panel-${slug(label)}`);
-      await press(cdp, `the ${label} toggle again`, `${on}[aria-pressed=true]`, undefined, 10_000).catch((e: unknown) => say(`02: ${label} didn't close (${why(e)})`));
+      // A shortcut is drawn only while the panel is closed: the panel button closes what it opened; the panel and session buttons close themselves.
+      const off = label === "Panel" || label === "Session" ? `${on}[aria-pressed=true]` : "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]";
+      await press(cdp, `the ${label} toggle again`, off, undefined, 10_000).catch((e: unknown) => say(`02: ${label} didn't close (${why(e)})`));
       await sleep(800);
     }
   });

@@ -474,11 +474,11 @@ describe("tokens", () => {
     }
   });
 
-  test("the look standard's groups (control, state, focus.ring, icon) are catalog tokens whose defaults are the base theme's values", () => {
+  test("the look standard's groups (control, state, focus.ring, icon, line) are catalog tokens whose defaults are the base theme's values", () => {
     const base = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "plugins", "moss", "plugins", "base-theme", "theme.json"), "utf8")) as { tokens: Record<string, string | number>; dark: { tokens: Record<string, string | number> } };
-    const group = TOKENS.filter((t) => /^(control|state|focus\.ring|icon)\./.test(t.name));
-    expect(new Set(group.map((t) => t.name.split(".")[0]))).toEqual(new Set(["control", "state", "focus", "icon"]));
-    expect(group.length).toBe(26);
+    const group = TOKENS.filter((t) => /^(control|state|focus\.ring|icon|line)\./.test(t.name));
+    expect(new Set(group.map((t) => t.name.split(".")[0]))).toEqual(new Set(["control", "state", "focus", "icon", "line"]));
+    expect(group.length).toBe(27);
     for (const t of group) {
       expect(t.default, `${t.name} light`).toBe(base.tokens[t.name]!);
       expect(t.dark ?? t.default, `${t.name} dark`).toBe(base.dark.tokens[t.name] ?? base.tokens[t.name]!);

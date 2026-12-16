@@ -126,6 +126,26 @@ export interface WinFspPromptDeps {
 /** `'` doubled, for a PowerShell single-quoted string. */
 const psq = (v: string): string => `'${v.replace(/'/g, "''")}'`;
 
+/** The PowerShell that runs the installer elevated. msiexec gets ONE argument string (`/i "<msi>" /qn /norestart`) with the
+ *  installer's path in double quotes: `Start-Process -ArgumentList` joins separate items with spaces and adds no quotes of its
+ *  own, so a path with a space (a user name with one) would reach msiexec in pieces. The whole string is one PowerShell
+ *  single-quoted literal (a `'` in the path doubled); a Windows path has no `"` of its own. */
+export function winfspPromptScript(msi: string): string {
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `try { $p = Start-Process -FilePath 'msiexec' -ArgumentList ${psq(`/i "${msi}" /qn /norestart`)} -Verb RunAs -PassThru } catch { Write-Output 'DECLINED'; exit 5 }`,
+    "Write-Output 'STARTED'",
+    "$p.WaitForExit()",
+    "Write-Output ('EXIT:' + $p.ExitCode)",
+  ].join("; ");
+}
+
+/** The command that runs `winfspPromptScript`: as `-EncodedCommand` (UTF-16LE base64), so no quote in the script depends on how
+ *  the command line is split on the way to powershell. */
+export function winfspPromptArgv(msi: string): string[] {
+  return ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(winfspPromptScript(msi), "utf16le").toString("base64")];
+}
+
 /** WinFsp installed when the person picks the by-folder mode (Settings), no longer at sandbox setup: the pinned MSI beside the
  *  running moss-core, run elevated through ONE Windows prompt (`Start-Process -Verb RunAs`). `onApproved` is called when the prompt was
  *  answered yes and the installer started (before that the prompt is up). A WinFsp already installed is left alone, whatever its
@@ -140,15 +160,8 @@ export async function installWinFspWithPrompt(d: WinFspPromptDeps, onApproved: (
     if (!(d.exists ?? existsSync)(msi)) return { kind: "not-installed", why: `its installer ${pin.file} isn't beside moss-core` };
     const hash = createHash("sha256").update((d.readFile ?? readFileSync)(msi)).digest("hex");
     if (hash !== pin.sha256) return { kind: "not-installed", why: `${pin.file} is not the pinned installer (SHA-256 ${hash})` };
-    const script = [
-      "$ErrorActionPreference = 'Stop'",
-      `try { $p = Start-Process -FilePath 'msiexec' -ArgumentList '/i',${psq(msi)},'/qn','/norestart' -Verb RunAs -PassThru } catch { Write-Output 'DECLINED'; exit 5 }`,
-      "Write-Output 'STARTED'",
-      "$p.WaitForExit()",
-      "Write-Output ('EXIT:' + $p.ExitCode)",
-    ].join("; ");
     let declined = false;
-    const r = await d.runLines(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], (line) => {
+    const r = await d.runLines(winfspPromptArgv(msi), (line) => {
       const l = line.trim();
       if (l === "STARTED") onApproved();
       if (l === "DECLINED") declined = true;

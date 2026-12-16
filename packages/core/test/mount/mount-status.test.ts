@@ -2,7 +2,7 @@
 // (only a CHANGE of the stored mode to by-folder, on Windows, with WinFsp absent: one prompt; never at a restart or for a default).
 import { describe, expect, test } from "bun:test";
 import { MountStatusTracker, type MountStatus, type MountStatusDeps } from "../../src/mount/mount-status";
-import { installWinFspWithPrompt, type WinFspSetup } from "../../src/mount/winfsp-setup";
+import { installWinFspWithPrompt, winfspPromptArgv, winfspPromptScript, type WinFspSetup } from "../../src/mount/winfsp-setup";
 
 /** The tracker's own deps but `mode`: here `mode` is the stored value to start from (the deps' is a function reading it live), and `sessions` the by-folder sessions. */
 type Made = Omit<Partial<MountStatusDeps>, "mode" | "others"> & { mode?: string | undefined; sessions?: number; /** The other computers paired at the start (default one). */ peers?: number };
@@ -155,14 +155,20 @@ describe("Windows: an attached session, with by-folder never chosen, shows no Wi
 
 describe("installWinFspWithPrompt", () => {
   const pin = { version: "2.0.1", file: "winfsp.msi", sha256: new Bun.CryptoHasher("sha256").update("msi").digest("hex") };
+  // The script the runner is handed: `-EncodedCommand` is its UTF-16LE base64.
+  const decoded = (argv: readonly string[]): string => {
+    const i = argv.indexOf("-EncodedCommand");
+    expect(i).toBeGreaterThan(0);
+    return Buffer.from(argv[i + 1]!, "base64").toString("utf16le");
+  };
   const base = { pin, dir: "C:\\moss", exists: () => true, readFile: () => new TextEncoder().encode("msi"), installed: () => false };
 
   test("approved then installed: onApproved is told when the prompt was answered yes, and the pinned installer ran elevated", async () => {
     let installed = false;
     let told = 0;
     const r = await installWinFspWithPrompt({ ...base, installed: () => installed, runLines: async (argv, onLine) => {
-      expect(argv.join(" ")).toContain("-Verb RunAs");
-      expect(argv.join(" ")).toContain("winfsp.msi");
+      expect(decoded(argv)).toContain("-Verb RunAs");
+      expect(decoded(argv)).toContain("winfsp.msi");
       onLine("STARTED");
       installed = true;
       onLine("EXIT:0");
@@ -170,6 +176,34 @@ describe("installWinFspWithPrompt", () => {
     } }, () => { told++; });
     expect(r).toEqual({ kind: "installed", version: "2.0.1", restart: false });
     expect(told).toBe(1);
+  });
+
+  // What msiexec is handed: the single-quoted `-ArgumentList` literal of the script, as PowerShell reads it (`''` is one `'`).
+  const msiexecLine = (script: string): string => {
+    const m = /-ArgumentList '((?:[^']|'')*)' -Verb RunAs/.exec(script);
+    expect(m).not.toBeNull();
+    return m![1]!.replace(/''/g, "'");
+  };
+
+  test("the installer's path reaches msiexec as ONE quoted argument: a folder with a space", () => {
+    const msi = "C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\MOSS\\resources\\daemon\\winfsp-2.2.26323.msi";
+    const script = winfspPromptScript(msi);
+    expect(script).toContain(`-ArgumentList '/i "${msi}" /qn /norestart' -Verb RunAs`);
+    expect(msiexecLine(script)).toBe(`/i "${msi}" /qn /norestart`);
+    expect(decoded(winfspPromptArgv(msi))).toBe(script);
+  });
+
+  test("the installer's path reaches msiexec as ONE quoted argument: a folder with an apostrophe", () => {
+    const msi = "C:\\Users\\Jane O'Neil\\AppData\\Local\\Programs\\MOSS\\resources\\daemon\\winfsp-2.2.26323.msi";
+    const script = winfspPromptScript(msi);
+    expect(script).toContain(`-ArgumentList '/i "C:\\Users\\Jane O''Neil\\AppData\\Local\\Programs\\MOSS\\resources\\daemon\\winfsp-2.2.26323.msi" /qn /norestart' -Verb RunAs`);
+    expect(msiexecLine(script)).toBe(`/i "${msi}" /qn /norestart`);
+  });
+
+  test("the one door runs it: the path the engine hands the runner is that script, whatever the folder's name", async () => {
+    let seen = "";
+    await installWinFspWithPrompt({ ...base, dir: "C:\\Users\\Jane O'Neil\\moss core", runLines: async (argv) => { seen = decoded(argv); return { code: 0, out: "DECLINED\n" }; } }, () => {});
+    expect(msiexecLine(seen)).toBe(`/i "C:\\Users\\Jane O'Neil\\moss core\\winfsp.msi" /qn /norestart`);
   });
 
   test("declined at the prompt", async () => {
