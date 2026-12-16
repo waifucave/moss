@@ -81,6 +81,8 @@ export function BotPage(props: { bot: BotRow }) {
       <Card title="Model" id="model">
         {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
           <>
+            <div className="ma2-row" data-settings="model">
+            <span className="ma2-row__label">Runs on</span>
             <Pick
               value={rec.model === undefined ? "" : baseOf(rec.model)} label={`${rec.name}'s model`} data="model-picker"
               onSave={(v) => {
@@ -96,9 +98,10 @@ export function BotPage(props: { bot: BotRow }) {
                 ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
               ]}
             />
+            </div>
             {modes.length > 0 && runsOnBase !== undefined && runsOnId !== undefined ? (
-              <div className="ma2-effort" data-settings="speed">
-                <span className="muted small">Speed</span>{" "}
+              <div className="ma2-row" data-settings="speed">
+                <span className="ma2-row__label">Speed</span>
                 <Pick
                   value={runsOnId} label={`${rec.name}'s speed`} data="speed-picker"
                   onSave={(v) => {
@@ -113,8 +116,8 @@ export function BotPage(props: { bot: BotRow }) {
               </div>
             ) : null}
             {levels.length > 0 ? (
-              <div className="ma2-effort" data-settings="effort">
-                <span className="muted small">Effort</span>{" "}
+              <div className="ma2-row" data-settings="effort">
+                <span className="ma2-row__label">Effort</span>
                 <Pick
                   value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
                   options={[
@@ -131,6 +134,8 @@ export function BotPage(props: { bot: BotRow }) {
       </Card>
       <PluginSettings bot={id} />
       <Card title="Visual answers" id="visual-answers" help="Replies can include buttons, charts and forms.">
+        <div className="ma2-row">
+        <span className="ma2-row__label">In {rec.name}'s replies</span>
         <label className="ma2-switch">
           <input
             type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
@@ -138,6 +143,7 @@ export function BotPage(props: { bot: BotRow }) {
           />
           <span aria-hidden="true" />
         </label>
+        </div>
       </Card>
       <Card title="Face" id="face" help="A face is made from the name. Pin any of its four traits to keep it.">
         <FacePicker name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} onPick={(face, said) => void edit({ face }, said)} />
@@ -358,9 +364,9 @@ export function PluginSettings(props: { bot: string }) {
 function SettingField(props: { row: BotSetting; onSet: (value: unknown) => void }) {
   const r = props.row;
   return (
-    <li className="ma2-setting" data-bot-setting={r.key} data-type={r.type}>
+    <li className="ma2-setting ma2-row" data-bot-setting={r.key} data-type={r.type}>
       <span className="ma2-setting__text">
-        <span>{r.title}{!r.set ? <span className="muted small"> · default</span> : null}</span>
+        <span className="ma2-row__label">{r.title}{!r.set ? <span className="muted small"> · default</span> : null}</span>
         {r.description !== undefined ? <span className="muted small">{r.description}</span> : null}
       </span>
       <span className="ma2-setting__control"><Control row={r} onSet={props.onSet} /></span>

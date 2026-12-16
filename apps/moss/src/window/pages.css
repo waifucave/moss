@@ -118,8 +118,6 @@
 .ma2-pick { flex-wrap: nowrap; justify-content: flex-end; }
 .ma2-pick select { min-width: 0; max-width: 100%; }
 /* A bot's Speed and Effort: the word and its choice on one row (the choice's own row is a block-level flex). */
-.ma2-effort { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.ma2-effort .ma2-pick { min-width: 0; }
 
 /* A bot's memory, read only. */
 .ma2-memory { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; min-width: 0; }
@@ -173,3 +171,9 @@
 .bot-menu { position: fixed; z-index: 45; display: flex; flex-direction: column; min-width: 200px; padding: var(--moss-space-xs); border: 1px solid var(--line-strong); border-radius: var(--moss-radius-medium); background: var(--float); box-shadow: var(--float-shadow); font-family: var(--moss-font-sans); }
 .bot-menu__item { display: block; width: 100%; padding: var(--moss-space-s) var(--moss-space-m); border: 0; border-radius: var(--moss-radius-small); background: transparent; color: var(--text); font-size: var(--moss-font-size-control); line-height: var(--moss-font-line-tight); text-align: start; cursor: default; }
 .bot-menu__item:hover { background: var(--hover); }
+/* A bot panel's rows: one label style (the control size, the text colour) on the left, the control (a menu, a switch) on the right. */
+.ma2-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.ma2-row + .ma2-row { margin-top: var(--moss-space-s); }
+.ma2-row__label { font-size: var(--moss-font-size-control); font-weight: var(--moss-font-weight-regular); line-height: var(--moss-font-line-tight); color: var(--text); }
+.ma2-row .ma2-pick { min-width: 0; }
+.ma2-swatch--name { font-size: var(--moss-font-size-caption); font-weight: var(--moss-font-weight-medium); }
