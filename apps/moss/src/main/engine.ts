@@ -323,7 +323,7 @@ export class MossEngine {
   private summaries = new Map<string, BotSummary>();
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -453,6 +453,13 @@ export class MossEngine {
   }
 
   /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
+  /** A change the person made themselves (a device added from another computer, say) was placed in MOSS's window: the window comes
+   *  forward for it, so the words on it are found; the island never draws it. */
+  onOwnChange(fn: (id: string) => void): () => void {
+    this.ownChangeListeners.add(fn);
+    return () => this.ownChangeListeners.delete(fn);
+  }
+  private ownChangeListeners = new Set<(id: string) => void>();
   onElsewhere(fn: (card: { id: string; bot?: string; botName?: string }) => void): () => void {
     this.elsewhereListeners.add(fn);
     return () => this.elsewhereListeners.delete(fn);
@@ -460,6 +467,11 @@ export class MossEngine {
 
   /** A placement heard (an event or a snapshot): an `elsewhere` card of MOSS's is said once. */
   private placedAt(id: string, place: CardPlacement): void {
+    if (place.kind === "strip" && place.program === "moss") {
+      const own = this.cards.get(id);
+      if (own?.kind === "change" && own.origin === "user" && this.sealed.isPending(id)) for (const l of this.ownChangeListeners) l(id);
+      return;
+    }
     if (place.kind !== "elsewhere") return;
     if (this.elsewhereSaid.has(id) || !this.sealed.isPending(id)) return;
     MossEngine.remember(this.elsewhereSaid, id);
@@ -840,9 +852,9 @@ export class MossEngine {
 
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown };
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
   }
 
   /** The engine's notifications on MOSS's connection: core events and picture frames. */

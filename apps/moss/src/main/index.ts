@@ -1062,6 +1062,13 @@ function wireBridge(): void {
       n.show();
     } catch { /* the desktop has no notifications */ }
   });
+  // A change the person made themselves, placed in this window while it is behind: the window comes forward, the card in its strip.
+  engine.onOwnChange((id) => {
+    const w = mainWindow;
+    if (headless || w === undefined || w.isDestroyed() || w.isFocused()) return;
+    log(`card: ${id} (a change the person made) brought the window forward`);
+    try { if (w.isMinimized()) w.restore(); w.show(); } catch { /* the system may not let it come forward: the card waits in the strip */ }
+  });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
 }
 

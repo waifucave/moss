@@ -1439,6 +1439,18 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
+/** A change the person made themselves (a device added from another computer, say) is drawn in this window's strip: the window comes
+ *  forward for it when it is not in front, so the person who has to compare the four words finds them (the island never draws it). */
+function bringForwardForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
+  if (mainWindowFront(mainState())) return;
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    log(`card: ${cardId} (a change the person made) brought the window forward`);
+  } catch { /* the system may not let it come forward: the card still waits in the window's strip */ }
+}
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
   const now = placeFromEngine(enginePlaces.get(cardId), { front: mainWindowFront(mainState()), drawnInWindow: windowDraws.has(cardId) });
@@ -1447,6 +1459,7 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
+  if (now === "window") bringForwardForOwnChange(cardId);
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
