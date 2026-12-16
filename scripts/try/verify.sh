@@ -134,6 +134,15 @@ console.log(p.length === 0 ? "clean" : p.join("; "));' "$R/daemon/moss-core" "$R
     [ "$(wc -l < BUILD-COMMIT-mac.txt | tr -d ' ')" = 1 ] || bad "marker: a notarized build's BUILD-COMMIT has more than the commit"
   fi
 else bad "no scripts/test-build.ts in $W"; fi
+# The feed guard (scripts/release/feed-guard.ts): neither app of a real build carries the test feed seam, a feed key but the
+# release's (the try's own test key is named through MOSS_FEED_GUARD_REFUSE_KEYS, a public key), a local feed or a test twin id.
+if [ -f "$W/scripts/release/feed-guard.ts" ]; then
+  for pair in "MOSS Code.app:code" "MOSS.app:moss"; do
+    ap="$T/mac-arm64/${pair%%:*}"; [ -d "$ap" ] || continue
+    FG=$(cd "$W" && scripts/pinned-bun scripts/release/feed-guard.ts "$ap" --program "${pair##*:}" 2>&1)
+    [ "$(echo "$FG" | tail -1)" = "feed guard: clean" ] && note "feed guard: ${pair%%:*} carries no test feed seam, no other feed key, no local feed, no test twin id" || bad "feed guard: ${pair%%:*}: $(echo "$FG" | tr '\n' ' ' | cut -c1-600)"
+  done
+else bad "no scripts/release/feed-guard.ts in $W"; fi
 # The app's own native add-ons: none packed inside app.asar (a packed one loads unsigned and library validation refuses
 # it); each in app.asar.unpacked signed by the team and hardened.
 PM=$(cd "$W" && scripts/pinned-bun -e '

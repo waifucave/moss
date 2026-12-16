@@ -31,6 +31,8 @@ import type { ToolExecutor, ToolRunContext } from "../tree/service";
 export const BASH_DEFAULT_TIMEOUT_MS = 120_000;
 /** The longest a Bash call may ask for (Claude Code's limit). */
 export const BASH_MAX_TIMEOUT_MS = 600_000;
+/** A background run's limit: a timer's longest (about 24.8 days); in effect, until it ends or is cancelled. */
+export const BASH_BACKGROUND_TIMEOUT_MS = 2_147_000_000;
 
 export interface FencedExecutorOptions {
   /** Lane C's fenced process for this computer (`fencedSpawner({ fence })`); never `FENCED_SPAWN_NOT_YET`. */
@@ -207,8 +209,14 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       if (tool !== "Bash") return { output: { error: `${tool} doesn't run through this computer's executor; only Bash does` }, isError: true };
       const i = (typeof input === "object" && input !== null ? input : {}) as { command?: unknown; timeoutMs?: unknown };
       if (typeof i.command !== "string" || i.command.length === 0) return { output: { error: "Bash: no command" }, isError: true };
+      const background = (i as { background?: unknown }).background === true && ctx.background === true;
       const asked = typeof i.timeoutMs === "number" && Number.isInteger(i.timeoutMs) && i.timeoutMs > 0 ? i.timeoutMs : BASH_DEFAULT_TIMEOUT_MS;
-      const timeoutMs = Math.min(asked, BASH_MAX_TIMEOUT_MS);
+      // A background run is under no default timeout (it ends, is cancelled, or the link to its caller drops).
+      const timeoutMs = background ? BASH_BACKGROUND_TIMEOUT_MS : Math.min(asked, BASH_MAX_TIMEOUT_MS);
+      // A run that keeps its stdin open or runs long streams as it goes, and holds nothing more for the caller than the
+      // result's own capped copy; any other run gives its output once, at its end, as before.
+      let streamed = { stdout: false, stderr: false };
+      const live = ctx.stdin !== undefined || background;
       if (ctx.signal.aborted) return { output: { stdout: "", stderr: "", code: null, aborted: true }, isError: true };
       let r: FencedRunResult;
       // Another computer's call: its own fresh temp folder, its only write root (fence/peer-floor.ts), gone after it;
@@ -231,7 +239,11 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           tmp = peerRoot;
         } else tmp = tempFor(ctx.as);
         const env = { ...base, ...(tmp === undefined ? {} : { TMPDIR: tmp }) };
-        r = await spawner.run({ command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as } });
+        r = await spawner.run({
+          command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as },
+          ...(ctx.stdin === undefined ? {} : { stdinPort: ctx.stdin }),
+          ...(live ? { onOutput: (text: string, stream: "stdout" | "stderr") => { streamed = { ...streamed, [stream]: true }; ctx.output(text, stream); } } : {}),
+        });
       } catch (e) {
         // A spawner that throws ran nothing we can vouch for: refused, with the reason.
         return { output: { error: `this computer's fenced process failed to start: ${e instanceof Error ? e.message : String(e)}` }, isError: true };
@@ -259,8 +271,8 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       if (notClean) tellHolder(ctx.as, wants!, p!);
       const stderr = notClean ? `${PEER_END_NOT_CLEAN}\n${r.stderr}` : r.stderr;
       // The fenced process gives its output at the end; it goes to the caller's stream once, in order.
-      if (r.stdout) ctx.output(r.stdout, "stdout");
-      if (stderr) ctx.output(stderr, "stderr");
+      if (r.stdout && !streamed.stdout) ctx.output(r.stdout, "stdout");
+      if (stderr && !streamed.stderr) ctx.output(stderr, "stderr");
       if (r.kind === "timeout") return { output: { stdout: r.stdout, stderr, code: null, timedOut: true, aborted: ctx.signal.aborted, ...noted }, isError: true };
       return { output: { stdout: r.stdout, stderr, code: r.code, aborted: ctx.signal.aborted, ...noted, ...(notClean ? { notClean: true } : {}) }, isError: r.code !== 0 || ctx.signal.aborted || notClean };
   }

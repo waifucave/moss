@@ -62,6 +62,8 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { EARLIER_SHOWN_BASE, EARLIER_SHOWN_SPAN, onlyOpening } from "./earlier-shown";
+export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -213,6 +215,12 @@ export interface SessionMeta {
   root?: string;
   routine?: string;
   definition?: string;
+  /** `SessionView.shellMode`: how its calls pick their computer, recorded at its first open. Absent: by-folder. A value this
+   *  version doesn't know is kept as it is when the meta is saved again. */
+  shellMode?: string;
+  /** `SessionView.attachedComputer`: the device an attached session acts on. Absent: its own computer. Kept as it is when
+   *  the meta is saved again, an unknown id included. */
+  attachedComputer?: string;
   startedAt: number;
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
@@ -235,7 +243,7 @@ export interface SessionMeta {
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
  *  `undefined` leaves a field as it is, and `null` clears it (the session's `computer` can't be cleared). */
-export type SessionSpecPatch = { computer?: string } & {
+export type SessionSpecPatch = { computer?: string; attachedComputer?: string } & {
   [K in "title" | "backend" | "model" | "effort" | "root" | "routine" | "definition"]?: string | null;
 };
 
@@ -441,7 +449,20 @@ interface Hosted {
   closedCalls: Set<string>;
   /** Which other computers' late records (and runs' notes) `appendLate` has appended, by where they first came from
    *  (read from the log once). */
-  late?: { seen: Set<string> };
+  late?: LateHeld;
+  /** What `shownEarlier` read from the set-aside files, kept while the log and the list of runs stay as they were. */
+  shown?: { key: string; records: SessionRecord[]; seqOf: Map<string, number> };
+  /** Each set-aside run's records a person could be shown, read from its file once: the file never changes after
+   *  `setAside` wrote it. */
+  earlierFiles?: Map<string, SessionRecord[]>;
+}
+
+/** The late records a log holds: by where they first came from, as `appendLate` keeps them once (`seen`), and by their
+ *  place and time where they were first written (`origins`, a run's note by its run), whichever computer sent them:
+ *  what lets the computer that set records aside find their late copies when they come back to it. */
+interface LateHeld {
+  seen: Set<string>;
+  origins: Set<string>;
 }
 
 /** Where a late record first came from (`appendLate`): the device and computer, its place and time there; a note
@@ -458,6 +479,30 @@ interface LateFrom {
 type LateRecord = SessionRecord & { late: true; copiedFrom?: string; lateFrom: LateFrom };
 
 const lateKey = (from: LateFrom) => (from.note !== undefined ? `${from.device}\u0000note\u0000${from.note}` : `${from.device}\u0000${from.seq}`);
+/** A late record's first place and time, whichever device sent it (a run's note by its run). */
+const originKey = (from: { seq: number; ts: number; note?: string }) => (from.note !== undefined ? `note\u0000${from.note}` : `${from.seq}\u0000${from.ts}`);
+/** Where a record was first written: its own `lateFrom` when it is late already, else its place and time here. */
+const firstPlaceOf = (r: SessionRecord): { seq: number; ts: number } => {
+  const own = (r as { lateFrom?: Partial<LateFrom> }).lateFrom;
+  return own !== undefined && typeof own.seq === "number" && typeof own.ts === "number" ? { seq: own.seq, ts: own.ts } : { seq: r.seq, ts: r.ts };
+};
+
+/** Adds a record of the log to what it holds late, if it is a late one. */
+function holdLate(late: LateHeld, r: SessionRecord): void {
+  const lf = (r as { lateFrom?: Partial<LateFrom> }).lateFrom;
+  if (typeof lf?.seq !== "number") return;
+  if (typeof lf.device === "string") late.seen.add(lateKey(lf as LateFrom));
+  if (typeof lf.ts === "number" || typeof lf.note === "string") late.origins.add(originKey(lf as LateFrom));
+}
+
+
+/** The core note that goes before a run of another computer's records, there and where they wait to be copied. */
+function earlierNote(computer: string): { from: "note"; by: { kind: "core" }; label: string; text: string } {
+  return {
+    from: "note", by: { kind: "core" }, label: `Earlier on ${computer}`.slice(0, 120),
+    text: `What follows happened on ${computer} before it followed this conversation here. It is kept after the rest, marked late.`,
+  };
+}
 
 /** How many records a full read of a log takes at a time. */
 const RESTATE_PAGE = 1_000;
@@ -834,6 +879,10 @@ function readMeta(path: string): SessionMeta | undefined {
   }
   if (v === undefined || v.meta !== SESSION_META_VERSION || typeof v.id !== "string" || typeof v.kind !== "string" || typeof v.computer !== "string" || typeof v.startedAt !== "number") return undefined;
   const meta = v as SessionMeta;
+  // How its calls pick their computer: a short plain string, kept as it is (a value a later release wrote stays); anything
+  // else is dropped, which reads as by-folder (a view never carries what it can't parse).
+  if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
+  if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
   // A damaged or edited record never widens who may reach a bot: only plain bot ids are kept, at most `WROTE_BOTS_MAX`.
   if (meta.wroteBy !== undefined) {
     const ids = Array.isArray(meta.wroteBy) ? [...new Set(meta.wroteBy.filter((b): b is string => typeof b === "string" && b !== "" && b.length <= 200))].slice(0, WROTE_BOTS_MAX) : [];
@@ -956,6 +1005,10 @@ export class DurableSessionHost implements SessionHost {
     if (spec.parent !== undefined) meta.parent = spec.parent;
     // Who started it is the engine's, set once here: the opener's word, or what its kind, bot and parent say.
     meta.startedBy = spec.startedBy ?? derivedStarter(meta);
+    // How its calls pick their computer is recorded here, at its first open, and only here: a later open of the same session
+    // (a restart, a takeover) never changes it, so a session from before the field stays by-folder.
+    if (spec.shellMode !== undefined) meta.shellMode = spec.shellMode;
+    if (spec.attachedComputer !== undefined) meta.attachedComputer = spec.attachedComputer;
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {
@@ -1732,8 +1785,10 @@ export class DurableSessionHost implements SessionHost {
   appendLate(id: string, records: SessionRecord[], opts: { from: string; computer: string; earlierId?: string }): number {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", `no session ${id}`);
-    if (!(s.driver !== undefined && this.#runHere(s))) {
-      throw new ContractError("refused", `this computer doesn't run session ${id}; another computer's earlier records go to the one that does`);
+    // Only the computer running the session puts them in its log, so the others copy them from there. Its driver needn't be
+    // open: they are history, and nothing runs for them (a bot side that hasn't opened the conversation yet takes them).
+    if (!this.#runHere(s)) {
+      throw new ContractError("refused", `this computer doesn't run session ${id} now (${s.meta.computer === this.#computer ? "its lease is elsewhere" : `it names ${s.meta.computer} as running it`}); another computer's earlier records go to the one that does`);
     }
     if (s.running !== undefined || s.compacting !== undefined) {
       throw new ContractError("busy", `session ${id} is running a turn here; its earlier records from ${opts.computer} go in once it ends`);
@@ -1759,11 +1814,13 @@ export class DurableSessionHost implements SessionHost {
       return d !== undefined && seenDelivery(s.deliveryIds, d) !== undefined;
     };
     const fresh = records.filter((r) => r.type !== "status" && !late.seen.has(lateKey(origin(r))) && !took(r));
-    if (fresh.length === 0) return 0;
+    // A run of only a new bot's own greeting (an older computer sends one) is no conversation: dropped, with no note.
+    if (fresh.length === 0 || onlyOpening(fresh)) return 0;
     const log = this.#logOf(s);
     const write = (record: LateRecord) => {
       log.append(record, { durable: true });
       late.seen.add(lateKey(record.lateFrom));
+      late.origins.add(originKey(record.lateFrom));
       s.subscribers.emit(structuredClone(record));
       if (this.#taps.size > 0) this.#taps.emit({ record: structuredClone(record), view: this.#viewOf(s) });
     };
@@ -1773,10 +1830,7 @@ export class DurableSessionHost implements SessionHost {
       const epoch = this.#epoch?.();
       write({
         type: "input", disposition: "note",
-        input: {
-          from: "note", by: { kind: "core" }, label: `Earlier on ${opts.computer}`.slice(0, 120),
-          text: `What follows happened on ${opts.computer} before it followed this conversation here. It is kept after the rest, marked late.`,
-        },
+        input: earlierNote(opts.computer),
         seq: log.length, sessionId: id, ts: from.ts, ...(epoch === undefined ? {} : { epoch }), late: true, lateFrom: from,
       } as LateRecord);
     };
@@ -1805,19 +1859,92 @@ export class DurableSessionHost implements SessionHost {
 
   /** The late records the session holds, by where they first came from (a run's note by its run); read from its log
    *  once. */
-  #lateOf(s: Hosted): { seen: Set<string> } {
+  #lateOf(s: Hosted): LateHeld {
     if (s.late !== undefined) return s.late;
-    const late = { seen: new Set<string>() };
+    const late: LateHeld = { seen: new Set<string>(), origins: new Set<string>() };
     const log = this.#logOf(s);
     for (let from = 0; from < log.length; from += RESTATE_PAGE) {
-      for (const r of log.read(from, from + RESTATE_PAGE)) {
-        const lf = (r as { lateFrom?: Partial<LateFrom> }).lateFrom;
-        if (typeof lf?.device !== "string" || typeof lf.seq !== "number") continue;
-        late.seen.add(lateKey(lf as LateFrom));
-      }
+      for (const r of log.read(from, from + RESTATE_PAGE)) holdLate(late, r);
     }
     s.late = late;
     return late;
+  }
+
+  #earlierReads = 0;
+
+  /** How many times a set-aside run's file was read to show it (`shownEarlier`): each file once per session's life
+   *  here. For tests and diagnostics. */
+  get earlierFileReads(): number {
+    return this.#earlierReads;
+  }
+
+  /** On a computer that set records aside (`setAside`): those a person would see, shown where the conversation is read
+   *  until their late copies are in this log, so nothing leaves the person's view while it waits to be copied. Each is
+   *  as the computer running the session will keep it (marked `late`, with where it came from), after an "Earlier on
+   *  <this computer>" note, under a seq of its own (`EARLIER_SHOWN_BASE`); a run that holds only a new bot's greeting
+   *  isn't shown. Never in `history`: the sync and every count read the log as it is. Newest last, runs oldest first. */
+  shownEarlier(id: string): SessionRecord[] {
+    const s = this.#sessions.get(id);
+    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    return this.#shown(s).records;
+  }
+
+  /** A record of this log as a reader of the conversation is shown it live: the late copy of a record this computer set
+   *  aside (it came back from the computer running the session) keeps the seq it was shown under while it waited, so a
+   *  client that showed it then doesn't show it twice. Every other record is as it is. */
+  shownAs(id: string, record: SessionRecord): SessionRecord {
+    const s = this.#sessions.get(id);
+    const lf = (record as { lateFrom?: Partial<LateFrom> }).lateFrom;
+    if (!s || (s.meta.earlier ?? []).length === 0 || typeof lf?.seq !== "number" || typeof lf.ts !== "number") return record;
+    const seq = this.#shown(s).seqOf.get(originKey(lf as LateFrom));
+    return seq === undefined ? record : { ...record, seq };
+  }
+
+  /** What `shownEarlier` reads, kept while the log's length and the runs set aside stay as they were, and the seqs of
+   *  every set-aside record, shown now or not (what `shownAs` names a late copy by). */
+  #shown(s: Hosted): { records: SessionRecord[]; seqOf: Map<string, number> } {
+    const list = s.meta.earlier ?? [];
+    if (list.length === 0) return { records: [], seqOf: new Map() };
+    // What is shown changes only with the runs, the late copies here and the deliveries this log has taken: not with each
+    // record the log gains (a streamed reply's), so a live read costs a key, never the files again.
+    const late = this.#lateOf(s);
+    const key = `${list.map((e) => e.id).join(",")}\u0000${late.origins.size}\u0000${s.deliveryIds.size}`;
+    if (s.shown !== undefined && s.shown.key === key) return s.shown;
+    const files = (s.earlierFiles ??= new Map());
+    const computer = this.#computer ?? "this computer";
+    const records: SessionRecord[] = [];
+    const seqOf = new Map<string, number>();
+    list.forEach((e, i) => {
+      let kept = files.get(e.id);
+      if (kept === undefined) {
+        this.#earlierReads++;
+        const file = readJson(this.#earlierPath(s, e.id)) as { list?: unknown } | undefined;
+        kept = (Array.isArray(file?.list) ? (file.list as SessionRecord[]) : []).filter((r) => r?.type !== "status" && typeof r?.seq === "number");
+        files.set(e.id, kept);
+      }
+      if (kept.length === 0 || onlyOpening(kept)) return;
+      const base = EARLIER_SHOWN_BASE + i * EARLIER_SHOWN_SPAN;
+      seqOf.set(originKey({ seq: -1, ts: 0, note: `e:${e.id}` }), base);
+      const run: SessionRecord[] = [];
+      for (const r of kept) {
+        const first = firstPlaceOf(r);
+        const seq = base + 1 + Math.min(EARLIER_SHOWN_SPAN - 2, Math.max(0, r.seq - e.fromSeq));
+        seqOf.set(originKey(first), seq);
+        // Its late copy is here, or the computer running it had this very message already: shown as that.
+        if (late.origins.has(originKey(first))) continue;
+        const d = r.type === "input" ? deliveryIdOf(r.input) : undefined;
+        if (d !== undefined && seenDelivery(s.deliveryIds, d) !== undefined) continue;
+        const own = (r as { lateFrom?: unknown }).lateFrom;
+        run.push({ ...structuredClone(r), seq, sessionId: s.meta.id, late: true, lateFrom: own ?? { computer, seq: r.seq, ts: r.ts } } as unknown as SessionRecord);
+      }
+      if (run.length === 0 || onlyOpening(run)) return;
+      if (!late.origins.has(originKey({ seq: -1, ts: 0, note: `e:${e.id}` }))) {
+        records.push({ type: "input", disposition: "note", input: earlierNote(computer), seq: base, sessionId: s.meta.id, ts: e.at, late: true } as unknown as SessionRecord);
+      }
+      records.push(...run);
+    });
+    s.shown = { key, records, seqOf };
+    return s.shown;
   }
 
   #earlierPath(s: Hosted, earlierId: string): string {
@@ -1895,7 +2022,7 @@ export class DurableSessionHost implements SessionHost {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
       };
-      for (const k of ["backend", "model", "effort", "root", "routine", "definition"] as const) if (view[k] !== undefined) meta[k] = view[k];
+      for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;
@@ -1910,6 +2037,9 @@ export class DurableSessionHost implements SessionHost {
       this.#patchMeta(s, { computer: view.computer });
       s.view = { ...s.view, computer: view.computer };
     }
+    // The computer the session acts on, as the computer running it last said (a copy only: where it runs here, its own
+    // attach is the truth).
+    if (s.driver === undefined && view.attachedComputer !== undefined && view.attachedComputer !== s.meta.attachedComputer) this.#patchMeta(s, { attachedComputer: view.attachedComputer });
     const hosted = s;
     const target = this.#logOf(hosted);
     // The copies replayed onto what the session holds now, as a restart would read the whole log.
@@ -1928,6 +2058,8 @@ export class DurableSessionHost implements SessionHost {
       if (r.seq < target.length) continue;
       const copy = copied(r, opts.late, opts.from);
       target.append(copy, { durable: copy.type !== "driver" });
+      // A late record the runner appended (this computer's own set aside, come back): known as held, once read.
+      if (hosted.late !== undefined) holdLate(hosted.late, copy);
       hosted.subscribers.emit(structuredClone(copy));
       replay.apply(copy);
       hosted.view = { ...hosted.view, updatedAt: copy.ts };
@@ -3033,6 +3165,8 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.backend === undefined ? {} : { backend: meta.backend }),
     ...(meta.model === undefined ? {} : { model: meta.model }),
     ...(meta.effort === undefined ? {} : { effort: meta.effort }),
+    ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
+    ...(meta.attachedComputer === undefined ? {} : { attachedComputer: meta.attachedComputer }),
     ...(meta.root === undefined ? {} : { root: meta.root }),
     ...(meta.routine === undefined ? {} : { routine: meta.routine }),
     ...(meta.definition === undefined ? {} : { definition: meta.definition }),

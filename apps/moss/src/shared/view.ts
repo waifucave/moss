@@ -386,6 +386,9 @@ export interface MossBridge {
   onShow(fn: (what: ShowWhat) => void): () => void;
   conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }>;
   onMessage(fn: (bot: string, message: Message) => void): () => void;
+  /** A bot's conversation must be read again whole: the engine's log of it was set back on this computer (another computer
+   *  runs the bot now). Absent on an older main process. */
+  onConversationReset?(fn: (bot: string) => void): () => void;
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */

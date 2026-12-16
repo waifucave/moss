@@ -33,6 +33,8 @@ import { FILES } from "../../panel-diff/gallery/fixtures";
 import panelFilesManifest from "../../panel-files/moss.json";
 import * as panelFilesClient from "../../panel-files/client/index";
 import { LISTING, OPEN_FILE, ROOT } from "../../panel-files/gallery/fixtures";
+import { fakeBrowser } from "../../browser-view/gallery/fake-api";
+import { tabView } from "../../browser-view/gallery/fixtures";
 import panelTerminalManifest from "../../panel-terminal/moss.json";
 import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
@@ -279,6 +281,8 @@ export interface WorldOptions {
   sendRefusedBecause?: string;
   /** The shell's own kept settings (the side panel's width), by key: what a plugin's `settings.get` answers. */
   settings?: Record<string, unknown>;
+  /** The signed-in person's name, instead of the usual short one (the sidebar's account row). */
+  accountName?: string;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -364,7 +368,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
 
   const core: CoreClient = {
     call(method, params) {
-      const handler = coreHandlers[method] as ((p: unknown) => unknown) | undefined;
+      const handler = (method === "account.status" && options.accountName !== undefined
+        ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
+        : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
@@ -406,6 +412,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
     return {
       ...base,
       settings: { get: <T,>(key: string) => later(options.settings?.[key] as T | undefined), set: () => later(undefined), watch: () => () => undefined },
+      // The Browser panel's plugin: a browser that holds one empty tab and never draws a live view (the panel shows its placeholder).
+      ...(caps.has("browser") ? { browser: fakeBrowser([tabView("b1", { owner: { kind: "session", session: "session-panels" } })], { shows: false }) as never } : {}),
       points: { ...base.points, entries: <T,>(point: string) => later((points[point] ?? []) as PointEntry<T>[]) },
       ...(has("bots.read") ? { bots: { list: () => later(BOTS), get: (id: string) => (BOTS.find((b) => b.id === id) ? later(BOTS.find((b) => b.id === id)!) : fail("no bot")), watch: () => () => undefined } } : {}),
       ...(has("conversation.read")

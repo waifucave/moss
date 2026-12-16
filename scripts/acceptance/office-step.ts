@@ -505,8 +505,11 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
 /** The Files panel, the workbook in its tree, and the preview's "Open in Sheets" (a real press: it opens the panel). */
 async function openFromPreview(ctx: ExampleCtx): Promise<void> {
   await until("the Files toggle", 30_000, async () => {
-    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files][aria-pressed=true]")) return true;
-    await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files][aria-pressed=false]", undefined, 5_000).catch(() => undefined);
+    // The Files tab in front of the open panel. The bar draws its shortcuts only while the panel is closed: with it open on another tab, the panel
+    // button closes it first, and the Files shortcut then shows the panel with Files in front.
+    if (await inTreeHas(ctx, ".cl-panel__view[data-view=files]:not([hidden])")) return true;
+    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files]")) await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files]", undefined, 5_000).catch(() => undefined);
+    else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
     return undefined;
   });
   await pressInTree(ctx, `${WORKBOOK} in the Files tree`, "[role=treeitem]", WORKBOOK, 20_000);

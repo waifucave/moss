@@ -79,6 +79,8 @@ export const S = {
   pairJoin: "Join",
   pairCodeNote: "Enter this code on the other device:",
   pairQrNote: "Or scan this with the other device's camera:",
+  pairAppLabel: "Which app is on the phone?",
+  pairPhoneNote: "On a phone, point its own Camera at this code and tap the banner: the app opens on the same four-word check.",
   pairTextNote: "The same, as text to type or paste on the other device",
   pairExpires: (at: string) => `Works until ${at}.`,
   pairLapsed: "The code stopped working. Show a new one to try again.",

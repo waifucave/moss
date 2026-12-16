@@ -96,6 +96,10 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   // the person's yes on the tool's own card (bots/records-tools.ts), and a bot's own or made bot's instructions are the
   // fence's rule. Never a second card for the call itself.
   ["MakeBot", "read"], ["EditBotInstructions", "read"],
+  // An attached session's own tools (tree/computer-tools.ts): listing and attaching change only which computer the session's
+  // own tools act on, and nothing runs by them; a transfer between computers is judged where its files are (this computer's
+  // judgement of what leaves or lands on its disk, each holder's level and cards), as a `cp` between computers is.
+  ["list_computers", "read"], ["attach_computer", "read"], ["transfer_files", "contained"],
 ]);
 
 /** What a declared tool is (the daemon's word, `botApprovalCheck`'s `bundledTool`): a web search or a page fetch (a
