@@ -215,7 +215,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
-  "tabs-status": ".cl-conv-status", "tabs-canvas": ".cl-new-session",
+  "tabs-status": ".cl-agent-tab__status", "tabs-canvas": ".cl-new-session",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
 const subjectOf = (id: string): string | readonly string[] => {
