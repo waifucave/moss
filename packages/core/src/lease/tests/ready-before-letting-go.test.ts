@@ -202,9 +202,11 @@ describe("Make main on B while A runs the bots and A can't let go (a turn that l
     await a.coordinator.chooseSelf();
     await waitFor(() => a.lease.canAct(), 15_000);
     // A's turn doesn't end: its hand-back never completes.
-    a.setHandBack(() => new Promise<void>(() => {}));
+    // The turn's end, when the test says so: the hand-back then completes and releases the lease, as the bot service's does between turns.
+    let endTurn: () => void = () => {};
+    a.setHandBack(() => new Promise<void>((resolve) => { endTurn = resolve; }).then(() => a.lease.release()));
     await waitFor(() => b.choice.current() === alpha.id, 5_000);
-    return { c, beta, a, b };
+    return { c, beta, a, b, endTurn: () => endTurn() };
   }
 
   test("A stays linked but doesn't let go in time: B does not start a second copy, the press says the bots are still on A, and the choice is kept", async () => {
@@ -216,6 +218,21 @@ describe("Make main on B while A runs the bots and A can't let go (a turn that l
     const end = Date.now() + 3_000;
     while (Date.now() < end) { if (w.a.lease.canAct() && w.b.lease.canAct()) both++; await Bun.sleep(20); }
     expect({ both, alpha: w.a.lease.canAct(), beta: w.b.lease.canAct() }).toEqual({ both: 0, alpha: true, beta: false });
+  }, 40_000);
+
+  test("the press timed out, then A's turn ends: the bots end on B by themselves with no second press, and never run on both", async () => {
+    const w = await busy();
+    const pressed = await w.b.coordinator.chooseSelf().then(() => "", (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    expect(pressed).toMatch(/^Your bots are still running on Alpha/);
+    let both = 0;
+    let ended = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 12_000 && !(w.b.lease.canAct() && !w.a.lease.canAct())) {
+      if (!ended && Date.now() - t0 > 1_500) { ended = true; w.endTurn(); }
+      if (w.a.lease.canAct() && w.b.lease.canAct()) both++;
+      await Bun.sleep(10);
+    }
+    expect({ both, alpha: w.a.lease.canAct(), beta: w.b.lease.canAct() }).toEqual({ both: 0, alpha: false, beta: true });
   }, 40_000);
 
   test("A's link drops while B waits: B does not wait for it to come back, it decides as for any lost peer", async () => {
