@@ -1,5 +1,5 @@
 // scripts/ci/mac-quiet.sh and where ci.yml uses it: a macOS runner's own start-up work (Spotlight's indexing) is turned off first in the
-// acceptance job and the preview-device job only, and the script refuses anywhere but a GitHub macOS runner.
+// acceptance job, the upgrade pair's job and the preview-device job only, and the script refuses anywhere but a GitHub macOS runner.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,8 +20,8 @@ test("the script refuses off a GitHub-hosted runner: not CI, not GITHUB_ACTIONS,
   }
 });
 
-test("the acceptance job's and the preview-device job's first step after checkout turns Spotlight off without a wait; no other job runs the script", () => {
-  for (const [id, runner] of [["acceptance", "macos-latest"], ["preview-device", "macos-26"]] as const) {
+test("the acceptance job's, the upgrade pair's and the preview-device job's first step after checkout turns Spotlight off without a wait; no other job runs the script", () => {
+  for (const [id, runner] of [["acceptance", "macos-latest"], ["acceptance-upgrade", "macos-latest"], ["preview-device", "macos-26"]] as const) {
     const steps = jobs[id]!.steps!;
     expect(steps[0]!.uses, id).toContain("actions/checkout@");
     expect(steps[1]!.run, id).toBe("scripts/ci/mac-quiet.sh");
@@ -29,7 +29,7 @@ test("the acceptance job's and the preview-device job's first step after checkou
     expect(jobs[id]!["runs-on"], id).toBe(runner);
   }
   const using = Object.entries(jobs).filter(([, j]) => (j.steps ?? []).some((s) => (s.run ?? "").includes("mac-quiet.sh"))).map(([n]) => n);
-  expect(using).toEqual(["acceptance", "preview-device"]);
+  expect(using.sort()).toEqual(["acceptance", "acceptance-upgrade", "preview-device"]);
 });
 
 test("the script asks sudo without a prompt, refuses before any other command, and bounds its read-only listings", () => {

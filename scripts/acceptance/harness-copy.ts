@@ -42,8 +42,8 @@ function resolveLocal(root: string, fromRel: string, spec: string): string | und
   return undefined;
 }
 
-const tsReader = new Bun.Transpiler({ loader: "ts" });
-const tsxReader = new Bun.Transpiler({ loader: "tsx" });
+const tsReader = new Bun.Transpiler({ loader: "ts", ...({ macro: false } as object) });
+const tsxReader = new Bun.Transpiler({ loader: "tsx", ...({ macro: false } as object) });
 
 /** A file's relative imports (`./`, `../`), as Bun loads them. */
 export function localImports(src: string, file: string): { spec: string; dynamic: boolean }[] {

@@ -184,7 +184,7 @@ describe("the upgrade's old half", () => {
 
   test("the old half runs only its plan's rows, and the pair reads their verdicts", () => {
     const run = readFileSync(join(import.meta.dir, "run.ts"), "utf8");
-    expect(run).toContain("finishTable(rows, STEPS, oldHalf ? oldHalfRowNumbers() :");
+    expect(run).toMatch(/finishTable\(rows, STEPS, [^\n]*oldHalf \? oldHalfRowNumbers\(\) :/);
     expect(run).toContain("await uiPhase(app, restarted, session, pressing && pluginOk && turnsWork, new Set(OLD_HALF_UI_STEPS.map((x) => (UI_STEPS as readonly string[]).indexOf(x))), botSession);");
     // the window rows of the plan are window rows the app knows
     const ui = readFileSync(join(import.meta.dir, "ui-steps.ts"), "utf8");
