@@ -42,4 +42,8 @@ describe("the editor's look", () => {
     const s = lookOf(light).settings;
     expect(s).toMatchObject({ "workbench.startupEditor": "none", "workbench.tips.enabled": false, "window.commandCenter": false, "window.menuBarVisibility": "hidden", "telemetry.telemetryLevel": "off" });
   });
+
+  test("the editor's second side bar starts hidden and its chat is off", () => {
+    expect(lookOf(light).settings).toMatchObject({ "workbench.secondarySideBar.defaultVisibility": "hidden", "chat.disableAIFeatures": true });
+  });
 });

@@ -148,6 +148,10 @@ export function lookOf(tokens: Tokens): Look {
     "update.mode": "none",
     "editor.minimap.enabled": false,
     "workbench.activityBar.iconClickBehavior": "toggle",
+    // The editor's second side bar (its chat's place) opens empty and, at the panel's 460 px, takes more room than the editor, its
+    // maximise and close marks doubling the panel's own: it starts hidden, and the chat it is for is off (MOSS's sessions are the chat).
+    "workbench.secondarySideBar.defaultVisibility": "hidden",
+    "chat.disableAIFeatures": true,
   };
   if (mono !== undefined) settings["editor.fontFamily"] = mono;
   if (mono !== undefined) settings["terminal.integrated.fontFamily"] = mono;
