@@ -165,6 +165,18 @@ jobs:
           [ "${{ steps.readme.outcome }}" = success ] || { echo "the README render failed (${{ steps.readme.outcome }})"; bad=1; }
           exit "$bad"
 
+      # The two renders above carry continue-on-error so the pictures are still printed after one fails; this last step then fails the job and names each one.
+      - name: Fail the job when a render step failed
+        if: ${{ always() }}
+        env:
+          RENDER: ${{ steps.render.outcome }}
+          README: ${{ steps.readme.outcome }}
+        run: |
+          bad=0
+          [ "$RENDER" != failure ] || { echo "::error::the step 'Render MOSS (every scene, light and dark, usual and narrow)' failed"; bad=1; }
+          [ "$README" != failure ] || { echo "::error::the step 'Render the README's pictures (light, 1280x820)' failed"; bad=1; }
+          exit "$bad"
+
   acceptance:
     name: pictures · ${{ matrix.unit }}
     if: ${{ !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
@@ -211,6 +223,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Acceptance · ${{ matrix.unit }} (for its renders)
+        id: unit
         continue-on-error: true
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
 
@@ -220,6 +233,14 @@ jobs:
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/renders" "${{ matrix.unit }}"
           PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/renders" "${{ matrix.unit }}-png" '(start-page|canvas-plus|plugins-installed|plugins-detail)-(light|dark)\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/logs" "${{ matrix.unit }}-logs"
+
+      # The unit step carries continue-on-error so its renders are still printed; this last step then fails the job and names it.
+      - name: Fail the job when the acceptance unit failed
+        if: ${{ always() }}
+        env:
+          UNIT: ${{ steps.unit.outcome }}
+        run: |
+          [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
 
   galleries:
     name: pictures · galleries (pretend world)
@@ -239,6 +260,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and render every gallery
+        id: gallery
         continue-on-error: true
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
@@ -252,3 +274,11 @@ jobs:
           ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
           filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" galleries "$filter"
+
+      # The build-and-render step carries continue-on-error so the pictures are still printed; this last step then fails the job and names it.
+      - name: Fail the job when the gallery step failed
+        if: ${{ always() }}
+        env:
+          GALLERY: ${{ steps.gallery.outcome }}
+        run: |
+          [ "$GALLERY" != failure ] || { echo "::error::the step 'Build and render every gallery' failed (its log above names the story rows)"; exit 1; }
