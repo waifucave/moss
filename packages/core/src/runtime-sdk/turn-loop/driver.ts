@@ -33,6 +33,7 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
+import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { open, stat as statAsync, unlink, type FileHandle } from "node:fs/promises";
@@ -827,6 +828,13 @@ export class BotSessionDriver implements SessionDriver {
       names = names.filter((n) => !live.has(n.toLowerCase()));
     }
     return elsewhereHint(command, ranOn, names, this.#router?.shell ?? "by-folder");
+  }
+
+  /** On Windows, a git or bun command that ran here against a live folder and failed on its junction: the command to run instead. */
+  #junctionHint(toolInput: unknown, output: unknown): string | undefined {
+    const command = (toolInput as { command?: unknown } | null)?.command;
+    if (typeof command !== "string" || typeof output !== "string" || this.#d.mounts === undefined) return undefined;
+    try { return junctionHint(command, output, { windows: process.platform === "win32", computers: this.#d.mounts.folders(this.#ctx.sessionId) }); } catch { return undefined; }
   }
 
   /** Removes a call's copy, if it made one: that one file by its exact path (never a folder, never recursively). */
@@ -1796,6 +1804,7 @@ export class BotSessionDriver implements SessionDriver {
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
     const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
+    if (failedHere) { const j = this.#junctionHint(input.tool_input, input.tool_response); if (j !== undefined) lines.push(j); }
     // The live folders' lines (lane XC), each said ONCE and consumed here, so carried whatever happens to the result.
     const once: string[] = [];
     // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
@@ -1871,6 +1880,7 @@ export class BotSessionDriver implements SessionDriver {
       const lineInContext = droppedLine !== undefined && !(typeof replaced === "string" && replaced.includes(droppedLine)) ? droppedLine : undefined;
       // A command another computer ran says where it ran once, in its own result (`#handOff`): never "ran on <this computer>" too.
       const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+      if (!remote && input.tool_name === "Bash") { const j = this.#junctionHint(input.tool_input, said); if (j !== undefined) lines.push(j); }
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
         const command = (input.tool_input as { command?: unknown } | null)?.command;

@@ -22,7 +22,7 @@ describe("the strip of cards", () => {
   });
   test("its bottom edge is a rule in the line token and a short fade under it, from tokens only", () => {
     const r = rule(".strip");
-    expect(r).toContain("border-bottom: 1px solid var(--line-strong)");
+    expect(r).toContain("border-bottom: 1px solid var(--line)");
     expect(r).toMatch(/box-shadow: [^;]*var\(--ring\)/);
     expect(r).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });

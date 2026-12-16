@@ -23,7 +23,7 @@ import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
 import { mkdirNoLinks } from "../fence/fenced-process";
 import { pathWithin } from "../fence/fold";
-import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerWriteFolder } from "../fence/peer-floor";
+import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
 import type { EndProblems, FencedRunResult, FencedSpawner } from "../fence/spawn";
 import type { ToolExecutor, ToolRunContext } from "../tree/service";
 
@@ -53,7 +53,7 @@ export interface FencedExecutorOptions {
   peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
   /** What a peer's folder is judged against here (step 3b, `peerFolderFor`): the homes, the OS and the PATH's folders
    *  now. Without it, a peer's command writes only its own temp folder, as before. */
-  peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[] };
+  peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[]; /** A folder outside the ordinary ones is judged as a bot's RequestAccess judges it (macOS and Linux). */ outside?: PeerOutsideDeps };
   /** The holder's own notice for the PERSON here (not a card: shown, and kept in the log): a peer's command whose end
    *  left its folder not fully checked, or a path in it that couldn't be moved aside (`holderNoticeText`). At most one
    *  per folder per `HOLDER_NOTICE_WINDOW_MS`. */
