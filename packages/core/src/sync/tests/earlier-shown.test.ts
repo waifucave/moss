@@ -1,0 +1,263 @@
+// What a computer set aside for the computer running a bot's conversation stays in the person's view while it waits to be
+// copied (lane G3): lane D's real `DurableSessionHost` on two computers, lane H's sync between them over the in-memory
+// links, read as the person's clients read it (`conversationPage`, the page `session.history` and `bot.conversation`
+// serve, and the live feed `session.attach` sends). The laptop ran the bot; the lease moved to the studio while they were
+// apart, and both wrote. The rows: the set-aside records are shown on the laptop before, during and after delivery,
+// never twice, and found by a search of the conversation; they are shown even when the runner keeps refusing them (an
+// older MOSS), they land on a runner whose conversation isn't open, and a new bot's greeting alone is no conversation.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SystemClock } from "../../clock/system-clock";
+import { ContractError } from "../../contracts/common";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { hostForSync } from "../../daemon-session-sync";
+import { makeLinkCluster } from "../../links/testing";
+import { conversationPage } from "../../sessions/conversation-page";
+import { DurableSessionHost } from "../../sessions/durable-host";
+import { projectRecord, type WireEvent } from "../../sessions/wire";
+import { SessionRecordSync } from "../session-records";
+
+let stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+});
+const temp = () => {
+  const h = mkdtempSync(join(tmpdir(), "moss-g3-earlier-"));
+  stops.push(() => rmSync(h, { recursive: true, force: true }));
+  return h;
+};
+
+async function waitFor(what: string, cond: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await Bun.sleep(10);
+  }
+}
+
+const user = (text: string, device: string, sentAt: number) => ({ text, device, sentAt, clientMessageId: `m-${text}` });
+/** One event as a person reads it: a message's text, a note's label, a reply's text. */
+const said = (e: WireEvent): string | undefined =>
+  e.type === "user_message" ? String(e.text) : e.type === "note" ? `note:${String(e.label)}` : e.type === "assistant_message" ? `bot:${String(e.text)}` : undefined;
+/** The conversation as `session.history` / `bot.conversation` serve it, read back page by page from the newest. */
+function conversation(host: DurableSessionHost, limit = 3): string[] {
+  const out: WireEvent[] = [];
+  let before: number | undefined;
+  for (let i = 0; i < 100; i++) {
+    const page = conversationPage(host, "b_alpha", { ...(before === undefined ? {} : { before }), limit }, { kind: "bot" }, 200);
+    out.unshift(...page.events);
+    if (!page.hasMore || page.events.length === 0) break;
+    before = page.events[0]!.seq;
+  }
+  return out.flatMap((e) => said(e) ?? []);
+}
+/** A search of the conversation, over what a client reads of it. */
+const search = (host: DurableSessionHost, q: string) => conversation(host, 500).filter((t) => t.includes(q));
+
+/** A client as the app is: the first page, then the live feed, each message once by its id (`sessionId:seq`). */
+function client(host: DurableSessionHost) {
+  const shown = new Map<string, string>();
+  const add = (e: WireEvent | undefined) => {
+    const t = e === undefined ? undefined : said(e);
+    if (e === undefined || t === undefined) return;
+    const id = `${e.sessionId}:${e.seq}`;
+    if (!shown.has(id)) shown.set(id, t);
+  };
+  for (const e of conversationPage(host, "b_alpha", { limit: 500 }, { kind: "bot" }, 200).events) add(e);
+  const off = host.subscribe("b_alpha", (r) => add(projectRecord(host.shownAs?.("b_alpha", r) ?? r, { kind: "bot" })));
+  stops.push(off);
+  return { texts: () => [...shown.values()] };
+}
+
+/** Two computers with the real host and the sync; the laptop runs the bot and has written its first turn, which the
+ *  studio holds. `olderStudio`: the studio answers set-aside records as an older MOSS does when it hasn't opened the
+ *  conversation (refused), however often it is asked. */
+async function together(opts: { olderStudio?: boolean; laptopGreetingOnly?: boolean } = {}) {
+  const c = await makeLinkCluster(["Laptop", "Studio"], { clock: new SystemClock() });
+  stops.push(() => c.close());
+  const laptopDev = c.devices.get("Laptop")!;
+  const studioDev = c.devices.get("Studio")!;
+  const clock = new FakeClock();
+  const runs = { Laptop: true, Studio: false };
+  let holder = laptopDev.id;
+  const logs: string[] = [];
+  const homes = { Laptop: temp(), Studio: temp() };
+  const drivers = new Map<string, FakeSessionDriver>();
+  const syncs = new Map<string, SessionRecordSync>();
+  const hosts = new Map<string, DurableSessionHost>();
+  const start = (name: "Laptop" | "Studio", open: boolean) => {
+    const dev = c.devices.get(name)!;
+    const host = new DurableSessionHost({ home: homes[name], clock, computer: name, runsHere: () => runs[name], mayStart: () => runs[name] });
+    hosts.set(name, host);
+    const base = hostForSync(host);
+    const forSync = name === "Studio" && opts.olderStudio
+      ? { ...base, appendLate: () => { throw new ContractError("refused", "this computer doesn't run session b_alpha; another computer's earlier records go to the one that does"); } }
+      : base;
+    const sync = new SessionRecordSync({
+      self: dev.id, computer: () => name, transport: dev.transport, registry: dev.registry, host: forSync,
+      holder: () => holder, lateRetryMs: 50, log: (l) => void logs.push(`${name} ${l}`),
+    });
+    syncs.set(name, sync);
+    stops.push(() => sync.close());
+    if (open) {
+      const driver = new FakeSessionDriver({ canFold: true });
+      drivers.set(name, driver);
+      host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Laptop" }, driver);
+    }
+    return host;
+  };
+  start("Laptop", true);
+  start("Studio", true);
+  const host = (n: "Laptop" | "Studio") => hosts.get(n)!;
+  await laptopDev.transport.connect(studioDev.id);
+  const turn = async (name: "Laptop" | "Studio", text: string, sentAt: number) => {
+    await host(name).sendUser("b_alpha", user(text, name.toLowerCase(), sentAt));
+    await flush();
+    drivers.get(name)!.end({ text: `reply ${text}` });
+    await flush();
+  };
+  await turn("Laptop", "one", 1);
+  await waitFor("the studio's copy", () => host("Studio").head("b_alpha") === host("Laptop").head("b_alpha"));
+  return {
+    c, logs, runs, clock, host, turn, drivers,
+    /** Apart: the lease moves to the studio; the laptop writes on, then hears the lease moved. */
+    fork: async (laptopWrites: () => Promise<void>) => {
+      c.net.partition(laptopDev.key.publicKey, studioDev.key.publicKey);
+      await waitFor("the link down", () => !laptopDev.transport.links().some((l) => l.peer === studioDev.id && l.up));
+      holder = studioDev.id;
+      runs.Studio = true;
+      host("Studio").update("b_alpha", { computer: "Studio" });
+      host("Studio").resume();
+      clock.advance(1_000);
+      await laptopWrites();
+      clock.advance(1_000);
+      await turn("Studio", "three", 3);
+      runs.Laptop = false;
+      host("Laptop").update("b_alpha", { computer: "Studio" });
+    },
+    meet: async () => {
+      c.net.heal(laptopDev.key.publicKey, studioDev.key.publicKey);
+      for (let i = 0; ; i++) {
+        try {
+          await laptopDev.transport.connect(studioDev.id);
+          return;
+        } catch (e) {
+          if (i > 100) throw e;
+          await Bun.sleep(50);
+        }
+      }
+    },
+    /** A computer stops (its sync and host go) and starts again on its home, with its conversation not open. */
+    restart: (name: "Laptop" | "Studio") => {
+      syncs.get(name)!.close();
+      return start(name, false);
+    },
+  };
+}
+
+const laptopTwo = (w: Awaited<ReturnType<typeof together>>) => async () => {
+  await w.host("Laptop").sendUser("b_alpha", user("two", "laptop", 2));
+  await flush();
+  w.drivers.get("Laptop")!.end({ text: "reply two" });
+  await flush();
+};
+
+describe("what a computer set aside stays in the person's view until it is copied back (lane G3)", () => {
+  test("a runner that keeps refusing them (an older MOSS): the laptop shows its own records, late, behind 'Earlier on Laptop', and search finds them; nothing is lost", async () => {
+    const w = await together({ olderStudio: true });
+    await w.fork(laptopTwo(w));
+    const before = conversation(w.host("Laptop"));
+    expect(before).toEqual(["one", "two"]);
+    await w.meet();
+    await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).includes("three"));
+    await waitFor("a refusal said with why", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this computer set aside \(refused\); trying again: .+; kept and shown here meanwhile/.test(l)));
+    // The cut log holds only the studio's; the person's conversation holds both, theirs after a note, each once.
+    expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(conversation(w.host("Laptop"), 1)).toEqual(conversation(w.host("Laptop"), 500));
+    expect(search(w.host("Laptop"), "two")).toEqual(["two"]);
+    expect(w.host("Laptop").earlier("b_alpha")[0]?.delivered).toBeUndefined();
+    // The studio never took them.
+    expect(conversation(w.host("Studio"))).toEqual(["one", "three", ]);
+  }, 30_000);
+
+  test("delivered: shown on the laptop before, during and after; the late copies replace what was shown, never twice, in the page and in a live client", async () => {
+    const w = await together();
+    await w.fork(laptopTwo(w));
+    // The studio is in a turn of its own when they meet: it says busy, so the laptop's records wait there a while.
+    await w.host("Studio").sendUser("b_alpha", user("four", "studio", 4));
+    await flush();
+    expect(conversation(w.host("Laptop"))).toEqual(["one", "two"]);
+    await w.meet();
+    await waitFor("a busy refusal", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this computer set aside \(busy\); trying again: a turn/.test(l)));
+    // During: the laptop's log is the studio's now, and its own records are still in the conversation, late, after a note.
+    const during = ["one", "three", "four", "note:Earlier on Laptop", "two"];
+    await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).includes("four"));
+    expect(conversation(w.host("Laptop"))).toEqual(during);
+    expect(search(w.host("Laptop"), "two")).toEqual(["two"]);
+    // A client opened now follows it live.
+    const live = client(w.host("Laptop"));
+    w.drivers.get("Studio")!.end({ text: "reply four" });
+    await flush();
+    await waitFor("the laptop's records at the end of the studio's log", () => conversation(w.host("Studio")).includes("two"));
+    await waitFor("one log on both", () => w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
+    // After: the late copies, once, where the conversation shows them.
+    expect(conversation(w.host("Studio"))).toEqual(during);
+    expect(conversation(w.host("Laptop"))).toEqual(during);
+    expect(w.host("Laptop").shownEarlier?.("b_alpha") ?? []).toEqual([]);
+    expect(search(w.host("Laptop"), "two")).toEqual(["two"]);
+    // The live client saw each once: what it was shown while they waited is what the late copies came as.
+    expect(live.texts()).toEqual(during);
+  }, 30_000);
+
+  test("the runner's conversation isn't open (it restarted): the records land there with no message sent first", async () => {
+    const w = await together();
+    await w.fork(laptopTwo(w));
+    // The studio restarts and its bot side hasn't opened the conversation: no driver there.
+    w.restart("Studio");
+    await w.meet();
+    await waitFor("the laptop's records on the studio", () => conversation(w.host("Studio")).includes("two"), 15_000);
+    expect(conversation(w.host("Studio"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    await waitFor("the run marked delivered", () => w.host("Laptop").earlier("b_alpha")[0]?.delivered !== undefined);
+  }, 30_000);
+
+  test("the laptop restarts between setting them aside and delivery: shown after the restart, delivered once, never twice", async () => {
+    const w = await together({ olderStudio: true });
+    await w.fork(laptopTwo(w));
+    await w.meet();
+    await waitFor("set aside", () => w.host("Laptop").earlier("b_alpha").length === 1 && conversation(w.host("Laptop")).includes("three"));
+    const laptop = w.restart("Laptop");
+    expect(conversation(laptop)).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(search(laptop, "two")).toEqual(["two"]);
+  }, 30_000);
+
+  test("a new bot's greeting alone is no conversation: nothing set before the person as 'Earlier on Laptop', on either computer", async () => {
+    const w = await together();
+    await w.fork(async () => {
+      w.host("Laptop").recordCore("b_alpha", { type: "assistant_message", threadId: "b_alpha", text: "Hi, I'm MOSS.", greeting: true });
+      await flush();
+    });
+    await w.meet();
+    await waitFor("the laptop's copy", () => conversation(w.host("Laptop")).includes("three") && w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
+    await waitFor("the run marked done", () => w.host("Laptop").earlier("b_alpha")[0]?.delivered !== undefined);
+    for (const n of ["Laptop", "Studio"] as const) {
+      expect(conversation(w.host(n)).some((t) => t.startsWith("note:Earlier on"))).toBe(false);
+      expect(w.host(n).history("b_alpha").some((r) => (r as { late?: boolean }).late === true)).toBe(false);
+    }
+    expect(w.host("Laptop").shownEarlier?.("b_alpha") ?? []).toEqual([]);
+  }, 30_000);
+
+  test("an older computer sends a greeting-only run: the runner drops it with no note", async () => {
+    const w = await together();
+    await w.fork(async () => {});
+    const n = w.host("Studio").appendLate("b_alpha", [
+      { type: "driver", event: { type: "assistant_message", threadId: "b_alpha", text: "Hi.", greeting: true }, seq: 2, sessionId: "b_alpha", ts: 5 },
+      { type: "status", status: "idle", seq: 3, sessionId: "b_alpha", ts: 6 },
+    ], { from: "old-device", computer: "Old" });
+    expect(n).toBe(0);
+    expect(conversation(w.host("Studio")).some((t) => t.startsWith("note:"))).toBe(false);
+  }, 30_000);
+});
