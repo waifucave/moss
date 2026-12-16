@@ -11,13 +11,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join } from "node:path";
 import { fail, sleep, until, type ExampleCtx } from "./example-steps";
 import { chord, EDITOR_FILE, frameSrc, openFile, openFrame, osName, out, PLUGIN_ID, pressInTree, workbench, workbenchFacts } from "./editor-step";
-import { ensureCodingSession, toCodingSession } from "./ui-steps";
+import { toCodingSession } from "./ui-steps";
 
 /** The keybinding the person adds: Ctrl+Alt+Shift+J toggles the editor's bottom panel (no default binding has that chord). */
 export const STATE_KEY = { key: "ctrl+alt+shift+j", command: "workbench.action.togglePanel" } as const;
 /** The setting the person adds: no breadcrumbs above the editor (on by default, and not one of the keys MOSS's look writes). */
 export const STATE_SETTING = { key: "breadcrumbs.enabled", value: false } as const;
-/** A second folder, opened in the editor and never trusted. */
+/** The rows' own two folders, which no earlier row opened in the editor: the one the person trusts, and one never trusted. */
+export const TRUSTED_FOLDER = "alpha-editor-trusted";
 export const UNTRUSTED_FOLDER = "alpha-editor-untrusted";
 /** How far the side bar's edge is dragged, in CSS pixels. */
 const WIDEN_BY = 80;
@@ -69,9 +70,16 @@ async function facts(ctx: ExampleCtx, s: string): Promise<PageFacts> {
   return JSON.parse(String(v)) as PageFacts;
 }
 
-/** The workbench drawn with the folder listed (the status bar shown and the Explorer's rows in): a "no badge" read is only ever made then. */
-async function readyWorkbench(ctx: ExampleCtx): Promise<string> {
-  const s = await until("the editor's workbench drawn in the panel", 60_000, () => workbench(ctx), () => workbenchFacts(ctx));
+/** The workbench of `folder` drawn with the folder listed (the status bar shown and the Explorer's rows in): a "no badge" read is only
+ *  ever made then. The panel may still hold another folder's frame, so the frame is the one whose address names `folder`. */
+async function readyWorkbench(ctx: ExampleCtx, folder: string): Promise<string> {
+  const s = await until(`the editor's workbench for ${folder} drawn in the panel`, 60_000, async () => {
+    for (const f of ctx.cdp.frames.values()) {
+      if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(f.url) || !f.url.includes(encodeURIComponent(folder))) continue;
+      if ((await ctx.cdp.evaluate(f.session, "!!document.querySelector('.monaco-workbench .part.editor')").catch(() => false)) === true) return f.session;
+    }
+    return undefined;
+  }, async () => `${await workbenchFacts(ctx)}; the workbench any frame holds: ${(await workbench(ctx)) ?? "none"}`);
   await ctx.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, s).catch(() => undefined);
   await until("the workbench's status bar and the folder's Explorer rows", 60_000, async () => ((await facts(ctx, s).catch(() => undefined))?.ready === true ? true : undefined), async () => JSON.stringify(await facts(ctx, s).catch(() => "unreadable")));
   return s;
@@ -152,37 +160,59 @@ function stateWritten(ctx: ExampleCtx): number {
   return Math.max(0, ...dbs.filter((f) => existsSync(f)).map((f) => statSync(f).mtimeMs));
 }
 
-/** The coding session in the folder no one trusts: made once (its folder under the run's root, beside the files folder). */
-async function untrustedSession(ctx: ExampleCtx): Promise<string> {
-  const list = async () => (await ctx.rpc.request<{ sessions: { id: string; kind?: string; root?: string }[] }>("session.list", { kinds: ["agent", "coding"] })).sessions.find((x) => x.kind === "coding" && (x.root ?? "").endsWith(`/${UNTRUSTED_FOLDER}`));
+/** A coding session in one of the rows' own folders (under the run's root, beside the files folder), made once; the folder holds
+ *  `EDITOR_FILE`, so the Explorer has a row to open. */
+async function sessionIn(ctx: ExampleCtx, folder: string): Promise<string> {
+  const list = async () => (await ctx.rpc.request<{ sessions: { id: string; kind?: string; root?: string }[] }>("session.list", { kinds: ["agent", "coding"] })).sessions.find((x) => x.kind === "coding" && (x.root ?? "").endsWith(`/${folder}`));
   const have = await list();
   if (have !== undefined) return have.id;
   const computer = (await ctx.rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
-  const dir = join(dirname(ctx.home), UNTRUSTED_FOLDER);
+  const dir = join(dirname(ctx.home), folder);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "untrusted.txt"), "a folder no one trusted\n");
-  await ctx.rpc.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${UNTRUSTED_FOLDER}` }, 60_000);
-  return (await until("the untrusted folder's coding session", 30_000, list)).id;
+  writeFileSync(join(dir, EDITOR_FILE), "first line\n");
+  await ctx.rpc.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${folder}` }, 60_000);
+  return (await until(`the coding session in ${folder}`, 30_000, list)).id;
+}
+
+/** The editor's startup trust question for a folder opened the first time, if it is asked: its buttons printed, and "No" pressed, as a
+ *  person who decides later does (the folder stays in Restricted Mode). Never "Yes": trust is given on the trust page. */
+async function declineStartupQuestion(ctx: ExampleCtx, s: string, label: string): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    const buttons = await ctx.cdp.evaluate(s, "JSON.stringify([...document.querySelectorAll('.monaco-dialog-box .monaco-button')].map((b) => (b.innerText || '').trim()))").catch(() => "[]");
+    const list = JSON.parse(String(buttons)) as string[];
+    const no = list.find((b) => /^no\b|don.t trust|do not trust/i.test(b));
+    if (no !== undefined) {
+      out(`state_startup_question_${label} buttons=${JSON.stringify(list)} pressed=${JSON.stringify(no)}`);
+      const c = await ctx.cdp.centerOf(s, ".monaco-dialog-box .monaco-button", `=${no}`);
+      if (c === undefined) fail(`the startup question's ${no} button can't be pressed`);
+      await ctx.cdp.click(s, c!.x, c!.y);
+      await sleep(800);
+      return;
+    }
+    await sleep(500);
+  }
+  out(`state_startup_question_${label}=not asked`);
 }
 
 const pressIn = (ctx: ExampleCtx) => (what: string, selector: string, text?: string, ms?: number): Promise<void> => pressInTree(ctx, what, selector, text, ms);
 
-/** The panel open on a coding session's folder, and its workbench ready. */
-async function editorOn(ctx: ExampleCtx, session: string): Promise<{ s: string; port: number | undefined }> {
+/** The panel open on a coding session's folder (one of the rows' own), and its workbench ready. */
+async function editorOn(ctx: ExampleCtx, session: string, folder: string): Promise<{ s: string; port: number | undefined }> {
   await toCodingSession(ctx.cdp, session, pressIn(ctx));
   await openFrame(ctx);
-  const port = portOf(await frameSrc(ctx));
-  return { s: await readyWorkbench(ctx), port };
+  const src = await until(`the panel's frame on ${folder}`, 60_000, async () => { const v = await frameSrc(ctx); return v !== undefined && v.includes(encodeURIComponent(folder)) ? v : undefined; }, async () => `the frame is on ${(await frameSrc(ctx)) ?? "nothing"}`);
+  return { s: await readyWorkbench(ctx, folder), port: portOf(src) };
 }
 
 export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
   try {
     if (ctx.restartApp === undefined) fail("this run's app can't be quit and started again (no restartApp: only a unit's own window can), so the restart rows can't run");
-    const code = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("no coding session");
+    const code = await sessionIn(ctx, TRUSTED_FOLDER);
     st.code = code;
-    const { s, port } = await editorOn(ctx, code);
+    const { s, port } = await editorOn(ctx, code, TRUSTED_FOLDER);
     st.port = port;
     out(`state_port_before=${port}`);
+    await declineStartupQuestion(ctx, s, "trusted_folder");
     // Before: the folder isn't trusted (the badge shown on a drawn workbench), the file has breadcrumbs, the chord does nothing.
     out(`state_file_opened_by=${await openFile(ctx, s)}`);
     await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
@@ -227,9 +257,10 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     const flushed = await until("the UI state written to the server's databases", 30_000, async () => (stateWritten(ctx) >= changed ? stateWritten(ctx) : undefined)).then(() => true, () => false);
     out(`state_ui_state_flushed=${flushed} waited_ms=${Date.now() - changed}`);
     // A second folder, opened in the editor and left untrusted.
-    const other = await untrustedSession(ctx);
+    const other = await sessionIn(ctx, UNTRUSTED_FOLDER);
     st.untrusted = other;
-    const o = await editorOn(ctx, other);
+    const o = await editorOn(ctx, other, UNTRUSTED_FOLDER);
+    await declineStartupQuestion(ctx, o.s, "untrusted_folder");
     const fo = await facts(ctx, o.s);
     out(`state_untrusted_before restricted_badge=${fo.restrictedBadge}`);
     if (!fo.restrictedBadge) fail("the second folder isn't in Restricted Mode though no one trusted it");
@@ -249,12 +280,13 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   for (let round = 1; round <= 2; round++) {
     await restart();
     out(`state_app_restarted=true round=${round}`);
-    opened = await editorOn(ctx, st.code!);
+    opened = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
     out(`state_port_after=${opened.port} before=${st.port}`);
     if (opened.port !== undefined && opened.port !== st.port) break;
     if (round === 2) fail(`the editor's server came back on the same port twice (${opened.port}): the row can't show a new port`);
   }
   const s = opened.s;
+  await declineStartupQuestion(ctx, s, "trusted_folder_after_restart");
   const tabs = await until(`${EDITOR_FILE}'s tab back`, 20_000, async () => { const f = await facts(ctx, s); return f.tabs.some((t) => t.includes(EDITOR_FILE)) ? f.tabs : undefined; }, async () => JSON.stringify((await facts(ctx, s)).tabs)).catch(() => undefined);
   const f = await facts(ctx, s);
   out(`state_after tabs=${JSON.stringify(f.tabs)} breadcrumbs=${f.breadcrumbs} minimap=${f.minimap} restricted_badge=${f.restrictedBadge} banner=${f.restrictedBanner} panel=${f.panel} sidebar=${f.sidebar} (set ${st.width}, default ${st.widthDefault})`);
@@ -273,7 +305,8 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   out(`state_trust_page_after=${JSON.stringify(header)} says=${trustPageSays(header)}`);
   if (trustPageSays(header) !== "trusted") problems.push(`the editor's trust page says ${trustPageSays(header)}: ${header}`);
   // The folder no one trusted: still in Restricted Mode (no trust invented).
-  const o = await editorOn(ctx, st.untrusted!);
+  const o = await editorOn(ctx, st.untrusted!, UNTRUSTED_FOLDER);
+  await declineStartupQuestion(ctx, o.s, "untrusted_folder_after_restart");
   const fo = await facts(ctx, o.s);
   const headerO = await trustPage(ctx, o.s);
   out(`state_untrusted_after restricted_badge=${fo.restrictedBadge} trust_page=${JSON.stringify(headerO)} says=${trustPageSays(headerO)}`);
