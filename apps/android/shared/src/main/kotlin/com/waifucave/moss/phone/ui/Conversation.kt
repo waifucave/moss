@@ -52,6 +52,7 @@ import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
 import com.waifucave.moss.phone.ui.openui.VisualBlock
+import com.waifucave.moss.phone.ui.openui.VisualWidth
 import com.waifucave.moss.phone.ui.openui.VisualLibrary
 import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.launch
@@ -65,6 +66,28 @@ data class ComposerPreset(
 
 /** A file a picture stages: a name and a size; its bytes are zeros (never read from anywhere). */
 data class PresetFile(val name: String, val size: Long)
+
+/**
+ * How an agent's or bot's answer is drawn: in a grey bubble held short of the right edge (MOSS), or across the whole reading
+ * width with no bubble (MOSS Code, as the desktop draws it). The person's own message keeps its bubble in both. Interactive
+ * blocks (a table, chart, form, card) sit in the same column as the words.
+ */
+enum class ReplyStyle {
+    Bubbles, FullWidth;
+
+    val hasBubble: Boolean get() = this == Bubbles
+    /** What is kept free at the right of an answer. A bubble leaves room for the person's side; blocks leave a little. */
+    fun trailingInset(hasBlocks: Boolean): Dp = when {
+        this == FullWidth -> 0.dp
+        hasBlocks -> 16.dp
+        else -> 64.dp
+    }
+
+    companion object {
+        /** MOSS Code's sessions run full width; a bot's conversation keeps its bubbles. */
+        fun of(kind: ConversationKind): ReplyStyle = if (kind == ConversationKind.codingSession) FullWidth else Bubbles
+    }
+}
 
 private sealed class Item {
     data class Divider(val key: String, val text: String) : Item()
@@ -124,17 +147,37 @@ fun ConversationScreen(
         for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
         lastPlaces = cardPlaces
     }
+    val latest = rememberUpdatedState(rows.size to model.hasEarlier)
+    /** Whether a card with live buttons is on screen: it holds the list still. */
+    fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
+        (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
+            ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
+    }
+    suspend fun scrollToEnd() {
+        val (count, earlier) = latest.value
+        if (count > 0) list.scrollToItem(count - 1 + (if (earlier) 1 else 0))
+    }
     LaunchedEffect(rows.size) {
         if (scrollTo != null) {
             val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
             if (at >= 0) { list.scrollToItem(at + (if (model.hasEarlier) 1 else 0)); return@LaunchedEffect }
         }
         if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
-        val liveCardShown = list.layoutInfo.visibleItemsInfo.any { info ->
-            (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
-                ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
+        if (!liveCardShown()) scrollToEnd()
+    }
+    // Staying at the end: a list that was at its end when the person last let go of it, or that was never touched, goes back
+    // to its end when what is below it grows (a taller composer, larger text, a message that wrapped differently), so the
+    // last answer is never left under the composer. A list the person scrolled up is left alone.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) following = !list.canScrollForward } }
+    LaunchedEffect(list, startsAtTop, scrollTo) {
+        if (startsAtTop || scrollTo != null) return@LaunchedEffect
+        snapshotFlow { list.canScrollForward }.collect { can ->
+            if (!can) return@collect
+            // Not from inside the layout pass that changed it (a scroll there asks for a layout in the middle of one): next frame.
+            withFrameNanos { }
+            if (list.canScrollForward && following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
         }
-        if (!liveCardShown) list.scrollToItem(rows.size - 1 + (if (model.hasEarlier) 1 else 0))
     }
 
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
@@ -143,7 +186,10 @@ fun ConversationScreen(
     val reply = remember(model, newestReply, model.isRunning, model.canPress, botAccent) {
         ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress, botAccent) { text -> model.sendPress(text) }
     }
-    DisposableEffect(model) { onDispose { model.blocks.close() } }
+    // A conversation the tab bar keeps is not closed by leaving the screen: the bar closes it when it lets the conversation go.
+    DisposableEffect(model) { onDispose { if (!model.ownerDriven) model.blocks.close() } }
+    // MOSS Code answers run the reading width with no bubble (as the desktop draws it); MOSS's bots keep their bubbles.
+    val replyStyle = ReplyStyle.of(model.kind)
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // A bot's conversation has its own top (its face and name) drawn over the list, which passes under it; a session keeps its header row.
     val bot = (model.source as? ConversationModel.Source.OfBot)?.bot
@@ -179,7 +225,7 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
-                            is Item.Msg -> MessageRow(item.m, speaker, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
+                            is Item.Msg -> MessageRow(item.m, speaker, replyStyle, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
                                 onSettle = { if (cards.note(item.card) == CardNote.failed) cards.clearFailure(item.card) else cards.dismiss(item.card) },
@@ -202,7 +248,7 @@ fun ConversationScreen(
                 }
             },
             composer = {
-                Column(Modifier.fillMaxWidth().imePadding()) {
+                Column(Modifier.fillMaxWidth().imePadding().testTag("composer-area")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))
@@ -350,7 +396,7 @@ internal fun DeliveryMark(delivery: Delivery) {
 }
 
 @Composable
-private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier = Modifier) {
+private fun MessageRow(message: ChatMessage, speaker: String, style: ReplyStyle, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(18.dp)
     when (message.role) {
@@ -373,14 +419,15 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
             val segments = remember(message.text, reply != null) {
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(message.text)) else MarkdownParser.segments(message.text)
             }
-            Column(modifier.fillMaxWidth().padding(end = if (segments.any { it is MarkdownParser.Segment.Visual }) 16.dp else 64.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier.fillMaxWidth().padding(end = style.trailingInset(segments.any { it is MarkdownParser.Segment.Visual })), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 var named = false
                 segments.forEachIndexed { n, segment ->
                     when (segment) {
                         is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                             val first = !named
                             named = true
-                            Column(Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(if (style.hasBubble) Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
                                 if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
                                 MarkdownText(segment.text, speaker = message.title ?: speaker)
@@ -393,6 +440,7 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
                                 live = reply!!.running && reply.newestReplyId == message.id,
                                 canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
                                 fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
+                                width = if (style == ReplyStyle.FullWidth) VisualWidth.of(segment.code) else VisualWidth.Fill,
                             )
                         }
                     }
