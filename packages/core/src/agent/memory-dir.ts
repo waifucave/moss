@@ -44,6 +44,13 @@ export function _clearRepoRootCacheForTests(): void {
   repoRootCache.clear();
 }
 
+/** What a session start worked out off the loop (`runtime-sdk/project-keys.ts`) for `cwd`, kept as `repoRootFor`'s answer
+ *  unless it already has one, so a later `repoRootFor(cwd)` on the engine's thread asks git nothing. */
+export function knowRepoRoot(cwd: string, root: string): void {
+  const key = canon(cwd);
+  if (!repoRootCache.has(key)) repoRootCache.set(key, root);
+}
+
 /**
  * Resolves the git repo root a `cwd` belongs to. Worktree-aware: uses `--git-common-dir`, NOT
  * `--show-toplevel` — for a linked worktree, `--show-toplevel` returns the WORKTREE's own

@@ -1654,6 +1654,7 @@ runtime-sdk/process-group-ledger.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | renameSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | rmSync | 3 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+runtime-sdk/project-keys.ts | realpathSync | 1 | kept sync: the temp key is the folder's real path (no repository question); a live folder never reaches it
 runtime-sdk/protected-paths.ts | realpathSync | 3 | NOT YET JUDGED (LS)
 runtime-sdk/run-home-input.ts | Bun.spawnSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/run-home-input.ts | realpathSync | 4 | NOT YET JUDGED (LS)

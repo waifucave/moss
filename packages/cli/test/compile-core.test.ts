@@ -46,10 +46,10 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
   test("both compile scripts pre-bundle each worker graph ALONE, then pass src/main.ts AND both worker files as entrypoints", () => {
     for (const name of ["compile", "compile:core"]) {
       const steps = manifest.scripts[name]!.split("&&").map((s) => s.trim().split(/\s+/));
-      expect([name, steps.length]).toEqual([name, 7]);
-      const [prebundle, prebundleFd, , , , prebundleSupervisor, compile] = steps as [string[], string[], string[], string[], string[], string[], string[]];
+      expect([name, steps.length]).toEqual([name, 8]);
+      const [prebundle, prebundleFd, , , , prebundleSupervisor, prebundleKeys, compile] = steps as [string[], string[], string[], string[], string[], string[], string[], string[]];
       // Steps 1, 2 and 6: each worker's graph, bundled on its own — never beside src/main.ts.
-      for (const [step, source, bundle] of [[prebundle, WORKER_SOURCE_REL, WORKER_BUNDLE_REL], [prebundleFd, "src/fd-receiver-worker.source.ts", ".build/fd-receiver-worker.bundle.js"], [prebundleSupervisor, "src/linux-supervisor-worker.source.ts", ".build/linux-supervisor-worker.bundle.js"]] as const) {
+      for (const [step, source, bundle] of [[prebundle, WORKER_SOURCE_REL, WORKER_BUNDLE_REL], [prebundleFd, "src/fd-receiver-worker.source.ts", ".build/fd-receiver-worker.bundle.js"], [prebundleSupervisor, "src/linux-supervisor-worker.source.ts", ".build/linux-supervisor-worker.bundle.js"], [prebundleKeys, "src/project-keys-worker.source.ts", ".build/project-keys-worker.bundle.js"]] as const) {
         expect([name, step.slice(0, 2), step.filter((t) => t.startsWith("src/"))]).toEqual([name, ["bun", "build"], [source]]);
         expect([name, step.includes("--compile")]).toEqual([name, false]);
         expect([name, step[step.indexOf("--target") + 1], step[step.indexOf("--outfile") + 1]]).toEqual([name, "bun", bundle]);
@@ -59,7 +59,7 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
       expect([name, compile.slice(0, 4), compile.filter((t) => t.startsWith("src/"))]).toEqual([
         name,
         ["bun", "build", "--compile", "--no-macros"],
-        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts", "src/sync-clock-preload.ts"],
+        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts", "src/project-keys-worker.ts", "src/sync-clock-preload.ts"],
       ]);
     }
   });
@@ -130,6 +130,15 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
     expect([...readFileSync(file, "utf8").matchAll(/^import\s+"([^"]+)";$/gm)].map((m) => m[1])).toEqual(["../.build/linux-supervisor-worker.bundle.js"]);
     const main = readFileSync(join(CLI_DIR, "src", "main.ts"), "utf8");
     for (const arg of [SHIM_ARG, RELAY_ARG, "hook-shim"]) expect(main).toContain(`process.argv[2] === "${arg}"`);
+  });
+
+  test("the project keys' thread is a compiled entry the worker probe loads", async () => {
+    const { COMPILED_PROJECT_KEYS_WORKER_ENTRY } = await import("../../core/src/runtime-sdk/project-keys");
+    const { PROBED_WORKER_ENTRIES } = await import("../src/worker-entry-probe");
+    expect(PROBED_WORKER_ENTRIES).toContain(COMPILED_PROJECT_KEYS_WORKER_ENTRY);
+    const file = join(CLI_DIR, "src", basename(COMPILED_PROJECT_KEYS_WORKER_ENTRY));
+    expect(existsSync(file)).toBe(true);
+    expect([...readFileSync(file, "utf8").matchAll(/^import\s+"([^"]+)";$/gm)].map((m) => m[1])).toEqual(["../.build/project-keys-worker.bundle.js"]);
   });
 
   test("both compile scripts pin the compile's root to src/, so an embedded file elsewhere can't rename the Worker entries", () => {

@@ -71,6 +71,7 @@ import { renderNoCredentialHint } from "./handoff";
 import { neutralSelectionRefusal, refusalDetailCategoryFor } from "./refusal-copy";
 import { legForNewSession, sessionLegOf, type SessionLeg } from "./leg";
 import { attachWinterSession } from "./messaging";
+import { projectKeysForStart } from "./project-keys";
 import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, settingsAdditionalDirectories, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
@@ -1016,9 +1017,12 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // `exaKeyPresent`). Independent Keychain reads, so they are issued in parallel, and re-issued at
       // EVERY incarnation: adding or removing the Exa key must reach a session's next turn with no
       // daemon restart, which is what `credentials.ts`'s eviction closes for the live child.
+      // And the session's project keys, worked out off the loop for THIS child and kept for its life (`project-keys.ts`):
+      // every builder below that names them reads what this start kept.
       const [credentials, exaPresent] = await Promise.all([
         credentialPresenceFrom(deps.secrets),
         exaKeyPresent(deps.secrets),
+        projectKeysForStart(cwd, { sessionId, log }),
       ]);
       // `resolveSel`, the retired engine's resolution, carried here: dispatch runs its PIN — the live
       // `pinsFor(settings).dispatch` at `dispatchEffortFor` (the `pins.dispatch` role's stored effort,
