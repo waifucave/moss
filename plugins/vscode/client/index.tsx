@@ -1,10 +1,11 @@
 // The MOSS Editor panel: the editor's own page, served by the editor's server on this computer, in a frame beside a code
 // session, on the session's folder. `EditorPanel` fills the `panel` spot keyed `vscode`, in coding sessions
-// (`when.session`). The host half starts the server (the first time it fetches the editor), shares it between panels and
+// (`when.session`). The host half starts the server, shares it between panels and
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
+import { lookOf } from "../shared/look";
 import { BEAT_MS, DIRTY_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
 
 export interface EditorPanelProps { session?: string }
@@ -12,7 +13,7 @@ export interface EditorPanelProps { session?: string }
 /** What the panel shows: waiting for the server, or an answer of the host half. */
 type View = { kind: "loading" } | OpenAnswer;
 
-/** The first start fetches the editor (about 90 MB) and unpacks it: a generous wait. */
+/** The server starts on the first open; a computer under load may take a while: a generous wait. */
 const OPEN_TIMEOUT_MS = 10 * 60_000;
 
 const newLease = (): string => `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
@@ -21,6 +22,11 @@ const centered = { position: "absolute", inset: 0, display: "grid", placeItems: 
 
 export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const api = usePluginApi();
+  const tokens = useTokens();
+  const look = useRef(lookOf(tokens));
+  look.current = lookOf(tokens);
+  /** The look the host half last got (with the open, or after a change). */
+  const lookGiven = useRef<string | undefined>(undefined);
   const lease = useRef(newLease());
   /** What the panel opened with (the session's computer and folder), and the page it frames now. */
   const opened = useRef<{ computer?: string; root?: string }>({});
@@ -34,6 +40,10 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   /** The editor holds unsaved work (a buffer it keeps a backup of): the window keeps this frame awake and asks before it closes. */
   const [dirty, setDirty] = useState(false);
   useHoldAwake(dirty);
+  /** The frame the token has been sent for (its key): the page is framed after that. */
+  const [primedKey, setPrimedKey] = useState("");
+  const frameKey = `${round}-${frame}-${view.kind === "ready" ? view.src : ""}`;
+  const primed = primedKey === frameKey;
 
   useEffect(() => {
     let live = true;
@@ -45,7 +55,9 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
           ...(session?.computer !== undefined ? { computer: session.computer } : {}),
           ...(session?.root !== undefined ? { root: session.root } : {}),
         };
-        const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current }, { timeoutMs: OPEN_TIMEOUT_MS });
+        // The look goes with the open, so the workbench's first frame is MOSS's.
+        const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current, look: look.current.settings }, { timeoutMs: OPEN_TIMEOUT_MS });
+        lookGiven.current = JSON.stringify(look.current.settings);
         if (live) {
           framed.current = answer.kind === "ready" ? answer.src : undefined;
           setView(answer);
@@ -86,6 +98,21 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     return () => { live = false; clearInterval(t); };
   }, [view.kind, api]);
 
+  // MOSS's look changed (light or dark, a theme, the accent): the running workbench reads the new settings live.
+  const looked = JSON.stringify(look.current.settings);
+  useEffect(() => {
+    if (view.kind !== "ready" || lookGiven.current === looked) return;
+    lookGiven.current = looked;
+    void api.host.call("look", { settings: look.current.settings }).catch(() => undefined);
+  }, [api, looked, view.kind]);
+
+  // The token's load always ends (a load event, or an error page): if neither comes, the page is framed after a few seconds anyway.
+  useEffect(() => {
+    if (view.kind !== "ready" || primed) return;
+    const t = setTimeout(() => setPrimedKey(frameKey), 8_000);
+    return () => clearTimeout(t);
+  }, [view.kind, primed, frameKey]);
+
   // Closed.
   useEffect(() => {
     const id = lease.current;
@@ -109,14 +136,17 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
             <button type="button" onClick={reload}>Reload</button>
           </div>
         )}
-        <iframe key={`${round}-${frame}`} data-vscode="frame" title="MOSS Editor" src={view.src} style={{ flex: 1, width: "100%", border: 0 }} />
+        {/* The server's address with the token sets its token cookie and sends the person on; the app's frames can't follow that redirect, so it
+            is loaded first, out of sight, and the page the frame shows is the one it sends them to, which the cookie lets in. */}
+        {!primed && <iframe key={`prime-${frameKey}`} data-vscode="prime" title="" aria-hidden="true" tabIndex={-1} src={view.src} onLoad={() => setPrimedKey(frameKey)} style={{ position: "absolute", width: 0, height: 0, border: 0, visibility: "hidden" }} />}
+        {primed && <iframe key={frameKey} data-vscode="frame" title="MOSS Editor" src={view.page} style={{ flex: 1, width: "100%", border: 0 }} />}
       </div>
     );
   }
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div role="status" data-vscode={view.kind} style={centered}>
-        {view.kind === "loading" && "Opening MOSS Editor… the first time it fetches the editor (about 90 MB)."}
+        {view.kind === "loading" && "Opening MOSS Editor…"}
         {view.kind === "elsewhere" && elsewhereLine(view.computer)}
         {view.kind === "unsupported" && `MOSS Editor has no build for this computer's system (${view.system}).`}
         {view.kind === "failed" && (

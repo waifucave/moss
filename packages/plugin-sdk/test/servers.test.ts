@@ -129,8 +129,12 @@ test("a spawn's name is unique across servers and spawns, and its program has th
     ["spawns.2.program", "download_program_unknown"],
   ]);
   expect(outsideSpawnsOf({ spawns: [{ name: "cat", program: "cat" }, { name: 1 }] })).toEqual([{ name: "cat", program: "cat" }]);
-  // A file the build stages is not a program a spawn names (a server's rule).
-  expect(outsideServerProblems({ spawns: [{ name: "h", program: "staged:bin/h/h" }] }, [], ok).map((p) => p.code)).toEqual(["spawn_program_invalid"]);
+  // A file the build stages is a program a spawn or a server of a bundled plugin names, as `programs` may; any other plugin gets the refusal `programs` gets.
+  const staged = { servers: [{ name: "s", program: "staged:editor/node" }], spawns: [{ name: "h", program: "staged:bin/h/h" }] };
+  expect(outsideServerProblems(staged, [], ok, { bundled: true })).toEqual([]);
+  expect(outsideServerProblems(staged, [], ok).map((p) => [p.path.join("."), p.code])).toEqual([["servers.0.program", "staged_program_bundled_only"], ["spawns.0.program", "staged_program_bundled_only"]]);
+  expect(outsideServerProblems({ programs: ["staged:editor/node"] }, [], ok)[0]!.message).toBe(outsideServerProblems({ servers: [{ name: "s", program: "staged:editor/node" }] }, [], ok)[0]!.message);
+  expect(outsideServerProblems({ servers: [{ name: "s", program: "staged:../x" }], spawns: [{ name: "h", program: "staged:" }] }, [], ok, { bundled: true }).map((p) => p.code)).toEqual(["staged_program_invalid", "staged_program_invalid"]);
 });
 
 test("the OK card names each spawn in the design's words, and not one run from a download meant for another platform", () => {

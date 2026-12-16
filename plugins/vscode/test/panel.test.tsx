@@ -34,7 +34,13 @@ function mount(f: ReturnType<typeof fakes>) {
   return render(<TestLayer runtime={runtime}><EditorPanel props={{ session: "s1" }} /></TestLayer>);
 }
 
-const READY: OpenAnswer = { kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=abc&folder=%2FUsers%2Fme%2Fproj" };
+const READY = { kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=abc&folder=%2FUsers%2Fme%2Fproj", page: "http://127.0.0.1:43111/?folder=%2FUsers%2Fme%2Fproj" } satisfies OpenAnswer;
+/** The token's load, out of sight, ends (the app can't follow the server's redirect: a load event all the same); then the page is framed. */
+const primed = () => act(async () => {
+  const p = document.querySelector('iframe[data-vscode="prime"]');
+  if (p !== null) fireEvent.load(p);
+  await new Promise((r) => setTimeout(r, 5));
+});
 
 describe("the MOSS Editor panel", () => {
   test("it asks the host half to open with the session's computer and folder, and frames the page it is given", async () => {
@@ -45,8 +51,14 @@ describe("the MOSS Editor panel", () => {
     const open = f.calls.find((c) => c.name === "open")!;
     expect(open.args).toMatchObject({ computer: "Mac", root: "home/Mac/proj" });
     expect(typeof open.args.lease).toBe("string");
+    // First the address with the token, out of sight; the page is framed once that has loaded, and carries no token.
+    expect(document.querySelector('iframe[data-vscode="prime"]')!.getAttribute("src")).toBe(READY.src);
+    expect(document.querySelector('iframe[data-vscode="frame"]')).toBeNull();
+    await primed();
+    expect(document.querySelector('iframe[data-vscode="prime"]')).toBeNull();
     const frame = document.querySelector('iframe[data-vscode="frame"]') as HTMLIFrameElement;
-    expect(frame.getAttribute("src")).toBe(READY.src);
+    expect(frame.getAttribute("src")).toBe(READY.page);
+    expect(frame.getAttribute("src")).not.toContain("tkn");
     expect(screen.queryByText("Reload")).toBeNull();
   });
 
@@ -84,6 +96,7 @@ describe("the MOSS Editor panel", () => {
     const f = fakes(READY);
     const view = mount(f);
     await flush();
+    await primed();
     expect(document.querySelector("iframe")).not.toBeNull();
     const before = bridgeCalls("holdAwake").length;
     view.unmount();
@@ -106,6 +119,7 @@ describe("the MOSS Editor panel", () => {
     const f = fakes(() => ({ ...READY, src: `${READY.src}&n=${++n}` }));
     mount(f);
     await flush();
+    await primed();
     expect(f.listening()).toEqual([RESTARTED_EVENT]);
     const first = document.querySelector("iframe") as HTMLIFrameElement;
     await f.emit(RESTARTED_EVENT, { name: "editor-darwin-arm64", url: "http://127.0.0.1:43111" });
@@ -114,8 +128,9 @@ describe("the MOSS Editor panel", () => {
     await flush();
     expect(f.calls.filter((c) => c.name === "open")).toHaveLength(2);
     expect(screen.queryByText("Reload")).toBeNull();
+    expect(document.querySelector('iframe[data-vscode="prime"]')!.getAttribute("src")).toContain("n=2");
+    await primed();
     const second = document.querySelector("iframe") as HTMLIFrameElement;
-    expect(second.getAttribute("src")).toContain("n=2");
     expect(second).not.toBe(first);
   });
 
@@ -132,6 +147,7 @@ describe("the MOSS Editor panel", () => {
     expect(screen.getByText("it did not start")).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByText("Try again")));
     await flush();
+    await primed();
     expect(document.querySelector("iframe")).not.toBeNull();
   });
 
@@ -144,6 +160,7 @@ describe("the MOSS Editor panel", () => {
     try {
       mount(f);
       await flush();
+      await primed();
       const first = document.querySelector("iframe") as HTMLIFrameElement;
       const beat = () => act(async () => { timers.filter((t) => t.ms === BEAT_MS).at(-1)!.fn(); await new Promise((r) => setTimeout(r, 5)); });
       await beat();
@@ -152,9 +169,10 @@ describe("the MOSS Editor panel", () => {
       expect(f.calls.find((c) => c.name === "beat")!.args).toMatchObject({ computer: "Mac", root: "home/Mac/proj" });
       page = "b";
       await beat();
+      expect(document.querySelector('iframe[data-vscode="prime"]')!.getAttribute("src")).toContain("page=b");
+      await primed();
       const second = document.querySelector("iframe") as HTMLIFrameElement;
       expect(second).not.toBe(first);
-      expect(second.getAttribute("src")).toContain("page=b");
       expect(f.calls.filter((c) => c.name === "open")).toHaveLength(1);
     } finally {
       (globalThis as { setInterval: unknown }).setInterval = realSet;

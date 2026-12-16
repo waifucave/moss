@@ -383,6 +383,9 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   // webviews) needs every one of them to. The request filter above has already refused whatever wasn't admitted, so only admitted
   // pages get here; the headers a server didn't send are added, never changed (`server-frames.ts`).
   ses.webRequest.onHeadersReceived((details, callback) => {
+    // A redirect (an editor's server sends the person from `/?tkn=…` to `/?folder=…`) is left as the server sent it: a rewritten redirect
+    // response ends in ERR_UNSAFE_REDIRECT. Its target page gets the headers.
+    if (details.statusCode >= 300 && details.statusCode < 400) return callback({});
     const added = serverOptInHeaders(details.url, details.responseHeaders);
     callback(added === undefined ? {} : { responseHeaders: added });
   });
