@@ -204,7 +204,7 @@ export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; 
 /** The conversation kept in view above waiting cards (the same number as CONVERSATION_FLOOR in window/cards/CardFrame.tsx and `.messages` in window.css; layers.test.ts holds the three together). */
 export const CONVERSATION_FLOOR_PX = 120;
 const CONVERSATION_FLOOR = CONVERSATION_FLOOR_PX;
-const expectStrip = (n: number) => `window.__expectStrip = ${n};`;
+const expectStrip = (n: number, press = true) => `window.__expectStrip = ${n}; window.__stripPress = ${press};`;
 const STRIP_FOLD_CHECK = `(async () => {
   await new Promise((r) => setTimeout(r, 1500));
   const strip = document.querySelector(".strip");
@@ -227,6 +227,11 @@ const STRIP_FOLD_CHECK = `(async () => {
       if (!e.querySelector(".strip__who strong") || ![...e.querySelectorAll("button")].some((b) => b.textContent === "Open")) throw new Error("a folded card lacks who needs you and Open");
       const press = e.querySelector("[data-open-card]");
       if (!press || press.textContent !== "Show what it asks") throw new Error("a folded card lacks its press");
+      // The press sits on the who line right after Open, on its baseline.
+      const openBtn = [...e.querySelectorAll("button")].find((b) => b.textContent === "Open").getBoundingClientRect();
+      const pressBox = press.getBoundingClientRect();
+      if (pressBox.left - openBtn.right > 16 || pressBox.left < openBtn.right) throw new Error("a folded card's press starts " + (pressBox.left - openBtn.right) + " px after Open's right edge (at most 16)");
+      if (Math.abs((pressBox.top + pressBox.bottom) / 2 - (openBtn.top + openBtn.bottom) / 2) > 2) throw new Error("a folded card's press is not on Open's line");
           } else {
       const f = e.querySelector("iframe[data-card-frame]");
       if (!f) throw new Error("a card that is not folded draws no frame");
@@ -238,7 +243,7 @@ const STRIP_FOLD_CHECK = `(async () => {
   }
   if (strip.scrollHeight > strip.clientHeight + 1 && n > 1) throw new Error("the strip scrolls (" + strip.scrollHeight + " in " + strip.clientHeight + ") [room " + strip.dataset.room + "]");
   const press = strip.querySelector("[data-open-card]");
-  if (press) {
+  if (press && window.__stripPress !== false) {
     const target = press.closest(".strip__item");
     const keeper = items().find((e) => !e.hasAttribute("data-folded"));
     const wholeBefore = items().length - folded().length;
@@ -372,7 +377,9 @@ export const SCENES: readonly Scene[] = [
   { name: "strip-two", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
   // Three cards waiting (the render adds Cobalt's when this scene is asked for by its name: MOSS_RENDER_SCENES=three-strip).
   { name: "strip-composer", go: { bot: "maple", panel: false }, run: COMPOSER_SIX + expectStrip(2) + STRIP_FOLD_CHECK },
-  { name: "three-strip", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3) + STRIP_FOLD_CHECK },
+  { name: "three-strip-closed", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3, false) + STRIP_FOLD_CHECK },
+  // The same, then the second folded card pressed and the first pressed back (a press and its undo; the strip may use the column once a card is opened).
+  { name: "three-strip-opened", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3) + STRIP_FOLD_CHECK },
   // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
   { name: "long-strip", cards: "long", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
   // The same strip with the long card pressed open: it is the keeper now, whole with its buttons in view; the strip takes the room it needs (up to the column above the composer) before anything scrolls.

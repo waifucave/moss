@@ -27,6 +27,10 @@ describe("the strip of cards", () => {
     expect(code).toContain("export function measureRoom");
     expect(code).not.toMatch(/\b88\b[^;\n]*composer|composer[^;\n]*\b88\b/);
   });
+  test("a folded card's press follows Open on the who line (no auto margin sending it to the strip's far edge)", () => {
+    const r = rule(".strip__who .strip__open");
+    expect(r).not.toContain("margin-left: auto");
+  });
   test("its bottom edge is a rule in the line token and a short fade under it, from tokens only", () => {
     const r = rule(".strip");
     expect(r).toContain("border-bottom: 1px solid var(--line)");
@@ -41,11 +45,12 @@ describe("the renders", () => {
     expect(named("strip")[0]?.run).toContain("iframe[data-card-frame]");
     expect(named("strip-two")[0]?.go).toMatchObject({ bot: "maple" });
     expect(named("strip-two")[0]?.run).toContain(".strip");
-    expect(named("three-strip")[0]?.cards).toBe("three");
+    expect(named("three-strip-closed")[0]?.cards).toBe("three");
+    expect(named("three-strip-opened")[0]?.cards).toBe("three");
     expect(named("long-strip-open")[0]?.cards).toBe("long");
     expect(named("strip-composer")[0]?.run).toContain("length: 6");
     expect(named("strip-composer")[0]?.run).toContain("overlaps the composer");
-    expect(named("three-strip")[0]?.run).toContain("under its floor");
+    expect(named("three-strip-closed")[0]?.run).toContain("under its floor");
     expect(named("bar-backing")[0]?.barProbe).toBe(true);
     expect(named("bar-backing-page")[0]?.go).toMatchObject({ page: "settings" });
   });
