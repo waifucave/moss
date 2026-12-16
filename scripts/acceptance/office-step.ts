@@ -1542,10 +1542,11 @@ export async function officeUpdateStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   if (run.workbook === undefined || run.session === undefined) fail("needs the rows before");
   const UNSAVED = "OFFICE-UNSAVED-46";
-  const detail = async () => (await ctx.rpc.request<{ treeHash?: string; folder?: string }>("plugin.get", { id: PLUGIN_ID }).catch(() => ({}))) as { treeHash?: string; folder?: string };
+  const detail = async (): Promise<{ treeHash?: string }> => (await ctx.rpc.request<{ plugin?: { treeHash?: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => ({}) as { plugin?: { treeHash?: string } })).plugin ?? {};
   const before = await detail();
-  if (before.treeHash === undefined || before.folder === undefined) fail(`plugin.get ${PLUGIN_ID} names no tree hash or folder (${JSON.stringify(Object.keys(before))})`);
-  const file = join(before.folder!, "client", "index.tsx");
+  if (before.treeHash === undefined) fail(`plugin.get ${PLUGIN_ID} names no tree hash`);
+  // The bundled plugin runs from the repo's own folder in a source run.
+  const file = join(import.meta.dir, "..", "..", "plugins", PLUGIN_ID, "client", "index.tsx");
   if (!existsSync(file)) fail(`the Office plugin's client file isn't at ${file}`);
   await closePanel(ctx, SHEETS);
   await openFromPreview(ctx);
