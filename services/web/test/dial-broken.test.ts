@@ -48,9 +48,9 @@ function env(peers: Fake[]): RtcEnvironment {
   let i = 0;
   return { iceServers: [], createPeerConnection: () => peers[i++]! };
 }
-const timed = async <T>(p: Promise<T>) => {
+const timed = async <T>(p: Promise<T>): Promise<{ v?: T; e?: unknown; ms: number }> => {
   const t0 = Date.now();
-  const result = await p.then((v) => ({ v }), (e: unknown) => ({ e }));
+  const result: { v?: T; e?: unknown } = await p.then((v) => ({ v }), (e: unknown) => ({ e }));
   return { ...result, ms: Date.now() - t0 };
 };
 
