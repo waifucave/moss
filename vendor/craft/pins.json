@@ -65,7 +65,8 @@
       "libsRev": "d45308b704a4c60e3538c38294b911ba6fa514f0",
       "eguiRev": "6121fec2a54fbbb50246b27a59cfcb818e6921f9",
       "patches": {
-        "0001-page-palette.patch": "a684186473e04336730e51c72f6b083f50077eda11079afbca56485209eda779"
+        "0001-page-palette.patch": "a684186473e04336730e51c72f6b083f50077eda11079afbca56485209eda779",
+        "0002-host-and-chrome.patch": "2327c36d4a2ea1cd41bd7ae3bff8177d6a38401ecfa7ced5c2c4d3e0e23c2914"
       }
     }
   },

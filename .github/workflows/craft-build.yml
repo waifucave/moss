@@ -16,7 +16,7 @@ on:
       editor:
         description: "The editor to build"
         type: choice
-        options: [gridcraft]
+        options: [gridcraft, figcraft]
         default: gridcraft
       targets:
         description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
@@ -38,35 +38,7 @@ env:
   TRUNK_VERSION: 0.21.14
 
 jobs:
-  design-inputs:
-    if: inputs.targets == 'design-inputs'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        with:
-          bun-version-file: .bun-version
-      - name: Design integration points at v0.20.0
-        run: |
-          set -euo pipefail
-          git init -q design
-          cd design
-          git fetch --depth 1 https://github.com/storytold/figcraft.git 7caa0f2a188a0ce83e7d50562dfff50d81705d20
-          git checkout -q FETCH_HEAD
-          echo "== helpers"
-          grep -A14 'fn platform(' crates/ui-egui/src/shortcuts.rs || true
-          sed -n '139,176p' crates/ui-egui/src/dialogs.rs
-          sed -n '142,165p' crates/ui-egui/src/app.rs
-          git grep -nE 'set_canvas_page|background::paint|canvas_background|page_background' -- 'crates/ui-egui/src/canvas*.rs' | head -32 || true
-          bun "$GITHUB_WORKSPACE/scripts/craft/design-diff.ts"
-          git diff -U2 | sed 's/^/PATCH /'
-          git diff -U2 | sha256sum
-
   prepare:
-    if: inputs.targets != 'design-inputs'
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -89,6 +61,7 @@ jobs:
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
             const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
+            if (process.env.EDITOR_ID === "figcraft" && asked.some((t) => t !== "web")) throw new Error("Design ships only the web target");
             const unknown = asked.filter((t) => t !== "web" && !(t in all));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
             const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
@@ -110,6 +83,13 @@ jobs:
           workspaces: |
             .craft-work/libs -> target
             .craft-work/${{ env.EDITOR_ID }} -> target
+      - name: Design canvas and host integration
+        if: env.EDITOR_ID == 'figcraft'
+        working-directory: .craft-work/figcraft
+        run: |
+          sed -n '550,588p' crates/ui-egui/src/canvas.rs
+          git grep -nE 'background|clear_color' -- crates/ui-egui/src/canvas/render.rs | head -24 || true
+          git grep -nE 'Discord|ArtCraft|getartcraft' -- 'crates/ui-egui/*.json' 'crates/ui-egui/*.ftl' | cut -c1-140 | head -15 || true
       - name: What the lever changed in the editor's lockfile
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: |
@@ -243,7 +223,6 @@ jobs:
           if-no-files-found: error
 
   two-revs:
-    if: inputs.targets != 'design-inputs'
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
