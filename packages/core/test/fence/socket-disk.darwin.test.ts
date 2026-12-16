@@ -8,6 +8,7 @@ import { ATTACH_BUDGET_MS, DiskError, SocketDisks, volumeRootByStat, type Measur
 import { hdiutilOps } from "../../src/fence/socket-disk/hdiutil";
 import { socketsFolder } from "../../src/fence/socket-disk/paths";
 import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
+import { untilDetached } from "../helpers/until-detached";
 import { bashThroughRuntime } from "../helpers/runtime-bash";
 import { runtimeBotSettings, writeRuntimeBotProfile } from "../helpers/runtime-profile";
 import { batchScript, parseBatch, sandboxedBatch, type Step } from "./seatbelt-batch";
@@ -379,7 +380,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       console.log(`SOCKETDISK reaped after a crash: ${reaped.join(",")}`);
       expect(reaped.sort()).toEqual(["luna", "nova"]);
       expect((await ops.attached()).some((e) => e.mountPoint.endsWith("stranger-mp"))).toBe(true);
-      expect((await ops.attached()).some((e) => e.mountPoint.startsWith(join(M, "sockets")))).toBe(false);
+      await untilDetached(async () => (await ops.attached()).filter((e) => e.mountPoint.startsWith(join(M, "sockets"))).map((e) => `${e.image} at ${e.mountPoint}`), "the reaped disks");
       const again = await next.ensure("luna"); // the image is reused
       expect(again.ok).toBe(true);
       expect(measures.at(-1)!.created).toBe(false);
@@ -388,7 +389,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       expect(existsSync(join(M, "sockets", "luna"))).toBe(false);
       await next.ensure("nova");
       await next.removeAll();
-      expect((await ops.attached()).filter((e) => e.mountPoint.startsWith(M) || e.image.startsWith(M))).toEqual([]);
+      await untilDetached(async () => (await ops.attached()).filter((e) => e.mountPoint.startsWith(M) || e.image.startsWith(M)).map((e) => `${e.image} at ${e.mountPoint}`), "the disks after removeAll");
       expect(existsSync(join(M, "sockets"))).toBe(false);
       expect(existsSync(join(M, "socket-disks"))).toBe(false);
       expect(readdirSync(M).filter((n) => n !== "scratch")).toEqual([]); // the bot\'s scratch folder is the profile helper\'s, not the disk\'s
