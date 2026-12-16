@@ -57,7 +57,11 @@ async function rpc(path: string) {
     request(method: string, params?: unknown): Promise<Record<string, unknown>> {
       const id = next++;
       writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));
-      return new Promise((r) => pending.set(id, r));
+      // An engine that never answers fails the row at once with what was asked, never hangs it to the test's limit.
+      return new Promise((r, no) => {
+        const timer = setTimeout(() => { pending.delete(id); no(new Error(`${method}: no answer in 20 s`)); }, 20_000);
+        pending.set(id, (m) => { clearTimeout(timer); r(m); });
+      });
     },
     close() { socket.end(); },
   };
@@ -198,8 +202,9 @@ async function pairWithHistory(prefix: string, runnerName: Name, own: { Alpha: s
   const look = () => (["Alpha", "Beta"] as const).map((n) => `${n}: runs=${runsAlpha(engines[n])} head=${host(engines[n]).get("b_alpha") ? host(engines[n]).head("b_alpha") : "-"} earlier=${JSON.stringify(host(engines[n]).get("b_alpha") ? host(engines[n]).earlier("b_alpha").map((e) => ({ n: e.records, d: e.delivered !== undefined })) : [])}`).join("; ");
   const violations: string[] = [];
   /** One read of both conversations: what must be there, once each, is. */
-  const sample = async (must: { Alpha: string[]; Beta: string[] }) => {
+  const sample = async (must: { Alpha: string[]; Beta: string[] }, off?: Name) => {
     for (const n of ["Alpha", "Beta"] as const) {
+      if (n === off) continue;
       const c = await conversation(engines[n]);
       for (const t of must[n]) {
         const k = c.filter((x) => x === t).length;
@@ -213,6 +218,17 @@ async function pairWithHistory(prefix: string, runnerName: Name, own: { Alpha: s
   await until("the group's lease scope on both", () => ((["Alpha", "Beta"] as const).every((n) => engines[n].daemon.mossParts.links()!.registry.group() !== undefined && engines[n].daemon.mossParts.links()!.main!.lease.hasScope()) ? true : undefined));
   await engines[runnerName].daemon.mossParts.links()!.main!.coordinator.chooseSelf();
   return { root, hs, slots, engines, look, violations, sample };
+}
+
+/** One "Earlier on X" note in the conversation, X one of the two, with X's own records after it and the other's before. */
+function expectOneNote(c: string[], own: { Alpha: string[]; Beta: string[] }): void {
+  const notes = c.filter((t) => t.startsWith("note:Earlier on "));
+  expect(notes).toHaveLength(1);
+  const late = notes[0]!.slice("note:Earlier on ".length) as Name;
+  expect(["Alpha", "Beta"]).toContain(late);
+  const at = c.indexOf(notes[0]!);
+  for (const t of own[late]) expect(c.indexOf(t)).toBeGreaterThan(at);
+  for (const t of own[late === "Alpha" ? "Beta" : "Alpha"]) expect(c.indexOf(t)).toBeLessThan(at);
 }
 
 const other = (n: Name): Name => (n === "Alpha" ? "Beta" : "Alpha");
@@ -231,7 +247,7 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
           const onRunner = await conversation(p.engines[runner]);
           const onRest = await conversation(p.engines[rest]);
           const all = [...own.Alpha, ...own.Beta];
-          return all.every((t) => onRunner.includes(t) && onRest.includes(t)) && host(p.engines[rest]).shownEarlier("b_alpha").length === 0 ? true : undefined;
+          return all.every((t) => onRunner.includes(t) && onRest.includes(t)) && (["Alpha", "Beta"] as const).every((n) => host(p.engines[n]).shownEarlier("b_alpha").length === 0) ? true : undefined;
         }, 150_000);
         const all = [...own.Alpha, ...own.Beta];
         await p.sample({ Alpha: all, Beta: all });
@@ -240,10 +256,11 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
         console.log(`[g3 a ${runner}] runner: ${JSON.stringify(onRunner)}; other: ${JSON.stringify(onRest)}; ${p.look()}`);
         // The same conversation on both: the runner's own, then the other's behind one note naming it.
         expect(onRest).toEqual(onRunner);
-        expect(onRunner.filter((t) => t === `note:Earlier on ${rest}`)).toHaveLength(1);
-        expect(onRunner.indexOf(`note:Earlier on ${rest}`)).toBeLessThan(onRunner.indexOf(own[rest][0]!));
+        // One note, over the records of the computer whose log parted (which one ran the bot when the logs were compared is
+        // the lease's: these rows don't say which); the other's records before it.
+        expectOneNote(onRunner, own);
         // No message was sent after the pairing: the drivers ran no turn for any of the other's records.
-        expect(p.slots[runner].drivers.made.flatMap((m) => m.driver.turns).filter((t) => own[rest].includes((t.input as { text?: string }).text ?? ""))).toHaveLength(0);
+        for (const n of ["Alpha", "Beta"] as const) expect(p.slots[n].drivers.made.flatMap((m) => m.driver.turns).filter((t) => own[other(n)].includes((t.input as { text?: string }).text ?? ""))).toHaveLength(0);
         expect(p.violations).toEqual([]);
       } finally {
         for (const n of ["Alpha", "Beta"] as const) { p.engines[n].app.close(); p.engines[n].terminal.close(); }
@@ -261,10 +278,10 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
       try {
         // As soon as the other computer has set its records aside, the restarting one stops (delivery may or may not have
         // happened yet; the rows hold either way) and starts again on the same home.
-        await until("the other's records set aside", async () => {
+        await until("one computer's records set aside", async () => {
           lastSeenText = p.look();
           await p.sample(own);
-          return host(p.engines[rest]).get("b_alpha") !== undefined && host(p.engines[rest]).earlier("b_alpha").length > 0 ? true : undefined;
+          return (["Alpha", "Beta"] as const).some((n) => host(p.engines[n]).get("b_alpha") !== undefined && host(p.engines[n]).earlier("b_alpha").length > 0) ? true : undefined;
         }, 150_000);
         const before = p.look();
         const e = p.engines[who];
@@ -274,7 +291,7 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
         running.splice(running.indexOf(e.daemon), 1);
         // While it is off, the computer still on shows everything it held.
         const on = other(who);
-        await p.sample({ Alpha: on === "Alpha" ? own.Alpha : [], Beta: on === "Beta" ? own.Beta : [] });
+        await p.sample({ Alpha: on === "Alpha" ? own.Alpha : [], Beta: on === "Beta" ? own.Beta : [] }, who);
         p.engines[who] = await engine(p.root, p.slots[who], p.hs);
         await until(`${who}'s bot side again`, () => p.engines[who].daemon.mossParts.bots());
         const all = [...own.Alpha, ...own.Beta];
@@ -283,12 +300,12 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
           await p.sample(own);
           const a = await conversation(p.engines.Alpha);
           const b = await conversation(p.engines.Beta);
-          return all.every((t) => a.includes(t) && b.includes(t)) && host(p.engines[rest]).shownEarlier("b_alpha").length === 0 ? true : undefined;
+          return all.every((t) => a.includes(t) && b.includes(t)) && (["Alpha", "Beta"] as const).every((n) => host(p.engines[n]).shownEarlier("b_alpha").length === 0) ? true : undefined;
         }, 150_000);
         await p.sample({ Alpha: all, Beta: all });
         console.log(`[g3 d ${restarting}] stopped at: ${before}; now: ${p.look()}`);
         expect(await conversation(p.engines.Alpha)).toEqual(await conversation(p.engines.Beta));
-        expect((await conversation(p.engines[runner])).filter((t) => t === `note:Earlier on ${rest}`)).toHaveLength(1);
+        expectOneNote(await conversation(p.engines[runner]), own);
         expect(p.violations).toEqual([]);
       } finally {
         for (const n of ["Alpha", "Beta"] as const) { p.engines[n].app.close(); p.engines[n].terminal.close(); }
@@ -312,7 +329,10 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
           const c = await conversation(p.engines[n]);
           console.log(`[g3 c ${runner}] ${n}: ${JSON.stringify(c)}`);
           expect(c.some((t) => t.startsWith("note:Earlier on"))).toBe(false);
-          expect(host(p.engines[n]).history("b_alpha").some((r) => (r as { late?: boolean }).late === true)).toBe(false);
+          // Nothing delivered late (`appendLate`'s records name where they came from). A copy taken from a record written
+          // under an earlier lease is marked late too (`ingest`), which says nothing about delivery: not counted.
+          const delivered = host(p.engines[n]).history("b_alpha").filter((r) => (r as { lateFrom?: unknown }).lateFrom !== undefined);
+          expect(delivered.map((r) => ({ seq: r.seq, type: r.type }))).toEqual([]);
         }
         expect(p.violations).toEqual([]);
       } finally {

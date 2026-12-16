@@ -104,6 +104,10 @@ export class SessionRecordSync {
   /** Records waiting to go out, per session: pushed together at the end of the tick. */
   readonly #outbox = new Map<string, { view: SessionView; records: SessionRecord[] }>();
   #flushing = false;
+  /** Live pushes still on their way, per peer: a catch-up after the runner changed waits for them (`#settled`). */
+  readonly #pushing = new Map<string, Set<Promise<void>>>();
+  /** One catch-up per peer at a time; a call while one runs is one more run after it, however many calls came. */
+  readonly #catching = new Map<string, { run: Promise<number>; again?: Promise<number> }>();
   /** Per peer, sessions whose push needs a resend from history. */
   readonly #resend = new Map<string, Set<string>>();
   /** Sessions whose fork is being resolved now. */
@@ -184,8 +188,10 @@ export class SessionRecordSync {
       if (was === undefined || was === v.computer) return;
       // The logs are compared now, not at the runner's next record: a fork found here is set aside and sent at once.
       const runner = v.computer === o.computer() ? undefined : o.registry.list().find((d) => d.computer === v.computer && d.runsCore && d.revokedAt === undefined);
+      // After this computer's own last records have gone to it: in a hand-over they were pushed while this computer still
+      // ran the session and take their places there, in order; only a log that really parted is set aside.
       if (runner !== undefined && o.transport.links().some((l) => l.peer === runner.id && l.up)) {
-        void this.catchUpFrom(runner.id).catch((e: unknown) => this.#log(`catching up from ${runner.id} as ${v.computer} runs ${v.id} now: ${errText(e)}`));
+        void this.#settled(runner.id).then(() => (o.host.get(v.id)?.computer === v.computer ? this.catchUpFrom(runner.id) : 0)).catch((e: unknown) => this.#log(`catching up from ${runner.id} as ${v.computer} runs ${v.id} now: ${errText(e)}`));
       }
       if (o.host.earlier(v.id).some((e) => e.delivered === undefined)) void this.#sendLate(v.id);
     });
@@ -199,8 +205,36 @@ export class SessionRecordSync {
     }
   }
 
-  /** Pulls what `peer` holds beyond this computer's copies. */
-  async catchUpFrom(peer: string): Promise<number> {
+  /** Pulls what `peer` holds beyond this computer's copies. A call while one to that peer runs waits for it and then
+   *  runs once more (what changed meanwhile, the runner most of all, is seen); calls beyond that join the queued run. */
+  catchUpFrom(peer: string): Promise<number> {
+    const now = this.#catching.get(peer);
+    if (now?.again) return now.again;
+    const start = (): Promise<number> => {
+      const run = this.#catchUpOnce(peer);
+      const slot = { run };
+      this.#catching.set(peer, slot);
+      const done = () => {
+        const cur = this.#catching.get(peer);
+        if (cur === slot) this.#catching.delete(peer);
+      };
+      run.then(done, done);
+      return run;
+    };
+    if (!now) return start();
+    const again = now.run.then(start, start);
+    now.again = again;
+    return again;
+  }
+
+  /** What this computer pushed live to `peer` has arrived or failed (the outbox first sent). */
+  async #settled(peer: string): Promise<void> {
+    if (this.#outbox.size > 0) await this.#flush();
+    const going = this.#pushing.get(peer);
+    if (going !== undefined && going.size > 0) await Promise.allSettled([...going]);
+  }
+
+  async #catchUpOnce(peer: string): Promise<number> {
     const link = await this.#o.transport.connect(peer);
     const { heads } = await link.request<{ heads: Record<string, { seq: number; epoch: number }> }>("sync.heads", { prefixes: [PREFIX] });
     let taken = 0;
@@ -262,7 +296,11 @@ export class SessionRecordSync {
         const prev = first.seq > 0 ? this.#o.host.history(id, { afterSeq: first.seq - 2, limit: 1 })[0] : undefined;
         const records = prev !== undefined && prev.seq === first.seq - 1 ? [prev, ...box.records] : box.records;
         const entries = records.map((r, i) => this.#entry(r, i === 0 ? box.view : undefined));
-        void this.#push(peer, id, records[0]!.seq - 1, entries, box.records.at(-1)!.seq);
+        const going = this.#pushing.get(peer) ?? new Set<Promise<void>>();
+        this.#pushing.set(peer, going);
+        const p = this.#push(peer, id, records[0]!.seq - 1, entries, box.records.at(-1)!.seq);
+        going.add(p);
+        void p.finally(() => going.delete(p));
       }
     }
   }

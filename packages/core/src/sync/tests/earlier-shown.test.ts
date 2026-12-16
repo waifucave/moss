@@ -128,7 +128,7 @@ async function together(opts: { olderStudio?: boolean; laptopGreetingOnly?: bool
     host("Laptop").update("b_alpha", { computer: "Studio" });
   };
   return {
-    c, logs, runs, clock, host, turn, drivers,
+    c, logs, runs, clock, host, turn, drivers, syncs,
     /** Apart: the lease moves to the studio; the laptop writes on, then hears the lease moved. */
     fork: async (laptopWrites: () => Promise<void>, o: { hearLater?: boolean } = {}) => {
       c.net.partition(laptopDev.key.publicKey, studioDev.key.publicKey);
@@ -204,6 +204,70 @@ describe("what a computer set aside stays in the person's view until it is copie
     expect(live.texts().filter((t) => t === "more 19")).toEqual(["more 19"]);
     expect(conversation(laptop).slice(-2)).toEqual(["note:Earlier on Laptop", "two"]);
     expect(laptop.earlierFileReads).toBe(1);
+  }, 30_000);
+
+  test("the same runner announced again (5 times without a link drop, then 5 reconnects): the runner watch starts no catch-up; each reconnect keeps its one link-up catch-up", async () => {
+    const w = await together();
+    await w.fork(laptopTwo(w));
+    await w.meet();
+    await waitFor("delivered", () => w.host("Laptop").earlier("b_alpha").every((e) => e.delivered !== undefined) && conversation(w.host("Studio")).includes("two"));
+    const sync = w.syncs.get("Laptop")!;
+    const real = sync.catchUpFrom.bind(sync);
+    let calls = 0;
+    sync.catchUpFrom = (peer: string) => { calls++; return real(peer); };
+    const laptop = w.c.devices.get("Laptop")!;
+    const studio = w.c.devices.get("Studio")!;
+    for (let i = 0; i < 5; i++) w.host("Laptop").update("b_alpha", { computer: "Studio" });
+    await Bun.sleep(200);
+    expect(calls).toBe(0);
+    for (let i = 0; i < 5; i++) {
+      w.c.net.partition(laptop.key.publicKey, studio.key.publicKey);
+      await waitFor("the link down", () => !laptop.transport.links().some((l) => l.peer === studio.id && l.up));
+      await w.meet();
+      await waitFor("the link up", () => laptop.transport.links().some((l) => l.peer === studio.id && l.up));
+      w.host("Laptop").update("b_alpha", { computer: "Studio" });
+    }
+    await Bun.sleep(200);
+    expect(calls).toBe(5);
+  }, 30_000);
+
+  test("a clean hand-over: the old runner's last record, written as it hears the studio runs the bot now, reaches the studio in order, with nothing set aside", async () => {
+    const w = await together();
+    // The laptop still runs the bot and writes; in the same moment it hears the lease moved (the studio not switched yet).
+    w.host("Laptop").recordCore("b_alpha", { type: "assistant_message", threadId: "b_alpha", text: "last" });
+    w.runs.Laptop = false;
+    w.host("Laptop").update("b_alpha", { computer: "Studio" });
+    await waitFor("the studio's copy of the last record", () => w.host("Studio").head("b_alpha") === w.host("Laptop").head("b_alpha"));
+    w.runs.Studio = true;
+    w.host("Studio").update("b_alpha", { computer: "Studio" });
+    await Bun.sleep(300);
+    expect(w.host("Laptop").earlier("b_alpha")).toEqual([]);
+    expect(w.logs.filter((l) => l.includes("parted"))).toEqual([]);
+    expect(conversation(w.host("Studio"))).toEqual(["one", "bot:last"]);
+    expect(conversation(w.host("Laptop"))).toEqual(["one", "bot:last"]);
+  }, 30_000);
+
+  test("a catch-up asked while one to the same computer runs waits for it, then runs once more; more asks join that one", async () => {
+    const w = await together();
+    const sync = w.syncs.get("Laptop")!;
+    const studio = w.c.devices.get("Studio")!;
+    const heads: number[] = [];
+    const t = w.c.devices.get("Laptop")!.transport;
+    const realConnect = t.connect.bind(t);
+    let open = 0;
+    let most = 0;
+    t.connect = (async (peer: string) => {
+      const link = await realConnect(peer);
+      return new Proxy(link, { get: (o, k) => k !== "request" ? Reflect.get(o, k) : async (m: string, params: unknown) => {
+        if (m !== "sync.heads") return o.request(m as never, params as never);
+        open++; most = Math.max(most, open); heads.push(open);
+        try { await Bun.sleep(50); return await o.request(m as never, params as never); } finally { open--; }
+      } });
+    }) as typeof t.connect;
+    await Promise.all([sync.catchUpFrom(studio.id), sync.catchUpFrom(studio.id), sync.catchUpFrom(studio.id), sync.catchUpFrom(studio.id)]);
+    t.connect = realConnect;
+    expect(most).toBe(1);
+    expect(heads).toHaveLength(2);
   }, 30_000);
 
   test("the lease moves after they meet, with no record written since: the logs are compared then, and the laptop's records are set aside and delivered with no message sent", async () => {
