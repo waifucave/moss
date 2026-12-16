@@ -104,9 +104,13 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
   const floatEl = useRef<HTMLDivElement>(null);
   const stop = () => { if (timer.current !== undefined) clearTimeout(timer.current); timer.current = undefined; };
   useEffect(() => stop, []);
-  const show = () => {
+  // After a press the pill does not float until the pointer has left it (the person has seen the name and may go on to its close
+  // mark), and a pointer on the close mark itself never starts one: the copy would cover the mark under the pointer.
+  const pressed = useRef(false);
+  const onClosePart = (t: EventTarget | null) => t instanceof Element && t.closest(".cl-tab__close") !== null;
+  const show = (e?: { target: EventTarget | null }) => {
     stop();
-    if (!(cut || compact)) return;
+    if (!(cut || compact) || pressed.current || onClosePart(e?.target ?? null)) return;
     timer.current = setTimeout(() => {
       const el = pill.current;
       const host = (el?.closest(".cl-window") as HTMLElement | null) ?? null;
@@ -118,6 +122,7 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
   };
   const hide = (to: EventTarget | null) => {
     stop();
+    if (!(to instanceof Node && (floatEl.current?.contains(to) || pill.current?.contains(to)))) pressed.current = false;
     if (to instanceof Node && (floatEl.current?.contains(to) || pill.current?.contains(to))) return;
     setFloat(null);
   };
@@ -153,7 +158,9 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
       data-pill=""
       {...(panel ? { "data-active": selected || undefined } : { "data-selected": selected || undefined })}
       data-floating={float !== null || undefined}
-      onPointerEnter={show}
+      onPointerEnter={(e) => show(e)}
+      onPointerMove={(e) => { if (onClosePart(e.target)) stop(); }}
+      onPointerDown={() => { pressed.current = true; stop(); }}
       onPointerLeave={(e) => hide(e.relatedTarget)}
     >
       <button type="button" role="tab" className={cls("cl-tab__main", "cl-panel-tabs__select")} aria-selected={selected} aria-label={compact ? title : undefined} tabIndex={tabIndex} title={title} onClick={onSelect} onKeyDown={onKeyDown}>
@@ -178,7 +185,7 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
             style={{ left: `${float.left + shift}px`, top: `${float.top}px`, minWidth: `${float.width}px`, height: `${float.height}px` }}
             onPointerLeave={(e) => hide(e.relatedTarget)}
           >
-            <button type="button" className="cl-tab__main" tabIndex={-1} onClick={() => { setFloat(null); onSelect(); }}>
+            <button type="button" className="cl-tab__main" tabIndex={-1} onClick={() => { pressed.current = true; setFloat(null); onSelect(); }}>
               {lead}
               {icon}
               <Name title={title} others={[]} className="cl-tab__title" />
