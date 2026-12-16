@@ -269,6 +269,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Playwright's browser install runs apt-get update as root: the image's third-party sources (Microsoft's answers 403 at times) are set aside first, as in ci.yml's gallery job.
+      - name: apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)
+        run: bash scripts/ci/apt-retry.sh update -qq
+
       - name: Build and render every gallery
         id: gallery
         continue-on-error: true
