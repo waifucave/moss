@@ -219,6 +219,8 @@ function repositoryOf(path: string, o: OrdinaryPathsOptions): { kind: "git-dir" 
   for (let i = 0; i < CLIMB_MAX; i++) {
     if (isFile(p.join(dir, "HEAD")) && isDir(p.join(dir, "objects")) && (isFile(p.join(dir, "config")) || isDir(p.join(dir, "refs")))) return { kind: "git-dir" };
     const dotGit = p.join(dir, ".git");
+    // Before any stat that follows a link: a `.git` that leads into a live folder or a mount is never looked through (an incomplete look).
+    if (!scanReach(dotGit, o, false)) return { kind: "repo", config: undefined };
     if (isDir(dotGit)) return { kind: "repo", config: repoConfigPaths(dotGit, dir, o) };
     if (isFile(dotGit)) {
       if (!scanReach(dotGit, o, true)) return { kind: "repo", config: undefined };
@@ -467,7 +469,7 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
 function gitHeldPaths(gitDir: string, o: OrdinaryPathsOptions): string[] {
   const p = o.os === "windows" ? win32 : posix;
   let common = gitDir;
-  const named = readGitConfigFile(p.join(gitDir, "commondir"))?.trim();
+  const named = scanReach(p.join(gitDir, "commondir"), o, false) ? readGitConfigFile(p.join(gitDir, "commondir"))?.trim() : undefined;
   if (named !== undefined && named !== "" && scanReach(p.resolve(gitDir, named), o, true)) common = p.resolve(gitDir, named);
   const out: string[] = [];
   for (const dir of new Set([gitDir, common])) out.push(p.join(dir, "hooks"), p.join(dir, "config"), p.join(dir, "config.worktree"));
@@ -482,6 +484,8 @@ function repoConfigPaths(gitDir: string, worktree: string, o: OrdinaryPathsOptio
   const p = o.os === "windows" ? win32 : posix;
   let common = gitDir;
   const commondir = p.join(gitDir, "commondir");
+  // The files inside a git directory may be links too: each is judged by where it really leads before it is opened.
+  if (!scanReach(commondir, o, false)) return undefined;
   if (existsSync(commondir)) {
     const named = readGitConfigFile(commondir)?.trim();
     if (named === undefined || named === "") return undefined;
@@ -496,6 +500,7 @@ function repoConfigPaths(gitDir: string, worktree: string, o: OrdinaryPathsOptio
   const visit = (file: string, depth: number) => {
     if (depth > 10 || seen.has(file)) return;
     seen.add(file);
+    if (!scanReach(file, o, false)) { unreadable = true; return; }
     count("bot sandbox: configs read");
     const text = readGitConfigFile(file);
     if (text === undefined) {
