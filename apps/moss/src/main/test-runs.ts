@@ -84,6 +84,30 @@ export async function runSmoke(o: { win: BrowserWindow; engine: MossEngine; file
   app.exit(0);
 }
 
+/** The pairing scenes' script: start the pairing (`start`), wait for the page's one line and the card's frame, and (`scroll`) bring the pairing block into view. */
+const PAIR_BEGIN = (_button: string, start: string, scroll = false): string => `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  await sleep(600);
+  ${start};
+  for (let i = 0; i < 80 && !document.querySelector("[data-pair-checking]"); i++) await sleep(100);
+  if (!document.querySelector("[data-pair-checking]")) throw new Error("no line for the card on the Devices page");
+  for (let i = 0; i < 80 && !document.querySelector("iframe[data-card-frame]"); i++) await sleep(100);
+  if (!document.querySelector("iframe[data-card-frame]")) throw new Error("the card's frame is not in the window");
+  await sleep(1500);
+  ${scroll ? `document.querySelector("[data-pairing]").scrollIntoView({ block: "center" }); await sleep(300);` : ""}
+})()`;
+/** Settings once a device is paired: the page says so and the list holds the device. */
+const PAIR_DONE = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  await sleep(600);
+  const i = document.querySelector("[data-pair-code]"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "PAIRED"); i.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(150);
+  document.querySelector("[data-pair-join]").click();
+  await sleep(1500);
+  document.querySelector("[data-pairing]").scrollIntoView({ block: "center" });
+  await sleep(300);
+})()`;
+
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
@@ -293,6 +317,12 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },
   // The Screen card (MOSS Screen's two macOS grants) in view, as a Mac that has allowed neither shows it: "Screen Recording is off" and Allow….
   { name: "settings-screen", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=screen]"); if (!c) throw new Error("no Screen card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  // A device's add card (MOSS_RENDER_SCENES=pair-, the fake engine's pairing): Settings stays open on the page that began it, with one
+  // line saying what to do, and the engine's card with the four words stands in the window's strip over it; then Settings once the device is paired.
+  { name: "pair-card-short", go: { page: "settings" }, run: PAIR_BEGIN("[data-pair-begin]", `(() => { document.querySelector("[data-pair-begin]").click(); })()`) },
+  { name: "pair-card-long", go: { page: "settings" }, run: PAIR_BEGIN("[data-pair-join]", `(() => { const i = document.querySelector("[data-pair-code]"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "LONG-1"); i.dispatchEvent(new Event("input", { bubbles: true })); setTimeout(() => document.querySelector("[data-pair-join]").click(), 150); })()`) },
+  { name: "pair-settings-line", go: { page: "settings" }, run: PAIR_BEGIN("[data-pair-begin]", `(() => { document.querySelector("[data-pair-begin]").click(); })()`, true) },
+  { name: "pair-paired", go: { page: "settings", strip: false }, run: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
@@ -322,9 +352,9 @@ export const SCENES: readonly Scene[] = [
   { name: "readme-approval", go: { bot: "juniper", panel: false, strip: false }, run: README_APPROVAL },
 ];
 
-/** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's. */
+/** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
-  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-")) : SCENES.filter((x) => x.name.startsWith(only));
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
 /** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,

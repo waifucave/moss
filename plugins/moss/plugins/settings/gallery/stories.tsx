@@ -4,6 +4,7 @@ import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
 import type { SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
+import { CardOverSettings } from "./pair-card";
 import type { Story } from "./story";
 
 const noop = () => undefined;
@@ -19,7 +20,7 @@ const TOOLS: ToolsView = {
 };
 
 /** Settings over the gallery's fixtures. A host that draws the cards Settings raises passes their doors. */
-export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools }: { start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
+export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools, paired }: { paired?: boolean; start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
   const [section, setSection] = useState<SettingsSection | string>(start);
   const [showLogs, setShowLogs] = useState(logs === true);
   return (
@@ -30,7 +31,7 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
         setSection(s);
       }}
       onClose={noop}
-      values={VALUES}
+      values={paired ? { ...VALUES, devices: [...VALUES.devices, { id: "d4", name: "Pixel", kind: "phone" }] } : VALUES}
       onChange={noop}
       onOpenLanguage={noop}
       onOpenPluginManager={noop}
@@ -60,6 +61,9 @@ export const settingsStories: Story[] = [
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },
   { id: "settings/pairing", title: "Settings: pairing a device", notes: "Another device is in: a card on this computer draws the four words, and the person compares them with the other screen. The page never has them. Make main asks on a card too.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} /> },
+  { id: "settings/pairing-card-short", title: "Settings: a pairing, the card over it (a short name)", notes: "Settings stays open on Devices with one line saying what to do; the card with the four words, numbered, and the other device's name and kind in view, sits at the top of the window.", width: 1060, height: 820, render: () => <CardOverSettings name="Pixel"><SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} /></CardOverSettings> },
+  { id: "settings/pairing-card-long", title: "Settings: a pairing, the card over it (a long name)", notes: "The same with a name that wraps: it stays in its own element, and the words keep their size.", width: 1060, height: 820, render: () => <CardOverSettings name="Anastasia's travelling phone with the cracked blue case, the old one"><SettingsDemo start="devices" pairing={{ checking: true, peerName: "Anastasia's travelling phone" }} /></CardOverSettings> },
+  { id: "settings/paired", title: "Settings: the device is paired", notes: "After the words matched and the card was answered: the page says so and the device is in the list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: "The device was added." }} paired /> },
   { id: "settings/pairing-code", title: "Settings: a code to scan", notes: "The code (and its picture for a phone to scan) with the time it stops working.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ code: "KQ7-M2P", qr: "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", expiresAt: Date.now() + 9 * 60_000 }} /> },
   {
     id: "settings/languages",
