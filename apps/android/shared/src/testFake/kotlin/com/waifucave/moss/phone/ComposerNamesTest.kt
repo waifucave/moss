@@ -87,7 +87,7 @@ class ComposerNamesTest {
         assertTrue("the hint takes at most 2 lines, not ${r!!.lineCount}", r.lineCount <= 2)
         val first = textOf(hint).substring(0, r.getLineEnd(0, visibleEnd = true)).trim()
         assertTrue("the first word of the hint is whole: '$first'", first.startsWith("Message"))
-        assertTrue("the row stays compact: ${row.height}", row.height <= 100.dp)
+        assertTrue("the row stays compact: ${row.bottom - row.top}", (row.bottom - row.top) <= 100.dp)
     }
 
     // MARK: A short conversation starts at the top
