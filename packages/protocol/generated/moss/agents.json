@@ -277,7 +277,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 }
               },
               "required": [
@@ -325,7 +325,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "model": {
             "type": "string",
@@ -579,7 +579,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "at": {
                   "type": "integer",

@@ -6,7 +6,9 @@ import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-
 import { combineCommandSandboxes, type CommandSandboxHook } from "./mount/command-sandbox";
 import { HelperStarter } from "./mount/helper-starter";
 import { MountError, type MountRequests } from "./mount/link";
-import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter } from "./mount/windows-mounts";
+import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter, winfspInstalledAsync } from "./mount/windows-mounts";
+import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
+import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
@@ -5634,10 +5636,30 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             holds: (account, key) => mountWired.holds(account, key), tell: (session, line) => mounts.tell(session, line), log: mountLog,
           }));
         }
+        // This computer's mount as the Settings row reads it (`computers.mountStatus`, `computers_mount_changed`); on Windows WinFsp is installed
+        // here, through one prompt, when the person picks by-folder (never at sandbox setup).
+        if (mounts !== undefined) {
+          const tracker = new MountStatusTracker({
+            os: hostOs(), mode: () => computersModeFrom(settings), byFolderSessions: () => mounts.sessionCount(), support: mountSupport,
+            // Read fresh and off the main thread (the registry through an awaited child process): a pick of by-folder never makes the engine wait on `reg query`.
+            winfspInstalled: () => winfspInstalledAsync(),
+            // The other computers paired now (the registry, in memory): the prompt waits for the first one.
+            others: () => { const r = node?.registry; return r === undefined ? 0 : r.list().filter((c) => c.name !== r.self().name).length; },
+            ...(hostOs() === "windows" ? {
+              installWinFsp: (onApproved: () => void) => installWinFspWithPrompt({ runLines: runLinesOf }, onApproved),
+            } : {}),
+            emit: (s) => void mossServer?.coreEvent({ type: "computers_mount_changed", ...s }), log: mountLog,
+          });
+          mountStatusSource.current = tracker;
+          settingsChangeListeners.add(() => tracker.settingsChanged());
+          node?.registry.watch(() => tracker.computersChanged());
+          // Windows with by-folder in effect (the default included) and WinFsp missing: asked once, at this first moment it is needed.
+          void tracker.start().catch((e: unknown) => mountLog(`WinFsp start check: ${e instanceof Error ? e.message : String(e)}`));
+        }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
-          canMount: () => mounts.canMount(), before: (s, scratch, o) => mounts.before(s, scratch, o), notes: (s) => mounts.notes(s),
+          canMount: () => mounts.canMount(), before: async (s, scratch, o) => { await mounts.before(s, scratch, o); mountStatusSource.current?.refresh(); }, notes: (s) => mounts.notes(s),
           folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
-          close: async (s) => { mountSessions.delete(s); await mounts.close(s); },
+          close: async (s) => { mountSessions.delete(s); await mounts.close(s); mountStatusSource.current?.refresh(); },
         };
         const makeDriver = botDriverFactory({
         home: mossHome,
@@ -5725,6 +5747,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             deviceOf: (name: string) => node.registry.get(name)?.device, nameOfDevice: (device: string) => node.registry.byDevice(device)?.name,
             // A real path on a computer as its tree path: attached, a path in a call means the attached computer's.
             toTreePath: (computer: string, real: string) => node.tree.toTreePath(computer, real),
+            toDiskPath: (computer: string, real: string) => node.tree.toDiskPath(computer, real),
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
             attachments,
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).

@@ -3,7 +3,7 @@
 // placed whole or not at all under a temp home's `run/plugin-downloads/`, and reached only by the plugin that names it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -11,7 +11,7 @@ import type { Download } from "@waifucave/moss-plugin-sdk";
 import { tgz } from "../../registry/indexes/tests/tar-fixture";
 import { downloadsApi, programDownloadFolders } from "../api";
 import { DOWNLOAD_STAMP, downloadFolder, downloadsTmp, pluginDownloadsFolder } from "../paths";
-import { PluginDownloads } from "../store";
+import { declaredDownloadNames, PluginDownloads } from "../store";
 import { unpackDownload, UnpackRefused } from "../unpack";
 import { streamDownload } from "../fetch";
 import { uiPluginViews } from "../../plugin-host/ui";
@@ -230,6 +230,78 @@ describe("a fetch", () => {
     expect(s.status("moss/kid", "editor", decl("/kid.zip", mine)).state).toBe("absent");
     expect(s.status("moss", "editor", decl("/moss.zip", parents)).state).toBe("ready");
     console.log(`a child of moss: its files at ${relative(root, s.filesFolder("moss/kid", "editor", { sha256: sha(mine) })).split(sep).slice(0, 3).join("/")}/…; after its removal the parent's: ${s.status("moss", "editor", decl("/moss.zip", parents)).state}`);
+  });
+});
+
+describe("downloads a manifest no longer declares", () => {
+  const put = (dir: string, rel: string, body: string) => { const f = join(dir, rel); mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, body); };
+  const withLog = (home: string) => { const lines: string[] = []; return { s: new PluginDownloads({ home, platform, log: (l) => lines.push(l) }), lines }; };
+
+  test("an undeclared name's folder goes with one log line and its size; a declared name stays; another plugin's folder stays", async () => {
+    const home = homeOf();
+    const { s, lines } = withLog(home);
+    put(pluginDownloadsFolder(home, "vscode"), "editor-old/abc/files/big.bin", "12345678");
+    put(pluginDownloadsFolder(home, "vscode"), "editor-new/def/files/ok.bin", "keep");
+    put(pluginDownloadsFolder(home, "other"), "editor-old/abc/files/x.bin", "theirs");
+    await s.dropUndeclared("vscode", ["editor-new"]);
+    expect(existsSync(join(pluginDownloadsFolder(home, "vscode"), "editor-old"))).toBe(false);
+    expect(existsSync(join(pluginDownloadsFolder(home, "vscode"), "editor-new", "def", "files", "ok.bin"))).toBe(true);
+    expect(existsSync(join(pluginDownloadsFolder(home, "other"), "editor-old", "abc", "files", "x.bin"))).toBe(true);
+    const dropped = lines.filter((l) => l.includes("dropped"));
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]).toContain("editor-old");
+    expect(dropped[0]).toContain("8 bytes");
+  });
+
+  test("a child's folder (@name) and the shared temp folder are never taken for a download, and nothing outside the plugin's folder is touched", async () => {
+    const home = homeOf();
+    const { s } = withLog(home);
+    put(pluginDownloadsFolder(home, "moss"), "gone/abc/f", "x");
+    put(pluginDownloadsFolder(home, "moss/kid"), "editor/abc/f", "kid's");
+    put(join(home, "run", "plugin-downloads", ".tmp"), "part", "tmp");
+    await s.dropUndeclared("moss", []);
+    expect(existsSync(join(pluginDownloadsFolder(home, "moss"), "gone"))).toBe(false);
+    expect(existsSync(join(pluginDownloadsFolder(home, "moss/kid"), "editor", "abc", "f"))).toBe(true);
+    expect(existsSync(join(home, "run", "plugin-downloads", ".tmp", "part"))).toBe(true);
+  });
+
+  test("a link inside a dropped folder is removed as a link; its target is not touched, and a link at the name's own place is left", async () => {
+    const home = homeOf();
+    const { s } = withLog(home);
+    const outside = homeOf();
+    writeFileSync(join(outside, "precious"), "mine");
+    const base = pluginDownloadsFolder(home, "vscode");
+    put(base, "old/abc/f", "x");
+    symlinkSync(outside, join(base, "old", "link-to-folder"));
+    symlinkSync(join(outside, "precious"), join(base, "old", "link-to-file"));
+    symlinkSync(outside, join(base, "linked-name"));
+    await s.dropUndeclared("vscode", []);
+    expect(existsSync(join(base, "old"))).toBe(false);
+    expect(readFileSync(join(outside, "precious"), "utf8")).toBe("mine");
+    expect(readdirSync(outside)).toEqual(["precious"]);
+    expect(lstatSync(join(base, "linked-name")).isSymbolicLink()).toBe(true);
+  });
+
+  test("a name something still runs from is left; a manifest that did not load names nothing, so nothing is dropped", async () => {
+    const home = homeOf();
+    const { s } = withLog(home);
+    const base = pluginDownloadsFolder(home, "vscode");
+    put(base, "running/abc/f", "x");
+    put(base, "idle/abc/f", "x");
+    await s.dropUndeclared("vscode", [], (name) => name === "running");
+    expect(existsSync(join(base, "running"))).toBe(true);
+    expect(existsSync(join(base, "idle"))).toBe(false);
+    // The guard the engine applies to a record: no manifest, or a refused plugin, drops nothing; a loaded one names every platform's download.
+    expect(declaredDownloadNames(undefined)).toBeUndefined();
+    expect(declaredDownloadNames({ manifest: undefined, state: "invalid" })).toBeUndefined();
+    expect(declaredDownloadNames({ manifest: { downloads: { a: {} } }, state: "invalid" })).toBeUndefined();
+    expect(declaredDownloadNames({ manifest: { downloads: { a: {}, b: {} } }, state: "running" })).toEqual(["a", "b"]);
+    expect(declaredDownloadNames({ manifest: {}, state: "running" })).toEqual([]);
+  });
+
+  test("no folder for the plugin is no error", async () => {
+    const { s } = withLog(homeOf());
+    await s.dropUndeclared("nobody", ["x"]);
   });
 });
 

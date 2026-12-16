@@ -105,3 +105,12 @@ describe("WinFsp's install by sandbox setup", () => {
     expect(WINFSP_REPOSITORY).toBe("https://github.com/winfsp/winfsp");
   });
 });
+
+describe("WinFsp's presence is read off the engine's main thread", () => {
+  test("winfspInstalledAsync waits on an awaited reader (never a spawned-and-waited-for one), and the DLL beside the recorded folder decides", async () => {
+    const { winfspInstalledAsync } = await import("../../src/mount/windows-mounts");
+    expect(await winfspInstalledAsync({ installDir: async () => "C:\\Program Files (x86)\\WinFsp", exists: (p) => p.endsWith("winfsp-x64.dll") })).toBe(true);
+    expect(await winfspInstalledAsync({ installDir: async () => "C:\\Program Files (x86)\\WinFsp", exists: () => false })).toBe(false);
+    expect(await winfspInstalledAsync({ installDir: async () => null })).toBe(false);
+  });
+});
