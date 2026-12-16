@@ -500,7 +500,7 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     out(`opened_media=${JSON.stringify(rows).slice(0, 500)} beside_loaded=${JSON.stringify(opened.beside?.loaded ?? [])} beside_missing=${JSON.stringify(opened.beside?.missing ?? [])}`);
     const clipRow = rows.find((r) => r.name === CLIP || r.path.endsWith(CLIP));
     if (clipRow === undefined) fail(`the opened project lists no ${CLIP} (${JSON.stringify(rows).slice(0, 300)})`);
-    if (clipRow!.status !== "online") fail(`${CLIP} is ${clipRow!.status} in the opened project, not loaded (Files said: ${said})`);
+    if (clipRow!.status !== "online") fail(`${CLIP} is ${clipRow!.status} in the opened project, not loaded (Files said: ${said}; the open's steps: ${(opened.beside?.steps ?? []).join(" | ").slice(0, 600)})`);
     if ((opened.beside?.loaded ?? []).length !== 1 || (opened.beside?.missing ?? []).length !== 0) fail("the panel doesn't report the clip as loaded from beside the project");
     if (await dirtyDot(ctx, VIDEO)) fail("the panel shows unsaved changes just after opening (loading the clip is not an edit)");
     out("dirty_after_open=false");
@@ -540,7 +540,7 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     const clips2 = await clipCount(ctx);
     const clipAfter = bytesOf(clipFile);
     out(`reopened clip_status=${clipAgain?.status} clips=${clips0}->${clips1}->${clips2} clip_after sha=${sha(clipAfter)}`);
-    if (clipAgain?.status !== "online") fail(`the reopened project shows ${CLIP} ${clipAgain?.status ?? "absent"}`);
+    if (clipAgain?.status !== "online") fail(`the reopened project shows ${CLIP} ${clipAgain?.status ?? "absent"} (the open's steps: ${(reopened.beside?.steps ?? []).join(" | ").slice(0, 600)})`);
     if (clips2 !== clips1 || clips2 <= clips0) fail(`the reopened project doesn't show the edit (clips ${clips0} before, ${clips1} after the edit, ${clips2} reopened)`);
     if (!same(clipBefore, clipAfter)) fail(`${CLIP} on disk changed: media files are read-only`);
     return `media ${osName()}: the editor fetched through the engine and started (ready in ${ms} ms); ${EDIT} built from ${CLIP} and saved with the clip recorded as "${CLIP}"; opened from Files with the clip loaded (online) and no unsaved dot; ${edit} then MediaSave in place said "${savedAgain.text.slice(0, 50)}" (${sha(unchanged)} → ${sha(projectAfter)}); reopened it shows the edit (${clips0} → ${clips2} clips) and ${CLIP} is byte-identical (${sha(clipAfter)})`;
@@ -563,7 +563,8 @@ export async function mediaDeferredOpenStep(ctx: ExampleCtx): Promise<string> {
   return guard("deferred", async () => {
     need();
     const said: string[] = [];
-    for (let round = 1; round <= 3; round++) {
+    const rounds = process.platform === "darwin" ? 5 : 3;
+    for (let round = 1; round <= rounds; round++) {
       await closePanel(ctx, VIDEO);
       if (await isOpen(ctx, VIDEO)) fail("the Video panel wouldn't close");
       const answer = await openFromFiles(ctx, EDIT);
@@ -575,7 +576,7 @@ export async function mediaDeferredOpenStep(ctx: ExampleCtx): Promise<string> {
       if (clipRows[0]!.status !== "online") fail(`round ${round}: the reopened project shows ${CLIP} ${clipRows[0]!.status} (the open's steps: ${(now.beside?.steps ?? []).join(" | ").slice(0, 600)})`);
       if (rows.length !== 1) fail(`round ${round}: the reopened project has ${rows.length} media items, not its one (${JSON.stringify(rows).slice(0, 300)})`);
     }
-    return `media ${osName()}: ${EDIT} opened from Files with the Video panel closed, three times over: each time the clip was found beside it, online, as the one item (the answers: ${said.join(" | ")})`;
+    return `media ${osName()}: ${EDIT} opened from Files with the Video panel closed, ${rounds} times over: each time the clip was found beside it, online, as the one item (the answers: ${said.join(" | ")})`;
   })();
 }
 
