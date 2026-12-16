@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
-import { NOTE_SINK, callerFrames, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
+import { NOTE_SINK, callerFrames, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -348,6 +348,55 @@ describe("the rest of the class: a native call that can wait on the main thread"
     }
   });
 
+  test("a start's synchronous part is timed up to its return: spawn, execFile, exec and Bun.spawn as calls, new Worker by its constructor", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const realCp = require("node:child_process") as typeof import("node:child_process");
+    const got: [string, unknown][] = [];
+    const sink = (t: string, _n: string, a: unknown) => got.push([t, a]);
+    const cp: Record<string, unknown> = { spawn: realCp.spawn, execFile: realCp.execFile, exec: realCp.exec };
+    for (const k of ["spawn", "execFile", "exec"]) clockFunction(cp, k, k, { sink });
+    const bun: Record<string, unknown> = { spawn: Bun.spawn.bind(Bun) };
+    clockFunction(bun, "spawn", "Bun.spawn", { sink, noPath: true });
+    const exited = (c: import("node:child_process").ChildProcess) => new Promise<number | null>((r) => c.on("exit", r));
+    expect(await exited((cp.spawn as typeof realCp.spawn)(process.execPath, ["-e", "0"]))).toBe(0);
+    await new Promise<void>((r) => (cp.execFile as typeof realCp.execFile)(process.execPath, ["-e", "0"], () => r()));
+    const hi = `"${process.execPath}" -e "process.stdout.write('hi')"`;
+    expect(await new Promise((r) => (cp.exec as typeof realCp.exec)(hi, (_e, stdout) => r(stdout)))).toBe("hi");
+    expect(await (bun.spawn as typeof Bun.spawn)([process.execPath, "-e", "0"]).exited).toBe(0);
+    // `promisify(exec)` still resolves its stdout and stderr: the timed copy carries `util.promisify.custom` (which runs
+    // the module's own exec).
+    const { promisify } = await import("node:util");
+    expect((await promisify(cp.exec as typeof realCp.exec)(hi)).stdout).toBe("hi");
+    expect(got.map(([t]) => t)).toEqual(["sync spawn", "sync execFile", "sync exec", "sync Bun.spawn"]);
+    // The program's path is given to the watch (it keeps its kind only); Bun.spawn's argument is no path.
+    expect(got[0]![1]).toBe(process.execPath);
+    expect(got[3]![1]).toBeUndefined();
+    // A Worker: the same object, `instanceof` and a subclass hold.
+    const dir = mkdtempSync(join(tmpdir(), "sync-clock-worker-"));
+    try {
+      const script = join(dir, "w.ts");
+      writeFileSync(script, `postMessage("up");`);
+      const g: Record<string, unknown> = { Worker };
+      const seen: string[] = [];
+      clockConstructor(g, "Worker", "new Worker", { sink: (t) => seen.push(t) });
+      const W = g.Worker as typeof Worker;
+      const w = new W(script);
+      expect(w instanceof Worker).toBe(true);
+      expect(await new Promise((r) => (w.onmessage = (e) => r(e.data)))).toBe("up");
+      w.terminate();
+      class Sub extends W {}
+      const sub = new Sub(script);
+      expect(sub instanceof Sub && sub instanceof Worker).toBe(true);
+      sub.terminate();
+      expect(seen).toEqual(["sync new Worker", "sync new Worker"]);
+      // Clocked once: a second install leaves it as it is.
+      clockConstructor(g, "Worker", "new Worker", { sink: (t) => seen.push(`again ${t}`) });
+      expect(g.Worker).toBe(W);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("what the clock costs a call (printed): a timed existsSync and a timed statement get, against the bare calls", () => {
     const N = 20_000;
     const fs = require("node:fs") as typeof import("node:fs");
@@ -374,6 +423,14 @@ describe("the rest of the class: a native call that can wait on the main thread"
     const fsBare = per(() => bare("/")), fsTimed = per(() => timedExists("/"));
     // The stores' idiom: `db.query(sql).get()`, the query's cache and the statement's call both timed.
     const sqlBare = per(() => db.query("SELECT 1 AS a").get()), sqlTimed = per(() => tdb.query("SELECT 1 AS a").get());
+    // A timed constructor (`new Worker`'s proxy) on a class that does nothing: the wrapper's own cost.
+    class Plain { v = 1; }
+    const holder: Record<string, unknown> = { Plain };
+    clockConstructor(holder, "Plain", "new Plain", { sink });
+    const TimedPlain = holder.Plain as typeof Plain;
+    const newBare = per(() => new Plain()), newTimed = per(() => new TimedPlain());
+    console.log(`sync clock cost: new (a constructor) ${newBare.toFixed(0)} ns bare, ${newTimed.toFixed(0)} ns timed (+${(newTimed - newBare).toFixed(0)} ns/call)`);
+    expect(newTimed - newBare).toBeLessThan(2_000);
     console.log(`sync clock cost: existsSync ${fsBare.toFixed(0)} ns bare, ${fsTimed.toFixed(0)} ns timed (+${(fsTimed - fsBare).toFixed(0)} ns/call); db.query(sql).get() ${sqlBare.toFixed(0)} ns bare, ${sqlTimed.toFixed(0)} ns timed (+${(sqlTimed - sqlBare).toFixed(0)} ns/call, two timed calls)`);
     db.close();
     tdb.close();
@@ -416,7 +473,7 @@ describe("installed in a process", () => {
     }
   });
 
-  test("installed first, it times a database, a native symbol and Atomics.wait imported by name, and hands the watch each package's module loads", () => {
+  test("installed first, it times a database, a native symbol, Atomics.wait and a spawn imported by name, Bun.spawn, and hands the watch each package's module loads", () => {
     const dir = mkdtempSync(join(tmpdir(), "sync-clock-class-"));
     try {
       const src = join(import.meta.dir, "..", "src");
@@ -426,11 +483,12 @@ describe("installed in a process", () => {
       writeFileSync(join(dir, "node_modules", "fakepkg", "inner.js"), `module.exports = { v: 7 };`);
       const [lib, sym] = process.platform === "win32" ? ["kernel32.dll", "GetCurrentProcessId"] : process.platform === "darwin" ? ["/usr/lib/libSystem.B.dylib", "getpid"] : ["libc.so.6", "getpid"];
       writeFileSync(join(dir, "user.ts"), [
-        `import { Database } from "bun:sqlite";`, `import { dlopen, FFIType } from "bun:ffi";`, `import fp from "fakepkg";`,
+        `import { Database } from "bun:sqlite";`, `import { dlopen, FFIType } from "bun:ffi";`, `import fp from "fakepkg";`, `import { spawn } from "node:child_process";`,
         `export function each(): number {`,
         `  const db = new Database(":memory:"); db.query("SELECT 1").get(); db.close();`,
         `  const l = dlopen(${JSON.stringify(lib)}, { ${sym}: { args: [], returns: FFIType.u32 } }); const pid = l.symbols.${sym}(); l.close();`,
         `  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);`,
+        `  Bun.spawn([process.execPath, "-e", "0"]); spawn(process.execPath, ["-e", "0"]);`,
         `  return fp.v + (pid === process.pid ? 0 : 100);`,
         `}`,
       ].join("\n"));
@@ -459,6 +517,8 @@ describe("installed in a process", () => {
       expect(totals).toContain("sync sqlite in memory Statement.get ×1 (");
       expect(totals).toContain(`sync ffi ${sym} ×1 (`);
       expect(totals).toContain("sync Atomics.wait ×1 (");
+      expect(totals).toContain("sync Bun.spawn ×1 (");
+      expect(totals).toContain("sync spawn ×1 (");
       expect(err).toContain("[loop] database in memory: busy_timeout 0 ms, journal in memory");
     } finally {
       rmSync(dir, { recursive: true, force: true });

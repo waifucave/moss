@@ -16,6 +16,9 @@
 // watch registers where a timed call goes (`SYNC_SINK`); with none registered (a Worker, a CLI command) a call is only timed.
 // This file imports nothing of the core's, so the preload stays a few lines of code.
 //
+// A start's synchronous part is timed as a call too, up to its return: `Bun.spawn`, `node:child_process`'s `spawn`,
+// `execFile`, `exec` and `fork`, and `new Worker` (the constructor's return), with no path for `Bun.spawn`.
+//
 // The rest of the class "a native call that can wait on the main thread" is timed the same way, with no path: `bun:sqlite`
 // (a database's `run`/`exec`/`query`/`prepare` and its statements' `get`/`all`/`run`/`values`/`iterate`, named by the
 // database's kind, `databaseKind`, never its path; each kind's busy_timeout and journal mode said once, at its first
@@ -121,6 +124,8 @@ export function sayClockNote(line: string): void {
 /** One call of `orig` timed as `label` (tallied as `tallyName`): two clock reads, the frames only for a slow one. */
 function runTimed(label: string, tallyName: string, orig: Fn, self: unknown, args: ArrayLike<unknown>, sink: SyncSink, now: () => number, noPath: boolean): unknown {
   const flight = syncClockState().inFlight;
+  // A timed call made inside another (node's `spawn` is built on `Bun.spawn`) is the outer call's time, counted once.
+  if (flight.name !== undefined) return orig.apply(self, args as unknown[]);
   const t0 = now();
   flight.name = label;
   flight.at = t0;
@@ -151,8 +156,9 @@ export function clockFunction(owner: Record<string, unknown>, key: string, label
     // eslint-disable-next-line prefer-rest-params
     return runTimed(label, tallyName, orig, this, arguments, sink, now, noPath);
   };
-  for (const k of Object.getOwnPropertyNames(orig)) {
-    if (SHAPE.has(k)) continue;
+  // Its symbol-keyed ones too: `exec` and `execFile` carry `util.promisify.custom`, which `promisify` reads.
+  for (const k of [...Object.getOwnPropertyNames(orig), ...Object.getOwnPropertySymbols(orig)]) {
+    if (typeof k === "string" ? SHAPE.has(k) : k === CLOCKED) continue;
     const d = Object.getOwnPropertyDescriptor(orig, k)!;
     Object.defineProperty(timed, k, "value" in d ? { value: d.value, writable: true, enumerable: d.enumerable === true, configurable: true } : d);
   }
@@ -161,6 +167,36 @@ export function clockFunction(owner: Record<string, unknown>, key: string, label
   // One level only: a native symbol's `.native` has a `.native` of its own.
   if (!label.endsWith(".native") && typeof (orig as unknown as { native?: unknown }).native === "function") clockFunction(timed as unknown as Record<string, unknown>, "native", `${label}.native`, o);
   owner[key] = timed;
+}
+
+/** `owner[key]`, a class (`Worker`), its construction timed as `label` up to the constructor's return (the synchronous part
+ *  of a start): `new` gives the same object, `instanceof` and a subclass hold, and every property reads through. */
+export function clockConstructor(owner: Record<string, unknown>, key: string, label: string, o: ClockOptions = {}): void {
+  const orig = owner[key] as (new (...args: unknown[]) => object) | undefined;
+  if (typeof orig !== "function" || (orig as unknown as Record<symbol, unknown>)[CLOCKED] === true) return;
+  const tallyName = `sync ${label}`;
+  const sink = o.sink ?? toWatch;
+  const now = o.now ?? perfNow;
+  const noPath = o.noPath === true;
+  owner[key] = new Proxy(orig, {
+    construct(target, args, newTarget) {
+      const flight = syncClockState().inFlight;
+      const t0 = now();
+      flight.name = label;
+      flight.at = t0;
+      try {
+        return Reflect.construct(target, args, newTarget);
+      } finally {
+        const ms = now() - t0;
+        flight.name = undefined;
+        const where = ms >= SLOW_SYNC_MS ? callerFrames(new Error().stack) : undefined;
+        sink(tallyName, label, noPath ? undefined : args[0], ms, where);
+      }
+    },
+    get(target, p, receiver) {
+      return p === CLOCKED ? true : Reflect.get(target, p, receiver);
+    },
+  });
 }
 
 /** The file names a database is named by its folder for (`sessions/index.db` is "sessions"). */
@@ -372,9 +408,14 @@ export function installSyncClock(o: { beforeTheProgram?: boolean } = {}): boolea
   for (const k of Object.keys(fs)) if (k.endsWith("Sync") && typeof fs[k] === "function") clockFunction(fs, k, k);
   const cp = req("node:child_process") as Record<string, unknown>;
   for (const k of ["execSync", "execFileSync", "spawnSync"]) clockFunction(cp, k, k);
+  // A start's synchronous part, up to the call's return (the child's own run is not on this thread): the program found,
+  // the process made, its pipes set up.
+  for (const k of ["spawn", "execFile", "exec", "fork"]) clockFunction(cp, k, k);
   // Bun's own object, passed as it is (never bound to another name: the macros pin, registry/tests/build-macros.test.ts).
   clockFunction(Bun as unknown as Record<string, unknown>, "spawnSync", "Bun.spawnSync");
   clockFunction(Bun as unknown as Record<string, unknown>, "sleepSync", "Bun.sleepSync");
+  clockFunction(Bun as unknown as Record<string, unknown>, "spawn", "Bun.spawn", { noPath: true });
+  if (typeof (globalThis as { Worker?: unknown }).Worker === "function") clockConstructor(globalThis as unknown as Record<string, unknown>, "Worker", "new Worker");
   clockFunction(Atomics as unknown as Record<string, unknown>, "wait", "Atomics.wait", { noPath: true });
   try { clockSqlite(req("bun:sqlite") as Parameters<typeof clockSqlite>[0], { header }); } catch { /* no bun:sqlite here */ }
   try { clockFfi(req("bun:ffi") as Record<string, unknown>); } catch { /* no bun:ffi here */ }

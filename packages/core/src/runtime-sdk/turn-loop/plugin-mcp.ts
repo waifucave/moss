@@ -487,19 +487,32 @@ export class PluginMcp {
   /** The manifest's instructions file, read inside the plugin's folder, capped. */
   #instructions(c: Contribution): string | undefined {
     const path = (c.value as HostServerEntry).instructions;
-    const folder = this.#o.registry.get(c.pluginId)?.folder;
+    const record = this.#o.registry.get(c.pluginId);
+    const folder = record?.folder;
     if (path === undefined || folder === undefined) return undefined;
+    // Read once per installed tree (a slow folder held the listing on it): the tree hash names the files, so an update
+    // reads again. A development folder (no tree hash) is read every time.
+    const key = record?.treeHash !== undefined ? `${c.pluginId}\0${record.treeHash}\0${folder}\0${path}` : undefined;
+    if (key !== undefined && this.#instructionsRead.has(key)) return this.#instructionsRead.get(key);
+    let out: string | undefined;
     try {
       const root = realpathSync(folder);
       const file = realpathSync(join(root, path));
       const rel = relative(root, file);
-      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
-      const text = readFileSync(file, "utf8").trim();
-      return text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) out = undefined;
+      else {
+        const text = readFileSync(file, "utf8").trim();
+        out = text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      }
     } catch {
-      return undefined;
+      out = undefined;
     }
+    if (key !== undefined) this.#instructionsRead.set(key, out);
+    return out;
   }
+
+  /** Each server's instructions as read, by its plugin's tree (`#instructions`). */
+  readonly #instructionsRead = new Map<string, string | undefined>();
 
   /** The key each active `host` server is served under, and the ones refused (with why). */
   #keys(): { served: { key: string; c: Contribution }[]; refused: { c: Contribution; why: string }[] } {

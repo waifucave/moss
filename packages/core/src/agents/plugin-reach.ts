@@ -403,11 +403,23 @@ function servesSession(d: Pick<AgentPluginReachDeps, "registry">, s: AgentSessio
   return partsServe(d.registry, pluginId, s, entryScope);
 }
 
+/** Each plugin folder's real path, resolved once per start (a slow folder held a card's build on it). A folder swapped
+ *  for a link later resolves elsewhere, and a path through it then falls outside the kept root: refused, never followed. */
+const realFolders = new Map<string, string>();
+function realFolder(folder: string): string {
+  let real = realFolders.get(folder);
+  if (real === undefined) {
+    real = realpathSync(folder);
+    realFolders.set(folder, real);
+  }
+  return real;
+}
+
 /** `path` inside `folder`, by real paths: a link out of the plugin's folder is never followed. */
 function insideReal(folder: string, path: string): string | undefined {
   try {
     const real = realpathSync(path);
-    const root = realpathSync(folder);
+    const root = realFolder(folder);
     const rel = relative(root, real);
     return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) ? real : undefined;
   } catch {
