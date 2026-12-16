@@ -58,9 +58,10 @@ public struct AppLaunch {
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
         if let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count { l.scrollTo = args[i + 1] }
         if let i = args.firstIndex(of: "-scrollBy"), i + 1 < args.count, let by = Double(args[i + 1]) { l.scrollBy = CGFloat(by) }
+        l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -75,6 +76,8 @@ public struct AppLaunch {
     public var scrollTo: String?
     /// For pictures and tests: then the content moves up by this many points (negative: down).
     public var scrollBy: CGFloat?
+    /// For tests: draws the app in the dark look whatever the system's (a simulator driven by a UI test cannot be switched).
+    public var dark = false
     /// For pictures: which bot or session to open, and what the composer starts with.
     public var openID: String?
     /// For pictures: open the new-bot sheet with a name typed.
@@ -201,6 +204,7 @@ public struct MossRoot: View {
             }
         }
         .tint(Theme.accent)
+        .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)

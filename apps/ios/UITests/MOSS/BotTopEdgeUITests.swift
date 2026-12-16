@@ -35,13 +35,13 @@ final class BotTopEdgeUITests: XCTestCase {
         ("bottom-bubble-above-fade", "v5", -560, false), ("bottom-bubble-half-under", "v5", -600, false), ("bottom-bubble-behind", "v5", -640, false),
     ]
 
-    private func read(_ position: (String, String, Int, Bool), dark: Bool) throws {
+    private func read(_ position: (String, String, Int, Bool), dark: Bool) {
         let (name, id, by, top) = position
-        // The system's look is set for the run (the runner's simulator may be left in either), and the launch argument says it to the app too.
-        XCUIDevice.shared.appearance = dark ? .dark : .light
+        // The dark look is the app's own (`-dark`, a Debug launch argument: a simulator driven by a UI test cannot be switched, as the pictures'
+        // `simctl ui appearance` does it from outside); the light look is the system's, which is set for the run.
+        XCUIDevice.shared.appearance = .light
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation", "-scenario", "visualReply", "-stillMotion", "-scrollTo", id, "-scrollBy", String(by)]
-            + ["-AppleInterfaceStyle", dark ? "Dark" : "Light"]
+        app.launchArguments = ["-screen", "conversation", "-scenario", "visualReply", "-stillMotion", "-scrollTo", id, "-scrollBy", String(by)] + (dark ? ["-dark"] : [])
         app.launch()
         let bar = app.descendants(matching: .any).matching(identifier: "bot-top").firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 30), "the bot's top is drawn")
@@ -72,16 +72,13 @@ final class BotTopEdgeUITests: XCTestCase {
         }
         print("IW BOTTOP-EDGE \(name) \(dark ? "dark" : "light"): rows \(Int(y0)) to \(Int(y1)) pt, columns \(Int(x0)) to \(Int(x1)), page \(String(format: "%.3f", page)), mean distance from the page \(String(format: "%.3f", n > 0 ? sum / Double(n) : -1)), worst \(String(format: "%.3f", worst)) (\(n) samples)")
         XCTAssertGreaterThan(n, 0, "\(name): something was sampled")
-        // The page really is the look asked for (white in light, black in dark): the row cannot pass by reading the wrong look. The runner's
-        // simulator did not take the dark look from a test (XCUIDevice.appearance, a launch argument): then the dark row says so and is skipped;
-        // the dark look is drawn and read in the pictures and in the Android row.
-        if dark && abs(page - 0.0) > 0.08 { print("IW BOTTOP-EDGE \(name) dark: SKIPPED, the screen stayed light (page \(String(format: "%.3f", page)))"); app.terminate(); throw XCTSkip("the simulator stayed in the light look") }
+        // The page really is the look asked for (white in light, black in dark): the row cannot pass by reading the wrong look.
         if top { XCTAssertEqual(page, dark ? 0.0 : 1.0, accuracy: 0.08, "\(name): the screen is in the \(dark ? "dark" : "light") look") }
         // Behind the top the band must be the page colour. At the composer the values are printed (the pill's own edge sits close to the band).
         if top { XCTAssertLessThanOrEqual(worst, 0.06, "\(name) \(dark ? "dark" : "light"): the band is the page colour (worst distance \(worst))") }
         app.terminate()
     }
 
-    func testNothingShowsBehindTheTopOrTheComposerInLight() throws { for p in positions { try read(p, dark: false) } }
-    func testNothingShowsBehindTheTopOrTheComposerInDark() throws { for p in positions { try read(p, dark: true) } }
+    func testNothingShowsBehindTheTopOrTheComposerInLight() { for p in positions { read(p, dark: false) } }
+    func testNothingShowsBehindTheTopOrTheComposerInDark() { for p in positions { read(p, dark: true) } }
 }
