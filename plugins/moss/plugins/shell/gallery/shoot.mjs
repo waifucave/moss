@@ -710,7 +710,7 @@ for (const theme of ["light", "dark"]) {
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           return { label: b.getAttribute("aria-label") ?? b.textContent, ok: r.width > 0 && !!hit && (hit === b || b.contains(hit)) };
         });
-        return { panelWidth: panel.getBoundingClientRect().width, nameWidth: n.width, nameRight: n.right, whereLeft: w.left, whereWidth: w.width, titleRight: t.right, headRight: h.right, dropped: title.getAttribute("data-drop") === "1", whereShown: getComputedStyle(where).display !== "none", buttons, text: where.textContent };
+        return { panelWidth: panel.getBoundingClientRect().width, nameWidth: n.width, nameRight: n.right, whereLeft: w.left, whereWidth: w.width, titleRight: t.right, headRight: h.right, dropped: title.getAttribute("data-drop") === "1", nameOverflow: getComputedStyle(name).textOverflow, whereOverflow: getComputedStyle(where).textOverflow, whereShown: getComputedStyle(where).display !== "none", buttons, text: where.textContent };
       }, id);
       if (g.missing) problems.push(`${theme}/${id}: the header is not drawn (${g.missing})`);
       else {
@@ -719,6 +719,7 @@ for (const theme of ["light", "dark"]) {
         if (g.whereShown && g.nameRight > g.whereLeft + 0.5) problems.push(`${theme}/${id}: the computer's name starts (${g.whereLeft.toFixed(1)}) before the folder's name ends (${g.nameRight.toFixed(1)})`);
         if (g.titleRight > g.headRight + 0.5) problems.push(`${theme}/${id}: the title (${g.titleRight.toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
         if (g.whereShown && g.whereLeft + g.whereWidth > g.headRight + 0.5) problems.push(`${theme}/${id}: the computer's name (${(g.whereLeft + g.whereWidth).toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
+        if (g.nameOverflow === "ellipsis" || g.whereOverflow === "ellipsis") problems.push(`${theme}/${id}: a part of the header ends in "..." (text-overflow: ${g.nameOverflow} / ${g.whereOverflow})`);
         for (const b of g.buttons) if (!b.ok) problems.push(`${theme}/${id}: the header's ${b.label} button is covered or has no box`);
         console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer ${g.dropped ? "dropped whole" : "whole"}, ${g.buttons.length} header button(s) uncovered`);
       }

@@ -371,7 +371,8 @@ const ownPanels = (start: ShellStart): ScreenConfig => ({ start: { route: CODE_T
 /** The side panel with the plugins' panels: the options page that lists every one (with the picture each plugin gives), and four mixed tabs. */
 // The Files panel at 460 px with the longest computer name the header meets: the folder's name keeps its room, the header's buttons stay
 // pressable, and the computer's name gives way (it fades out, never "...").
-const FILES_LONG_COMPUTER = "Laptop in the upstairs reading room of the old house by the lake, east wing, third floor";
+// One long word with no spaces, like a CI runner's host name: nothing in it lets the header break the line.
+const FILES_LONG_COMPUTER = "iad11-ei414-1eb75e46-93a5-4a71-8227-5b7e803e0a07-328c1d5f";
 const FILES_LONG: ScreenConfig = {
   start: { route: { route: "agent", params: { session: "session-long-computer" } }, panels: ["files"] },
   world: {
@@ -381,7 +382,7 @@ const FILES_LONG: ScreenConfig = {
   },
 };
 const PANEL_BAR: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [
-  { id: "files-long-computer-460", title: "The Files panel at 460 px, a long computer name", notes: "A computer named Laptop in the upstairs reading room of the old house by the lake, east wing, third floor: the folder's name keeps at least 40 px, the title never runs past the header, and the computer's part gives way whole (never \"...\"). The gallery job reads the boxes.", width: 1440, height: 900, config: FILES_LONG },
+  { id: "files-long-computer-460", title: "The Files panel at 460 px, a long computer name", notes: "A computer whose name is one long word with no spaces (a CI runner's host name): the folder's name keeps at least 40 px, the title never runs past the header, and the computer's part gives way whole (never \"...\"). The gallery job reads the boxes.", width: 1440, height: 900, config: FILES_LONG },
   { id: "panel-options-1024", title: "The panel's options page, a 1024 window", notes: "The panel opened with its button and no tab yet: every panel the session can open, the stock ones and eight plugins' (Office 3, Creative 4, Media 2, four with one), each with its own picture, then the session column. No plugin has a button in the bar.", width: 1024, height: 700, config: ownPanels({ options: true }) },
   { id: "panel-options-1440", title: "The panel's options page, a wide window", notes: "The same page in a wide window.", width: 1440, height: 900, config: ownPanels({ options: true }) },
   { id: "panel-tabs-1024", title: "One panel, four mixed tabs, a 1024 window", notes: "The changes, the terminal, the files and a plugin's Sheets as tabs of one panel, Sheets in front; the shortcuts sit in the row beside the tabs, or fold into the + menu when the row is narrow.", width: 1024, height: 700, config: ownPanels({ panels: ["diff", "terminal", "files", "office#sheets"] }) },

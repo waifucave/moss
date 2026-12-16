@@ -267,6 +267,9 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  /* Nothing of the title is drawn outside its row: a computer whose name alone is wider than the room (one long word) is dropped whole too. */
+  max-width: 100%;
+  overflow: hidden;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
