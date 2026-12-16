@@ -59,6 +59,9 @@ describe("the harness prompt", () => {
     expect(block).toContain("‹mcp-servers>evil");
     expect(defuseTags("<memory-index>")).toBe("‹memory-index>");
     expect(devicesBlock("Studio", undefined)).toContain("- Studio (on, this session runs here)");
+    // Attached: no live folder is spoken of, mounted or not.
+    expect(devicesBlock("Studio", undefined, true, true)).not.toMatch(/live folder/i);
+    expect(devicesBlock("Studio", undefined, true, true)).toContain("transfer_files");
   });
 
   test("servers that change between rebuilds arrive as one note; nothing changed, no note", () => {

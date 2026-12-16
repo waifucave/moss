@@ -797,7 +797,7 @@ export class BotSessionDriver implements SessionDriver {
   /** Whether to say, once per session, why the scratch folder's `home/` refused this call (it is held: only MOSS
    *  makes entries there). */
   #homeHeldOnce(tool: string, input: unknown): boolean {
-    if (this.#homeHeldTold || this.#d.mounts === undefined || !this.#d.mounts.homeHeld() || !touchesScratchHome(tool, input, this.#ctx.paths.scratch, this.#d.mounts.folders(this.#ctx.sessionId))) return false;
+    if (this.#homeHeldTold || this.#router?.shell === "attached" || this.#d.mounts === undefined || !this.#d.mounts.homeHeld() || !touchesScratchHome(tool, input, this.#ctx.paths.scratch, this.#d.mounts.folders(this.#ctx.sessionId))) return false;
     this.#homeHeldTold = true;
     return true;
   }
@@ -823,7 +823,7 @@ export class BotSessionDriver implements SessionDriver {
       const live = new Set(this.#d.mounts.folders(this.#ctx.sessionId).map((n) => n.toLowerCase()));
       names = names.filter((n) => !live.has(n.toLowerCase()));
     }
-    return elsewhereHint(command, ranOn, names);
+    return elsewhereHint(command, ranOn, names, this.#router?.shell ?? "by-folder");
   }
 
   /** Removes a call's copy, if it made one: that one file by its exact path (never a folder, never recursively). */
@@ -1582,6 +1582,9 @@ export class BotSessionDriver implements SessionDriver {
   async #liveFoldersBefore(name: string, toolInput: unknown): Promise<{ offline: string } | { ran: boolean }> {
     const mounts = this.#d.mounts;
     if (mounts === undefined) return { ran: false };
+    // An attached session (its RECORDED shell mode, never the live setting) has no live folder: nothing is mounted, started or waited
+    // for on its account, whatever its commands name. Only a by-folder session makes one.
+    if (this.#router?.shell === "attached") return { ran: false };
     const { sessionId, paths } = this.#ctx;
     if (name === "Bash" || name === "PowerShell") {
       await mounts.before(sessionId, paths.scratch);
@@ -1961,7 +1964,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(this.#router?.shell === "attached" ? { attached: true } : {}),
       ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
-      ...(this.#d.mounts?.canMount() ? { mounted: true } : {}),
+      ...(this.#d.mounts?.canMount() && this.#router?.shell !== "attached" ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
     });

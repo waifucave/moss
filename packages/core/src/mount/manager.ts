@@ -287,6 +287,11 @@ export class MountManager implements SessionMounts {
     this.#fs = o.fs ?? REAL_FS;
   }
 
+  /** How many sessions have a place now (only by-folder sessions ever attach one). */
+  sessionCount(): number {
+    return this.#sessionPlace.size;
+  }
+
   /** Whether this computer can have a live folder at all (the prompt is keyed on this, never on one computer's state:
    *  a changed prompt reopens the runtime). */
   canMount(): boolean {

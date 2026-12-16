@@ -47,6 +47,20 @@ function readInstallDir(): string | null {
   return r.status === 0 ? winfspInstallDirOf(r.stdout ?? "") : null;
 }
 
+/** `readInstallDir` off the engine's main thread: `reg query` as a child process the engine does not wait on (up to 5 s), its answer awaited. */
+async function readInstallDirAsync(): Promise<string | null> {
+  if (process.platform !== "win32") return null;
+  const reg = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
+  return new Promise<string | null>((resolve) => {
+    let out = "";
+    const child = nodeSpawn(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    const timer = setTimeout(() => { child.kill(); resolve(null); }, 5_000);
+    child.stdout?.on("data", (d: Buffer) => { out += d.toString("utf8"); });
+    child.on("error", () => { clearTimeout(timer); resolve(null); });
+    child.on("close", (code) => { clearTimeout(timer); resolve(code === 0 ? winfspInstallDirOf(out) : null); });
+  });
+}
+
 let installedSeen: { at: number; v: boolean } | undefined;
 /** Whether WinFsp is installed: its DLL in the folder its installer recorded (read again at most every 30 s). */
 export function winfspInstalled(o: { installDir?: () => string | null; exists?: (p: string) => boolean; now?: () => number } = {}): boolean {
@@ -57,6 +71,17 @@ export function winfspInstalled(o: { installDir?: () => string | null; exists?: 
   const exists = o.exists ?? existsSync;
   const v = dir !== null && (exists(win32.join(dir, "bin", "winfsp-x64.dll")) || exists(win32.join(dir, "bin", "winfsp-a64.dll")));
   if (cached) installedSeen = { at: now, v };
+  return v;
+}
+
+/** Whether WinFsp is installed, read fresh WITHOUT waiting on the engine's main thread: the registry through a child process awaited
+ *  (`readInstallDirAsync`), then the DLL's presence. What it finds is what the cached `winfspInstalled` then says (the 30 s memory is
+ *  refreshed), so a decision made after an install sees it at once. */
+export async function winfspInstalledAsync(o: { installDir?: () => Promise<string | null>; exists?: (p: string) => boolean; now?: () => number } = {}): Promise<boolean> {
+  const dir = await (o.installDir ?? readInstallDirAsync)();
+  const exists = o.exists ?? existsSync;
+  const v = dir !== null && (exists(win32.join(dir, "bin", "winfsp-x64.dll")) || exists(win32.join(dir, "bin", "winfsp-a64.dll")));
+  if (o.installDir === undefined && o.exists === undefined) installedSeen = { at: (o.now ?? Date.now)(), v };
   return v;
 }
 

@@ -41,6 +41,12 @@ export const NO_SCOPE_GRACE_MS = 6_000;
 /** How long after its last ask a computer that holds the bots is taken to be deciding to hand them over (its hand-back may wait for a turn to end, up to ten minutes). */
 const HOLDER_ASKING_MS = 11 * 60_000;
 
+/** With no handshake: how long after handing the bots to a computer before it is asked whether it runs them. */
+const HANDOVER_CONFIRM_MS = 20_000;
+
+/** The least time between two runner announcements to one computer. */
+const ANNOUNCE_GAP_MS = 250;
+
 /** How long a press of Make main waits for the computer that runs the bots to hand them over (a longer turn there ends with the choice kept and a sentence). */
 export const MAKE_MAIN_WAIT_MS = 30_000;
 
@@ -103,6 +109,8 @@ export interface LeaseCoordinatorOptions {
   nudgeWaitMs?: number;
   /** How long to try reaching the last holder over its link before taking over. */
   reachTimeoutMs?: number;
+  /** With no handshake: how long after handing the bots to a computer before it is asked whether it runs them (20 s by default). */
+  handOverConfirmMs?: number;
   /** How long a press of Make main waits for a handover from the computer running the bots (`MAKE_MAIN_WAIT_MS` by default). */
   makeMainWaitMs?: number;
   /** How soon to try again after the handshake didn't answer. */
@@ -123,6 +131,9 @@ export class LeaseCoordinator {
   #again = false;
   #closed = false;
   #canRun: (() => boolean) | undefined;
+  readonly #lastAnnounced = new Map<string, number>();
+  /** With no handshake: the computer the bots were handed to, and when (monotonic ms), until it says it runs them. */
+  #handedTo: { peer: string; at: number } | undefined;
   /** After the person's choice here while a linked computer runs the bots (no handshake): the bots aren't taken before this (monotonic ms) unless that computer asks or hands them over. */
   #chosenWaitUntil = 0;
   /** Where the person sees that a chosen computer's bot side isn't up yet (raised with the computer's name, cleared when the bots move). */
@@ -217,6 +228,8 @@ export class LeaseCoordinator {
       // lease nobody takes, and take it again.
       const scope = (p as { scope?: unknown } | undefined)?.scope;
       if (typeof scope === "string" && scope !== this.lease.scopeId()) return { ready: false };
+      // Asked while holding the bots (the asker's earlier-start hand-over, or its hand-over watch): say so, which is what confirms it to the asker.
+      if (this.lease.holds()) this.#announceHeld(from);
       // The asker holds the bots and would give them to this computer: they are not started here by themselves meanwhile.
       this.#askedBy.set(from, this.#o.clock.monotonic());
       // "Ready" says this computer's bot side can run the bots now: a computer that can't is not handed them.
@@ -568,11 +581,16 @@ export class LeaseCoordinator {
     const others = this.#otherComputers();
     const readEvery = this.#o.readEveryMs ?? 15_000;
     if (!lease.holds()) this.#autoSince = undefined;
+    if (this.#handedTo !== undefined && !lease.holds()) {
+      const wait = await this.#watchHandOver();
+      if (wait !== undefined) return wait;
+    }
     // Holding them: no computer is deciding to hand them over to this one any more, and a take that came is spent. (Left over, either would block or skip
     // the wait the next time this computer has to start them.)
     if (lease.holds()) {
       this.#askedBy.clear();
       this.#takeNow = false;
+      this.#handedTo = undefined;
     }
     // The chosen computer holds the bots: what the person was told it waited for is over.
     if (lease.holds() && this.choice.current() === this.#o.self) this.#clearWaiting();
@@ -598,6 +616,8 @@ export class LeaseCoordinator {
         this.#autoSince = this.#o.clock.now();
         for (const l of this.#o.transport.links()) if (l.up) this.#announceRunnerTo(l.peer);
       }
+      // The chosen computer that took the bots says so, to the one that handed them over (it waits to hear).
+      if (took && this.choice.chosen()) for (const l of this.#o.transport.links()) if (l.up) this.#announceHolding(l.peer);
     } else if (others.length > 0 && this.choice.chosen() && this.choice.current() !== this.#o.self && !this.#handingBack) {
       // Another computer's later choice (its claim reached this one): it keeps the bots once it says it can run them; a choice alone moves nothing.
       const to = this.choice.current()!;
@@ -685,28 +705,85 @@ export class LeaseCoordinator {
       this.lease.setHandingOver(false);
       this.#lettingGo = false;
       this.#autoSince = undefined;
+      // With no handshake the hand-over is watched: the computer that took them says so, or is asked (`#watchHandOver`).
+      if (!this.lease.hasScope() && !this.lease.holds()) this.#handedTo = { peer: to, at: this.#o.clock.monotonic() };
     }
   }
 
   /** Tells a linked computer this one runs the bots by an automatic start, since when (`LEASE_LINK.runner`). */
   #announceRunnerTo(peer: string): void {
-    if (this.#autoSince === undefined || !this.lease.holds() || this.lease.hasScope() || !this.#isComputer(peer)) return;
+    if (this.#autoSince === undefined || !this.lease.holds() || this.lease.hasScope() || !this.#isComputer(peer) || this.#announcedTooSoon(peer)) return;
     this.#notify(peer, LEASE_LINK.runner, { startedAt: this.#autoSince, ...(this.choice.ownSince() === undefined ? {} : { since: this.choice.ownSince() }) });
+  }
+
+  /** With no handshake, after the bots were handed to a computer: until it says it runs them nothing is taken back on silence. After a while with
+   *  its link up it is ASKED; only "I can't run them" gives them back to this computer, and a computer that says yes is told to take them (again).
+   *  With its link down or no answer, they stay with nobody here: the bots read as paused, never run twice. Returns how long to wait, or undefined. */
+  async #watchHandOver(): Promise<number | undefined> {
+    const h = this.#handedTo!;
+    const confirmMs = this.#o.handOverConfirmMs ?? HANDOVER_CONFIRM_MS;
+    const waited = this.#o.clock.monotonic() - h.at;
+    if (waited < confirmMs) return Math.min(this.#o.readEveryMs ?? 15_000, confirmMs - waited + 50);
+    if (!this.#linkUp(h.peer)) return undefined;
+    const r = await this.#peerReady(h.peer);
+    if (this.#handedTo !== h) return undefined;
+    if (r === "yes") {
+      this.#notify(h.peer, LEASE_LINK.take);
+      h.at = this.#o.clock.monotonic();
+      return Math.min(this.#o.readEveryMs ?? 15_000, 2_000);
+    }
+    if (r === "no") {
+      this.#log(`${h.peer} says it can't run the bots: this computer takes them back`);
+      this.#handedTo = undefined;
+      await this.lease.acquire({ byUser: true }).catch(() => undefined);
+      return undefined;
+    }
+    // "older" never announces itself, and "silent" is no answer: nothing is taken back.
+    if (r === "older") this.#handedTo = undefined;
+    return undefined;
+  }
+
+  /** Whether the bots were handed to a computer that hasn't said it runs them, for longer than the wait: they run nowhere until it does. */
+  handOverUnconfirmed(): boolean {
+    const h = this.#handedTo;
+    return h !== undefined && !this.lease.holds() && this.#o.clock.monotonic() - h.at >= (this.#o.handOverConfirmMs ?? HANDOVER_CONFIRM_MS);
+  }
+
+  /** At most one runner announcement to a computer per `ANNOUNCE_GAP_MS`, so two computers that both hold the bots can't answer each other without end. */
+  #announcedTooSoon(peer: string): boolean {
+    const now = this.#o.clock.monotonic();
+    const last = this.#lastAnnounced.get(peer);
+    if (last !== undefined && now - last < ANNOUNCE_GAP_MS) return true;
+    this.#lastAnnounced.set(peer, now);
+    return false;
+  }
+
+  /** Tells a linked computer this one runs the bots now, however it came to (an automatic start, or the person's choice). */
+  #announceHeld(peer: string): void {
+    if (this.#autoSince !== undefined) this.#announceRunnerTo(peer);
+    else this.#announceHolding(peer);
   }
 
   /** Tells a linked computer this one runs the bots on the person's choice (no handshake), so a computer that is then asked to take them over knows
    *  they are running here and waits for the hand-over. It settles nothing: a start by choice is never compared. */
   #announceHolding(peer: string): void {
-    if (!this.lease.holds() || this.lease.hasScope() || !this.choice.chosen() || !this.#isComputer(peer)) return;
+    if (!this.lease.holds() || this.lease.hasScope() || !this.choice.chosen() || !this.#isComputer(peer) || this.#announcedTooSoon(peer)) return;
     this.#notify(peer, LEASE_LINK.runner, { startedAt: this.#o.clock.now(), ...(this.choice.ownSince() === undefined ? {} : { since: this.choice.ownSince() }) });
   }
 
   /** A linked computer says it runs the bots by an automatic start since `startedAt`. Compared here and stored nowhere but the last runner. */
   #onRunner(from: string, startedAt: unknown, theirSince?: unknown): void {
     if (!this.#isComputer(from) || this.lease.hasScope() || typeof startedAt !== "number" || !Number.isFinite(startedAt)) return;
+    // The computer the bots were handed to says it runs them: the hand-over is done.
+    if (this.#handedTo?.peer === from) {
+      this.#handedTo = undefined;
+      this.choice.noteRunner(from);
+    }
     // A person's choice, held here or made anywhere, is not for an automatic start to settle.
     if (this.choice.chosen()) return;
     if (this.lease.holds() && this.#autoSince !== undefined) {
+      // Already letting them go: what the other says now changes nothing, and answering it would only set two announcements going back and forth.
+      if (this.#lettingGo) return;
       const mine = this.#autoSince;
       // An exact tie is decided on what each computer says about ITSELF (the date it announces and its id), the same two inputs on both sides,
       // so one keeps them and the other lets go, never both or neither.
