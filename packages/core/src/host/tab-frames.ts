@@ -166,7 +166,7 @@ export class EngineTabFrames implements TabFrames {
     if (size === undefined || size.width !== frame.width || size.height !== frame.height) return "refused";
     if (size.width > PICTURE_MAX_WIDTH || size.height > PICTURE_MAX_HEIGHT) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over the picture limits ${PICTURE_MAX_WIDTH}x${PICTURE_MAX_HEIGHT}`); return "refused"; }
     this.#follow(s);
-    const picture = { format, width: size.width, height: size.height, data: frame.data, at: frame.at };
+    const picture: HeldFrame = { format, width: size.width, height: size.height, data: frame.data, at: frame.at };
     if (size.width > s.width || size.height > s.height) {
       // The panel's size may not have reached the record yet: this picture waits for it (the newest only).
       s.rateHeld = undefined;

@@ -376,7 +376,9 @@ async function main(): Promise<void> {
     /** The panel's pixel at (x, y) of a view `viewW` wide, from its own contents. */
     const pixelAt = async (own: Electron.WebContents | undefined, x: number, y: number, viewW = 640): Promise<number[] | undefined> => {
       if (own === undefined || own.isDestroyed()) return undefined;
-      const img = await own.capturePage();
+      // A capture of a view that has not been composited yet fails on some runners (Windows: UnknownVizError); it is asked again, never thrown.
+      const img = await own.capturePage().catch(() => undefined);
+      if (img === undefined) return undefined;
       const { width } = img.getSize();
       if (width === 0) return undefined;
       const scale = width / viewW;
