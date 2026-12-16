@@ -116,6 +116,10 @@ export interface WindowProps {
   side?: ReactNode;
   /** The `panel` spot, when a panel is open. */
   panel?: ReactNode;
+  /** The panel takes the whole area right of the sidebar and the conversation is hidden, kept as it was (its place, draft and
+   *  running turn stay): only in the standard column, so a drawer or a layout's own panels ignore it, and the caller turns it
+   *  off while a card waits (the conversation holds the sealed card, and a hidden frame cannot be pressed). */
+  panelFull?: boolean;
   /** The shape the bot's theme gives the chrome (`shapeOf`); the standard when absent. */
   shape?: ChromeShape;
   /** What the chrome's parts need (`chrome.tsx`): the window adds where the panels show and which parts a layout placed. */
@@ -224,7 +228,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, side, panel, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -315,6 +319,7 @@ export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, s
   // The sidebar's edge, the same: the stock sidebar is drawn at the kept width (held to the room) or the default.
   const sideResize = useSidebarResize({ kept: sidebarKept, onKeep: onSidebarKept, root: rootBox, sidebar: sidebarBox });
   chromeVars["--cl-sidebar-w"] = `${sideResize.width}px`;
+  const full = panelFull && Boolean(panel) && !panelsPlaced && resize.mode === "column";
   if (shape.bar === "standard" && shape.vars["--cl-shape-bar-height"] !== undefined) chromeVars["--moss-plugin-moss-bar-height"] = shape.vars["--cl-shape-bar-height"];
 
   const stockBar = (
@@ -347,7 +352,7 @@ export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, s
 
   return (
     <ChromeContext.Provider value={api}>
-    <div className="cl-window" data-panel={panel ? "open" : undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
+    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
       data-bar-mode={shape.bar} data-collapsed={chrome?.sidebarCollapsed || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
       ref={rootBox} style={{ ...vars, ...chromeVars } as CSSProperties}>
       <div className="cl-window__sidebar" ref={sidebarBox}>
@@ -373,7 +378,7 @@ export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, s
           </footer>
         )}
       </section>
-      {panel && !panelsPlaced && <aside className="cl-window__panel" ref={panelBox}>{resize.handle}{panel}</aside>}
+      {panel && !panelsPlaced && <aside className="cl-window__panel" ref={panelBox}>{full ? null : resize.handle}{panel}</aside>}
       {showDialog && <DialogLayer onClose={onCloseDialog}>{dialog}</DialogLayer>}
     </div>
     </ChromeContext.Provider>

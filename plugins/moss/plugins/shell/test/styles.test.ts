@@ -255,3 +255,25 @@ describe("the line and the handle (docs/brand.md)", () => {
     expect(decl(rules, ".cl-window", "--cl-tab-hover-max")).toBe("320px");
   });
 });
+
+describe("the panel filling the area", () => {
+  const rules = parseCss(css);
+  const tabsCss = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+  const decl = (all: typeof rules, selector: string, property: string) => all.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
+
+  test("the panel spans the conversation's track and its own, and the conversation keeps its box and is only not drawn", () => {
+    expect(decl(rules, ".cl-window[data-panel-full] .cl-window__panel", "grid-column")).toBe("2 / -1");
+    expect(decl(rules, ".cl-window[data-panel-full] .cl-window__main", "grid-column")).toBe("2");
+    const hide = rules.find((r) => r.prelude.includes(".cl-window[data-panel-full] .cl-window__main *"));
+    expect(hide?.declarations.find((d) => d.property === "visibility")?.value).toBe("hidden !important");
+    // Never `display: none`, which would let go of its scroll place.
+    expect(rules.filter((r) => r.prelude.includes("[data-panel-full]")).flatMap((r) => r.declarations).map((d) => `${d.property}:${d.value}`)).not.toContain("display:none");
+  });
+
+  test("the button sticks to the row's right end, so it is reachable however many tabs there are, and only the column has it", () => {
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "position")).toBe("sticky");
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "right")).toBe("0");
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "margin-left")).toBe("auto");
+    expect(decl(tabsCss, '.cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand', "display")).toBe("none");
+  });
+});

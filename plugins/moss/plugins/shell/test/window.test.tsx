@@ -238,3 +238,33 @@ describe("a bot's shell skin", () => {
     expect(within(skinned.container as HTMLElement).getByRole("toolbar", { name: "Panels" })).toBeTruthy();
   });
 });
+
+describe("the panel filling the area", () => {
+  const win = (c: HTMLElement) => c.querySelector(".cl-window") as HTMLElement;
+
+  test("with the panel in the column, panelFull marks the frame; without it the frame is as before", () => {
+    const { container, rerender } = render(frame());
+    expect(win(container).hasAttribute("data-panel-full")).toBe(false);
+    rerender(frame({ panelFull: true }));
+    expect(win(container).hasAttribute("data-panel-full")).toBe(true);
+  });
+
+  test("the conversation stays mounted: the same nodes, and a scroll place kept, while the panel fills the area and after", () => {
+    const { container, rerender } = render(frame());
+    const main = container.querySelector(".cl-window__main") as HTMLElement;
+    const conversation = screen.getByText("conversation");
+    main.scrollTop = 40;
+    rerender(frame({ panelFull: true }));
+    expect(container.querySelector(".cl-window__main")).toBe(main);
+    expect(screen.getByText("conversation")).toBe(conversation);
+    expect(main.scrollTop).toBe(40);
+    rerender(frame());
+    expect(container.querySelector(".cl-window__main")).toBe(main);
+    expect(screen.getByText("conversation")).toBe(conversation);
+  });
+
+  test("with no panel open there is nothing to fill", () => {
+    const { container } = render(frame({ panelFull: true, panel: undefined }));
+    expect(win(container).hasAttribute("data-panel-full")).toBe(false);
+  });
+});

@@ -1342,6 +1342,31 @@ button.cl-tab--start[data-selected] {
   width: var(--cl-panel-w);
 }
 
+/* The panel fills the area right of the sidebar (`data-panel-full`, the column mode only): the panel spans the conversation's track and its
+   own, and the conversation (the bar with it) stays where it is, laid out as before but not drawn and out of the Tab order
+   (`visibility`, not `display`, so its scroll place, its draft and its running turn are untouched). */
+.cl-window[data-panel-full] .cl-window__sidebar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.cl-window[data-panel-full] .cl-window__main {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* Everything in it, whatever a rule inside says (a tab's close mark sets `visible` for itself). */
+.cl-window[data-panel-full] .cl-window__main,
+.cl-window[data-panel-full] .cl-window__main * {
+  visibility: hidden !important;
+}
+
+.cl-window[data-panel-full] .cl-window__panel {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  z-index: 3;
+}
+
 /* The handle (docs/brand.md): every divider between two areas (sidebar | conversation, conversation | panel) is a 9 px area along
    its line, inside the area it resizes (nothing of it reaches into the conversation, where a card may be). Hovered or dragged, the whole line is highlighted from the window's top edge to its bottom (3 px of `state.selected.background`)
    and a circle in the same colour sits at the pointer's height, with two chevrons; with the keyboard focus, a 2 px line in the focus
