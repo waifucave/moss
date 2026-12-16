@@ -76,7 +76,8 @@ function main(argv: string[]): void {
     if (!existsSync(join(src, from))) throw new Error(`the checkout has no ${from} (an asset's notice)`);
     cpSync(join(src, from), join(out, name));
   }
-  writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n${assetNotice(pin.assets)}`);
+  const jpeg = editor === "figcraft" ? "This software is based in part on the work of the Independent JPEG Group.\n" : "";
+  writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n${jpeg}${assetNotice(pin.assets)}`);
   console.log(`[stage] ${out}: ${glue}, ${wasm}, moss-boot.js, moss-editor.json, notices`);
 }
 

@@ -48,6 +48,10 @@ stops the build.
 
 `vendor/craft/README.md` describes each change in full.
 
+Design uses jpeg-encoder 0.7.1. This software is based in part on the work of the Independent JPEG Group.
+The [IJG licence](https://spdx.org/licenses/IJG.html) accompanies the build in NOTICE-THIRD-PARTY.txt.
+The release checks the encoder version, IJG entry and acknowledgement in MOSS-NOTICE.txt.
+
 ## How a release is made
 
 Only by `.github/workflows/release.yml`, from a tag:
