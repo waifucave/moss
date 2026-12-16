@@ -22,7 +22,8 @@ export const isMediaPanel = (id: string): boolean => id === MEDIA_PANEL_ID || id
 /** What a press landing elsewhere says, or undefined when no press line is there or every one names the media panel. `centres` are the two
  *  points the row read for the button (the first and the one just before the press). */
 export function wrongLanding(lines: readonly string[], centres: { first?: { x: number; y: number }; last?: { x: number; y: number } } = {}): string | undefined {
-  const other = pressLines(lines).find((p) => !isMediaPanel(p.id));
+  // The panel button (`panel`) only shows the panel; the press that opens a panel is the one on its item (or its tab).
+  const other = pressLines(lines).find((p) => p.id !== "panel" && !isMediaPanel(p.id));
   if (other === undefined) return undefined;
   const at = (c?: { x: number; y: number }) => (c === undefined ? "not read" : `${Math.round(c.x)},${Math.round(c.y)}`);
   return `the one press landed on ${other.id}, not on ${MEDIA_PANEL_ID} (the bar moved under the aimed point); the centres read: first ${at(centres.first)}, before the press ${at(centres.last)}; the app's line: ${other.line}`;

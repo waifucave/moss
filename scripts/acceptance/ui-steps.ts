@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import type { Cdp } from "./cdp";
-import { closeOwnPanel, openNextOwnMenu, openOwnPanel, type AimTrace } from "./example-steps";
+import { closeOwnPanel, openOwnPanel, type AimTrace } from "./example-steps";
 import { wrongLanding } from "./press-landing";
 import type { MossClient } from "./client";
 import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FIELDS_IDS, MIC_IDS, OFFICE_ID, OFFICE_REFUSAL, writeBackground, writeBotParts, writeMicrophone, writeOfficePanels } from "./manifest-fields-step";
@@ -311,12 +311,12 @@ export async function frameChain(cdp: Cdp): Promise<string> {
 async function panelState(cdp: Cdp): Promise<string> {
   const bars: string[] = [];
   for (const d of await treeDocs(cdp)) {
-    const v = await cdp.evaluate(d.session, `[...document.querySelectorAll('button.cl-panel-toggle[aria-label=${JSON.stringify(PANEL_TITLE)}], [role=menuitemcheckbox]')].filter((b) => (b.getAttribute('aria-label') || b.innerText || '').includes(${JSON.stringify(PANEL_TITLE)})).map((b) => (b.getAttribute('role') || 'bar') + ' pressed=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked'))).join(',')`).catch(() => "");
+    const v = await cdp.evaluate(d.session, `[...document.querySelectorAll('[data-panel-tab] [role=tab], [data-panel-option]')].filter((b) => (b.getAttribute('title') || b.innerText || '').includes(${JSON.stringify(PANEL_TITLE)})).map((b) => (b.getAttribute('role') || 'option') + ' pressed=' + (b.getAttribute('aria-selected') ?? 'false')).join(',')`).catch(() => "");
     if (String(v) !== "") bars.push(String(v));
   }
   const docs = (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://acceptance-media/"));
   const per = await Promise.all(docs.map(async (d) => String(await cdp.evaluate(d.session, "document.readyState + ' marker=' + (document.querySelector('[data-acceptance-media]')?.getAttribute('data-acceptance-media') ?? 'none')").catch(() => "unreadable"))));
-  return `the panel's button: ${bars.join(" | ") || "not found"}; ${docs.length} acceptance-media frame(s): ${per.join(" | ") || "none"}`;
+  return `the panel's tab or option: ${bars.join(" | ") || "not found"}; ${docs.length} acceptance-media frame(s): ${per.join(" | ") || "none"}`;
 }
 
 export async function dumpFrames(cdp: Cdp): Promise<string> {
@@ -2197,21 +2197,18 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       const menuHolds = async (): Promise<string> => {
         const items: string[] = [];
         for (const d of await treeDocs(cdp)) {
-          const tried = new Set<string>();
-          for (let i = 0; i < 4 && (await openNextOwnMenu(cdp, d.session, tried)); i++) {
-            const got = await cdp.evaluate(d.session, "[...document.querySelectorAll('[role=menuitemcheckbox]')].map((e) => (e.innerText || e.getAttribute('aria-label') || '').trim() + '=' + e.getAttribute('aria-checked')).join(',')").catch(() => "");
-            if (String(got) !== "") items.push(String(got));
-          }
+          const got = await cdp.evaluate(d.session, "[...document.querySelectorAll('[data-panel-option]')].map((e) => (e.innerText || '').trim() + '=' + (e.getAttribute('aria-pressed') ?? 'false')).join(',')").catch(() => "");
+          if (String(got) !== "") items.push(String(got));
         }
         return items.join(" | ");
       };
       const seen = async (): Promise<string> => {
         const state = await panelState(cdp);
         const waited = `after ${Math.round((Date.now() - startedAt) / 1000)} s`;
-        if (/button: not found/.test(state)) {
+        if (/tab or option: not found/.test(state)) {
           const menu = await menuHolds();
-          if (menu.split(/[|,]/).some((i) => i.trim().startsWith(`${PANEL_TITLE}=`))) return `(c) the panel's button was in the Other-panels menu, not the bar (the open said ${openError === "" ? "nothing" : openError}); ${waited}; the menus' items: ${menu}; ${state}`;
-          return `(c) panel not offered: its button is in neither the bar nor the Other-panels menu (the menus' items: ${menu || "none"}; the open said ${openError === "" ? "nothing" : openError}); ${waited}; ${state}; ${await frameChain(cdp)}`;
+          if (menu.split(/[|,]/).some((i) => i.trim().startsWith(`${PANEL_TITLE}=`))) return `(c) the panel's panel was on the options page, not open as a tab (the open said ${openError === "" ? "nothing" : openError}); ${waited}; the options page items: ${menu}; ${state}`;
+          return `(c) panel not offered: it is neither a tab nor on the options page (the options page items: ${menu || "none"}; the open said ${openError === "" ? "nothing" : openError}); ${waited}; ${state}; ${await frameChain(cdp)}`;
         }
         if (openError !== "" || /pressed=false/.test(state)) return `(a) press not registered: ${openError !== "" ? `the open failed with the button present (${openError})` : "the button still reads unpressed"}; ${waited}; ${state}`;
         return `(b) pressed, frame not drawn: ${waited}; ${state}; ${await frameChain(cdp)}`;
@@ -2798,13 +2795,17 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       said.push("on Alpha's tab her controls drew a Sheets button and none for Slides; Sheets opened, drew from the plugin's layer and stayed open beside the stock Browser panel");
       await press("Alpha's Sheets button (close)", alphaButton("Sheets"));
       await press("Alpha's Browser button (close)", alphaButton("Browser"));
-      // 2. A coding session: the stock bar has both buttons, the Slides one opens and draws.
+      // 2. A coding session: no button of its own for either panel (the side panel is one row of tabs); the options page lists both, and Slides opens as a tab and draws.
       const codeId = await ensureCodingSession(ctx, {}) ?? fail("this run could not start a coding session");
       await toCodingSession(cdp, codeId, press);
-      await until("the coding session's bar with both buttons", 30_000, async () => ((await has(ownButton(sheets))) && (await has(ownButton(slides))) ? true : undefined), () => dumpFrames(cdp));
-      await openOwn(ownButton(slides), slides, OFFICE_ID, "[data-office-slides]");
-      await press("the Slides button (close)", ownButton(slides));
-      said.push("on a coding session the stock bar had a button for Sheets and one for Slides, and Slides opened and drew");
+      const option = (id: string) => `[data-panel-option=${JSON.stringify(id)}]`;
+      if (!(await has("[data-panel-options]"))) await press("the panel button", "button[data-panel-button]");
+      await until("the options page with Sheets and Slides", 30_000, async () => ((await has(option(sheets))) && (await has(option(slides))) ? true : undefined), () => dumpFrames(cdp));
+      if (await has(ownButton(slides))) fail("a plugin's panel has a button of its own in the bar");
+      await press("Slides on the options page", option(slides));
+      await until("Slides open and drawn", 30_000, async () => ((await has(view(slides))) && (await layerHas(OFFICE_ID, "[data-office-slides]")) ? true : undefined), () => dumpFrames(cdp));
+      await press("Slides' close mark", `button.cl-panel-tabs__close[aria-label="Close Slides"]`);
+      said.push("on a coding session the side panel's options page listed Sheets and Slides (no button of their own in the bar), and Slides opened as a tab and drew");
       // 3. Juniper (a bot plugin): Scene inside her, Desk beside her.
       const folder = writeBotParts(join(parent, "bot"), "anthropic/claude-sonnet-5-5", { client: BOT_PARTS_CLIENT.own, settings: BOT_PARTS_SETTINGS, ownPanels: true });
       await install(bot, folder);
