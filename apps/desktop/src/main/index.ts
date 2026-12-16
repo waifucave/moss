@@ -70,6 +70,8 @@ import { AppTray } from "./tray";
 // lane HS: start
 import { spawnSync as xvfbSpawn } from "node:child_process";
 import { visibleOnXvfb, visibleSurface, xServerOf } from "./xvfb-visible";
+import { startHangStack } from "./hang-stack";
+import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, mountPlan, type MountPlan } from "./mount-plan";
@@ -1080,6 +1082,9 @@ async function ready(): Promise<void> {
   startFrontSeam();
   startViewportPressSeam();
   startWindowSeam();
+  // CI only (hang-stack.ts, lane CE12): the main thread's JavaScript stack written when its event loop stops. The guard is the
+  // compile-time expression itself, so a release build folds it and carries none of hang-stack.ts (TEST_ONLY_APP_STRINGS checks the name).
+  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && process.env.MOSS_TEST_HANG_STACK_FILE) startHangStack({ file: process.env.MOSS_TEST_HANG_STACK_FILE, Worker, log });
   syncAppearance();
   nativeTheme.on("updated", syncAppearance);
   // A card page's scheme is the app's word, told to every card page, shown or not (sealed-scheme.ts): a hidden or offscreen frame does

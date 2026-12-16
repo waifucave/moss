@@ -63,8 +63,39 @@ export function processTree(pid: number): string {
   return rows.filter((c) => under.has(Number(c[0]))).map((c) => `${c.slice(0, 7).join(" ")} ${c.slice(7).join(" ").replace(/\/[^\s]*\//g, "")}`).join("\n");
 }
 
-/** `sample <pid> <seconds>` into `file` (what the main thread is doing); resolves when it has finished or after 60 s. */
+/** A Linux process's threads now: per thread its name, state (R running, S sleeping, D waiting on the disk), kernel wait channel and
+ *  the CPU ticks it used over `ms` (a busy thread spins; a blocked one does not move). Read from /proc, names only. */
+export function linuxThreads(pid: number, ms = 1_000): string {
+  const tasks = (() => { try { return readdirSync(`/proc/${pid}/task`); } catch { return [] as string[]; } })();
+  const ticks = (tid: string): number => { try { const f = readFileSync(`/proc/${pid}/task/${tid}/stat`, "utf8").replace(/^.*\) /, "").split(" "); return Number(f[11]) + Number(f[12]); } catch { return -1; } };
+  const before = new Map(tasks.map((t) => [t, ticks(t)]));
+  spawnSync("sleep", [String(ms / 1000)]);
+  const rows = tasks.map((t) => {
+    const read = (f: string): string => { try { return readFileSync(`/proc/${pid}/task/${t}/${f}`, "utf8").trim(); } catch { return "?"; } };
+    const state = read("stat").replace(/^.*\) /, "").split(" ")[0] ?? "?";
+    const used = ticks(t) - (before.get(t) ?? 0);
+    return { t, line: `${t}${t === String(pid) ? " (main)" : ""} ${read("comm")} state=${state} wchan=${read("wchan") || "0"} ticks_in_${ms}ms=${used}`, used };
+  });
+  return rows.sort((a, b) => b.used - a.used).map((r) => r.line).join("\n");
+}
+
+/** Linux: the main process's threads (`linuxThreads`), its main thread's kernel stack, and every thread's native backtrace by gdb
+ *  (the runner's passwordless sudo: a runner forbids attaching to another process as the same user). Into `file`; resolves when done
+ *  or after 60 s. A missing gdb is said, not hidden. */
+function linuxStacksTo(pid: number, file: string): Promise<void> {
+  return new Promise((done) => {
+    const parts = [`threads of ${pid} (busiest first):`, linuxThreads(pid), "", `kernel stack of the main thread (${pid}):`, run("sudo", ["-n", "cat", `/proc/${pid}/stack`], 4_000) || "(none read)"];
+    const write = (gdb: string): void => { try { writeFileSync(file, `${parts.join("\n")}\n\nnative backtraces (gdb):\n${gdb}\n`); } catch { /* the folder is gone */ } done(); };
+    const which = run("sh", ["-c", "command -v gdb || true"], 2_000);
+    if (which === "") return write("(no gdb on this runner)");
+    execFile("sudo", ["-n", which, "-p", String(pid), "-batch", "-nx", "-ex", "set pagination off", "-ex", "thread apply all bt 30"], { timeout: 50_000, maxBuffer: 16 * 1024 * 1024 }, (err, out, errOut) => write(`${String(out)}${err !== null ? `\n(gdb: ${err.message.slice(0, 200)}) ${String(errOut).slice(0, 400)}` : ""}`));
+  });
+}
+
+/** `sample <pid> <seconds>` into `file` (what the main thread is doing); resolves when it has finished or after 60 s. On Linux, the
+ *  threads and the native backtraces instead (`linuxStacksTo`). */
 function sampleTo(pid: number, seconds: number, file: string): Promise<void> {
+  if (process.platform === "linux") return linuxStacksTo(pid, file);
   return new Promise((done) => {
     const finish = (): void => done();
     const first = execFile("/usr/bin/sample", [String(pid), String(seconds), "-file", file], { timeout: 60_000 }, (err) => {
