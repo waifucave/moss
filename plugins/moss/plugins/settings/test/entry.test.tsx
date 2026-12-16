@@ -699,5 +699,9 @@ describe("Keys and sign-ins on the runtime", () => {
     expect(row.querySelector("[data-key-field]")).toBeNull();
     expect(on.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params)).toEqual([{ id: "moss", index: 1 }]);
     expect(on.core.calls.filter((c) => c.method === "plugin.auth.signIn")).toEqual([]);
+    // The sign-ins are read once per opening (and again on a change), never in a loop.
+    const reads = on.core.calls.length;
+    await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
+    expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
   });
 });
