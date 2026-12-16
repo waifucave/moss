@@ -84,7 +84,7 @@ export const S = {
   pairTextNote: "The same, as text to type or paste on the other device",
   pairExpires: (at: string) => `Works until ${at}.`,
   pairLapsed: "The code stopped working. Show a new one to try again.",
-  pairWaitingCard: (name: string | undefined) => `${name ? `${name} is in. ` : ""}Compare the four words on the card with the other device's screen. If they are the same, answer the card: the device is added to this list once you do.`,
+  pairWaitingCard: (name: string | undefined) => `Compare the four words on the card with ${name ?? "the other device"}.`,
   pairCancel: "Cancel",
   pairExpired: "The code expired. Show a new one to try again.",
   choiceFailed: (what: string) => `${what} wasn't changed. Try again.`,
