@@ -28,15 +28,15 @@ export function CardFrame(props: { card: CardRow; /** The frame's last known hei
   );
 }
 
-/** The strip's room (60% of the window, less its 22 px of padding), and what one card takes beside its frame: the "needs you" line (33 px) and the gap (8 px). */
-const STRIP_SHARE = 0.6;
-const STRIP_PAD = 22;
+/** The strip's room: the window's height less what stays beside it (the bar 64 px, the composer 88 px, the strip's own 22 px of padding and 120 px of the
+ *  conversation kept in view), and what one card takes beside its frame: the "needs you" line (33 px) and the gap (8 px). */
+const STRIP_ABOVE = 64 + 88 + 22 + 120;
 const ITEM_EXTRA = 41;
 
 /** Which cards are whole: the keeper first, then the others in order, each while its real frame height (reported by the frame itself) still fits what is left
  *  of the strip's room. A card whose frame has not reported a height yet is drawn (that is how it reports one). The keeper is always whole. */
 export function wholeCards(cards: readonly { id: string }[], keeper: string, heights: Readonly<Record<string, number>>, windowHeight: number): Set<string> {
-  const room = windowHeight * STRIP_SHARE - STRIP_PAD;
+  const room = windowHeight - STRIP_ABOVE;
   const whole = new Set<string>();
   let used = 0;
   const order = [...cards.filter((c) => c.id === keeper), ...cards.filter((c) => c.id !== keeper)];
@@ -51,7 +51,7 @@ export function wholeCards(cards: readonly { id: string }[], keeper: string, hei
 }
 
 /** The window's own strip (§3.5 ruling A): cards for another bot, or with no bot, while this window is in front.
- *  When the strip cannot show every card whole with its buttons (read from the frames' own heights against the strip's room), only the keeper (the
+ *  When the strip cannot show every card whole with its buttons (read from the frames' own heights against the strip's room, the column above the composer), only the keeper (the
  *  oldest, or the one the person opened) and the cards that still fit draw their frames; each other card is a line (who needs you, Open, and
  *  "Show what it asks"), its frame not in the page at all. */
 export function Strip(props: { cards: CardRow[]; botName: (id: string) => string | undefined; onOpen: (bot: string) => void }) {

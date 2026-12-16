@@ -14,10 +14,10 @@ const rule = (selector: string): string => {
 };
 
 describe("the strip of cards", () => {
-  test("its height comes from its cards up to 60% of the column, then it scrolls inside itself", () => {
+  test("its height comes from its cards up to the whole column above the composer (the conversation gives way), then it scrolls inside itself", () => {
     const r = rule(".strip");
-    expect(r).toContain("flex: none");
-    expect(r).toContain("max-height: 60%");
+    expect(r).toContain("flex: 0 1 auto");
+    expect(r).not.toContain("max-height");
     expect(r).toContain("overflow-y: auto");
   });
   test("its bottom edge is a rule in the line token and a short fade under it, from tokens only", () => {

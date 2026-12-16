@@ -231,8 +231,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
 .card iframe { display: block; width: 100%; border: 0; border-radius: var(--radius); background: transparent; color-scheme: normal; }
 .card__wait { color: var(--muted); font-size: 13px; }
-.strip { display: grid; gap: 8px; padding: 10px 18px 12px; border-bottom: 1px solid var(--line-strong); background: var(--notice-bg); flex: none; max-height: 60%; overflow-y: auto; overscroll-behavior: contain;
-  /* Its height is its cards' (the first one whole, buttons included, while they fit), up to 60% of the column; past that it scrolls
+.strip { display: grid; gap: 8px; padding: 10px 18px 12px; border-bottom: 1px solid var(--line-strong); background: var(--notice-bg); flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  /* Its height is its cards' (the first one whole, buttons included, while they fit), up to the whole column above the composer (the conversation gives way, never a card's buttons); only a card taller than that scrolls
      inside itself. Its bottom edge is a rule and a short fade onto the conversation under it (a shadow of its own box, outside
      the frames), so a line of the transcript is never cut by a bare edge. */
   box-shadow: 0 8px 8px -8px var(--ring); }

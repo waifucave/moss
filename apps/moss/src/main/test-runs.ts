@@ -131,7 +131,7 @@ const README_APPROVAL = `(async () => {
 })()`;
 
 /** The strip's layer rules, read off the drawn window (it throws, and the render fails, when one breaks): its height is its cards'
- *  up to 60% of the column and never covers the conversation under it; each card's frame can be brought wholly inside the strip's
+ *  up to the column above the composer and never covers the composer; each card's frame can be brought wholly inside the strip's
  *  visible box (so its buttons are reachable: a strip that scrolls inside itself shows the frame's foot at its end); and its
  *  bottom edge is a rule in the line token with a short fade under it. */
 const STRIP_CHECK = `(async () => {
@@ -140,7 +140,8 @@ const STRIP_CHECK = `(async () => {
   if (!strip) throw new Error("no strip");
   const col = strip.parentElement.getBoundingClientRect();
   const box = strip.getBoundingClientRect();
-  if (box.height > col.height * 0.6 + 1) throw new Error("the strip is " + box.height + " px of a " + col.height + " px column (at most 60%)");
+  const composer = document.querySelector("[data-composer]");
+  if (composer && box.bottom > composer.getBoundingClientRect().top + 1) throw new Error("the strip (" + box.bottom + ") covers the composer (" + composer.getBoundingClientRect().top + ")");
   const frames = [...strip.querySelectorAll("iframe[data-card-frame]")];
   if (frames.length === 0) throw new Error("the strip holds no card frame");
   strip.scrollTop = 0;
@@ -233,6 +234,29 @@ const STRIP_FOLD_CHECK = `(async () => {
   }
 })()`;
 
+/** The long card pressed open (the scene `long-strip-open`): it is the keeper, its frame whole inside the strip with its buttons in view, the strip grown as
+ *  far as the column above the composer allows before it scrolls; only a card taller than the whole column leaves the strip scrolling (said in the page's
+ *  `data-strip-tall`, the card's height). */
+const LONG_OPEN_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const press = strip.querySelector("[data-open-card]");
+  if (!press) throw new Error("no folded card to open: the long card was not folded");
+  press.click();
+  await new Promise((r) => setTimeout(r, 1500));
+  const f = strip.querySelector("iframe[data-card-frame]");
+  if (!f) throw new Error("the opened card draws no frame");
+  const r = f.getBoundingClientRect();
+  const s = strip.getBoundingClientRect();
+  const composer = document.querySelector("[data-composer]");
+  const limit = composer ? composer.getBoundingClientRect().top - s.top : s.height;
+  if (r.bottom > s.bottom + 1) {
+    if (s.height < limit - 4) throw new Error("the opened card's buttons are out of view (" + r.bottom + " past " + s.bottom + ") though the strip (" + s.height + " px) could grow to " + limit);
+    document.body.dataset.stripTall = String(Math.round(r.height));
+  }
+})()`;
+
 export const SCENES: readonly Scene[] = [
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
@@ -243,6 +267,8 @@ export const SCENES: readonly Scene[] = [
   { name: "three-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
   { name: "long-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
+  // The same strip with the long card pressed open: it is the keeper now, whole with its buttons in view; the strip takes the room it needs (up to the column above the composer) before anything scrolls.
+  { name: "long-strip-open", go: { bot: "maple", panel: false }, run: LONG_OPEN_CHECK },
   // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.
   { name: "bar-backing", go: { bot: "maple", panel: false, strip: false }, barProbe: true },
   { name: "bar-backing-page", go: { page: "settings", strip: false }, barProbe: true },
