@@ -287,7 +287,7 @@ describe("a `.git` file's gitdir is read only where the look itself may go", () 
 describe("the scan reads nothing a bot-writable repository leads into a live folder", () => {
   /** A root `work4` with a link `lnk` to a live mount's point (its `proj/.git` holds a config naming `evilhooks`): one repository by `kind`
    *  whose gitdir, commondir, include, hooks folder or `.git` itself goes through the link. */
-  function through(kind: "gitdir" | "commondir" | "include" | "hooksPath" | "dotgit-link") {
+  function through(kind: "gitdir" | "commondir" | "include" | "hooksPath" | "dotgit-link" | "config-link" | "worktree-config-link" | "root-dotgit-link") {
     const w = world();
     const mnt = join(w.home, "mnt");
     mkdirSync(join(mnt, "proj", ".git", "hooks"), { recursive: true });
@@ -298,13 +298,17 @@ describe("the scan reads nothing a bot-writable repository leads into a live fol
     mkdirSync(join(work, "a"), { recursive: true });
     symlinkSync(mnt, join(work, "lnk"));
     const via = join(work, "lnk", "proj", ".git");
-    if (kind === "gitdir") writeFileSync(join(work, "a", ".git"), `gitdir: ${via}\n`);
+    writeFileSync(join(mnt, "evil-config"), "[core]\n\thooksPath = evilhooks\n");
+    if (kind === "root-dotgit-link") symlinkSync(join(work, "lnk", "proj", ".git"), join(work, ".git"));
+    else if (kind === "gitdir") writeFileSync(join(work, "a", ".git"), `gitdir: ${via}\n`);
     else if (kind === "dotgit-link") symlinkSync(join(work, "lnk", "gitfile"), join(work, "a", ".git"));
     else {
       mkdirSync(join(work, "a", ".git", "hooks"), { recursive: true });
       writeFileSync(join(work, "a", ".git", "HEAD"), "ref: refs/heads/main\n");
       if (kind === "commondir") { writeFileSync(join(work, "a", ".git", "config"), "[core]\n"); writeFileSync(join(work, "a", ".git", "commondir"), `${via}\n`); }
       if (kind === "include") writeFileSync(join(work, "a", ".git", "config"), `[include]\n\tpath = ${join(via, "config")}\n`);
+      if (kind === "config-link") symlinkSync(join(work, "lnk", "evil-config"), join(work, "a", ".git", "config"));
+      if (kind === "worktree-config-link") { writeFileSync(join(work, "a", ".git", "config"), "[core]\n"); symlinkSync(join(work, "lnk", "evil-config"), join(work, "a", ".git", "config.worktree")); }
       if (kind === "hooksPath") writeFileSync(join(work, "a", ".git", "config"), `[core]\n\thooksPath = ${join(work, "lnk", "hooks")}\n`);
     }
     liveMounts.add({ point: mnt, computer: "Beta", session: "s1" } as never);
@@ -312,7 +316,7 @@ describe("the scan reads nothing a bot-writable repository leads into a live fol
     return { w, work, look, done: () => liveMounts.remove(mnt) };
   }
 
-  for (const kind of ["gitdir", "commondir", "include", "hooksPath", "dotgit-link"] as const) {
+  for (const kind of ["gitdir", "commondir", "include", "hooksPath", "dotgit-link", "config-link", "worktree-config-link", "root-dotgit-link"] as const) {
     posixTest(`${kind}: a path that leads through a link into a live mount is not read, the look is incomplete, and every .git is held whole below fully automatic`, () => {
       const t = through(kind);
       try {
