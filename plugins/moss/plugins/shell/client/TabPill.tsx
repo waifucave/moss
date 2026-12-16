@@ -157,6 +157,7 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
       role="presentation"
       data-pill=""
       {...(panel ? { "data-active": selected || undefined } : { "data-selected": selected || undefined })}
+      data-compact={compact || undefined}
       data-floating={float !== null || undefined}
       onPointerEnter={(e) => show(e)}
       onPointerMove={(e) => { if (onClosePart(e.target)) stop(); }}
