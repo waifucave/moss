@@ -37,9 +37,11 @@ final class BotTopEdgeUITests: XCTestCase {
 
     private func read(_ position: (String, String, Int, Bool), dark: Bool) {
         let (name, id, by, top) = position
+        // The system's look is set for the run (the runner's simulator may be left in either), and the launch argument says it to the app too.
+        XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "conversation", "-scenario", "visualReply", "-stillMotion", "-scrollTo", id, "-scrollBy", String(by)]
-            + (dark ? ["-AppleInterfaceStyle", "Dark"] : [])
+            + ["-AppleInterfaceStyle", dark ? "Dark" : "Light"]
         app.launch()
         let bar = app.descendants(matching: .any).matching(identifier: "bot-top").firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 30), "the bot's top is drawn")
@@ -70,6 +72,8 @@ final class BotTopEdgeUITests: XCTestCase {
         }
         print("IW BOTTOP-EDGE \(name) \(dark ? "dark" : "light"): rows \(Int(y0)) to \(Int(y1)) pt, columns \(Int(x0)) to \(Int(x1)), page \(String(format: "%.3f", page)), mean distance from the page \(String(format: "%.3f", n > 0 ? sum / Double(n) : -1)), worst \(String(format: "%.3f", worst)) (\(n) samples)")
         XCTAssertGreaterThan(n, 0, "\(name): something was sampled")
+        // The page really is the look asked for (white in light, black in dark): the row cannot pass by reading the wrong look.
+        if top { XCTAssertEqual(page, dark ? 0.0 : 1.0, accuracy: 0.08, "\(name): the screen is in the \(dark ? "dark" : "light") look") }
         // Behind the top the band must be the page colour. At the composer the values are printed (the pill's own edge sits close to the band).
         if top { XCTAssertLessThanOrEqual(worst, 0.06, "\(name) \(dark ? "dark" : "light"): the band is the page colour (worst distance \(worst))") }
         app.terminate()
