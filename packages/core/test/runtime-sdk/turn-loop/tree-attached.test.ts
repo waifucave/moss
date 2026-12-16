@@ -661,7 +661,8 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     const attach = await s.tool("attach_computer", { computer: "Beta" });
     // The attach text: the computer, its system, the working folder and the rule, in two lines.
     expect(attach.text.split("\n")).toHaveLength(2);
-    expect(attach.text).toContain("Files outside Beta's home are reached with a command (cat, ls) in your shell, not with the file tools.");
+    expect(attach.text).toContain("Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between computers.");
+    expect(attach.text).not.toContain("not with the file tools");
     expect(attach.text).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\.$/m);
     expect(attach.text).toContain("A path you give (/…, ~, C:\\… or a relative one) is Beta's; this computer's own files are home/Alpha/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here.");
 
@@ -671,11 +672,12 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     expect(textOf(await s.bash(`cat '${fixture}'`))).toBe("Beta");
     expect(ran.Beta.at(-1)!.command).toBe(`cat '${fixture}'`);
     expect(textOf(await s.call("Read", { file_path: "proj/who" }))).toContain("Beta");
-    // A file of this computer's, named by its real path, is looked for on Beta's disk (a path outside Beta's home is Beta's too): it isn't
-    // there, and the read-miss hint says where this computer holds it. Never read from here without a word.
+    // A file of this computer's, named by its real path, is looked for on Beta's disk, as a path outside Beta's home is Beta's too (its file tools
+    // take absolute paths there now, judged by Beta). The cluster's computers share one disk here, so Beta's disk holds the same file and the read
+    // finds it; the miss hint for a file Beta's disk lacks is `tree/read-hint.test.ts`'s.
     const mine = await s.call("Read", { file_path: join(alpha.home, "proj", "who") });
     expect(mine.kind).not.toBe("refused");
-    expect(textOf(mine)).toContain("on this computer it is home/Alpha/proj/who");
+    expect(textOf(mine)).toContain("Alpha");
     expect(textOf(mine)).not.toMatch(/outside .* home/);
     // A file outside Beta's home folder is served from Beta's disk, as a command there reads it.
     const outside = join(dirname(beta.home), "outside-beta.txt");
@@ -693,8 +695,9 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     ];
     for (const path of own) expect([path, (await door("Read", { file_path: path })).kind]).toEqual([path, "local"]);
     expect((await door("Write", { file_path: join(paths.scratch, "out.txt"), content: "x" })).kind).toBe("local");
-    // The same name in a folder MOSS didn't name is Beta's.
-    expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("denied");
+    // The same name in a folder MOSS didn't name is Beta's: asked of Beta's disk through the door (answered there; the cluster's computers share
+    // one disk, so the file is found), never read here.
+    expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("answered");
     expect(ran.Alpha).toEqual([]);
 
     // Detached: this computer's paths again, and the reverse said.
