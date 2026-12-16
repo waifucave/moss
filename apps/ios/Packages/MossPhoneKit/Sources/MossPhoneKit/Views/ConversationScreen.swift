@@ -314,7 +314,6 @@ struct MessageRow: View {
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .foregroundStyle(Theme.userBubbleText)
                     .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                if let d = message.device { Text("from \(d)").font(.caption2).foregroundStyle(.secondary) }
                 if let mark = message.delivery { DeliveryMarkView(mark: mark) }
             }
 

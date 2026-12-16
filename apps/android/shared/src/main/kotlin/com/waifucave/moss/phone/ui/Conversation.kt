@@ -415,7 +415,6 @@ private fun MessageRow(message: ChatMessage, speaker: String, style: ReplyStyle,
         ) {
             Text(message.text, style = MossType.body, color = c.userBubbleText,
                 modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
-            message.device?.let { Text("from $it", style = MossType.small, color = c.secondary, modifier = Modifier.padding(top = 2.dp)) }
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {

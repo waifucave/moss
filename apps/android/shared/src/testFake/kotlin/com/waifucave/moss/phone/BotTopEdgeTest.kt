@@ -11,6 +11,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -87,6 +88,13 @@ class BotTopEdgeTest(private val dark: Boolean) {
         val share = if (n > 0) near.toFloat() / n else 0f
         println("EDGES bubble-below-top ${if (dark) "dark" else "light"}: bubble ${bubble.top / density} dp, share at its colour ${"%.2f".format(share)} ($n samples)")
         assertTrue("the bubble right below the top is its own colour (share $share)", share >= 0.6f)
+    }
+
+    /** A message sent from another of the person's devices says nothing of which one (Alpha's "Great. Anything waiting on me?" came from the laptop). */
+    @Test fun aMessageSaysNotWhichDeviceItCameFrom() {
+        open(top = true)
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("You: Great. Anything waiting on me?", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("no message shows a \"from\" line", compose.onAllNodes(hasText("from ", substring = true)).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun atRestAtTheEndTheLastMessageEndsRightAboveTheComposerAndReadsFully() {
