@@ -13,11 +13,12 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { dirname, join, relative } from "node:path";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { PANEL_CLOSE_HANG_STEP } from "./panel-close-hang-step";
 
 export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (the plugin has no download, its server is a file MOSS ships): the panel's frame is on the server's page for the session's folder, with no token in its address; the cold and the warm open times are printed";
 export const EDITOR_EDIT_STEP = "editor: the editor's workbench is drawn in the panel, a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
 export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the panel's close, the editor server's own folder in MOSS's build holds the same files: the same names, sizes and SHA-256 as before it was opened";
-export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP] as const;
+export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, PANEL_CLOSE_HANG_STEP] as const;
 
 export const PLUGIN_ID = "vscode";
 const TITLE = "MOSS Editor";
