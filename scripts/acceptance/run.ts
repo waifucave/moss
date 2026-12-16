@@ -9479,8 +9479,13 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       // is the lower device id (lease/main-choice.ts), a coin toss between two desktops that the pair must not depend on.
       const selfId = (await c!.request<{ devices: { id: string }[] }>("device.list", {})).devices[0]?.id;
       if (selfId === undefined) fail("device.list names no device here before the pairing");
-      const chose = await ta.t.request<{ applied?: boolean; reason?: string }>("main.set", { device: selfId });
-      if (chose.applied !== true) fail(`main.set on this computer's terminal didn't apply: ${JSON.stringify(chose).slice(0, 200)}`);
+      // The old build asks on its own card even from the terminal (run 49680071420): the card is answered as the app answers it.
+      const chose = await ta.t.request<{ applied?: boolean; card?: string; reason?: string }>("main.set", { device: selfId });
+      if (chose.applied !== true) {
+        if (chose.card === undefined) fail(`main.set on this computer's terminal didn't apply: ${JSON.stringify(chose).slice(0, 200)}`);
+        const card = await until("main.set's card", 60_000, async () => (await cards(c!)).find((k) => k.id === chose.card));
+        await approve(c!, card);
+      }
       const begun = await c!.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
       await peerApp.request("device.pair.join", { code: begun.qr });
       const wa = await until("this engine's terminal hearing the four words", 60_000, () => ta.words[0]);
