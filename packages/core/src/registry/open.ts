@@ -13,7 +13,7 @@ import { RegistryCore, thisPlatform } from "./core";
 import { PluginFolders, fillsFrom } from "./folders";
 import { brokerOkCards, type OkCardBroker } from "./ok-cards";
 import { pluginFenceAvailable } from "./plugin-fence";
-import { fileRegistryStore, type RegistryStore } from "./state";
+import { fileRegistryStore, type RecordIo, type RegistryStore } from "./state";
 import { IndexClient, type IndexFetch } from "./indexes/client";
 import { PluginUpdater } from "./indexes/update";
 import { Leftovers } from "./leftovers";
@@ -43,6 +43,8 @@ export interface OpenRegistryOptions {
   /** Whether plugin processes here run in the plugin fence, which the OK says when they don't (#406's review). Default:
    *  the fence is there (`pluginFenceAvailable`). */
   sandboxed?: boolean;
+  /** The records' file writes; node:fs/promises unless a test gives its own. */
+  recordIo?: RecordIo;
   /** The plugin indexes the user added and npm (§5.1), and updates from them (offered, applied on the user's click).
    *  Absent: no index. */
   indexes?: {
@@ -107,6 +109,7 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
   let untrusted = false;
   const store = fileRegistryStore(join(o.mossHome, "plugins-state"), {
     ...(signing ?? {}),
+    ...(o.recordIo !== undefined ? { io: o.recordIo } : {}),
     onTampered: (file) => {
       untrusted = true;
       o.log?.(basename(file) === "indexes.json"

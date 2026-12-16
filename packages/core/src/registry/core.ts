@@ -279,9 +279,7 @@ export class RegistryCore implements PluginRegistry {
     if (held.hash !== treeHash) return "changed";
     if (held.refused) return "refused";
     this.#withdrawOk(id);
-    // Another computer's OK, counted here as it arrives: no person's answer waits on its write here (it is queued as any
-    // record is, and the synced list carries it again if it were lost).
-    return this.#approve(id, treeHash, {});
+    return this.approve(id, treeHash);
   }
 
   async refuse(id: string): Promise<void> {
