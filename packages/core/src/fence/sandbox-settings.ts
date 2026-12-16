@@ -751,9 +751,32 @@ const HANDOFF_MS = 2_000;
  *  the key: the look is made again once for the new one. */
 export async function runLaterLookOffLoop(roots: readonly string[], o: ConfigNamedOptions): Promise<void> {
   const key = configNamedKey(roots, o);
+  // A look for these roots kept young enough that the draw after this one takes it (within its time, less the hand-off
+  // a draw may take to come): nothing to wait for. Half its time gone, the next one is made meanwhile.
+  const at = keptLookAt(key);
+  const age = at === undefined ? undefined : Date.now() - at;
+  if (age !== undefined && age < SCAN_TTL_MS - HANDOFF_MS) {
+    count("bot sandbox: repository look still fresh");
+    if (age > SCAN_TTL_MS / 2 && !looksUnderWay.has(key)) void lookOffLoop(key, roots, o).catch(() => undefined);
+    return;
+  }
   await lookOffLoop(key, roots, o);
   const now = configNamedKey(roots, o);
   if (now !== key) await lookOffLoop(now, roots, o);
+}
+
+/** The look `shellRunLaterDenies` makes for these roots at these options, made now off the event loop
+ *  (`runLaterLookOffLoop`): an async caller awaits it, and the synchronous draw right after finds it and walks nothing. */
+export async function shellRunLaterLookOffLoop(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots?: readonly string[]; level?: Level }): Promise<void> {
+  await runLaterLookOffLoop(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [], git: gitModeOf(o.level) });
+}
+
+/** When the newest look kept for a key began (the draw's own or one made off the loop), if any is kept. */
+function keptLookAt(key: string): number | undefined {
+  const own = scanCache !== undefined && scanCache.key === key ? scanCache.at : undefined;
+  const handed = handedLooks.get(key)?.startedAt;
+  if (own === undefined) return handed;
+  return handed === undefined ? own : Math.max(own, handed);
 }
 
 function lookOffLoop(key: string, roots: readonly string[], o: ConfigNamedOptions): Promise<HandedLook> {

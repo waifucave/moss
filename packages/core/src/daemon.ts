@@ -24,7 +24,7 @@ import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, w
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
 import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledManifest } from "./bundled-plugins-dir";
 import { closeFileWritesUnder, fileWritesSettled, openFileWritesUnder } from "./file-writes";
-import { buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
+import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
@@ -4708,7 +4708,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // - otherwise the dev stage (`<home>/run/dev-bundled/`): `dev:daemon` builds it, and so does a core run from source
     //   here, from the repository's `plugins/` (`buildPluginForShipping` with `dev: true`). A dist core never reads one.
     const bundled = await stageBundled().catch((err: unknown) => {
-      console.error(`[plugins] the bundled plugins weren't staged: ${(err as Error).message}`);
+      // The engine stopping is no fault: the start ends just below, with its own line.
+      if (!(err instanceof BundledStageStopped)) console.error(`[plugins] the bundled plugins weren't staged: ${(err as Error).message}`);
       return undefined;
     });
     bundledStaged = bundled;
@@ -5422,12 +5423,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // bot's own session, its fence held to the bot's own reach at its level now (`reachFence`: the very sandbox its own
         // Bash is drawn with, its secret places and the MOSS home's key places read-denied) and the person's read rules; on
         // Windows the Windows leg with the settings its own Bash and PowerShell get. Never unsandboxed.
-        const approvedReach = (job: { sessionId: string; bot: string | undefined }) => {
+        const approvedCtxOf = (job: { sessionId: string; bot: string | undefined }): BotSessionContext => {
           const bot = job.bot ?? "";
-          const ctx = {
+          return {
             sessionId: job.sessionId, botId: bot, kind: "bot", computer: main.self, paths: botPaths(mossHome, bot),
             caller: { kind: "session", sessionId: job.sessionId, sessionKind: "bot", bot },
           } as unknown as BotSessionContext;
+        };
+        const approvedReach = (job: { sessionId: string; bot: string | undefined }) => {
+          const ctx = approvedCtxOf(job);
           const ff = winFileFence(ctx);
           return botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
         };
@@ -5436,9 +5440,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             mossHome, userHome: fence.home, os: hostOs(), log: (line) => console.error(line),
             caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
             // Linux looks for the places its read-deny patterns name first, without blocking the engine; a stop ends that too.
-            spawner: async (job) => winSpawner ?? await approvedRunFence(fence, approvedReach(job), personReads, hostOs(), { signal: job.signal }).then(({ fence: held, note }) => ({
-              spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
-            })),
+            // The reach's look for repositories made first off the loop (`sandboxLookOf`): the draws below walk nothing.
+            spawner: async (job) => {
+              await sandboxLookOf(approvedCtxOf(job));
+              return winSpawner ?? await approvedRunFence(fence, approvedReach(job), personReads, hostOs(), { signal: job.signal }).then(({ fence: held, note }) => ({
+                spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
+              }));
+            },
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
@@ -5731,7 +5739,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         coreTools: (ctx, origin) => [
           ...baseTools(ctx, origin),
           ...(broker === undefined ? [] : [requestAccessTool({
-            broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, mossHome,
+            broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
             heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
           }, ctx, origin)]),
@@ -5769,6 +5777,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // With what RequestAccess granted the conversation: a grant changes it, so the runtime reopens on it.
         // Its own Unix sockets, inside its own scratch folder (a browser's profile): the runtime's seccomp filter and our inner shim, or the Seatbelt rule (fence/runtime-sockets.ts).
         sandbox: (ctx: BotSessionContext) => ({ ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
+        // Its look for repositories made off the event loop before each turn start reads it (`sandboxLookOf`).
+        sandboxReady: sandboxLookOf,
         shellGrants: shellGrantsWatch,
         ...(node ? {
           holds: node.holds, terminals: node.terminals,

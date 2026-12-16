@@ -146,13 +146,17 @@ describe("stageBundledPluginsAsync", () => {
     const { home, root } = fixture("moss-stage-async-stop-", 150);
     const manifest = measureBundledTree(root);
     const out = join(home, "run", "bundled-plugins");
-    let stopping = false;
-    const staging = stageBundledPluginsAsync({ root, manifest, out, stopping: () => stopping });
-    // Stopped once its tmp folder holds some files (the copy is under way).
+    // Stopped at its sixth look (the old copy's removal, its tmp folder, the first file's folder and write, the second
+    // file's folder: the copy is under way, on any machine however fast), the second file not written.
+    let looks = 0;
+    let wroteBefore = false;
     const tmp = `${out}.tmp-${process.pid}`;
-    for (let i = 0; i < 2_000 && !(existsSync(tmp) && readdirSync(tmp).length > 0); i++) await Bun.sleep(1);
-    stopping = true;
+    const staging = stageBundledPluginsAsync({ root, manifest, out, stopping: () => {
+      if (++looks === 6) wroteBefore = existsSync(tmp) && readdirSync(tmp, { recursive: true }).length > 0;
+      return looks >= 6;
+    } });
     await expect(staging).rejects.toBeInstanceOf(BundledStageStopped);
+    expect(wroteBefore).toBe(true);
     expect(existsSync(out)).toBe(false);
     expect(existsSync(tmp)).toBe(false);
     const run = join(home, "run");
@@ -163,6 +167,24 @@ describe("stageBundledPluginsAsync", () => {
     const fresh = join(home, "fresh", "bundled-plugins");
     await expect(stageBundledPluginsAsync({ root, manifest, out: fresh, stopping: () => true })).rejects.toBeInstanceOf(BundledStageStopped);
     expect(existsSync(join(home, "fresh"))).toBe(false);
+  });
+
+  test("the dev stage's build, the engine stopping: before its first build nothing is built and its tmp folder goes; stopped before it began, nothing is made", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-dev-stage-stop-")));
+    const sources = join(home, "sources");
+    mkdirSync(join(sources, "never-built"), { recursive: true });
+    // Its first look passes, so its tmp folder is made; the next, before the first build, stops it.
+    let looks = 0;
+    await expect(buildDevBundledPlugins({ sources, ids: ["never-built"], mossHome: home, stopping: () => ++looks > 1 })).rejects.toBeInstanceOf(BundledStageStopped);
+    expect(looks).toBe(2);
+    const run = join(home, "run");
+    expect(existsSync(run) ? readdirSync(run) : []).toEqual([]);
+    expect(devBundledSource(home)).toBeUndefined();
+    // Stopped before it began: not even the run folder is made.
+    const fresh = join(home, "fresh");
+    mkdirSync(fresh);
+    await expect(buildDevBundledPlugins({ sources, ids: ["never-built"], mossHome: fresh, stopping: () => true })).rejects.toBeInstanceOf(BundledStageStopped);
+    expect(readdirSync(fresh)).toEqual([]);
   });
 
   test("the event loop is not held: a setTimeout(0) fires before staging ends", async () => {

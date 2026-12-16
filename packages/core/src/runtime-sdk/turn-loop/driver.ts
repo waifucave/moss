@@ -385,6 +385,9 @@ export interface BotDriverDeps {
    *  out. Given, it must answer: undefined or a throw fails the turn, never "floor only". Whatever it says, a bot's
    *  commands run sandboxed (`BOT_SANDBOX`). */
   sandbox?(ctx: BotSessionContext): SandboxSettingsConfig | undefined;
+  /** Made ready for `sandbox` off the event loop (its look for repositories), awaited at each turn start before it is
+   *  read, so the read walks nothing on the loop. It never fails the turn: a draw with nothing ready looks itself. */
+  sandboxReady?(ctx: BotSessionContext): Promise<void>;
   /** The folders a bot's shell was given with no card at fully automatic (`approvals/shell-grant-watch.ts`): told when the sandbox
    *  is drawn and when a turn ends, and asked before each shell command whether one of them stopped counting (the level went
    *  down mid-turn): that command doesn't run, and the runtime's turn ends so the next one opens under the narrower sandbox. */
@@ -2010,6 +2013,7 @@ export class BotSessionDriver implements SessionDriver {
     const queue = createHostPromptQueue();
     const abort = new AbortController();
     const testProvider = testProviderNameFor(bot.model);
+    if (hostSandbox === undefined && this.#d.sandboxReady !== undefined) await this.#hostSandboxReady();
     const sandbox = hostSandbox !== undefined ? hostSandbox.settings : this.#hostSandbox();
     this.#builtSandbox = canonicalSandbox(sandbox);
     this.#builtSandboxLoose = sandboxLessEntryHomes(sandbox);
@@ -2345,6 +2349,7 @@ export class BotSessionDriver implements SessionDriver {
     let settings: SandboxSettingsConfig | undefined;
     // The person's read rules now, read as the sandbox is: ones that can't be read fail the turn too.
     let person: PersonReadRules | undefined;
+    if (this.#d.sandboxReady !== undefined) await this.#hostSandboxReady();
     try {
       settings = this.#hostSandbox();
       person = this.#d.readRules?.();
@@ -2478,6 +2483,12 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The host's sandbox for this session now; undefined only when the host gives none at all (the runtime's floor and
    *  `BOT_SANDBOX`). A host that has a sandbox and answers undefined fails closed: it throws, never "floor only". */
+  /** The host's sandbox made ready off the loop (`sandboxReady`), before `#hostSandbox` reads it; never a failure. */
+  async #hostSandboxReady(): Promise<void> {
+    if (this.#d.sandbox === undefined || this.#d.sandboxReady === undefined) return;
+    try { await this.#d.sandboxReady(this.#ctx); } catch { /* the read looks itself */ }
+  }
+
   #hostSandbox(): SandboxSettingsConfig | undefined {
     if (this.#d.sandbox === undefined) return undefined;
     const settings = blocking("bot sandbox settings", () => this.#d.sandbox!(this.#ctx));
