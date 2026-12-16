@@ -122,4 +122,54 @@ describe("after the bots were handed to a computer (no handshake)", () => {
     console.log(`[take-back] link cut ${cut ? "after the hand-over" : "never (the bots did not move)"}; both ran at ${both} looks; alpha ${w.a.lease.canAct()}, beta ${w.b!.lease.canAct()}`);
     expect(both).toBe(0);
   }, 40_000);
+
+  test("both start the bots by themselves and A lets go on the earlier-start rule after B had already announced: B says it holds when asked, so A isn't left paused, and the two never run at once", async () => {
+    const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
+    stops.push(() => c.close());
+    const [alpha, beta] = [c.devices.get("Alpha")!, c.devices.get("Beta")!];
+    const start = (d: typeof alpha) => {
+      const home = mkdtempSync(join(tmpdir(), "moss-earlier-"));
+      mkdirSync(join(home, "lease"), { recursive: true });
+      writeFileSync(join(home, "lease", "main.json"), JSON.stringify({ lastRunner: d.id }));
+      const mc = startMainComputer({ home, self: d.id, registry: d.registry, transport: d.transport, clock, scope: () => undefined, monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS });
+      stops.push(() => mc.close());
+      return mc;
+    };
+    // Out of reach while each starts the bots on its own; Beta first (the earlier start), then Alpha.
+    c.net.partition(beta.key.publicKey);
+    const b = start(beta);
+    await Bun.sleep(700);
+    const a = start(alpha);
+    // A's hand-back takes a moment (a turn ending), so everything Beta announces has arrived by the time the hand-over is recorded.
+    a.setHandBack(async () => { await Bun.sleep(400); await a.lease.release(); });
+    await waitFor(() => a.lease.canAct() && b.lease.canAct(), 10_000);
+    c.net.heal(beta.key.publicKey);
+    await alpha.transport.connect(beta.id);
+    let both = 0;
+    const t0 = Date.now();
+    await waitFor(() => !a.lease.canAct() && b.lease.canAct(), 15_000);
+    // The wait (1 s here) passes with Beta already holding and nothing more announced by it unless it is asked.
+    let paused = 0;
+    while (Date.now() - t0 < 7_000) {
+      if (a.lease.canAct() && b.lease.canAct()) both++;
+      // Past the first wait and one ask, A is never paused again (it would be, every other second, if B never said it holds).
+      if (Date.now() - t0 > 3_500 && a.coordinator.handOverUnconfirmed()) paused++;
+      await Bun.sleep(25);
+    }
+    expect({ paused, alpha: a.lease.canAct(), beta: b.lease.canAct() }).toEqual({ paused: 0, alpha: false, beta: true });
+    expect(both).toBe(0);
+  }, 60_000);
+
+  test("a computer that holds the bots and is asked whether it is ready tells the asker it runs them (what confirms a hand-over whose announcement came too early)", async () => {
+    const w = await pair(true);
+    w.b!.setCanRun(() => true);
+    await w.b!.coordinator.chooseSelf();
+    await waitFor(() => w.b!.lease.canAct() && !w.a.lease.canAct(), 15_000);
+    await Bun.sleep(600);
+    let heard = 0;
+    w.alpha.transport.onNotify(LEASE_LINK.runner, () => { heard++; });
+    const toBeta = await w.alpha.transport.connect(w.beta.id);
+    await toBeta.request(LEASE_LINK.ready, { scope: "local" }, { timeoutMs: 2_000 });
+    await waitFor(() => heard > 0, 3_000);
+  }, 40_000);
 });
