@@ -93,7 +93,7 @@ jobs:
       - name: Trunk
         run: cargo install trunk --locked --version "$TRUNK_VERSION"
       - name: cargo-about
-        run: cargo install cargo-about --locked --version "$CARGO_ABOUT_VERSION"
+        run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: The web build
         working-directory: .craft-work/${{ env.EDITOR_ID }}/apps/${{ env.EDITOR_ID }}-web
         run: trunk build --release --dist "$RUNNER_TEMP/dist"
@@ -108,7 +108,7 @@ jobs:
       - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
         run: |
           set -euo pipefail
-          cargo about generate --locked --fail -c vendor/craft/release/about.toml -i .craft-work/libs \
+          cargo about generate --locked --fail -c vendor/craft/release/about.toml --target wasm32-unknown-unknown \
             -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-web/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
           grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt"
       - name: Names out
@@ -150,7 +150,7 @@ jobs:
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
       - name: cargo-about
-        run: cargo install cargo-about --locked --version "$CARGO_ABOUT_VERSION"
+        run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: The command-line program
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: cargo build --release -p "$EDITOR_ID-cli"
@@ -168,7 +168,7 @@ jobs:
       - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
         run: |
           set -euo pipefail
-          cargo about generate --locked --fail -c vendor/craft/release/about.toml -i .craft-work/libs \
+          cargo about generate --locked --fail -c vendor/craft/release/about.toml \
             -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-cli/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
           grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}/NOTICE-THIRD-PARTY.txt"
       - name: Names out
