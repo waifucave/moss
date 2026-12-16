@@ -2,7 +2,7 @@
 // single-use `moss-sealed://` page per card that MOSS's main process mints, serves and answers. The window knows the
 // card's id, its bot and its kind; never its words, which live in the frame alone. A press on its buttons is judged
 // by MOSS's main process (press.ts), not here. No filter, opacity or transform touches the frame (they read as hidden).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 import type { CardRow } from "../../shared/view";
 
@@ -28,15 +28,33 @@ export function CardFrame(props: { card: CardRow; /** The frame's last known hei
   );
 }
 
-/** The strip's room: the window's height less what stays beside it (the bar 64 px, the composer 88 px, the strip's own 22 px of padding and 120 px of the
- *  conversation kept in view), and what one card takes beside its frame: the "needs you" line (33 px) and the gap (8 px). */
-const STRIP_ABOVE = 64 + 88 + 22 + 120;
+/** The conversation kept in view above the strip until a card is opened (the css says the same on `.messages`: `min-height: 120px`). */
+export const CONVERSATION_FLOOR = 120;
+/** What one card takes beside its frame: the "needs you" line (33 px) and the gap (8 px). */
 const ITEM_EXTRA = 41;
+/** The room when the column cannot be measured (no layout): the window's height less a bar, a one-line composer, the strip's own padding and the floor. */
+const UNMEASURED_ABOVE = 64 + 88 + 22 + CONVERSATION_FLOOR;
+
+/** The strip's room, measured on the real layout: its column's height, less what sits beside it in the column and does not grow (the bar, the composer however
+ *  tall it is, a banner), less the strip's own padding and rule, less the conversation's floor. Undefined when the column has no layout yet. */
+export function measureRoom(strip: HTMLElement): number | undefined {
+  const column = strip.parentElement;
+  if (column === null || column.clientHeight === 0) return undefined;
+  let beside = 0;
+  for (const sibling of Array.from(column.children)) {
+    if (sibling === strip) continue;
+    const css = getComputedStyle(sibling);
+    if (css.position === "absolute" || css.position === "fixed" || parseFloat(css.flexGrow) > 0) continue;
+    beside += sibling.getBoundingClientRect().height + (parseFloat(css.marginTop) || 0) + (parseFloat(css.marginBottom) || 0);
+  }
+  const own = getComputedStyle(strip);
+  const padding = (parseFloat(own.paddingTop) || 0) + (parseFloat(own.paddingBottom) || 0) + (parseFloat(own.borderBottomWidth) || 0);
+  return Math.max(0, column.clientHeight - beside - padding - CONVERSATION_FLOOR);
+}
 
 /** Which cards are whole: the keeper first, then the others in order, each while its real frame height (reported by the frame itself) still fits what is left
  *  of the strip's room. A card whose frame has not reported a height yet is drawn (that is how it reports one). The keeper is always whole. */
-export function wholeCards(cards: readonly { id: string }[], keeper: string, heights: Readonly<Record<string, number>>, windowHeight: number): Set<string> {
-  const room = windowHeight - STRIP_ABOVE;
+export function wholeCards(cards: readonly { id: string }[], keeper: string, heights: Readonly<Record<string, number>>, room: number): Set<string> {
   const whole = new Set<string>();
   let used = 0;
   const order = [...cards.filter((c) => c.id === keeper), ...cards.filter((c) => c.id !== keeper)];
@@ -58,18 +76,28 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [heights, setHeights] = useState<Record<string, number>>({});
   const [windowHeight, setWindowHeight] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 0));
+  const [measured, setMeasured] = useState<number | undefined>(undefined);
+  const box = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    // Re-decided only when a frame reports a height, or the window is resized.
+    // Re-decided only when a frame reports a height, the window is resized, or what sits beside the strip (a composer that grew) changes size.
     const off = bridge().onCardHeight((id, h) => setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h })));
-    const resize = () => setWindowHeight(window.innerHeight);
+    const measure = () => { if (box.current !== null) setMeasured(measureRoom(box.current)); };
+    const resize = () => { setWindowHeight(window.innerHeight); measure(); };
     window.addEventListener("resize", resize);
-    return () => { off(); window.removeEventListener("resize", resize); };
-  }, []);
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : undefined;
+    const column = box.current?.parentElement;
+    if (watch !== undefined && column !== null && column !== undefined) {
+      watch.observe(column);
+      for (const sibling of Array.from(column.children)) if (sibling !== box.current) watch.observe(sibling);
+    }
+    measure();
+    return () => { off(); window.removeEventListener("resize", resize); watch?.disconnect(); };
+  }, [props.cards.length]);
   if (props.cards.length === 0) return null;
   const keeper = props.cards.some((c) => c.id === opened) ? opened! : props.cards[0]!.id;
-  const whole = props.cards.length > 1 && windowHeight > 0 ? wholeCards(props.cards, keeper, heights, windowHeight) : new Set(props.cards.map((c) => c.id));
+  const whole = props.cards.length > 1 && windowHeight > 0 ? wholeCards(props.cards, keeper, heights, measured ?? windowHeight - UNMEASURED_ABOVE) : new Set(props.cards.map((c) => c.id));
   return (
-    <section className="strip" aria-label="Needs you" data-folded={whole.size < props.cards.length ? "" : undefined}>
+    <section ref={box} className="strip" aria-label="Needs you" data-opened={opened !== undefined && keeper === opened ? "" : undefined} data-folded={whole.size < props.cards.length ? "" : undefined}>
       {props.cards.map((c) => {
         const name = c.bot !== undefined ? props.botName(c.bot) : undefined;
         const folded = !whole.has(c.id);

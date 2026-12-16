@@ -373,7 +373,7 @@ describe("MOSS's window", () => {
       const items = () => [...r.container.querySelectorAll(".strip__item")];
       // Heights not reported yet: every card is drawn (that is how a frame reports one).
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, false]);
-      // Reported: 300 + 41 fits the strip's room (820 - 294 = 526), a second 300 does not.
+      // Reported (no layout here, so the room is the window's less 294 = 526): 300 + 41 fits, a second 300 does not.
       await act(async () => { for (const f of heightTo) { f("card_s1", 300); f("card_s2", 300); } });
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, true]);
       expect(r.container.querySelector(".strip [data-card=card_s1]")).not.toBeNull();

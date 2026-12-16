@@ -241,6 +241,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* A folded card's press: the quiet text button, the rest of the line's weight. */
 .strip__who .strip__open { margin-left: auto; padding: 2px 4px; border-color: transparent; background: none; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .strip .card { margin: 0; }
+/* Waiting cards never take the whole conversation by themselves: while no card is opened by the person (data-opened), this much of the conversation stays in view and the strip gives way
+   (it scrolls inside itself). CONVERSATION_FLOOR in CardFrame.tsx says the same number. */
+.conversation:has(.strip:not([data-opened])) .messages { min-height: 120px; }
 
 .composer { padding: 8px 18px 16px; flex: none; }
 .composer__files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }

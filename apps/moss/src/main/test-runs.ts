@@ -196,6 +196,9 @@ export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; 
 /** The strip's fold rules, read off the drawn window (it throws, and the render fails, when one breaks): every card drawn whole has its buttons in view
  *  with the strip not scrolling; a folded card is its line (who needs you, Open and the press) with no frame in the page at all; pressing a folded
  *  card gives it its frame whole and folds the other; and when the window is too short for every card (the strip's room), only one is whole. */
+/** The conversation kept in view above waiting cards (the same number as CONVERSATION_FLOOR in window/cards/CardFrame.tsx and `.messages` in window.css; layers.test.ts holds the three together). */
+export const CONVERSATION_FLOOR_PX = 120;
+const CONVERSATION_FLOOR = CONVERSATION_FLOOR_PX;
 const STRIP_FOLD_CHECK = `(async () => {
   await new Promise((r) => setTimeout(r, 1500));
   const strip = document.querySelector(".strip");
@@ -203,6 +206,14 @@ const STRIP_FOLD_CHECK = `(async () => {
   const items = () => [...strip.querySelectorAll(".strip__item")];
   const n = items().length;
   const folded = () => items().filter((e) => e.hasAttribute("data-folded"));
+  // The strip and the composer never overlap, however tall the composer is; and with no card opened by the person the conversation keeps its floor (120 px).
+  const composer = document.querySelector("[data-composer]");
+  const box0 = strip.getBoundingClientRect();
+  if (composer && box0.bottom > composer.getBoundingClientRect().top + 1) throw new Error("the strip (bottom " + box0.bottom + ") overlaps the composer (top " + composer.getBoundingClientRect().top + ", " + composer.getBoundingClientRect().height + " px tall)");
+  if (!strip.hasAttribute("data-opened")) {
+    const list0 = document.querySelector(".messages");
+    if (list0 && list0.getBoundingClientRect().height < ${CONVERSATION_FLOOR} - 1) throw new Error("the waiting cards take the conversation: it shows " + list0.getBoundingClientRect().height + " px, under its floor of ${CONVERSATION_FLOOR}");
+  }
   for (const e of items()) {
     if (e.hasAttribute("data-folded")) {
       if (e.querySelector("iframe")) throw new Error("a folded card still has its frame in the page");
@@ -234,6 +245,16 @@ const STRIP_FOLD_CHECK = `(async () => {
   }
 })()`;
 
+/** A composer of about six lines (the textarea is stretched and holds six lines of words), as a long message typed while cards wait would make it. */
+const COMPOSER_SIX = `(() => {
+  const t = document.querySelector("[data-composer] textarea");
+  if (!t) throw new Error("no composer");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(t, Array.from({ length: 6 }, (_, i) => "Line " + (i + 1) + " of a long message the person is still writing").join("\\n"));
+  t.dispatchEvent(new Event("input", { bubbles: true }));
+  t.style.height = "132px";
+})();`;
+
 /** The long card pressed open (the scene `long-strip-open`): it is the keeper, its frame whole inside the strip with its buttons in view, the strip grown as
  *  far as the column above the composer allows before it scrolls; only a card taller than the whole column leaves the strip scrolling (said in the page's
  *  `data-strip-tall`, the card's height). */
@@ -264,6 +285,7 @@ export const SCENES: readonly Scene[] = [
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
   { name: "strip-two", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // Three cards waiting (the render adds Cobalt's when this scene is asked for by its name: MOSS_RENDER_SCENES=three-strip).
+  { name: "strip-composer", go: { bot: "maple", panel: false }, run: COMPOSER_SIX + STRIP_FOLD_CHECK },
   { name: "three-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },
   // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
   { name: "long-strip", go: { bot: "maple", panel: false }, run: STRIP_FOLD_CHECK },

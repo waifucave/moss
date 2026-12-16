@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
-const { BAR_PROBE_TOLERANCE, SCENES, meanOf } = await import("../src/main/test-runs");
+const { BAR_PROBE_TOLERANCE, CONVERSATION_FLOOR_PX, SCENES, meanOf } = await import("../src/main/test-runs");
 
 const css = readFileSync(join(import.meta.dir, "..", "src", "window", "window.css"), "utf8");
 const rule = (selector: string): string => {
@@ -19,6 +19,13 @@ describe("the strip of cards", () => {
     expect(r).toContain("flex: 0 1 auto");
     expect(r).not.toContain("max-height");
     expect(r).toContain("overflow-y: auto");
+  });
+  test("while no card is opened the conversation keeps its floor, the same number in the css, the layout code and the scenes' row; the strip is measured on the real layout, not a fixed composer height", () => {
+    expect(css).toContain(`.conversation:has(.strip:not([data-opened])) .messages { min-height: ${CONVERSATION_FLOOR_PX}px; }`);
+    const code = readFileSync(join(import.meta.dir, "..", "src", "window", "cards", "CardFrame.tsx"), "utf8");
+    expect(code).toContain(`CONVERSATION_FLOOR = ${CONVERSATION_FLOOR_PX}`);
+    expect(code).toContain("export function measureRoom");
+    expect(code).not.toMatch(/\b88\b[^;\n]*composer|composer[^;\n]*\b88\b/);
   });
   test("its bottom edge is a rule in the line token and a short fade under it, from tokens only", () => {
     const r = rule(".strip");
@@ -34,6 +41,9 @@ describe("the renders", () => {
     expect(named("strip")[0]?.run).toContain("iframe[data-card-frame]");
     expect(named("strip-two")[0]?.go).toMatchObject({ bot: "maple" });
     expect(named("strip-two")[0]?.run).toContain(".strip");
+    expect(named("strip-composer")[0]?.run).toContain("length: 6");
+    expect(named("strip-composer")[0]?.run).toContain("overlaps the composer");
+    expect(named("three-strip")[0]?.run).toContain("under its floor");
     expect(named("bar-backing")[0]?.barProbe).toBe(true);
     expect(named("bar-backing-page")[0]?.go).toMatchObject({ page: "settings" });
   });
