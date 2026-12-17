@@ -21,7 +21,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -102,7 +102,7 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
-import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
@@ -1460,6 +1460,64 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
+/** A change the person made themselves (a device added from another computer, say) is drawn in this window's strip: the window comes
+ *  forward for it when it is not in front, so the person who has to compare the four words finds them (the island never draws it). */
+function bringForwardForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
+  if (mainWindowFront(mainState())) return;
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    log(`card: ${cardId} (a change the person made) brought the window forward`);
+    // The system may not let it come forward (another app has the focus): one notification says who wants to join, with no words; its click brings the window.
+    const notice = pairJoinNotice(card.fields);
+    if (notice !== undefined && Notification.isSupported()) {
+      const win = mainWindow;
+      setTimeout(() => {
+        if (win.isDestroyed() || win.isFocused() || !sealed.isPending(cardId)) return;
+        try {
+          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+          n.on("click", () => { if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+          n.show();
+          log(`card: ${cardId} the window did not come forward: a notification says a device wants to join`);
+        } catch { /* the desktop has no notifications */ }
+      }, 1_500).unref?.();
+    }
+  } catch { /* the system may not let it come forward: the card still waits in the window's strip */ }
+}
+/** A device added from another computer while no window of this program is open: the window opens for it (the router then places the card in its
+ *  strip), so the person who has to compare the four words finds them here. */
+function isOwnChange(cardId: string): boolean {
+  const card = sealed.get(cardId);
+  return card !== undefined && card.kind === "change" && card.origin === "user";
+}
+/** The background host has no window: for a change the person made (a device added from another computer, say) it asks the engine to open MOSS Code's
+ *  window, and says it in one notification if no window took the card within a few seconds. The host's floating card stays for what an agent asks. */
+function askCodeWindowForOwnChange(cardId: string): void {
+  if (program !== "host" || headless || !isOwnChange(cardId)) return;
+  log(`card: ${cardId} (a change the person made) asks MOSS Code's window to open`);
+  void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
+  const notice = pairJoinNotice(sealed.get(cardId)?.fields ?? {});
+  if (notice === undefined || !Notification.isSupported()) return;
+  setTimeout(() => {
+    const placed = enginePlaces.get(cardId);
+    if (!sealed.isPending(cardId) || placed?.kind === "strip" || placed?.kind === "conversation") return;
+    try {
+      const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+      n.on("click", () => void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch(() => undefined));
+      n.show();
+      log(`card: ${cardId} no window took it: a notification says a device wants to join`);
+    } catch { /* the desktop has no notifications */ }
+  }, 3_000).unref?.();
+}
+function openWindowForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || headless || program !== "code") return;
+  log(`card: ${cardId} (a change the person made) opens the window`);
+  // A window that is shut to the tray or minimised is as good as none: it comes back (or opens), and the router then places the card in its strip.
+  void openMainWindow();
+}
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
   const now = placeFromEngine(enginePlaces.get(cardId), { front: mainWindowFront(mainState()), drawnInWindow: windowDraws.has(cardId) });
@@ -1468,6 +1526,7 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
+  if (now === "window") bringForwardForOwnChange(cardId);
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
@@ -1507,6 +1566,8 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
+  openWindowForOwnChange(card.id);
+  askCodeWindowForOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -1956,6 +2017,10 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
+  // A change the person made themselves is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
+  // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
+  // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
+  if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, hostGaveUp));
 }
 

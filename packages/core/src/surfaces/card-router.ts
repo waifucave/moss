@@ -104,7 +104,24 @@ export class EngineCardRouter implements CardRouter {
       const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
       return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
     }
+    // A change the person made themselves is never the island's (the island is for what an agent or a bot asks): an open window
+    // of the product (the newest report's first visible one) draws it in its strip; with none, it waits.
+    if (card.own === true) {
+      const open = this.#open();
+      return open === undefined ? { kind: "elsewhere" } : { kind: "strip", program: open.program, window: open.w.window };
+    }
     return this.#host ? { kind: "island" } : { kind: "elsewhere" };
+  }
+
+  /** The newest report's first visible window, focused or not. */
+  #open(): { program: WindowProgram; w: WindowPresence } | undefined {
+    let found: { program: WindowProgram; w: WindowPresence; seq: number } | undefined;
+    for (const r of this.#reports.values()) {
+      if (found !== undefined && r.seq < found.seq) continue;
+      const w = r.report.windows.find((x) => x.visible);
+      if (w !== undefined) found = { program: r.program, w, seq: r.seq };
+    }
+    return found;
   }
 
   #place(): void {

@@ -37,10 +37,12 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
         const name = c.bot !== undefined ? props.botName(c.bot) : undefined;
         return (
           <div key={c.id} className="strip__item">
-            <p className="strip__who">
-              {name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}
-              {c.bot !== undefined ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>Open</button> : null}
-            </p>
+            {c.own === true ? null : (
+              <p className="strip__who">
+                {name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}
+                {c.bot !== undefined ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>Open</button> : null}
+              </p>
+            )}
             <CardFrame card={c} />
           </div>
         );
