@@ -56,6 +56,8 @@ for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP"
   # MOSS
   shoot $AP moss $MOSS home -screen home
+  # The top row stays at the top while the list scrolls under it.
+  shoot $AP moss $MOSS home-scrolled -screen home -scrollTo pip
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
@@ -106,6 +108,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS notices -screen notices -scenario notices
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
+  shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3

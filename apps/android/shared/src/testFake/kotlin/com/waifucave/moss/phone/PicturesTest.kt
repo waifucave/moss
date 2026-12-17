@@ -11,7 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -33,7 +36,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
-data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null)
+data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null)
 
 private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor)
 private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFor: String? = null) = Picture("code-$name", true, launch.still(), fontScale, waitFor = waitFor)
@@ -157,6 +160,9 @@ val PICTURES = listOf(
     code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
     code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
     code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
+    // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
+    Picture("moss-53-list-scrolled", false, FakeLaunch.of().still(), scroll = "bots-list"),
+    Picture("code-37-sessions-scrolled", true, FakeLaunch.of().still(), scroll = "sessions-list"),
 )
 
 /**
@@ -195,6 +201,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.waitForIdle()
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let { compose.onNodeWithText(it).performClick(); compose.waitForIdle() }
+        picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")

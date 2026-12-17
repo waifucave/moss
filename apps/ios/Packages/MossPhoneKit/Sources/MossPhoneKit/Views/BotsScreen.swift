@@ -42,14 +42,7 @@ public struct BotsScreen: View {
     public var body: some View {
         let waiting = waitingBots
         List {
-            TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell,
-                   onSearch: { searching = true }, onPlus: onNew)
-                .listRow()
             if let notices, !notices.notices.isEmpty, !searchingNow { NoticesRow(model: notices, onOpen: onNotices).listRow() }
-            if searchingNow {
-                SearchField(text: $query, prompt: "Search bots and what was said", onCancel: { searching = false; query = "" })
-                    .listRow(top: 8, bottom: 8)
-            }
             if model.loadFailed || model.connection != .connected {
                 UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
             }
@@ -66,6 +59,7 @@ public struct BotsScreen: View {
             ForEach(searchingNow ? found : model.others) { row in
                 NavigationLink(value: row.bot) { BotListRow(row: row, now: now, waiting: waiting.contains(row.id)) }
                     .navigationLinkIndicatorVisibility(.hidden)
+                    .accessibilityIdentifier("list-row")
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -84,6 +78,15 @@ public struct BotsScreen: View {
             else if searchingNow, found.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 80) }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
+        .listTop {
+            TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell,
+                   onSearch: { searching = true }, onPlus: onNew)
+            if searchingNow {
+                SearchField(text: $query, prompt: "Search bots and what was said", onCancel: { searching = false; query = "" })
+                    .padding(.vertical, 8)
+            }
+        }
         .task { model.start() }
     }
 }
