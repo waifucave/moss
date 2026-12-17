@@ -104,7 +104,7 @@ export class EngineCardRouter implements CardRouter {
       const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
       return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
     }
-    // A change the person made themselves is never the island's (the island is for what an agent or a bot asks): an open window
+    // A pairing card stays off the island. An open window
     // of the product (the newest report's first visible one) draws it in its strip; with none, it waits.
     if (card.own === true) {
       const open = this.#open();

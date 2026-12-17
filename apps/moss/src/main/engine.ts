@@ -432,7 +432,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" ? { own: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -470,7 +470,7 @@ export class MossEngine {
   private placedAt(id: string, place: CardPlacement): void {
     if (place.kind === "strip" && place.program === "moss") {
       const own = this.cards.get(id);
-      if (own?.kind === "change" && own.origin === "user" && this.sealed.isPending(id)) {
+      if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
         const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
         for (const l of this.ownChangeListeners) l(id, notice);
       }
@@ -479,7 +479,7 @@ export class MossEngine {
     if (place.kind === "elsewhere") {
       // A change the person made themselves (a device added from another computer) waits for a window: MOSS opens one, and the router places the card in its strip.
       const own = this.cards.get(id);
-      if (own?.kind === "change" && own.origin === "user" && this.sealed.isPending(id)) {
+      if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
         const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
         for (const l of this.ownChangeListeners) l(id, notice);
         return;

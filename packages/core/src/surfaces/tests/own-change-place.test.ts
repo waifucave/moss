@@ -25,14 +25,15 @@ describe("where a change the person made is drawn", () => {
     expect(router.placementOf("card_own111")).toEqual({ kind: "strip", program: "code", window: "main" });
   });
 
-  test("the broker's cards are routed as own only for a change of origin user", () => {
+  test("the broker's cards are routed as own only for device pairing", () => {
     const placed: unknown[] = [];
     let watcher: ((e: { type: "requested"; card: unknown } | { type: "resolved"; cardId: string }) => void) | undefined;
     const broker = { watch: (fn: typeof watcher) => { watcher = fn; return () => undefined; }, cards: () => [] } as never;
     routeBrokerCards(broker, { pending: (c) => { placed.push(c); return { kind: "elsewhere" }; }, resolved: () => undefined });
-    watcher!({ type: "requested", card: { id: "card_a", kind: "change", origin: "user" } });
+    watcher!({ type: "requested", card: { id: "card_a", kind: "change", change: "device-add", origin: "user" } });
     watcher!({ type: "requested", card: { id: "card_b", kind: "change", origin: "routine" } });
     watcher!({ type: "requested", card: { id: "card_c", kind: "tool", origin: "user", session: "s_1" } });
-    expect(placed).toEqual([{ id: "card_a", own: true }, { id: "card_b" }, { id: "card_c", session: "s_1" }]);
+    watcher!({ type: "requested", card: { id: "card_d", kind: "change", origin: "user", change: "plugin-load" } });
+    expect(placed).toEqual([{ id: "card_a", own: true }, { id: "card_b" }, { id: "card_c", session: "s_1" }, { id: "card_d" }]);
   });
 });

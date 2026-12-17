@@ -4822,7 +4822,14 @@ async function computersRun(): Promise<void> {
       if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
       for (const [cl, who] of [[c, "Alpha"], [betaApp, "Beta"]] as const) {
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
-        await approve(cl, card);
+        if (card.change !== "device-add") fail(`${who}'s pairing card has the wrong subject`);
+        // Pairing is confirmed in each local app's visible window. Report it for the duration of the comparison.
+        await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+        try {
+          await approve(cl, card);
+        } finally {
+          await cl.request("presence.report", { windows: [] });
+        }
       }
       const listed = async (cl: MossClient) => (await cl.request<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join(",");
       await until("both engines listing Alpha and Beta", 60_000, async () => ((await listed(c)) === "Alpha,Beta" && (await listed(betaApp)) === "Alpha,Beta" ? true : undefined));

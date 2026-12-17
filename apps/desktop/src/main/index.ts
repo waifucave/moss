@@ -1464,7 +1464,7 @@ function drawnInWindow(cardId: string): void {
  *  forward for it when it is not in front, so the person who has to compare the four words finds them (the island never draws it). */
 function bringForwardForOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
-  if (card === undefined || card.kind !== "change" || card.origin !== "user" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
   if (mainWindowFront(mainState())) return;
   try {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -1490,7 +1490,7 @@ function bringForwardForOwnChange(cardId: string): void {
  *  strip), so the person who has to compare the four words finds them here. */
 function isOwnChange(cardId: string): boolean {
   const card = sealed.get(cardId);
-  return card !== undefined && card.kind === "change" && card.origin === "user";
+  return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
 }
 /** The background host has no window: for a change the person made (a device added from another computer, say) it asks the engine to open MOSS Code's
  *  window, and says it in one notification if no window took the card within a few seconds. The host's floating card stays for what an agent asks. */
@@ -1513,7 +1513,7 @@ function askCodeWindowForOwnChange(cardId: string): void {
 }
 function openWindowForOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
-  if (card === undefined || card.kind !== "change" || card.origin !== "user" || headless || program !== "code") return;
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || program !== "code") return;
   log(`card: ${cardId} (a change the person made) opens the window`);
   // A window that is shut to the tray or minimised is as good as none: it comes back (or opens), and the router then places the card in its strip.
   void openMainWindow();
@@ -2017,7 +2017,7 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  // A change the person made themselves is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
+  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
   // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
   // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
   if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;

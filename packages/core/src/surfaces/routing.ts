@@ -1,5 +1,5 @@
 // The broker's cards to the router (lane RT, spec revision 19 §3.5): every pending card is placed, and leaves every place
-// once it is answered, expires, or is withdrawn or cancelled. The router reads a card's session and bot only.
+// once it is answered, expires, or is withdrawn or cancelled. The router also needs to know when a local window must show pairing words.
 //
 // The press gate on this computer's own app connections (`cardPressGate`): a card is answered from the place the router
 // put it, by the program and window drawing it there, never forwarded from one program to another. The program is the
@@ -14,7 +14,7 @@ import type { Unsubscribe } from "../contracts/common";
 import type { EngineCardRouter } from "./card-router";
 import type { EngineSurfaceDoor } from "./door";
 
-const routed = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.kind === "change" && c.origin === "user" ? { own: true as const } : {}) });
+const routed = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}) });
 
 export function routeBrokerCards(broker: Pick<ApprovalBroker, "watch" | "cards">, router: Pick<CardRouter, "pending" | "resolved">): Unsubscribe {
   const off = broker.watch((e) => {
