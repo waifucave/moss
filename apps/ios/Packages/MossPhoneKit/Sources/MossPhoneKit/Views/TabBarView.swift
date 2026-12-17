@@ -169,7 +169,7 @@ struct BarEditorSheet: View {
                         HStack(spacing: 12) {
                             SessionIconView(id: item.icon, size: 24)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(item.row.title ?? "Untitled").lineLimit(1)
+                                Text(item.row.title ?? "Untitled").fadesWhenLong(wrapLines: 1)
                                 Text(BarEditorSheet.detail(item.row)).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
                             }
                         }
@@ -191,7 +191,7 @@ struct BarEditorSheet: View {
                                 HStack(spacing: 12) {
                                     SessionIconView(id: model.shownIcon(row), size: 24).foregroundStyle(Theme.subtle)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(row.title ?? "Untitled").lineLimit(1).foregroundStyle(.primary)
+                                        Text(row.title ?? "Untitled").fadesWhenLong(wrapLines: 1).foregroundStyle(.primary)
                                         Text(BarEditorSheet.detail(row, withState: true)).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
                                     }
                                     Spacer(minLength: 8)

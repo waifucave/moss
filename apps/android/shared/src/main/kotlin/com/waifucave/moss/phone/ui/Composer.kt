@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -121,13 +122,13 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val plus: @Composable () -> Unit = {
         Box(
             Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { onPicker(!pickerOpen) }
-                .semantics { contentDescription = "Add to message" },
+                .semantics { contentDescription = "Add to message" }.testTag("composer-plus"),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
     val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
-            if (model.draft.isEmpty()) Text(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 1)
+            if (model.draft.isEmpty()) Text(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("composer-hint"))
             BasicTextField(
                 model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
@@ -137,7 +138,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         }
     }
     val trailing: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
             if (ComposerRules.showsMic(model.isRunning, model.draft)) {
                 Box(Modifier.size(40.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Mic, null, tint = c.text, modifier = Modifier.size(24.dp))
@@ -167,7 +168,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
                 .background(c.softButton, shape)
                 .border(0.5.dp, c.stroke, shape)
-                .animateContentSize(),
+                .animateContentSize()
+                .testTag("composer-row"),
         ) {
             if (expanded) {
                 field(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp))
@@ -178,7 +180,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().height(48.dp).padding(start = if (hasRows) 2.dp else 16.dp, end = 4.dp),
+                    // At least 48 dp, and as tall as the field needs (a hint that wraps at a large text size).
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (hasRows) 2.dp else 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (hasRows) plus()
