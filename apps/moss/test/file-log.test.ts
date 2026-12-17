@@ -69,6 +69,8 @@ const KEPT: string[] = [
 
 /** Lines that carry someone else's text: [as logged (with the planted words), what the file gets]. */
 const REDUCED: [string, string][] = [
+  ["render: pair-card-long: nothing to press at PRIVATE", "render: (text not kept in the file)"],
+  ["render: pair-card-long script failed: PRIVATE", "render: (text not kept in the file)"],
   // A kept source word is not a kept line: only the whole fixed line is, never one that carries someone's text after the prefix.
   [`send: the engine took nothing (${SECRET}, 12 ms after the call)`, "send: (text not kept in the file)"],
   [`send: ${SECRET} for ${BOT}`, "send: (text not kept in the file)"],
