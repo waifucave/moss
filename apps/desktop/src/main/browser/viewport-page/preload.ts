@@ -7,6 +7,7 @@
 // Main → here:  frame (meta, BGRA pixels), control (bool), cursor (type)
 // Here → main:  input (an Electron input event, or {kind}), ack (seq), size ({w, h})
 
+import { pictureOffset } from "../picture-offset";
 import { tabChord } from "../../shortcuts";
 
 export {};
@@ -39,10 +40,8 @@ function sizeCanvas(w: number, h: number): void {
  *  in the middle of the view on the page's neutral ground. At the view's own size (a difference of a pixel or two is rounding) it is at 0, 0. */
 function centre(): void {
   if (canvas === null) return;
-  const dx = window.innerWidth - canvas.width;
-  const dy = window.innerHeight - canvas.height;
-  canvas.style.left = `${dx > 2 ? Math.floor(dx / 2) : 0}px`;
-  canvas.style.top = `${dy > 2 ? Math.floor(dy / 2) : 0}px`;
+  canvas.style.left = `${pictureOffset(window.innerWidth, canvas.width)}px`;
+  canvas.style.top = `${pictureOffset(window.innerHeight, canvas.height)}px`;
 }
 
 // Frames: the changed rectangle in BGRA, drawn where it goes.

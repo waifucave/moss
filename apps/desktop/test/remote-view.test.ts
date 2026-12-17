@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import type { TabView } from "@waifucave/moss-protocol";
 import { RealInput, tabInputOf, REAL_INPUT_WINDOW_MS } from "../src/main/browser/remote-input";
+import { pictureOffset } from "../src/main/browser/picture-offset";
 import { RemoteViews, type RemoteViewport } from "../src/main/browser/remote-view";
 import type { ViewportInput } from "../src/main/browser/viewport";
 
@@ -133,4 +134,11 @@ test("the panel's view shows a loading bar while the tab loads, and not once it 
   // Another tab's loading is not this view's.
   h.views.tabChanged({ ...tab("other", owner), loading: true });
   expect(h.vps[0]!.loading).toEqual([true, false, true, false]);
+});
+
+test("a panel press lands on the centred picture, including after a resize", () => {
+  expect(pictureOffset(1281, 800)).toBe(240);
+  expect(pictureOffset(820, 600)).toBe(110);
+  expect(pictureOffset(802, 800)).toBe(0);
+  expect(pictureOffset(600, 800)).toBe(0);
 });
