@@ -29,6 +29,7 @@
     "test/platform/win-acl.test.ts": "its real-folder ACL case reads a Windows access list: Windows only (runs in windows-fence.yml | Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows; the SDDL cases run everywhere)",
     "src/agents/tests/windows-path.test.ts": "an agent backend's bare command found as its .exe or .cmd on PATH: Windows only (the tree job runs it there)",
     "src/clock/tests/shared-clock.test.ts": "one live SNTP query against the public servers runs only with MOSS_LIVE_TIME=1, on every OS",
+    "src/links/tests/back-soon.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (it stops and continues the far side's link process with SIGSTOP and SIGCONT; not on Windows, which says so in its log)",
     "src/links/tests/daemon-sidecar.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (it reads ps, so not on Windows)",
     "src/links/tests/daemon-two-engines.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (two daemons, each its own sidecar; not on Windows)",
     "src/links/tests/link-speed.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
