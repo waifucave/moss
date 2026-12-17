@@ -649,7 +649,7 @@ export const Settings = z.object({
    *  `by-folder`: the folder a command names (`cd home/<Computer>/…`). It decides the mode of the sessions that start
    *  AFTER a change (each session records its own when it starts); live like every setting here. A plain string and not an
    *  enum on purpose: a value a later release writes here (a third way) must not make this file invalid or be dropped, and
-   *  is read as `by-folder` (`computersModeFrom`). */
+   *  is read as `by-folder` (`computersModeFrom`). Not set: `attached`, the default. */
   computers: z.object({
     mode: z.string().max(32).optional(),
   }).optional(),
@@ -1500,8 +1500,8 @@ export const lspAutoDiagnosticsEnabledFrom = (s: Settings): boolean => s.lsp?.au
  *  so the two can never drift. */
 export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !== false;
 
-/** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `shellModeOf` (tree/route.ts) turns it into
- *  the mode a new session records (an unknown value reads as `by-folder`). */
+/** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
+ *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place

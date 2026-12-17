@@ -4619,6 +4619,16 @@ async function computersRun(): Promise<void> {
     const betaPort = String(await freePort());
     /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
+    // These rows are about by-folder sessions (`cd home/Beta/…`, the live folder): the person's setting, as Settings writes it, on both computers
+    // (the default for a new session is attached). Each home's settings keep what else they hold.
+    const pinByFolder = (dir: string): void => {
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "settings.json");
+      const now = existsSync(file) && readFileSync(file, "utf8").trim() !== "" ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : { schemaVersion: 1 };
+      writeFileSync(file, `${JSON.stringify({ ...now, computers: { ...((now.computers ?? {}) as Record<string, unknown>), mode: "by-folder" } }, null, 2)}\n`, { mode: 0o600 });
+    };
+    pinByFolder(home);
+    pinByFolder(betaHome);
     let alpha = await startAlpha();
     engines = () => [["Alpha", alpha], ["Beta", beta]] as const;
     // An engine that stops answering (lane MNM: four 45 s timeouts in a row around the live folder's file tools): the
