@@ -137,6 +137,7 @@ import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
+import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
@@ -613,6 +614,8 @@ function baseEnv(): Record<string, string> {
     TMPDIR: join(root, "tmp"),
     LANG: "en_US.UTF-8",
     MOSS_HOME: home,
+    // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
+    ...(diagnosing() ? { MOSS_TEST_HANG_STACK_FILE: join(logs, "main-hang-stacks.txt") } : {}),
     // The run's time scale reaches its children (the acceptance daemon's app heartbeat limit follows it, daemon.ts); the env is a whitelist, so it is named.
     ...(process.env.MOSS_ACCEPT_TIME_SCALE !== undefined ? { MOSS_ACCEPT_TIME_SCALE: process.env.MOSS_ACCEPT_TIME_SCALE } : {}),
     // The run's fake plugin index and npm registry (fake-exa.ts): read by the source daemon's seam (a packaged test
@@ -6922,6 +6925,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [EDITOR_OPEN_STEP, () => editorOpenStep(ctx)],
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
     [EDITOR_FOLDER_STEP, () => editorFolderStep(ctx)],
+    [PANEL_CLOSE_HANG_STEP, () => panelCloseHangStep(ctx)],
     [CREATIVE_LIBRARY_ADD_STEP, () => creativeLibraryAddStep(ctx)],
     [CREATIVE_LIBRARY_CLOSE_STEP, () => creativeLibraryCloseStep(ctx)],
     [CREATIVE_LIBRARY_EXPORT_STEP, () => creativeLibraryExportStep(ctx)],
