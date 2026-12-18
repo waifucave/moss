@@ -12,6 +12,7 @@ import { Database } from "bun:sqlite";
 import { createServer, type Server } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fail, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { scaled } from "./time-scale";
 import { chord, EDITOR_FILE, frameSrc, openFile, openFrame, osName, out, PLUGIN_ID, pressInTree, workbench, workbenchFacts } from "./editor-step";
 import { toCodingSession } from "./ui-steps";
 
@@ -178,21 +179,45 @@ async function closeOwnFile(ctx: ExampleCtx, s: string, name: string): Promise<v
   await sleep(500);
 }
 
-/** A command run from the editor's own command palette (F1, its name, Enter), as a person runs one. */
+/** A command run from the editor's own command palette (F1, its name, a click on its row), as a person runs one. */
 async function palette(ctx: ExampleCtx, s: string, command: string): Promise<void> {
-  await chord(ctx, s, "F1", "F1", 112, false);
-  await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined));
-  await ctx.cdp.send("Input.insertText", { text: command }, s);
   // The row whose label is exactly the command, clicked, not whatever the list puts first (the defaults' "Open Default Keyboard
-  // Shortcuts (JSON)" matches the same words, run 50292701397). No exact row: the row fails and prints the rows it saw.
+  // Shortcuts (JSON)" matches the same words, run 50292701397).
   const rows = `[...document.querySelectorAll('.quick-input-widget:not([style*="display: none"]) .quick-input-list .monaco-list-row')].filter((r) => { const b = r.getBoundingClientRect(); return b.width > 0 && b.height > 0; })`;
   const label = "(r) => ((r.querySelector('.label-name') || r).textContent || '').trim()";
-  const row = await until(`the command palette's row "${command}"`, 10_000, async () => {
+  const exact = async (): Promise<{ x: number; y: number } | undefined> => {
     const v = await ctx.cdp.evaluate(s, `(() => { const r = ${rows}.find((r) => (${label})(r) === ${JSON.stringify(command)}); if (!r) return null; const b = r.getBoundingClientRect(); return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2 }); })()`).catch(() => null);
     return typeof v === "string" ? (JSON.parse(v) as { x: number; y: number }) : undefined;
-  }, async () => `rows seen: ${String(await ctx.cdp.evaluate(s, `JSON.stringify(${rows}.map(${label}).slice(0, 8))`)).slice(0, 300)}`);
-  await ctx.cdp.click(s, row.x, row.y);
-  await sleep(1_200);
+  };
+  // Right after a restart the editor may not have registered the command yet (run 50323775823 on a Mac: the full name typed, only
+  // "similar commands" listed): the palette is closed and opened again until the exact row is there, all within one 30 s bound
+  // (scaled like every wait). Every call logs how many reopens it took and the time to the row, so a slow start shows. No row by
+  // then: the row fails and prints the rows it saw. Never Enter on whatever is first.
+  const started = Date.now();
+  const end = started + scaled(30_000);
+  let seen = "";
+  for (let reopens = 0; ; reopens++) {
+    await chord(ctx, s, "F1", "F1", 112, false);
+    await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined));
+    await ctx.cdp.send("Input.insertText", { text: command }, s);
+    const tryEnd = Math.min(end, Date.now() + 6_000);
+    let row: { x: number; y: number } | undefined;
+    while (row === undefined && Date.now() <= tryEnd) {
+      row = await exact();
+      if (row === undefined) await sleep(400);
+    }
+    if (row !== undefined) {
+      out(`state_palette_row command=${JSON.stringify(command)} reopens=${reopens} ms=${Date.now() - started}`);
+      await ctx.cdp.click(s, row.x, row.y);
+      await sleep(1_200);
+      return;
+    }
+    seen = String(await ctx.cdp.evaluate(s, `JSON.stringify(${rows}.map(${label}).slice(0, 8))`).catch(() => "?")).slice(0, 300);
+    if (Date.now() > end) break;
+    await chord(ctx, s, "Escape", "Escape", 27, false);
+    await sleep(1_000);
+  }
+  fail(`the command palette's row "${command}": not within ${Math.round(scaled(30_000) / 1000)} s (rows seen: ${seen})`);
 }
 
 /** The editor's trust page opened from the palette, its header read (the editor's own word on the folder's trust). */
