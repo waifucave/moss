@@ -91,10 +91,12 @@ describe("MOSS, the default bot", () => {
     b = await start(home);
     expect(b.bots.records!.get("alpha")!.greeting).toBe("Hello there.");
     await b.shutdown();
-    // A colour they pinned stays; the traits they never picked are stored from her name.
+    // A colour they pinned stays; the rest of her look is the one she had (her earlier name's), kept through the rename
+    // and stored along with it.
     home = await olderHome((r) => { r.face = { color: "mint" }; });
     b = await start(home);
-    expect(b.bots.records!.get("alpha")!.face).toEqual(completeFace("MOSS", { color: "mint" }));
+    expect(b.bots.records!.get("alpha")!.face).toEqual(completeFace("Alpha", { color: "mint" }));
+    expect(b.bots.records!.record("alpha")!.face).toEqual(completeFace("Alpha", { color: "mint" }));
     expect(b.bots.records!.get("alpha")!.name).toBe("MOSS");
     await b.shutdown();
     // Their model.
@@ -124,8 +126,9 @@ describe("MOSS, the default bot", () => {
     const home = await olderHome((r) => { r.madeBy = { kind: "user" }; });
     const b = await start(home);
     expect(b.bots.records!.get("alpha")).toMatchObject({ name: "Alpha", madeBy: { kind: "user" } });
-    // Its look is stored from its name, as any bot's an earlier build wrote.
+    // Its look is the one its name gives, shown and not written (nothing about it changed).
     expect(b.bots.records!.get("alpha")!.face).toEqual(completeFace("Alpha"));
+    expect(b.bots.records!.record("alpha")!.face).toBeUndefined();
     expect(b.bots.records!.instructions("alpha")).toBe(OLD_INSTRUCTIONS);
     expect(existsSync(marker(home))).toBe(false);
     await b.shutdown();

@@ -30,12 +30,16 @@ export function runBotRecordsConformance(make: BotRecordsFactory): void {
 
     test("a face holds the kit's four traits (shape, colour, eyes, temper), kept as the bot's own; a value the kit doesn't have is refused", async () => {
       const bots = setup();
-      const pinned = await bots.create({ name: "Nova", face: { shape: "gem", color: "#12ab34", eyes: "dot", temper: "slow" } }, user);
-      expect(pinned.face).toEqual({ shape: "gem", color: "#12ab34", eyes: "dot", temper: "slow" });
+      const four = { shape: "gem", color: "#12ab34", eyes: "dot", temper: "slow" } as const;
+      const pinned = await bots.create({ name: "Nova", face: four }, user);
+      // The four as given, and the seed the kit draws the rest from (the name's, kept).
+      expect(pinned.face).toEqual(completeFace("Nova", four));
+      expect(pinned.face).toMatchObject(four);
       // A face that names one trait changes that one; the others stay the bot's.
-      expect((await bots.edit("nova", { face: { eyes: "calm" } })).face).toEqual({ shape: "gem", color: "#12ab34", eyes: "calm", temper: "slow" });
+      const calm = { ...completeFace("Nova", four), eyes: "calm" };
+      expect((await bots.edit("nova", { face: { eyes: "calm" } })).face).toEqual(calm);
       // A rename keeps the look; a face cleared takes the look the name gives now.
-      expect((await bots.edit("nova", { name: "Orbit" })).face).toEqual({ shape: "gem", color: "#12ab34", eyes: "calm", temper: "slow" });
+      expect((await bots.edit("nova", { name: "Orbit" })).face).toEqual(calm);
       expect((await bots.edit("nova", { face: null })).face).toEqual(completeFace("Orbit"));
       // A bot made with no face holds the one its name gives, all four traits.
       expect((await bots.create({ name: "Lumen" }, user)).face).toEqual(completeFace("Lumen"));

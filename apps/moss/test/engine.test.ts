@@ -58,7 +58,7 @@ describe("the bots, from the engine", () => {
     expect(by.get("onyx")?.mood).toBe("asleep");
     // Her pinned traits, and the rest her name gives, stored as her own by the engine.
     expect(by.get("ada")?.face).toMatchObject({ shape: "cup", color: "violet" });
-    expect(Object.keys(by.get("ada")?.face ?? {}).sort()).toEqual(["color", "eyes", "shape", "temper"]);
+    expect(Object.keys(by.get("ada")?.face ?? {}).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
     expect(new Set(v.bots.map((b) => b.mood)).size).toBe(8);
     // Newest activity first.
     expect(v.bots[0]?.id).toBe("juniper");

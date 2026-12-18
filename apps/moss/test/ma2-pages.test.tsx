@@ -694,13 +694,16 @@ describe("Settings", () => {
     expect(callsOf(e, "bot.edit")).toEqual([]);
     await act(async () => { fireEvent.click(page.querySelector(`[data-shape=${shape}]`)!); });
     await until(() => callsOf(e, "bot.edit").length === 1);
-    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape } } });
+    // The bot's whole look goes with the change (the engine keeps all of it), the one trait changed.
+    expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { shape } } });
+    expect(Object.keys((callsOf(e, "bot.edit")[0]!.patch as { face: object }).face).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
     await settle();
     const shownTemper = r.container.querySelector("[data-bot-page=juniper] [role=radiogroup][aria-label=Temper] [aria-checked=true]")!.getAttribute("data-temper")!;
     const temper = shownTemper === "bright" ? "slow" : "bright";
     await act(async () => { fireEvent.click(r.container.querySelector(`[data-bot-page=juniper] [data-temper=${temper}]`)!); });
     await until(() => callsOf(e, "bot.edit").length === 2);
-    expect(callsOf(e, "bot.edit")[1]).toEqual({ id: "juniper", patch: { face: { shape, temper } } });
+    expect(callsOf(e, "bot.edit")[1]).toMatchObject({ id: "juniper", patch: { face: { shape, temper } } });
+    expect((callsOf(e, "bot.edit")[1]!.patch as { face: { seed?: number } }).face.seed).toBe((callsOf(e, "bot.edit")[0]!.patch as { face: { seed?: number } }).face.seed);
     // The model, on its own tab.
     await botTab(r, "model");
     await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
@@ -1311,6 +1314,21 @@ describe("a bot's own settings panel", () => {
     const again = render(h(BotPanel, { bot, onClose: () => {} }));
     await until(() => again.container.querySelector(`[data-shape=${other}][aria-checked=true]`) !== null);
     again.unmount();
+  });
+
+  test("a face is drawn from the seed its record keeps, the same before and after a rename; a face without one draws from its name", async () => {
+    const { Face } = await import("../src/window/faces/Face");
+    const { makeBot } = await import("@waifucave/moss-plugin-sdk/ui/faces");
+    const seed = makeBot("Nova").hash;
+    const look = { shape: "ball", color: "sky", eyes: "round", temper: "steady", seed } as const;
+    const seedOf = (r: ReturnType<typeof render>) => r.container.querySelector("canvas[data-face]")!.getAttribute("data-face-seed");
+    const before = render(h(Face, { name: "Nova", face: look, mood: "idle", size: 34 }));
+    const after = render(h(Face, { name: "Orbit", face: look, mood: "idle", size: 34 }));
+    expect(seedOf(before)).toBe(String(seed));
+    expect(seedOf(after)).toBe(String(seed));
+    const plain = render(h(Face, { name: "Nova", face: { shape: "ball" }, mood: "idle", size: 34 }));
+    expect(plain.container.querySelector("canvas[data-face]")!.hasAttribute("data-face-seed")).toBe(false);
+    for (const r of [before, after, plain]) r.unmount();
   });
 
   test("a draft of the instructions is kept across a visit to another tab", async () => {

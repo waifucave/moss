@@ -385,6 +385,7 @@ function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFac
   const made = makeBot(props.name, {
     ...(pinned.shape !== undefined ? { shape: pinned.shape as Shape } : {}), ...(pinned.color !== undefined ? { color: pinned.color } : {}),
     ...(pinned.eyes !== undefined ? { eyes: pinned.eyes as Eyes } : {}), ...(pinned.temper !== undefined ? { temper: pinned.temper as Temper } : {}),
+    ...(pinned.seed !== undefined ? { seed: pinned.seed } : {}),
   });
   // The look the bot has now (the engine stores all four traits as its own); pressing the one already chosen does nothing.
   const now: Record<string, string> = { shape: made.shape, color: made.colorName, eyes: made.eye.kind, temper: made.temper };

@@ -399,13 +399,6 @@ export class BotService {
       // Bots as engine data: the records are the bots; the one-time move runs first, once.
       this.#offs.push(records.watch((change) => this.#onRecord(change)));
       await this.#runMove();
-      // Each bot's look kept as its own (face.ts): a record an earlier build wrote with traits left out takes the look
-      // its name gives now, once. After the move and the default bot's refresh, which read such a record as it was.
-      try {
-        await records.completeFaces();
-      } catch (err) {
-        this.#warn(`the bots' looks weren't stored: ${err instanceof Error ? err.message : String(err)}`);
-      }
     } else {
       this.#offs.push(this.#o.registry.watch(() => void this.#queueSync()));
       // A plugin's tree edited in place with nothing else changed (a bot's instructions file, the builder's edit): `watch`
