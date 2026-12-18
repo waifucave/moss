@@ -109,6 +109,10 @@ export const KEEP: RegExp[] = [
   kp(String.raw`session: the spellchecker began a dictionary download \([A-Za-z-]{1,12}\); it should be off`),
   kp(String.raw`strings: ${REF}/[\w.-]{1,60} is not a valid locale`),
   kp(String.raw`theme: ${REF}/[\w.-]{1,60} is not a valid theme`),
+  // live-frames.ts (lane CE12): a frame the page is removing, left out of a walk over its frames
+  kp(String.raw`frames: skipped a frame the page is removing \((?:detached|destroyed|unreadable)\)`),
+  // hang-stack.ts (a test build's only)
+  kp(String.raw`hang-stack: the main thread's JavaScript stack is written on a stall \(test build\)`),
   // The shell's open panels (ui/shell-trail.ts): a window number, one session kind or "no session", panel ids (a stock name or `<plugin id>#<key>`), and one reason from a closed set.
   kp(String.raw`shell: w${N} (?:no session|bot|side-thread|agent|coding) panels open: (?:none|${REF}(?:, ${REF}){0,15})(?: \((?:closed by the person's press|closed: its filler is missing|closed: a third panel pushed it out|closed by a plugin's request|the tab changed)\))?`),
   kp(String.raw`shell: w${N} press on the bar: ${REF} -> (?:open|closed)`),
@@ -241,6 +245,10 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^theme: \S+ could not be read\b.*/, "theme: a plugin's theme could not be read"],
   [/^theme: \S+: dropped .*/, "theme: a plugin's theme had declarations dropped"],
   [/^theme: \S+: the shell's \S+ group is not used\b.*/, "theme: a group of a plugin's theme is not used"],
+  // live-frames.ts and the theme listener in index.ts (lane CE12): Electron's words are not kept in the file
+  [/^frames: reading (the page's frame list|a frame's state|a frame's address|a gone frame's address) threw: [\s\S]*/, "frames: reading $1 threw (text not kept)"],
+  [/^appearance: telling wc\d{1,9}'s card pages the scheme threw: [\s\S]*/, "appearance: telling a window's card pages the scheme threw (text not kept)"],
+  [/^hang-stack: the watch could not start: [\s\S]*/, "hang-stack: the watch could not start (text not kept)"],
   [/^web: a page tried to leave .* for another site; it stays$/, "web: a page tried to leave its site for another; it stays"],
   [/^web: \S+'s page didn't load\b.*/, "web: a plugin's page didn't load"],
   [/^sealed-click: (?:frame found|no offset chain for|fallback frame found) .*/, "sealed-click: a sealed frame"],

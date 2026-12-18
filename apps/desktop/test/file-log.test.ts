@@ -182,6 +182,8 @@ const KEPT: string[] = [
   "session: the spellchecker began a dictionary download (en-US); it should be off",
   "strings: moss/shell/en.json is not a valid locale",
   "theme: moss/shell/dark.css is not a valid theme",
+  "frames: skipped a frame the page is removing (detached)",
+  "hang-stack: the main thread's JavaScript stack is written on a stall (test build)",
   "surface: moss/pill#main closed",
   "surface: moss/pill#main bounds 300x80",
   "surface: moss/pill#main summoned over the main window from the tray",
@@ -343,6 +345,9 @@ const REDUCED: [string, string][] = [
   [`theme: moss/shell/dark.css could not be read: ${SECRET}`, "theme: a plugin's theme could not be read"],
   [`theme: moss/shell/dark.css: dropped ${SECRET}; url(${URL_})`, "theme: a plugin's theme had declarations dropped"],
   [`theme: moss/shell: the shell's chrome group is not used (${SECRET})`, "theme: a group of a plugin's theme is not used"],
+  [`frames: reading a gone frame's address threw: Error: ${SECRET}`, "frames: reading a gone frame's address threw (text not kept)"],
+  [`appearance: telling wc4's card pages the scheme threw: ${SECRET}`, "appearance: telling a window's card pages the scheme threw (text not kept)"],
+  [`hang-stack: the watch could not start: ${SECRET}`, "hang-stack: the watch could not start (text not kept)"],
   [`web: a page tried to leave ${URL_} for another site; it stays`, "web: a page tried to leave its site for another; it stays"],
   [`web: moss/web's page didn't load: ${SECRET}`, "web: a plugin's page didn't load"],
   [`sealed-click: frame found moss-sealed://${CARD}/own`, "sealed-click: a sealed frame"],
@@ -443,7 +448,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 189, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 190, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
