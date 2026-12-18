@@ -2,10 +2,21 @@
 // has printed, and how it ended. It holds no spawn logic: a command is STARTED by a `CommandStarter` (the fenced spawn here, the
 // door on another computer) and the table only keeps it, feeds it, waits on it and stops it.
 //
-// THE ONE FILE THAT CHANGES AT 0.0.118/0.0.119: the agent runtime's shell-task kit (`createShellTasks`) is this table. `moss-exec-tools.ts` talks
-// to it only through `ProcessTable` and `ShellCommand` below, so when the kit takes over, its answers are the same and no row changes
-// (`exec-tools.test.ts` runs the same scenes over a second, kit-shaped table and compares the texts).
-//
+// THE RUNTIME'S SHELL-TASK KIT KEEPS THE COMMANDS (`createShellTasks`, agent runtime 0.0.118 and later). Each MOSS session has one kit,
+// and every command, here or on another computer, is a row of the runtime's one process table through the kit's `remote()`: the
+// starter's output is fed into the row's output file, its input and its stop go through the row, and its end closes it. An answer's
+// output is read back from that file at the offset the last answer reached. The starters stay MOSS's (the fenced spawn and the door),
+// so where and under which sandbox a command runs is unchanged; and the waits stay MOSS's (Codex's, below), since a command has no
+// time limit and an empty poll may wait up to 300 s, while the kit's own `exec_command` limits a command to 10 minutes and its
+// `write_stdin` waits 10 s at most. `moss-exec-tools.ts` talks to the table only through `ProcessTable` and `ShellCommand` below,
+// and its answers are the texts they were (`exec-tools-bounds.test.ts` holds them word for word).
+import { randomUUID } from "node:crypto";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createShellTasks, type RemoteTask, type ShellTasks } from "@waifucave/clover-agent-runtime";
+
 // The numbers are Codex's (codex-rs/core/src/unified_exec at f03392de, mod.rs:69-78 and process_manager.rs:1159-1166, 1846-1905):
 
 /** `exec_command`'s wait when it names none; the least and the most any wait is; Windows' first wait is never under its floor. */
@@ -18,12 +29,12 @@ export const DEFAULT_WRITE_YIELD_MS = 250;
 export const MIN_EMPTY_POLL_MS = 5_000;
 export const MAX_EMPTY_POLL_MS = 300_000;
 export const POLL_MS = 20;
-/** The most output text kept for one command (1 MiB); older text is dropped (and said) once past it. */
+/** The most output one answer reads back (1 MiB); anything older that no answer read is dropped (and said) once past it. */
 export const OUTPUT_KEEP = 1024 * 1024;
 /** The most commands one session holds: past it the least recently used goes (exited ones first), never the 8 most recently used. */
 export const MAX_PROCESSES = 64;
 export const PROTECTED_RECENT = 8;
-/** The most a command may print in all (the runtime's own `maxStreamedBytes`: 5 GiB): past it the command is stopped, its output is no longer taken, and the end says so. */
+/** The most a command may print in all, in bytes (the runtime's own `maxStreamedBytes`: 5 GiB): past it the command is stopped, its output is no longer taken, and the end says so. */
 export const MAX_STREAMED = 5 * 1024 * 1024 * 1024;
 export const STREAM_KILLED = "[streamed output exceeded 5GB, killed]";
 
@@ -74,7 +85,7 @@ export interface ShellCommand {
   readonly endReported: boolean;
   reportEnd(): void;
   /** What the command printed since the last `take`, and how much of it was dropped before it could be read. */
-  take(): { text: string; dropped: number };
+  take(): Promise<{ text: string; dropped: number }>;
   /** Input; rejects in one line when the command can't take any. */
   write(data: string, eof: boolean, signal?: AbortSignal): Promise<void>;
   /** Ends the command. */
@@ -108,24 +119,60 @@ export interface ProcessTable {
   closeSession(session: string, graceMs?: number): Promise<void>;
 }
 
-/** One command in the table. */
+/** How long a read waits, at most, for the output file to hold every piece already fed to it (its writes are asynchronous). */
+const FILE_CATCH_UP_MS = 2_000;
+
+/** The size of `path`, or 0. */
+function sizeOf(path: string): number {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+
+/** The bytes of `path` from `from` to `to`. */
+function readRange(path: string, from: number, to: number): Uint8Array {
+  if (to <= from) return new Uint8Array(0);
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, "r");
+    const buf = Buffer.alloc(to - from);
+    const n = readSync(fd, buf, 0, buf.length, from);
+    return buf.subarray(0, n);
+  } catch {
+    return new Uint8Array(0);
+  } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* closed */ }
+  }
+}
+
+/** A read that starts inside a UTF-8 character (after a drop) starts at the next whole one. */
+function fromWholeCharacter(bytes: Uint8Array): Uint8Array {
+  let i = 0;
+  while (i < bytes.length && i < 3 && (bytes[i]! & 0xc0) === 0x80) i++;
+  return i === 0 ? bytes : bytes.subarray(i);
+}
+
+/** One command in the table: a row of its session's kit. */
 export class TableCommand implements ShellCommand {
   readonly id: number;
   readonly session: string;
   readonly command: string;
   readonly where: Where;
   readonly startedAt: number;
-  #text = "";
-  /** Characters dropped from the front of `#text` (kept apart so offsets stay the same for the readers). */
-  #base = 0;
-  #decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+  readonly #kit: ShellTasks;
+  readonly #task: RemoteTask;
+  /** Bytes handed to the row's output file, and the offset the next read starts at. */
+  #fed = 0;
+  #read = 0;
+  #decoder = new TextDecoder();
+  /** Settles once the file has been handed every piece so far. */
+  #pending: Promise<void> = Promise.resolve();
   #handle: CommandHandle | undefined;
   #end: CommandEnd | undefined;
-  /** Where the next read starts (what an earlier answer already gave). */
-  #read = 0;
   #endReported = false;
-  /** Characters printed in all, and whether the cap above stopped it. */
-  #printed = 0;
+  /** Whether the cap above stopped it. */
   #killed = false;
   readonly #stop = new AbortController();
   /** When the command was last used, as a count the table keeps (never a clock): the cap prunes the least recently used. */
@@ -134,7 +181,7 @@ export class TableCommand implements ShellCommand {
   /** Settles once the starter has answered (a handle, or a refusal that ended the command). */
   readonly started: Promise<void>;
 
-  constructor(id: number, session: string, command: string, where: Where, starter: CommandStarter, clock: Clock, tick: () => number = () => 0) {
+  constructor(id: number, session: string, command: string, where: Where, starter: CommandStarter, clock: Clock, kit: ShellTasks, tick: () => number = () => 0) {
     this.#tick = tick;
     this.lastUsed = tick();
     this.id = id;
@@ -142,39 +189,53 @@ export class TableCommand implements ShellCommand {
     this.command = command;
     this.where = where;
     this.startedAt = clock.now();
+    this.#kit = kit;
+    this.#task = kit.remote({ command, description: command, writeInput: (data, eof) => this.write(data, eof), stop: () => this.#halt() });
     this.started = starter({ onOutput: (chunk, stream) => this.#append(chunk, stream), signal: this.#stop.signal }).then(
       (handle) => {
         this.#handle = handle;
-        void handle.done.then((end) => { this.#flush(); this.#end ??= this.#killed ? { code: null, why: "stopped", note: STREAM_KILLED } : end; });
+        void handle.done.then((end) => {
+          const final = this.#killed ? { code: null, why: "stopped" as const, note: STREAM_KILLED } : end;
+          this.#close(final);
+          this.#end ??= final;
+        });
       },
       (err: unknown) => {
-        this.#end ??= { code: null, why: "refused", note: err instanceof Error ? err.message : String(err) };
+        const refused: CommandEnd = { code: null, why: "refused", note: err instanceof Error ? err.message : String(err) };
+        this.#close(refused);
+        this.#end ??= refused;
       },
     );
   }
 
+  /** The row's end, after every piece fed has been handed to its file (the kit closes the file at the end). */
+  #close(end: CommandEnd): void {
+    void this.#pending.then(() => this.#task.end({ exit_code: end.code, ...(end.why === "timeout" ? { timed_out: true } : {}) }));
+  }
+
   #append(chunk: Uint8Array | string, stream: "stdout" | "stderr"): void {
     if (this.#killed) return;
-    const text = typeof chunk === "string" ? chunk : this.#decoders[stream].decode(chunk, { stream: true });
-    if (text.length === 0) return;
-    this.#printed += text.length;
-    if (this.#printed > MAX_STREAMED) {
-      // Nothing more is taken (so a command that floods can't fill this process), and it is ended.
+    const bytes = typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.byteLength;
+    if (bytes === 0) return;
+    if (this.#fed + bytes > MAX_STREAMED) {
+      // Nothing more is taken (so a command that floods can't fill the disk), and it is ended.
       this.#killed = true;
       queueMicrotask(() => this.stop());
       return;
     }
-    this.#text += text;
-    if (this.#text.length > OUTPUT_KEEP) {
-      const cut = this.#text.length - OUTPUT_KEEP;
-      this.#text = this.#text.slice(cut);
-      this.#base += cut;
-    }
+    this.#fed += bytes;
+    const handed = this.#task.onOutput(chunk, stream);
+    this.#pending = this.#pending.then(() => handed, () => handed);
   }
 
-  /** At the end, a character cut between two chunks is whatever the decoders still hold. */
-  #flush(): void {
-    for (const stream of ["stdout", "stderr"] as const) this.#append(this.#decoders[stream].decode(), stream);
+  /** The file's size once it holds every piece fed so far (or once a short wait for it runs out). */
+  async #caughtUp(): Promise<number> {
+    const until = Date.now() + FILE_CATCH_UP_MS;
+    for (;;) {
+      const size = sizeOf(this.#task.output_file);
+      if (size >= this.#fed || Date.now() >= until) return size;
+      await new Promise<void>((done) => setTimeout(done, 5));
+    }
   }
 
   get running(): boolean {
@@ -183,9 +244,12 @@ export class TableCommand implements ShellCommand {
   get end(): CommandEnd | undefined {
     return this.#end;
   }
-  /** The total characters the command has printed (the offset the next chunk lands at). */
-  get size(): number {
-    return this.#base + this.#text.length;
+  /** The row's id in the runtime's process table, and its output file. */
+  get taskId(): string {
+    return this.#task.task_id;
+  }
+  get outputFile(): string {
+    return this.#task.output_file;
   }
   get endReported(): boolean {
     return this.#endReported;
@@ -194,13 +258,25 @@ export class TableCommand implements ShellCommand {
     this.#endReported = true;
   }
 
-  /** What the command printed since the last `take`, and how much of it was dropped before it could be read. */
-  take(): { text: string; dropped: number } {
+  /** What the command printed since the last `take` (read back from its file), and how much of it was dropped before it could be read.
+   *  When the command had ended as the read began, the read has all of its output. */
+  async take(): Promise<{ text: string; dropped: number }> {
     this.lastUsed = this.#tick();
-    const from = Math.max(this.#read, this.#base);
-    const dropped = from - this.#read;
-    const text = this.#text.slice(from - this.#base);
-    this.#read = this.size;
+    const ended = this.#end !== undefined;
+    const size = await this.#caughtUp();
+    let from = this.#read;
+    let dropped = 0;
+    if (size - from > OUTPUT_KEEP) {
+      dropped = size - OUTPUT_KEEP - from;
+      from = size - OUTPUT_KEEP;
+      this.#decoder = new TextDecoder();
+    }
+    const raw = readRange(this.#task.output_file, from, size);
+    this.#read = from + raw.byteLength;
+    const bytes = dropped > 0 ? fromWholeCharacter(raw) : raw;
+    let text = this.#decoder.decode(bytes, { stream: true });
+    // At the end, a character cut between two reads is whatever the decoder still holds.
+    if (ended) text += this.#decoder.decode();
     return { text, dropped };
   }
 
@@ -212,10 +288,16 @@ export class TableCommand implements ShellCommand {
     await this.#handle.input(data, eof, signal);
   }
 
-  /** Ends the command (an abort of its own signal first, which cancels it where it runs). */
-  stop(): void {
+  /** Ends the command where it runs (an abort of its own signal first, which cancels it there). */
+  #halt(): void {
     this.#stop.abort();
     this.#handle?.stop();
+  }
+
+  /** Ends the command, and its row in the kit. */
+  stop(): void {
+    this.#halt();
+    this.#kit.stop(this.#task.task_id);
   }
 
   /** Waits until the command ends, or `waitMs` pass, or `signal` aborts: the answer is what it printed by then (Codex's rule: the wait is not cut short by a quiet command). */
@@ -229,23 +311,52 @@ export class TableCommand implements ShellCommand {
   }
 }
 
-/** The table: every command of every session this engine started, `MAX_PROCESSES` a session at most. */
+/** Where the table's kits keep their output files: one folder a session under `root` (made when missing), removed when the session closes.
+ *  `root` is an engine-owned folder no command may write; without it, a folder made in the OS's temp folder. */
+export interface TablePlace {
+  root?: string;
+}
+
+/** The table: every command of every session this engine started, `MAX_PROCESSES` a session at most, each session's in its own kit. */
 export class CommandTable implements ProcessTable {
   readonly #byId = new Map<number, TableCommand>();
   /** Ids that ended and were reported, for the line a later write to one gets. */
   readonly #gone = new Map<number, { session: string; end: CommandEnd }>();
   /** Ids the cap stopped while they ran. */
   readonly #prunedRunning = new Map<number, { session: string; command: string }>();
+  /** Each session's kit and its folder. */
+  readonly #kits = new Map<string, { kit: ShellTasks; dir: string }>();
+  readonly #place: TablePlace;
+  #root: string | undefined;
   #next = 1;
   #uses = 0;
   readonly #clock: Clock;
 
-  constructor(clock: Clock = REAL_CLOCK) {
+  constructor(clock: Clock = REAL_CLOCK, place: TablePlace = {}) {
     this.#clock = clock;
+    this.#place = place;
   }
 
   get clock(): Clock {
     return this.#clock;
+  }
+
+  /** The session's kit, made at its first command. */
+  #kitOf(session: string): ShellTasks {
+    const have = this.#kits.get(session);
+    if (have !== undefined) return have.kit;
+    if (this.#root === undefined) {
+      if (this.#place.root !== undefined) {
+        mkdirSync(this.#place.root, { recursive: true, mode: 0o700 });
+        this.#root = this.#place.root;
+      } else this.#root = mkdtempSync(join(tmpdir(), "moss-exec-tasks-"));
+    }
+    const dir = mkdtempSync(join(this.#root, "s-"));
+    // Its own name in the runtime's table (never the bare session id, which a runtime session of the same id could hold), and a cap
+    // above this table's own, which stops a command first and says so.
+    const kit = createShellTasks({ cwd: dir, outputDir: dir, sessionId: `moss-exec:${session}:${randomUUID()}`, maxStreamedBytes: MAX_STREAMED + OUTPUT_KEEP });
+    this.#kits.set(session, { kit, dir });
+    return kit;
   }
 
   start(session: string, command: string, where: Where, starter: CommandStarter): { command: ShellCommand; pruned: PrunedCommand[] } {
@@ -269,11 +380,10 @@ export class CommandTable implements ProcessTable {
       }
     }
     const id = this.#next++;
-    const c = new TableCommand(id, session, command, where, starter, this.#clock, () => ++this.#uses);
+    const c = new TableCommand(id, session, command, where, starter, this.#clock, this.#kitOf(session), () => ++this.#uses);
     this.#byId.set(id, c);
     return { command: c, pruned };
   }
-
   get(session: string, id: number): ShellCommand | undefined {
     const c = this.#byId.get(id);
     return c !== undefined && c.session === session ? c : undefined;
@@ -306,11 +416,16 @@ export class CommandTable implements ProcessTable {
     for (const old of [...this.#prunedRunning.keys()].slice(0, Math.max(0, this.#prunedRunning.size - 256))) this.#prunedRunning.delete(old);
   }
 
-  /** Stops every command of `session`, here and where else they run, and waits (a little) for them to end. */
+  /** Stops every command of `session`, here and where else they run, and waits (a little) for them to end; then its kit is let go and its folder removed. */
   async closeSession(session: string, graceMs = 3_000): Promise<void> {
     const mine = [...this.#byId.values()].filter((c) => c.session === session);
     for (const c of mine) c.stop();
     await Promise.race([Promise.all(mine.map((c) => c.started.then(() => c.settle({ waitMs: graceMs, signal: new AbortController().signal, clock: this.#clock })))), this.#clock.sleep(graceMs + 500)]);
     for (const c of mine) this.#byId.delete(c.id);
+    const kit = this.#kits.get(session);
+    if (kit === undefined) return;
+    this.#kits.delete(session);
+    kit.kit.dispose();
+    await rm(kit.dir, { recursive: true, force: true }).catch(() => { /* left for the next engine start's sweep, or the OS's */ });
   }
 }

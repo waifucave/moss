@@ -1,8 +1,11 @@
 // MossExecTools as the daemon builds it: the local starter of this OS and the session's sandbox from the agent manager (the settings a MOSS
-// Code session in the same folder gets), a scratch folder per session for `TMPDIR`. This is the one place that knows which spawn is used:
+// Code session in the same folder gets), a scratch folder per session for `TMPDIR`, and the engine-owned folder the table's kits keep their
+// output files in (`<MOSS home>/run/exec-tasks/<this engine start>`; an earlier start's folder is removed). This is the one place that knows
+// which spawn is used:
 //   * macOS and Linux: the agent runtime's own sandboxed run (`runtimeLocalStarter`);
 //   * Windows: MOSS's fenced spawner (`fencedLocalStarter`), the one a MOSS Code session's Bash uses there.
 import { mkdtempSync, rmSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -45,8 +48,16 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
   const local: LocalStarter = w.windows !== undefined
     ? fencedLocalStarter({ spawner: w.windows.spawner, caller: w.windows.caller, env, sandbox: (session) => w.sandboxOf(session) })
     : runtimeLocalStarter({ settings: (session) => w.sandboxOf(session) as never, writable: (session) => [tempOf(session)], env, home: w.userHome, mossHome: w.mossHome });
+  // The kits' output files: this engine start's own folder; what an earlier start left is removed, off the engine's path.
+  const tasksBase = join(w.mossHome, "run", "exec-tasks");
+  const tasksRoot = join(tasksBase, `${process.pid}-${Date.now().toString(36)}`);
+  void (async () => {
+    let old: string[] = [];
+    try { old = await readdir(tasksBase); } catch { return; }
+    for (const name of old) if (join(tasksBase, name) !== tasksRoot) await rm(join(tasksBase, name), { recursive: true, force: true }).catch(() => {});
+  })();
   const tools = createMossExecTools({
-    local,
+    local, tasksRoot,
     patch: { sandbox: (session) => { const s = w.sandboxOf(session.id); return s === undefined ? undefined : { filesystem: { allowWrite: [...(s.filesystem?.allowWrite ?? []), tempOf(session.id)], denyWrite: [...(s.filesystem?.denyWrite ?? [])], denyRead: [...(s.filesystem?.denyRead ?? [])] } }; }, tempDir: tempOf, home: w.userHome },
     ...(w.log === undefined ? {} : { log: w.log }),
   });

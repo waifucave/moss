@@ -29,8 +29,10 @@ export interface MossExecToolsDeps {
   clock?: Clock;
   /** Tells this engine start's door call ids from an earlier one's (a holder may still hold an older call): `exec-<session>-<this>-<n>`. */
   engineStartId?: string;
-  /** The process table (default: `CommandTable`; the runtime's shell-task kit takes its place when MOSS moves to it). */
+  /** The process table (default: `CommandTable`, whose commands are rows of the runtime's shell-task kit). */
   table?: ProcessTable;
+  /** Where the default table's kits keep their output files: an engine-owned folder no command may write (`TablePlace.root`). */
+  tasksRoot?: string;
   /** The platform `exec_command`'s first wait is floored for (Windows': 10 s). Default: this one. */
   platform?: NodeJS.Platform;
   log?(line: string): void;
@@ -105,7 +107,7 @@ class ExecTools implements MossExecTools {
   constructor(d: MossExecToolsDeps) {
     this.#d = d;
     this.#clock = d.clock ?? REAL_CLOCK;
-    this.#table = d.table ?? new CommandTable(this.#clock);
+    this.#table = d.table ?? new CommandTable(this.#clock, d.tasksRoot === undefined ? {} : { root: d.tasksRoot });
     this.#platform = d.platform ?? process.platform;
     this.#engine = d.engineStartId ?? Date.now().toString(36);
   }
@@ -135,7 +137,7 @@ class ExecTools implements MossExecTools {
     // A command the cap stopped to make room for this one: the model is told which, in the answer to the call that caused it.
     for (const p of pruned) notes.push(prunedLine(p));
     await command.settle({ waitMs: execYieldMs(input.yield_time_ms, this.#platform), signal, clock: this.#clock });
-    return this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
+    return await this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
   }
 
   async write_stdin(session: ExecSession, input: WriteStdinInput, signal: AbortSignal): Promise<ExecToolResult> {
@@ -160,7 +162,7 @@ class ExecTools implements MossExecTools {
     }
     // Only characters count as input for the wait: an end of input alone (`eof` with no `chars`) waits as a poll does, as Codex's empty write does.
     if (command.running) await command.settle({ waitMs: writeYieldMs(input.yield_time_ms, chars.length > 0), signal, clock: this.#clock });
-    return this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
+    return await this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
   }
 
   apply_patch(session: ExecSession, input: ApplyPatchInput, signal: AbortSignal): Promise<ExecToolResult> {
@@ -207,9 +209,10 @@ class ExecTools implements MossExecTools {
   }
 
   /** What a call answers: the wall time, how the command stands, any notes, and the output since the last answer. */
-  #answer(c: ShellCommand, o: { started: number; maxTokens: number | undefined; notes: string[]; interrupted: boolean }): ExecToolResult {
-    const { text: printed, dropped } = c.take();
+  async #answer(c: ShellCommand, o: { started: number; maxTokens: number | undefined; notes: string[]; interrupted: boolean }): Promise<ExecToolResult> {
+    // How the command stands is read first: an end seen here comes after every piece of its output, which the read below then waits for.
     const end = c.end;
+    const { text: printed, dropped } = await c.take();
     const secs = ((this.#clock.now() - o.started) / 1000).toFixed(2);
     let status: string;
     let isError = false;
