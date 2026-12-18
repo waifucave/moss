@@ -80,7 +80,11 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
 /** Whether `findGitBash` finds Git Bash, with the files it looks for checked asynchronously (the engine's main thread never waits on a
  *  folder): the places it would look at are listed first, then checked, then the lookup runs again on what is there. */
 async function gitBashInstalled(mossHome: string): Promise<boolean> {
-  const sources = gitBashSourcesFor(mossHome);
+  // The setting and the registry are read once for both lookups (the registry's answer is the fence's own, kept for a while).
+  const live = gitBashSourcesFor(mossHome);
+  const setting = (() => { try { return live.setting(); } catch { return undefined; } })();
+  const registry = (() => { try { return live.registry(); } catch { return []; } })();
+  const sources = { setting: () => setting, registry: () => registry };
   const asked: string[] = [];
   findGitBash(process.env, (p) => { asked.push(p); return false; }, sources);
   const there = new Set<string>();
