@@ -42,8 +42,10 @@ export const widthKept = (before: number, after: number): boolean => Math.abs(be
 /** The rows' state, kept between them. */
 const st: { code?: string; untrusted?: string; port?: number; width?: number; widthDefault?: number; panelBefore?: boolean; failed?: string; backup?: string; restarted?: boolean } = {};
 
-/** The text typed and never saved before the restart: the editor's hot-exit backup must bring it back. */
+/** The text typed in an untitled file and never saved before the restart: the editor's hot-exit backup must bring it back. */
 export const BACKUP_MARK = "UNSAVED-ROW-31";
+/** The text typed in the named file, which the editor's default auto-save writes to disk on its own. */
+export const AUTOSAVE_MARK = "AUTOSAVED-ROW-31";
 
 /** Every file under `dir` (bounded) whose text holds `mark`. */
 export function filesHolding(dir: string, mark: string, limit = 400): string[] {
@@ -260,8 +262,10 @@ async function widenSidebar(ctx: ExampleCtx, s: string, by: number): Promise<voi
   await sleep(600);
 }
 
-/** `BACKUP_MARK` typed at the end of the open file and not saved; then the editor's backup of it waited for in the server's user data
- *  (`User/Backups`), and the file on disk checked untouched. Returns "" when all of it held, else what didn't. */
+/** The two halves of "no unsaved work lost" on the editor's defaults (a web build: auto-save after a delay, upstream's default).
+ *  `AUTOSAVE_MARK` typed at the end of the open file is saved to disk on its own (evidence only). `BACKUP_MARK` typed in a new
+ *  untitled file, which auto-save never touches, stays unsaved, and the editor's hot-exit backup of it is waited for in the server's
+ *  user data (`User/Backups`). Returns "" when the untitled half held, else what didn't. */
 async function typeUnsaved(ctx: ExampleCtx, s: string): Promise<string> {
   const text = await until("the file's text in the editor", 20_000, async () => ctx.cdp.centerOf(s, ".editor-instance .monaco-editor .view-lines"));
   await ctx.cdp.click(s, text.x, text.y);
@@ -269,20 +273,33 @@ async function typeUnsaved(ctx: ExampleCtx, s: string): Promise<string> {
   const inEditor = await ctx.cdp.evaluate(s, "(() => { const a = document.activeElement; return !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); })()").catch(() => false);
   if (inEditor !== true) await ctx.cdp.evaluate(s, "(() => { const t = document.querySelector('.editor-instance .native-edit-context, .editor-instance textarea.inputarea'); if (t) t.focus(); return !!t; })()").catch(() => undefined);
   await chord(ctx, s, "End", "End", 35);
-  await ctx.cdp.send("Input.insertText", { text: ` ${BACKUP_MARK}` }, s);
-  const dirty = await until("the tab marked unsaved", 10_000, async () => ((await facts(ctx, s)).dirty.some((t) => t.includes(EDITOR_FILE)) ? true : undefined)).then(() => true, () => false);
+  await ctx.cdp.send("Input.insertText", { text: ` ${AUTOSAVE_MARK}` }, s);
+  const named = join(dirname(ctx.home), TRUSTED_FOLDER, EDITOR_FILE);
+  const autosaved = await until(`${EDITOR_FILE} saved on its own`, 15_000, async () => (existsSync(named) && readFileSync(named, "utf8").includes(AUTOSAVE_MARK) ? true : undefined)).then(() => true, () => false);
+  out(`state_named_file_typed on_disk_has_mark=${autosaved}`);
+  // The untitled file: the editor's own command, the mark typed, never saved.
+  await palette(ctx, s, "File: New Untitled Text File");
+  await until("the untitled file open with the key focus in it", 20_000, async () => ((await ctx.cdp.evaluate(s, "(() => { const a = document.activeElement; const ed = a && a.closest('.monaco-editor'); return !!ed && (ed.getAttribute('data-uri') || '').startsWith('untitled:'); })()").catch(() => false)) === true ? true : undefined));
+  await ctx.cdp.send("Input.insertText", { text: BACKUP_MARK }, s);
+  const dirty = await until("the untitled tab marked unsaved", 10_000, async () => ((await facts(ctx, s)).dirty.some((t) => /untitled/i.test(t)) ? true : undefined)).then(() => true, () => false);
   const backups = join(userDir(ctx), "Backups");
   const kept = await until("the editor's backup in the server's user data", 20_000, async () => { const f = filesHolding(backups, BACKUP_MARK); return f.length > 0 ? f : undefined; }).catch(() => [] as string[]);
-  const disk = existsSync(join(dirname(ctx.home), TRUSTED_FOLDER, EDITOR_FILE)) ? readFileSync(join(dirname(ctx.home), TRUSTED_FOLDER, EDITOR_FILE), "utf8") : "";
-  out(`state_unsaved_typed dirty=${dirty} backup_files=${kept.length} (${kept.map((f) => f.slice(backups.length)).join(", ").slice(0, 200)}) on_disk_has_mark=${disk.includes(BACKUP_MARK)}`);
+  out(`state_untitled_typed dirty=${dirty} backup_files=${kept.length} (${kept.map((f) => f.slice(backups.length)).join(", ").slice(0, 200)})`);
   const why: string[] = [];
-  if (!dirty) why.push("the tab wasn't marked unsaved");
-  if (kept.length === 0) why.push("no backup holding the text in the server's User/Backups");
-  if (disk.includes(BACKUP_MARK)) why.push("the text was saved to disk");
+  if (!dirty) why.push("the untitled tab wasn't marked unsaved");
+  if (kept.length === 0) why.push("no backup holding the untitled text in the server's User/Backups");
   return why.join("; ");
 }
 
 /** The newest change time of the server's UI state databases (application and workspace storage). */
+/** Each state database of the server's user data and its last write, in ms from `since` (negative: before it). Evidence only. */
+function stateAges(ctx: ExampleCtx, since: number): string {
+  const dbs = [join(userDir(ctx), "globalStorage", "state.vscdb")];
+  const ws = join(userDir(ctx), "workspaceStorage");
+  try { for (const d of readdirSync(ws)) dbs.push(join(ws, d, "state.vscdb")); } catch { /* none yet */ }
+  return JSON.stringify(dbs.filter((f) => existsSync(f)).map((f) => `${f.slice(userDir(ctx).length + 1)}:${Math.round(statSync(f).mtimeMs - since)}`));
+}
+
 function stateWritten(ctx: ExampleCtx): number {
   const dbs = [join(userDir(ctx), "globalStorage", "state.vscdb")];
   const ws = join(userDir(ctx), "workspaceStorage");
@@ -426,6 +443,9 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     out(`state_file_reopened_by=${await openFile(ctx, s)}`);
     await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
     const w0 = (await facts(ctx, s)).sidebar;
+    // The mark is taken just before the last change to the UI state (the widen), so a quick write of it can't land before the mark;
+    // run 50296737940 marked it after the backup row's own waits and missed the write made during them.
+    const changed = Date.now();
     await widenSidebar(ctx, s, WIDEN_BY);
     const f1 = await facts(ctx, s);
     st.widthDefault = w0;
@@ -437,18 +457,20 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // Text typed in the open file and NOT saved (the backup row's; its failure is that row's alone).
     st.backup = await typeUnsaved(ctx, s).catch((e: Error) => `not typed: ${e.message.slice(0, 200)}`);
     out(`state_unsaved=${st.backup}`);
-    // The UI state reaches the server's databases (it is flushed every 5 s): written after the last change.
-    const changed = Date.now();
+    // The UI state reaches the server's databases (it is flushed every 5 s): written after the last change, the widen.
     const flushed = await until("the UI state written to the server's databases", 30_000, async () => (stateWritten(ctx) >= changed ? stateWritten(ctx) : undefined)).then(() => true, () => false);
-    out(`state_ui_state_flushed=${flushed} waited_ms=${Date.now() - changed}`);
+    out(`state_ui_state_flushed=${flushed} waited_ms=${Date.now() - changed} dbs=${stateAges(ctx, changed)}`);
     // A second folder, opened in the editor and left untrusted.
     const other = await sessionIn(ctx, UNTRUSTED_FOLDER);
     st.untrusted = other;
     const o = await editorOn(ctx, other, UNTRUSTED_FOLDER);
     await declineStartupQuestion(ctx, o.s, "untrusted_folder");
-    const fo = await facts(ctx, o.s);
-    out(`state_untrusted_before restricted_badge=${fo.restrictedBadge}`);
-    if (!fo.restrictedBadge) fail("the second folder isn't in Restricted Mode though no one trusted it");
+    // As on the first folder, the badge shows a moment after the workbench draws (run 50296737940: a bare status bar): read until it
+    // shows, within a bound; the editor's own trust page is the source of truth when it doesn't.
+    const fo = (await until("Restricted Mode shown in the second folder's status bar", 20_000, async () => { const f = await facts(ctx, o.s); return f.restrictedBadge ? f : undefined; }).catch(() => undefined)) ?? await facts(ctx, o.s);
+    const otherRestricted = fo.restrictedBadge ? true : trustPageSays(await trustPage(ctx, o.s).catch(() => "unreadable")) === "restricted";
+    out(`state_untrusted_before restricted_badge=${fo.restrictedBadge} trust_page_restricted=${otherRestricted}`);
+    if (!otherRestricted) fail("the second folder isn't in Restricted Mode though no one trusted it");
     // Back to the first session, as the person leaves it.
     await toSession(ctx, code);
     return `editor ${osName()}: the session's folder showed Restricted Mode and was trusted with the trust page's Trust button; ${STATE_SETTING.key}: ${STATE_SETTING.value} and the ${STATE_KEY.key} keybinding were typed into the editor's own settings and keybindings files and saved (both in the server's user data); ${EDITOR_FILE} was left open and the side bar widened ${w0}→${f1.sidebar} px; a second folder was opened and left in Restricted Mode (the editor's server on port ${port})`;
@@ -501,21 +523,26 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   return `editor ${osName()}: after the app and its engine were quit and started again, the editor's server on port ${opened.port} (it was ${st.port}) and the window's browser storage new, the trusted folder had no Restricted Mode and its trust page said "${header.slice(0, 60)}", ${STATE_SETTING.key} was off, ${STATE_KEY.key} toggled the panel, ${EDITOR_FILE} was open again and the side bar was ${f.sidebar} px (left at ${st.width}); the folder no one trusted was still in Restricted Mode`;
 }
 
-/** The backup row: the text typed and never saved before the restart is back after it, in the editor, still unsaved, with nothing done
- *  by the person; the file on disk never got it. Read after the back row's restart (no second restart). */
+/** The backup row: the text typed in an untitled file and never saved before the restart is back after it, in its tab, still unsaved,
+ *  with nothing done by the person. Read after the back row's restart (no second restart). */
 export async function editorStateBackupStep(ctx: ExampleCtx): Promise<string> {
   if (st.code === undefined || st.backup === undefined) fail(`needs the set row (${st.failed ?? "not run"})`);
   if (st.backup !== "") fail(`before the restart: ${st.backup}`);
   if (st.restarted !== true) fail("needs the back row's restart");
   const { s, port } = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
-  const f = await until("the unsaved text back in the editor", 30_000, async () => { const x = await facts(ctx, s); return x.text.includes(BACKUP_MARK) ? x : undefined; }, async () => JSON.stringify(await facts(ctx, s))).catch(() => undefined);
+  // The untitled tab back, still unsaved; its text shown with the tab chosen, as a person looks at it.
+  const tabBack = await until("the untitled tab back, marked unsaved", 30_000, async () => ((await facts(ctx, s)).dirty.some((t) => /untitled/i.test(t)) ? true : undefined), async () => JSON.stringify((await facts(ctx, s)).tabs)).then(() => true, () => false);
+  if (tabBack) {
+    const tab = await ctx.cdp.centerOf(s, ".monaco-workbench .tabs-container .tab.dirty").catch(() => undefined);
+    if (tab !== undefined) await ctx.cdp.click(s, tab.x, tab.y);
+  }
+  const f = await until("the untitled text back in the editor", 20_000, async () => { const x = await facts(ctx, s); return x.text.includes(BACKUP_MARK) ? x : undefined; }, async () => JSON.stringify(await facts(ctx, s))).catch(() => undefined);
   const now = f ?? (await facts(ctx, s));
   const disk = readFileSync(join(dirname(ctx.home), TRUSTED_FOLDER, EDITOR_FILE), "utf8");
-  out(`state_backup_after port=${port} text_has_mark=${now.text.includes(BACKUP_MARK)} dirty=${JSON.stringify(now.dirty)} on_disk_has_mark=${disk.includes(BACKUP_MARK)}`);
+  out(`state_backup_after port=${port} untitled_tab_back=${tabBack} text_has_mark=${now.text.includes(BACKUP_MARK)} dirty=${JSON.stringify(now.dirty)} named_file_has_autosaved_mark=${disk.includes(AUTOSAVE_MARK)}`);
   const problems: string[] = [];
-  if (!now.text.includes(BACKUP_MARK)) problems.push(`the unsaved text isn't back in the editor (its text: ${JSON.stringify(now.text.slice(0, 160))})`);
-  if (!now.dirty.some((t) => t.includes(EDITOR_FILE))) problems.push(`${EDITOR_FILE} isn't marked unsaved after the restart (unsaved tabs: ${JSON.stringify(now.dirty)})`);
-  if (disk.includes(BACKUP_MARK)) problems.push("the text reached the file on disk, so a backup proves nothing");
+  if (!tabBack) problems.push(`the untitled tab isn't back marked unsaved (tabs: ${JSON.stringify(now.tabs)})`);
+  if (!now.text.includes(BACKUP_MARK)) problems.push(`the untitled text isn't back in the editor (its text: ${JSON.stringify(now.text.slice(0, 160))})`);
   if (problems.length > 0) fail(problems.join("; "));
-  return `editor ${osName()}: ${BACKUP_MARK}, typed in ${EDITOR_FILE} and never saved before the app and engine were quit, was back in the editor after the restart (server on port ${port}, not ${st.port}), its tab still marked unsaved, and the file on disk never got it`;
+  return `editor ${osName()}: ${BACKUP_MARK}, typed in an untitled file and never saved before the app and engine were quit, was back in its tab after the restart (server on port ${port}, not ${st.port}), still marked unsaved; the text typed in ${EDITOR_FILE} had been saved on its own (the editor's default auto-save)`;
 }
