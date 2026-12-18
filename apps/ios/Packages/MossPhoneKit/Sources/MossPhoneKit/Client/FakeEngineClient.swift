@@ -69,10 +69,38 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and
         /// one still thinking.
         case thinking
+        /// Paired with two separate hosts (Studio active, Workstation inactive), each with its own bots, sessions,
+        /// environments, settings, notices and cards.
+        case multiHost
+    }
+
+    private struct HostRecord {
+        var id: String
+        var paired: PairedComputer
+        var bots: [Bot]
+        var summaries: [BotSummary]
+        var conversations: [String: [ChatMessage]]
+        var sessions: [SessionRow]
+        var cards: [Card]
+        var notices: [EngineNotice]
+        var settingsEnvironments: [SettingsComputerList]
+        var settingsChoicesByList: [String: [SettingChoice]]
+        var olderSettings: Bool
+        var connection: ConnectionState
+        var statusLines: [String: String]
+        var delivered: [String: Card]
+        var answeredElsewhereIDs: Set<String>
+        var efforts: [String: String]
+        var models: [String: String]
+        var recent: RecentStart
     }
 
     public struct Failure: Error, LocalizedError, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m }; public var errorDescription: String? { message } }
 
+    private var hostOrder: [String] = []
+    private var hostRecords: [String: HostRecord] = [:]
+    private var activeHostID: String?
+    private var nextHostSeq = 2
     private var paired: PairedComputer?
     private var botList: [Bot]
     private var summaryList: [BotSummary]
@@ -223,8 +251,170 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["c1"] = SampleData.thinkingConversation()
             statusLines["c1"] = "Working"
+        case .multiHost:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            noticeList = SampleData.notices
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
+        if let p = paired {
+            activeHostID = p.id
+            hostOrder = [p.id]
+            hostRecords[p.id] = snapshotActive(id: p.id, paired: p)
+            if scenario == .multiHost {
+                let ws = Self.makeSecondHostRecord(lastSeen: SampleData.now - 120_000)
+                hostOrder.append(ws.id)
+                hostRecords[ws.id] = ws
+            }
+        }
+    }
+
+    private static func makeSecondHostRecord(id: String = SampleData.secondHostID, lastSeen: Int64? = nil, connection: ConnectionState = .connected) -> HostRecord {
+        var convs: [String: [ChatMessage]] = [:]
+        for b in SampleData.secondHostBots { convs[b.mainSession] = SampleData.secondHostConversation(for: b.id) }
+        for s in SampleData.secondHostSessions { convs[s.id] = [ChatMessage(id: "\(s.id)-1", role: .agent, text: "Ready on \(SampleData.secondHostName).", at: SampleData.ago(1800))] }
+        return HostRecord(
+            id: id,
+            paired: PairedComputer(id: id, name: SampleData.secondHostName, deviceName: SampleData.phoneName, lastSeen: lastSeen),
+            bots: SampleData.secondHostBots,
+            summaries: SampleData.secondHostSummaries,
+            conversations: convs,
+            sessions: SampleData.secondHostSessions,
+            cards: SampleData.secondHostCards,
+            notices: SampleData.secondHostNotices,
+            settingsEnvironments: SampleData.secondHostSettingsEnvironments,
+            settingsChoicesByList: ["models": SampleData.settingsModelChoices],
+            olderSettings: false,
+            connection: connection,
+            statusLines: [:],
+            delivered: [:],
+            answeredElsewhereIDs: [],
+            efforts: [:],
+            models: [:],
+            recent: RecentStart(roots: ["home/\(SampleData.secondHostName)/search", "home/\(SampleData.secondHostName)/vault"])
+        )
+    }
+
+    private static func makeCustomHostRecord(id: String, name: String, at nowMs: Int64, connection: ConnectionState = .connected) -> HostRecord {
+        let slug = name.lowercased().filter { $0.isLetter || $0.isNumber }
+        let botID = "bot_\(slug.isEmpty ? id : slug)"
+        let sessionID = "s_\(botID)"
+        let codingID = "c_\(slug.isEmpty ? id : slug)_1"
+        let bot = Bot(id: botID, name: "\(name) Bot", model: "openai/gpt-5", state: .idle, computer: name, mainSession: sessionID)
+        let summary = BotSummary(id: botID, last: .init(text: "Hello from \(name).", from: .bot, at: nowMs), unread: false)
+        let coding = SessionRow(id: codingID, computer: name, title: "Work on \(name)", status: .idle, startedAt: nowMs - 60_000, updatedAt: nowMs - 10_000,
+                                backend: "claude-code", model: "claude-sonnet", root: "home/\(name)/app")
+        let env = SettingsComputerList(
+            computer: name,
+            device: "dev-\(id)",
+            isSelf: true,
+            online: true,
+            asOf: nowMs,
+            entries: [
+                SettingsEntry(id: "devices.main", section: "account", title: "Main environment",
+                              apps: ["moss", "moss-code"], kind: "state", value: .text(name),
+                              belongs: .person, change: .no, asOf: nowMs),
+                SettingsEntry(id: "ui.appearance", section: "appearance", title: "Light or dark",
+                              apps: ["moss", "moss-code"], kind: "choice",
+                              choices: [
+                                SettingChoice(value: .text("light"), title: "Light"),
+                                SettingChoice(value: .text("dark"), title: "Dark"),
+                                SettingChoice(value: .text("system"), title: "System"),
+                              ],
+                              value: .text("system"), belongs: .computer, change: .yes, asOf: nowMs),
+            ]
+        )
+        return HostRecord(
+            id: id,
+            paired: PairedComputer(id: id, name: name, deviceName: SampleData.phoneName),
+            bots: [bot],
+            summaries: [summary],
+            conversations: [
+                sessionID: [ChatMessage(id: "\(botID)-1", role: .bot, text: "Hello from \(name).", at: nowMs)],
+                codingID: [ChatMessage(id: "\(codingID)-1", role: .agent, text: "Ready on \(name).", at: nowMs)],
+            ],
+            sessions: [coding],
+            cards: [],
+            notices: [EngineNotice(id: "n-\(id)", text: "Notice from \(name).", first: nowMs, at: nowMs)],
+            settingsEnvironments: [env],
+            settingsChoicesByList: ["models": SampleData.settingsModelChoices],
+            olderSettings: false,
+            connection: connection,
+            statusLines: [:],
+            delivered: [:],
+            answeredElsewhereIDs: [],
+            efforts: [:],
+            models: [:],
+            recent: RecentStart(roots: ["home/\(name)/app"])
+        )
+    }
+
+    private func snapshotActive(id: String, paired: PairedComputer) -> HostRecord {
+        HostRecord(
+            id: id,
+            paired: paired,
+            bots: botList,
+            summaries: summaryList,
+            conversations: conversations,
+            sessions: sessionList,
+            cards: cardList,
+            notices: noticeList,
+            settingsEnvironments: settingsEnvironments,
+            settingsChoicesByList: settingsChoicesByList,
+            olderSettings: olderSettings,
+            connection: connection,
+            statusLines: statusLines,
+            delivered: delivered,
+            answeredElsewhereIDs: answeredElsewhereIDs,
+            efforts: efforts,
+            models: models,
+            recent: recent
+        )
+    }
+
+    private func saveActiveToRecord() {
+        guard let activeHostID, let paired else { return }
+        hostRecords[activeHostID] = snapshotActive(id: activeHostID, paired: paired)
+    }
+
+    private func loadRecord(_ id: String) {
+        guard let rec = hostRecords[id] else { return }
+        activeHostID = id
+        paired = rec.paired
+        botList = rec.bots
+        summaryList = rec.summaries
+        conversations = rec.conversations
+        sessionList = rec.sessions
+        cardList = rec.cards
+        noticeList = rec.notices
+        settingsEnvironments = rec.settingsEnvironments
+        settingsChoicesByList = rec.settingsChoicesByList
+        olderSettings = rec.olderSettings
+        connection = rec.connection
+        statusLines = rec.statusLines
+        delivered = rec.delivered
+        answeredElsewhereIDs = rec.answeredElsewhereIDs
+        efforts = rec.efforts
+        models = rec.models
+        recent = rec.recent
+    }
+
+    private func clearActiveFields() {
+        activeHostID = nil
+        paired = nil
+        botList = []
+        summaryList = []
+        conversations = [:]
+        sessionList = []
+        cardList = []
+        noticeList = []
+        settingsEnvironments = []
+        olderSettings = false
+        connection = .connected
+        statusLines = [:]
+        delivered = [:]
+        answeredElsewhereIDs = []
+        efforts = [:]
+        models = [:]
     }
 
     public var pairedComputer: PairedComputer? { paired }
@@ -253,17 +443,66 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var pairingDials = 0
     public func beginPairing(code: String) async throws -> PairingProposal {
         pairingDials += 1
-        try await maybeFail()
+        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if let f = failNext { failNext = nil; throw f }
         guard code.hasPrefix(acceptedCodePrefix) else { throw PairingError.unreadableCode }
         // A code whose time has run out, as the engine refuses one.
         if code == "moss-pair:expired" { throw PairingError.expired }
-        return PairingProposal(pairingId: "pair_1", computer: SampleData.computerName, words: ["maple", "orbit", "velvet", "canyon"])
+        let name: String
+        if code.hasPrefix("moss-pair:host:") {
+            let raw = String(code.dropFirst("moss-pair:host:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            name = raw.isEmpty ? SampleData.computerName : raw
+        } else if hostOrder.isEmpty {
+            name = SampleData.computerName
+        } else {
+            let existingNames = Set(hostRecords.values.map(\.paired.name))
+            if !existingNames.contains(SampleData.secondHostName) {
+                name = SampleData.secondHostName
+            } else {
+                name = "Host \(hostOrder.count + 1)"
+            }
+        }
+        return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        try await maybeFail()
-        let p = PairedComputer(name: proposal.computer, deviceName: SampleData.phoneName)
-        paired = p
-        return p
+        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if let f = failNext { failNext = nil; throw f }
+        saveActiveToRecord()
+        let isFirst = hostOrder.isEmpty
+        let id: String
+        if isFirst {
+            id = "default"
+        } else if proposal.computer == SampleData.secondHostName, hostRecords[SampleData.secondHostID] == nil {
+            id = SampleData.secondHostID
+        } else {
+            id = "host-\(nextHostSeq)"
+            nextHostSeq += 1
+        }
+        let rec: HostRecord
+        if isFirst && proposal.computer == SampleData.computerName {
+            let p = PairedComputer(id: id, name: proposal.computer, deviceName: SampleData.phoneName)
+            var convs: [String: [ChatMessage]] = [:]
+            for bot in SampleData.bots { convs[bot.mainSession] = SampleData.conversation(for: bot.id) }
+            for s in SampleData.sessions { convs[s.id] = SampleData.sessionMessages(for: s.id) }
+            rec = HostRecord(
+                id: id, paired: p, bots: SampleData.bots, summaries: SampleData.summaries,
+                conversations: convs, sessions: SampleData.sessions, cards: SampleData.cards,
+                notices: [], settingsEnvironments: SampleData.settingsEnvironments,
+                settingsChoicesByList: ["models": SampleData.settingsModelChoices],
+                olderSettings: false, connection: .connected, statusLines: [:], delivered: [:],
+                answeredElsewhereIDs: [], efforts: [:], models: [:], recent: SampleData.recentStart
+            )
+        } else if proposal.computer == SampleData.secondHostName {
+            rec = Self.makeSecondHostRecord(id: id)
+        } else {
+            rec = Self.makeCustomHostRecord(id: id, name: proposal.computer, at: clock())
+        }
+        hostOrder.append(id)
+        hostRecords[id] = rec
+        loadRecord(id)
+        emit(.hostChanged(paired))
+        emit(.connection(connection))
+        return rec.paired
     }
     public func cancelPairing(_ proposal: PairingProposal) async {}
 
@@ -795,13 +1034,85 @@ public actor FakeEngineClient: EngineClient {
         return entry
     }
 
-    // MARK: Link
+    // MARK: Link and Hosts
 
     public func connectionState() async -> ConnectionState { connection }
     public func setBotsMadeToday(_ n: Int) { botsMadeToday = n }
-    public func setConnection(_ c: ConnectionState) { connection = c; emit(.connection(c)) }
+    public func setConnection(_ c: ConnectionState) {
+        connection = c
+        saveActiveToRecord()
+        emit(.connection(c))
+    }
+    /// Sets one host's reachability without disturbing the other hosts. Emits `.connection` only if that host is active.
+    public func setHostConnection(id: String, _ state: ConnectionState) {
+        if id == activeHostID {
+            connection = state
+            if case .unreachable(let since) = state { paired?.lastSeen = since }
+            saveActiveToRecord()
+            emit(.connection(state))
+        } else if var rec = hostRecords[id] {
+            rec.connection = state
+            if case .unreachable(let since) = state { rec.paired.lastSeen = since }
+            hostRecords[id] = rec
+        }
+    }
+    /// Adds a second unreachable host for tests without switching away from the active host.
+    public func addUnreachableHost(id: String, name: String, since: Int64? = nil) {
+        saveActiveToRecord()
+        let downSince = since ?? (clock() - 3_600_000)
+        var rec = Self.makeCustomHostRecord(id: id, name: name, at: clock(), connection: .unreachable(since: downSince))
+        rec.paired.lastSeen = downSince
+        if !hostOrder.contains(id) { hostOrder.append(id) }
+        hostRecords[id] = rec
+    }
+
+    public func hosts() async -> [PairedHost] {
+        saveActiveToRecord()
+        return hostOrder.compactMap { id in
+            guard let rec = hostRecords[id] else { return nil }
+            return PairedHost(id: rec.id, name: rec.paired.name, deviceName: rec.paired.deviceName, lastSeen: rec.paired.lastSeen, isActive: rec.id == activeHostID)
+        }
+    }
+
+    public func selectHost(id: String) async throws -> PairedComputer {
+        guard hostRecords[id] != nil else { throw PairingError.unreachable }
+        if activeHostID == id, let paired { return paired }
+        saveActiveToRecord()
+        loadRecord(id)
+        emit(.hostChanged(paired))
+        emit(.connection(connection))
+        return paired!
+    }
+
+    public func removeHost(id: String) async -> PairedComputer? {
+        guard hostRecords[id] != nil else { return paired }
+        saveActiveToRecord()
+        hostOrder.removeAll { $0 == id }
+        hostRecords[id] = nil
+        if activeHostID == id {
+            if let next = hostOrder.first {
+                loadRecord(next)
+                emit(.hostChanged(paired))
+                emit(.connection(connection))
+                return paired
+            } else {
+                clearActiveFields()
+                emit(.hostChanged(nil))
+                return nil
+            }
+        }
+        return paired
+    }
+
     public private(set) var unpairCount = 0
-    public func unpair() async { unpairCount += 1; paired = nil }
+    public func unpair() async {
+        unpairCount += 1
+        if let activeHostID {
+            _ = await removeHost(id: activeHostID)
+        } else {
+            clearActiveFields()
+        }
+    }
 
     // MARK: Events
 

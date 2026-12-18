@@ -235,17 +235,61 @@ public protocol CoreLink: AnyObject, Sendable {
     func shutdown() async
 }
 
-/// How the client reaches the core and its store: making a core (again, after an unpair or a locked Keychain), emptying
-/// the store of every item the core kept (the unpair leaves nothing of the pairing, the identity included), and the
-/// engine's one rule for drawing a computer's text outside a typed field (`visible_text`).
+/// How the client reaches the core and its store: making a core per host prefix (again, after an unpair or a locked
+/// Keychain), emptying one host's items or the whole service (when the last host is removed, leaving nothing of any
+/// pairing), reading/writing the host index in the same Keychain service, and the engine's one rule for drawing text
+/// outside a typed field (`visible_text`).
 public struct CoreFactory: Sendable {
-    public var make: @Sendable () throws -> CoreLink
+    public var makeForPrefix: @Sendable (String) throws -> CoreLink
+    public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void
+    public var loadIndex: @Sendable () throws -> Data?
+    public var saveIndex: @Sendable (Data) throws -> Void
+    public var deleteIndex: @Sendable () throws -> Void
     public var visible: @Sendable (String) -> String
     /// The same rule for a name (a computer's): `visible_text(text, name: true)`.
     public var visibleName: @Sendable (String) -> String
+
+    public init(
+        makeForPrefix: @escaping @Sendable (String) throws -> CoreLink,
+        wipePrefix: @escaping @Sendable (String) throws -> Void,
+        wipeStore: @escaping @Sendable () throws -> Void,
+        loadIndex: @escaping @Sendable () throws -> Data?,
+        saveIndex: @escaping @Sendable (Data) throws -> Void,
+        deleteIndex: @escaping @Sendable () throws -> Void,
+        visible: @escaping @Sendable (String) -> String = { $0 },
+        visibleName: @escaping @Sendable (String) -> String = { $0 }
+    ) {
+        self.makeForPrefix = makeForPrefix
+        self.wipePrefix = wipePrefix
+        self.wipeStore = wipeStore
+        self.loadIndex = loadIndex
+        self.saveIndex = saveIndex
+        self.deleteIndex = deleteIndex
+        self.visible = visible
+        self.visibleName = visibleName
+    }
+
+    /// Single-host convenience initializer (used by existing tests).
     public init(make: @escaping @Sendable () throws -> CoreLink, wipeStore: @escaping @Sendable () throws -> Void, visible: @escaping @Sendable (String) -> String = { $0 },
                 visibleName: @escaping @Sendable (String) -> String = { $0 }) {
-        self.make = make; self.wipeStore = wipeStore; self.visible = visible; self.visibleName = visibleName
+        final class IndexBox: @unchecked Sendable {
+            let lock = NSLock()
+            var data: Data?
+        }
+        let box = IndexBox()
+        self.init(
+            makeForPrefix: { _ in try make() },
+            wipePrefix: { _ in try wipeStore() },
+            wipeStore: {
+                box.lock.withLock { box.data = nil }
+                try wipeStore()
+            },
+            loadIndex: { box.lock.withLock { box.data } },
+            saveIndex: { d in box.lock.withLock { box.data = d } },
+            deleteIndex: { box.lock.withLock { box.data = nil } },
+            visible: visible,
+            visibleName: visibleName
+        )
     }
 }
