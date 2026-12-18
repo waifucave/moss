@@ -5,6 +5,7 @@
  *
  *   MOSS_DEV_COPY_BY_CONTROLLER=1 bun run dev:copy <ref>          a pushed branch (built from origin/<branch>) or a commit
  *   MOSS_DEV_COPY_BY_CONTROLLER=1 bun run dev:copy --dry-run <ref>  the plan; nothing fetched, built, signed, stopped or started
+ *   MOSS_DEV_COPY_MODULES_FROM=<a checkout at the same bun.lock>     its node_modules folders are cloned, nothing is installed
  *
  * Only the controller runs it (it refuses without MOSS_DEV_COPY_BY_CONTROLLER), on macOS. The first line names the signing identity.
  * Then, each step timed:
@@ -250,6 +251,23 @@ async function main(): Promise<void> {
   const mossDir = join(tree, "apps", "moss");
   try {
     await step("install", {}, existsSync(join(tree, "node_modules")), () => {
+      // MOSS_DEV_COPY_MODULES_FROM: a checkout at the same bun.lock whose packages are already there. Every node_modules folder
+      // of it is cloned into the build tree (APFS clones, `cp -c -R`) and nothing is installed, so no registry token is needed.
+      const from = process.env.MOSS_DEV_COPY_MODULES_FROM;
+      if (from) {
+        const same = (f: string): boolean => existsSync(join(from, f)) && readFileSync(join(from, f), "utf8") === readFileSync(join(tree, f), "utf8");
+        if (!same("bun.lock")) throw new DevBuildError(`MOSS_DEV_COPY_MODULES_FROM: ${from} has another bun.lock than this commit`);
+        const found = spawnSync("find", [".", "-name", "node_modules", "-type", "d", "-prune"], { cwd: from, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+        if (found.status !== 0) throw new DevBuildError(`MOSS_DEV_COPY_MODULES_FROM: could not list ${from}`);
+        const folders = found.stdout.split("\n").map((l) => l.replace(/^\.\//, "")).filter((l) => l !== "" && existsSync(join(tree, l, "..")));
+        for (const folder of folders) {
+          spawnSync("rm", ["-rf", join(tree, folder)], { stdio: "inherit" });
+          const c = spawnSync("cp", ["-c", "-R", join(from, folder), join(tree, folder)], { stdio: "inherit" });
+          if (c.status !== 0) throw new DevBuildError(`MOSS_DEV_COPY_MODULES_FROM: could not clone ${folder}`);
+        }
+        say(`  packages cloned from ${from} (${folders.length} folders), nothing installed`);
+        return;
+      }
       const r = spawnSync(process.execPath, ["install", "--frozen-lockfile"], { cwd: tree, stdio: "inherit" });
       if (r.status !== 0) {
         const hint = process.env.NODE_AUTH_TOKEN ? "" : " (the @waifucave scope is read from GitHub Packages, which needs NODE_AUTH_TOKEN; CONTRIBUTING.md says how)";
