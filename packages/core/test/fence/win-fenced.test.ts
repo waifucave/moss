@@ -741,6 +741,32 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     await new Promise((res) => setTimeout(res, 200));
     expect(calls3).toEqual(["stamp", "restore"]);
   });
+  test.skipIf(process.platform === "win32")("an account's reset asked at its command's end and lost (the task runs one instance at a time) is asked again until its generation is remade, and no more after", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    const asks: number[] = [];
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 10, resetAskAgainMs: 50, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+      if (argv[0] === "schtasks" && argv.includes("/run") && argv.includes("MOSS Sandbox Reset S-1-5-21-1")) asks.push(Date.now());
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "exited" });
+    const atEnd = asks.length;
+    expect(atEnd).toBeGreaterThanOrEqual(1); // the command's end asked once; the task dropped it (nothing here remakes the generation)
+    await new Promise((res) => setTimeout(res, 400));
+    expect(asks.length).toBeGreaterThan(atEnd); // asked again while the generation stays the used one
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32); // the reset ran: a remade generation
+    await new Promise((res) => setTimeout(res, 100));
+    const afterRemade = asks.length;
+    await new Promise((res) => setTimeout(res, 300));
+    expect(asks.length).toBe(afterRemade); // remade: not asked again
+    dropStandingStamps();
+  }, 30_000);
   test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });

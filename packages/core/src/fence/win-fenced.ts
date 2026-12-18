@@ -668,6 +668,9 @@ export interface WinFencedDeps {
   /** How long, and how often, an account's remade generation is watched for after its reset was asked (its stamps come off when it appears). */
   resetWatchMs?: number;
   resetPollMs?: number;
+  /** While an account's generation isn't remade after its command, how often the reset task is asked again (it runs one
+   *  instance at a time and drops a run asked while one is under way): 20 s by default, within `resetWatchMs`. */
+  resetAskAgainMs?: number;
   /** Writes an existing file whole, off the event loop; false when it can't (nothing is then promised). With `flush` it is also flushed to disk before it returns (the pool's
    *  `.used` record); without, it is not (the reap requests: the reap task reads one right after it is written; if one is lost in a crash that reap simply isn't confirmed, and the next engine start writes a new request for each account it holds). */
   writeFile(path: string, text: string, flush: boolean): Promise<boolean>;
@@ -2148,10 +2151,19 @@ export function winFencedSpawner(o: {
     };
     // The generation is read off the event loop (a second's poll for up to the watch's time, on a disk that can stall).
     const readGen = (): Promise<string | null> => deps.readFileLater !== undefined ? deps.readFileLater(files.gen).catch(() => null) : Promise.resolve(deps.readFile(files.gen));
+    // The reset task runs one instance at a time and drops a run asked while one is under way (another account's reset): a reset
+    // asked at the command's end can be lost so, and the account then keeps its stamps, and a process of it that outlived the
+    // command keeps running, until another lease asks. It is asked again while the generation isn't remade.
+    const askAgain = deps.resetAskAgainMs ?? 20_000;
+    let askedAt = Date.now();
     const look = async (): Promise<void> => {
       // Remade: a generation is there and it is another (an unreadable one, or the one used, is not remade).
       const remade = isFreshGeneration(await readGen(), usedGen);
       if (remade || "why" in install()) { done(remade); return; }
+      if (deps.ownerSid !== null && Date.now() < until && Date.now() - askedAt >= askAgain) {
+        askedAt = Date.now();
+        void deps.exec(runResetTaskArgs(deps.ownerSid), { timeoutMs: 30_000 }).catch(() => undefined);
+      }
       const t = setTimeout(() => void look(), Date.now() < until ? poll : poll * 30);
       (t as { unref?: () => void }).unref?.();
     };
