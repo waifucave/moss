@@ -164,7 +164,7 @@ for AP in light dark; do
   shoot $AP code $CODE gate-sidebar -screen session -open c2 -scenario tabBar -sidebar
   shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE gate-empty -scenario empty
-  record $AP gate-recording 10 -screen session -open c1 -scenario tabBar -cycleTabs
+  record $AP gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
   # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
