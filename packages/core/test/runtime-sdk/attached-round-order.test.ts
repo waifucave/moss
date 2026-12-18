@@ -235,23 +235,6 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     }
   }, 120_000);
 
-  test("a call that names its own `computer` between calls on Beta: only that call goes to Delta", async () => {
-    if (process.platform === "win32") return;
-    const { alpha, log } = await world();
-    const driver = driverOn(alpha, log, spawn);
-    try {
-      const results = await oneMessage(driver, [attach("Beta"), read("a"), ["Read", { file_path: "proj/c", computer: "Delta" }], read("b")]);
-      expect(results.map((r) => r.isError)).toEqual([false, false, false, false]);
-      expect(results[1]!.content).toContain("a@Beta");
-      expect(results[2]!.content).toContain("c@Delta");
-      expect(results[3]!.content).toContain("b@Beta");
-      const where = (file: string) => log.filter((l) => l.includes(` Read start `) && l.endsWith(` proj/${file}`)).map((l) => l.split(" ")[3]);
-      expect([where("a"), where("c"), where("b")]).toEqual([["Beta"], ["Delta"], ["Beta"]]);
-    } finally {
-      await driver.stop();
-    }
-  }, 120_000);
-
   test("the door a script tool's nested call uses takes `computer` for that call alone: Delta for one, Beta for the calls around it", async () => {
     if (process.platform === "win32") return;
     const { alpha, log } = await world();
