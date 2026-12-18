@@ -55,9 +55,10 @@ function useCut(el: { current: HTMLElement | null }, deps: readonly unknown[]): 
 }
 
 /** A name as a tab draws it: whole, or its shared start (which fades) and the part that tells it apart (kept); a long name with a file's
- *  ending is cut in the middle the same way, its start fading and its ending ("2026.xlsx") kept (`nameEnding`). */
+ *  ending is cut in the middle the same way, its start fading and its extension (".xlsx") kept whole, never cut (`nameEnding`). */
 function Name({ title, others, className, onCut }: { title: string; others: readonly string[]; className: string; onCut?: (cut: boolean) => void }) {
-  const split = splitName(title, others) ?? nameEnding(title);
+  const shared = splitName(title, others);
+  const split = shared ?? nameEnding(title);
   const whole = useRef<HTMLSpanElement>(null);
   const stem = useRef<HTMLSpanElement>(null);
   const tail = useRef<HTMLSpanElement>(null);
@@ -69,7 +70,7 @@ function Name({ title, others, className, onCut }: { title: string; others: read
   return (
     <span className={`${className} cl-tab__title--split`}>
       <span className="cl-tab__stem" ref={stem}>{split.stem}</span>
-      <span className="cl-tab__tail" ref={tail}>{split.tail}</span>
+      <span className={shared ? "cl-tab__tail" : "cl-tab__tail cl-tab__tail--ext"} ref={tail}>{split.tail}</span>
     </span>
   );
 }

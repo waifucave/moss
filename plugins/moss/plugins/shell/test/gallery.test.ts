@@ -143,8 +143,8 @@ describe("the gallery", () => {
       const frame = root!.querySelector(`[data-story="screen/tab-titles-${width}"]`)!;
       const tabs = [...frame.querySelectorAll<HTMLElement>(".cl-window__panel [data-panel-tab]")];
       const names = tabs.map((t) => t.querySelector("[role=tab]")!.getAttribute("aria-label") ?? t.querySelector("[role=tab]")!.textContent);
-      // The terminal is named after the session's folder; the pages the session's browser holds join the row with their titles.
-      expect([width, names]).toEqual([width, ["moss", "MOSS Editor", "Spring campaign poster.design", "Budget.xlsx", "Example Domain", "Release notes"]]);
+      // The terminal is named after the session's folder; the page the session's browser holds joins the row with its title.
+      expect([width, names]).toEqual([width, ["moss", "MOSS Editor", "Spring campaign poster.design", "Budget.xlsx", "Example Domain"]]);
       const page = tabs.find((t) => t.textContent?.includes("Example Domain") || t.querySelector("[role=tab]")?.getAttribute("aria-label") === "Example Domain")!;
       expect(page.querySelector("img[data-site-icon]")?.getAttribute("src")).toStartWith("data:image/svg+xml;base64,");
       expect(frame.querySelector('[data-doc-area="Sheets"]')).toBeTruthy();

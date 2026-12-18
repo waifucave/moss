@@ -592,16 +592,14 @@ const SITE_ICON = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5
 const TAB_TITLES: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [1024, 1440].map((width) => ({
   id: `tab-titles-${width}`,
   title: `Panel tabs named after what they show, a ${width} window`,
-  notes: "The terminal named after its folder, a page with its site's icon, a page with none (the globe), the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header repeats the tab's name beside Save. Its document stays light in dark mode.",
+  notes: "Five tabs, each as wide as its name: the terminal named after its folder, a page with its site's icon, the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header repeats the tab's name beside Save. Its document stays light in dark mode.",
   width,
   height: width === 1024 ? 700 : 900,
   config: {
     start: { route: CODE_TAB, panels: ["terminal", "vscode#vscode", "creative#design", "office#sheets"] },
     world: {
       transcripts: { "session-panels": { items: CODE_ITEMS } },
-      // As wide as the panel goes, so the names have room (a 1024 window caps it, and its tabs are their icons).
-      settings: { panelWidth: 900 },
-      browserTabs: [{ title: "Example Domain", url: "https://example.com/", icon: SITE_ICON }, { title: "Release notes", url: "https://notes.example.org/" }],
+      browserTabs: [{ title: "Example Domain", url: "https://example.com/", icon: SITE_ICON }],
       extra: [
         titledPanels("office", officeManifest, "sheets", DocStub("Budget.xlsx", "Sheets")),
         titledPanels("creative", creativeManifest, "design", DocStub("Spring campaign poster.design", "Design")),

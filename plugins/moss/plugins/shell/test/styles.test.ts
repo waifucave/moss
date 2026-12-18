@@ -272,6 +272,12 @@ describe("the panel filling the area", () => {
     expect(rules.filter((r) => r.prelude.includes("[data-panel-full]")).flatMap((r) => r.declarations).map((d) => `${d.property}:${d.value}`)).not.toContain("display:none");
   });
 
+  test("a panel tab is as wide as its name, 120 to 220 px, and the tabs give way together; the session strip's are unchanged", () => {
+    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
+    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBe("220px");
+    expect(decl(rules, ".cl-tab", "min-width")).toBe("120px");
+  });
+
   test("the button sticks to the row's right end, so it is reachable however many tabs there are, and only the column has it", () => {
     expect(decl(tabsCss, ".cl-panel-tabs__expand", "position")).toBe("sticky");
     expect(decl(tabsCss, ".cl-panel-tabs__expand", "right")).toBe("0");

@@ -55,11 +55,13 @@ describe("a tab's floating copy and its close mark", () => {
 });
 
 describe("a tab's name", () => {
-  test("a long file name is cut in the middle: its start fades, its ending stays, the whole name on hover and for a screen reader", () => {
+  test("a long file name is cut in the middle: its start fades, its whole extension stays, the whole name on hover and for a screen reader", () => {
     render(<TabPill row="panel" title="Quarterly budget forecast 2026.xlsx" others={[]} selected={false} closeLabel="Close" onSelect={() => {}} />);
     const main = document.querySelector<HTMLElement>(".cl-tab__main")!;
-    expect(document.querySelector(".cl-tab__stem")?.textContent).toBe("Quarterly budget forecast ");
-    expect(document.querySelector(".cl-tab__tail")?.textContent).toBe("2026.xlsx");
+    expect(document.querySelector(".cl-tab__stem")?.textContent).toBe("Quarterly budget forecast 2026");
+    expect(document.querySelector(".cl-tab__tail")?.textContent).toBe(".xlsx");
+    // The extension is never cut: its part has no width cap.
+    expect(document.querySelector(".cl-tab__tail")?.classList.contains("cl-tab__tail--ext")).toBe(true);
     expect(main.getAttribute("title")).toBe("Quarterly budget forecast 2026.xlsx");
     expect(main.getAttribute("aria-label")).toBe("Quarterly budget forecast 2026.xlsx");
     expect(main.textContent).not.toContain("…");

@@ -1,20 +1,11 @@
 // A long name is cut in the middle so its ending stays readable: the start fades, the file's ending is kept.
 import { describe, expect, test } from "bun:test";
-import { ENDING_LETTERS, nameEnding } from "../client/name-cut";
+import { nameEnding } from "../client/name-cut";
 
 describe("a long name keeps its ending", () => {
-  test("a document's name keeps its last word and its extension", () => {
-    expect(nameEnding("Quarterly budget forecast 2026.xlsx")).toEqual({ stem: "Quarterly budget forecast ", tail: "2026.xlsx" });
-  });
-
-  test("words joined by - or _ count as words", () => {
-    expect(nameEnding("team-offsite-plan_final.docx")).toEqual({ stem: "team-offsite-plan_", tail: "final.docx" });
-  });
-
-  test("a last word too long to keep whole keeps its last letters before the extension", () => {
-    const r = nameEnding("averyveryverylongfilenamewithoutspaces.pdf")!;
-    expect(r.tail).toBe(`${"spaces".slice(-ENDING_LETTERS)}.pdf`);
-    expect(r.stem + r.tail).toBe("averyveryverylongfilenamewithoutspaces.pdf");
+  test("a long name keeps its whole extension; only the start before it may fade", () => {
+    expect(nameEnding("Quarterly budget forecast 2026.xlsx")).toEqual({ stem: "Quarterly budget forecast 2026", tail: ".xlsx" });
+    expect(nameEnding("Spring campaign poster.design")).toEqual({ stem: "Spring campaign poster", tail: ".design" });
   });
 
   test("the two parts always make the whole name", () => {

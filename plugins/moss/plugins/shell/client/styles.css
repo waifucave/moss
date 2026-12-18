@@ -343,6 +343,11 @@ button.cl-tab--start[data-selected] {
   max-width: 70%;
 }
 
+/* A file's extension is never cut or faded: only the start before it gives way. */
+.cl-tab__tail--ext {
+  max-width: none;
+}
+
 .cl-tab__title[data-cut],
 .cl-tab__stem[data-cut],
 .cl-tab__tail[data-cut] {
