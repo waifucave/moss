@@ -457,7 +457,7 @@ describe("a change the person made themselves (a device added)", () => {
     } as never);
   };
 
-  test("placed in this window's strip, or waiting for a window, it is told to the app (the window comes forward or opens); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
+  test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
     const { engine } = await setup();
     const told: { id: string; notice?: { title: string; body: string } }[] = [];
     const elsewhere: string[] = [];
@@ -470,7 +470,7 @@ describe("a change the person made themselves (a device added)", () => {
     expect(told[0]!.notice?.title).toBe("Pixel wants to join");
     expect(JSON.stringify(told)).not.toMatch(/apple|river|lantern|cobalt/);
     expect(elsewhere).toEqual([]);
-    // A strip in the other program's window is that program's to bring forward.
+    // A strip in the other program's window is that program's to handle.
     engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "code", window: "main" } });
     expect(told).toHaveLength(2);
   });

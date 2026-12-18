@@ -68,7 +68,7 @@ public actor FakeEngineClient: EngineClient {
         case tabBarMany
     }
 
-    public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
+    public struct Failure: Error, LocalizedError, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m }; public var errorDescription: String? { message } }
 
     private var paired: PairedComputer?
     private var botList: [Bot]
@@ -77,6 +77,10 @@ public actor FakeEngineClient: EngineClient {
     private var sessionList: [SessionRow]
     private var cardList: [Card]
     private var noticeList: [EngineNotice] = []
+    private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
+    private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
+    private var olderSettings = false
+    private var nextSettingsRefusal: String?
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private let clock: @Sendable () -> Int64
@@ -93,6 +97,9 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var markedRead: [String] = []
     /// What the client was asked to do to the engine's notices: `("seen", id)` or `("dismiss", id)`, a nil id meaning all.
     public private(set) var noticeCalls: [(call: String, id: String?)] = []
+    /// Settings calls made against this fake: tests read them.
+    public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
@@ -709,6 +716,75 @@ public actor FakeEngineClient: EngineClient {
         attachPasses.append(pass)
         missed = []
         emit(.connection(.connected))
+    }
+
+    // MARK: Settings list
+
+    public func setOlderSettings(_ older: Bool) { olderSettings = older }
+    public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
+    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
+    public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
+    public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
+
+    public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        try await maybeFail()
+        if olderSettings { throw SettingsNotOffered() }
+        if let computer { return settingsEnvironments.filter { $0.computer == computer } }
+        return settingsEnvironments
+    }
+
+    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+        try await maybeFail()
+        if olderSettings { throw SettingsNotOffered() }
+        settingsChoicesCalls.append((computer, list))
+        if let refusal = nextSettingsRefusal { nextSettingsRefusal = nil; throw SettingsRefused(words: refusal) }
+        guard let env = settingsEnvironments.first(where: { $0.computer == computer }) else {
+            throw SettingsRefused(words: "\(computer) wasn't found")
+        }
+        guard env.online else { throw SettingsRefused(words: "\(computer) is offline") }
+        return settingsChoicesByList[list] ?? []
+    }
+
+    public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        try await maybeFail()
+        if olderSettings { throw SettingsNotOffered() }
+        if let refusal = nextSettingsRefusal { nextSettingsRefusal = nil; throw SettingsRefused(words: refusal) }
+        guard let ci = settingsEnvironments.firstIndex(where: { $0.computer == computer }) else {
+            throw SettingsRefused(words: "\(computer) wasn't found")
+        }
+        guard settingsEnvironments[ci].online else {
+            throw SettingsRefused(words: "\(computer) is offline")
+        }
+        guard let ei = settingsEnvironments[ci].entries.firstIndex(where: { $0.id == id }) else {
+            throw SettingsRefused(words: "There is no setting \(id) on \(computer)")
+        }
+        var entry = settingsEnvironments[ci].entries[ei]
+        switch entry.change {
+        case .no:
+            throw SettingsRefused(words: "\(entry.title) can't be changed from Settings")
+        case .here:
+            throw SettingsRefused(words: entry.hereLine ?? "Do this on \(computer)")
+        case .confirm:
+            let needsConfirm = entry.choices?.first(where: { $0.value == value })?.confirm == true && entry.value != value
+            if needsConfirm && !confirmed {
+                throw SettingsRefused(words: "\(entry.title): Fully automatic needs your confirmation on this device first")
+            }
+        case .yes:
+            break
+        }
+        settingsSetCalls.append((computer, id, value, confirmed))
+        let nowMs = clock()
+        entry.asOf = nowMs
+        if entry.kind == "secret" {
+            entry.set = (value != .null)
+            entry.value = nil
+        } else {
+            entry.value = value
+        }
+        settingsEnvironments[ci].entries[ei] = entry
+        settingsEnvironments[ci].asOf = nowMs
+        emit(.settingsChanged(computer: computer, ids: [id]))
+        return entry
     }
 
     // MARK: Link

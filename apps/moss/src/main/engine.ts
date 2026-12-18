@@ -457,8 +457,8 @@ export class MossEngine {
   }
 
   /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
-  /** A change the person made themselves (a device added from another computer, say) was placed in MOSS's window: the window comes
-   *  forward for it, so the words on it are found; the island never draws it. */
+  /** A change the person made themselves (a device added from another computer, say): when MOSS's window is not in front,
+   *  MOSS leaves the window as it is and shows a silent notification instead; the island never draws it. */
   onOwnChange(fn: (id: string, notice?: { title: string; body: string }) => void): () => void {
     this.ownChangeListeners.add(fn);
     return () => this.ownChangeListeners.delete(fn);
@@ -480,7 +480,7 @@ export class MossEngine {
       return;
     }
     if (place.kind === "elsewhere") {
-      // A change the person made themselves (a device added from another computer) waits for a window: MOSS opens one, and the router places the card in its strip.
+      // A change the person made themselves (a device added from another computer) waits for a window: MOSS leaves the window as it is and shows a notification; once the person opens MOSS, the router places the card in its strip.
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
         const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
