@@ -1184,21 +1184,34 @@ pub struct PolicyOutcome {
 /// The approval policies `session.setPolicy` takes (`ApprovalPolicy`).
 pub const APPROVAL_POLICIES: [&str; 6] = ["plan", "dont-ask", "ask", "accept-edits", "auto", "bypass"];
 
-/// `session.setPolicy`: the session's approval level, the call the computer's own app makes. Fully automatic (`bypass`) goes only
-/// after the person confirmed it on the phone, and then carries `confirmed: true`; no other level carries it.
+/// The engine's call for a coding session's own approval level (per session, never a bot's), and the one place its name and
+/// params live. The name is G4's and is not known yet: `None` reads as an engine that does not offer it (the plain line on the
+/// phone). Swapping it in is this constant and `policy_params`, nothing else.
+pub const SET_POLICY_METHOD: Option<&str> = None;
+
+/// The params of that call: the session, the level, and `confirmed: true` for fully automatic (`bypass`) only.
+pub fn policy_params(session: &str, policy: &str, confirmed: bool) -> Value {
+    let mut params = json!({ "id": session, "policy": policy });
+    if policy == "bypass" && confirmed {
+        params["confirmed"] = json!(true);
+    }
+    params
+}
+
+/// Sets a coding session's approval level. Fully automatic (`bypass`) goes only after the person confirmed it on the phone, and then
+/// carries `confirmed: true`; no other level carries it. Until the engine's call is known it answers as an older engine does.
 pub async fn set_session_policy(c: &impl Caller, session: &str, policy: &str, confirmed: bool) -> Result<PolicyOutcome, CoreError> {
     need_session(session)?;
     if !APPROVAL_POLICIES.contains(&policy) {
         return Err(CoreError::invalid("not an approval policy"));
     }
-    let mut params = json!({ "id": session, "policy": policy });
-    if policy == "bypass" {
-        if !confirmed {
-            return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
-        }
-        params["confirmed"] = json!(true);
+    if policy == "bypass" && !confirmed {
+        return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
     }
-    let v = c.call_json("session.setPolicy", params).await?;
+    let Some(method) = SET_POLICY_METHOD else {
+        return Err(CoreError::Rpc { code: -32601, computers_words: "method not found".into(), data_json: None });
+    };
+    let v = c.call_json(method, policy_params(session, policy, confirmed)).await?;
     Ok(PolicyOutcome { applies_when_turn_ends: raw_str(&v, "replaced") == Some("at-idle") })
 }
 
