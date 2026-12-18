@@ -2,6 +2,7 @@
 // picture's thumb and track are. The row itself runs on the real apps in the `setup` unit.
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
+import { MAIN_PAGE_URL } from "./cdp";
 import { type Bar, type DocRead, frameOffsets, judge, publicUrl, sampleBar, sampleProblems } from "./scroll-bars-step";
 
 const bar = (kind: Bar["kind"], px: number, what = "div.cl-conv__viewport"): Bar => ({ what, kind, px, axis: "y", x: 0, y: 0, w: 100, h: 300, bl: 0, br: 0, bt: 0, bb: 0 });
@@ -12,9 +13,9 @@ describe("the scroll bars row's reading", () => {
     const ok = judge("MOSS Code", [doc({ bars: [bar("thin", 10), bar("none", 0), bar("own", 8, "div.island")], pseudoOnThin: ["10px"] })], "linux");
     expect(ok.problems).toEqual([]);
     expect(ok.bars).toEqual({ thin: 1, none: 1, own: 1, wrong: 0 });
-    const bad = judge("MOSS Code", [doc({ bars: [bar("thin", 10), bar("wrong", 15, "div.cl-sidebar__list")] }), doc({ url: "moss-core://app/", marked: false })], "linux");
+    const bad = judge("MOSS Code", [doc({ bars: [bar("thin", 10), bar("wrong", 15, "div.cl-sidebar__list")] }), doc({ url: MAIN_PAGE_URL, marked: false })], "linux");
     expect(bad.problems.join("\n")).toContain("moss-plugin://moss/ div.cl-sidebar__list draws a 15 px vertical bar");
-    expect(bad.problems.join("\n")).toContain("moss-core://app/ has no thin bars' mark");
+    expect(bad.problems.join("\n")).toContain(`${MAIN_PAGE_URL} has no thin bars' mark`);
     expect(bad.problems.join("\n")).not.toContain("secret");
   });
 
@@ -36,12 +37,12 @@ describe("the scroll bars row's reading", () => {
 
   test("a frame's place in the window: its iframe's box in its parent, matched by address, down any depth", () => {
     const reads = [
-      doc({ url: "moss-core://app/", frames: [{ src: "moss-plugin://moss/?mount=a", x: 0, y: 0 }] }),
+      doc({ url: MAIN_PAGE_URL, frames: [{ src: "moss-plugin://moss/?mount=a", x: 0, y: 0 }] }),
       doc({ url: "moss-plugin://moss/?mount=a", frames: [{ src: "moss-plugin://moss/?mount=b", x: 260, y: 45 }] }),
       doc({ url: "moss-plugin://moss/?mount=b", frames: [{ src: "moss-sealed://card/c/own?token=t", x: 20, y: 300 }] }),
       doc({ url: "moss-plugin://island/?mount=z" }),
     ];
-    const at = frameOffsets(reads, "moss-core://app/");
+    const at = frameOffsets(reads, MAIN_PAGE_URL);
     expect(at.get("moss-plugin://moss/?mount=b")).toEqual({ x: 260, y: 45 });
     expect(at.get("moss-sealed://card/c/own?token=t")).toEqual({ x: 280, y: 345 });
     expect(at.has("moss-plugin://island/?mount=z")).toBe(false);

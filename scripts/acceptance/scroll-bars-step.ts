@@ -41,7 +41,7 @@ export interface ScrollBarsCtx {
 }
 
 /** The documents of the apps' own, by scheme: MOSS Code's core root, its layers and sealed pages; MOSS's window and its sealed pages. */
-export const OWN_DOCUMENT = /^(moss-core|moss-plugin|moss-sealed|moss-app):/;
+export const OWN_DOCUMENT = /^moss-(core|plugin|sealed|app):/;
 
 /** A document's address without its query or fragment (a frame's mount token, a sealed page's token: never printed). */
 export function publicUrl(url: string): string {
