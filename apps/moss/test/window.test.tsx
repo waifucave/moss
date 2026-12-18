@@ -11,7 +11,7 @@ const noop = new Proxy({}, { get: () => () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render } = await import("@testing-library/react");
+const { act, render, fireEvent } = await import("@testing-library/react");
 const { App } = await import("../src/window/App");
 const { createElement: h } = await import("react");
 
@@ -51,7 +51,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
-    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
+    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
     setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }), screenGrants: async () => ({ waiting: true }), askScreenGrants: async () => ({ waiting: true }), cliPath: async () => ({ waiting: true }), setCliPath: async () => ({ waiting: true }),
@@ -88,6 +88,39 @@ describe("MOSS's window", () => {
     const r = await draw(view(), { bot: "kite", hasMore: false, messages: [] });
     await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
     expect(r.container.querySelector("[data-page=settings]")).not.toBeNull();
+    r.unmount();
+  });
+
+  test("Settings opened while a card waits is shown; a card that comes while it is open moves it aside until answered", async () => {
+    viewTo = [];
+    const waiting = { id: "k0", bot: "juniper", kind: "approval", place: "conversation" } as const;
+    const r = await draw(view({ cards: [waiting] }), { bot: "kite", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    const layer = () => r.container.querySelector("[data-settings-layer]") as HTMLElement | null;
+    expect(layer()?.hidden).toBe(false);
+    await act(async () => { for (const f of viewTo) f(view({ cards: [waiting, { id: "k1", bot: "juniper", kind: "approval", place: "conversation" }] })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(layer()?.hidden).toBe(true);
+    await act(async () => { for (const f of viewTo) f(view({ cards: [waiting] })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(layer()?.hidden).toBe(false);
+    r.unmount();
+  });
+
+  test("a routine written while the bot panel is open is listed in the side panel after the panel closes", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const bridgeNow = (window as unknown as { moss: MossBridge }).moss;
+    const row = (id: string, name: string) => ({ id, name, schedule: "Every day at 9:00", paused: false, state: "active" }) as unknown as import("../src/shared/view").RoutineRow;
+    let listed = [row("r1", "Morning notes")];
+    bridgeNow.routines = async () => listed;
+    await act(async () => { fireEvent.click(r.container.querySelector('button[aria-label="Open Juniper\'s screen and routines"]')!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector(".panel [data-routine=r1]")).not.toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-settings]")!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-bot-panel=juniper]")).not.toBeNull();
+    listed = [row("r1", "Morning notes"), row("r2", "Written by hand")];
+    await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector(".panel [data-routine=r2]")).toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-panel-close]")!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-bot-panel]")).toBeNull();
+    expect(r.container.querySelector(".panel [data-routine=r2]")).not.toBeNull();
     r.unmount();
   });
 

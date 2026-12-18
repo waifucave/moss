@@ -166,6 +166,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let pairCardId: string | undefined;
   let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
+  // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
+  let ui: { appearance?: "light" | "dark" | "system" } = {};
+  // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
+  let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
+  // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
+  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
@@ -638,6 +644,19 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
+      case "cli.path.get":
+        return cliPath;
+      case "cli.path.set":
+        cliPath = { ...cliPath, on: params.on === true, say: params.on === true ? "On. New terminal windows find moss; windows already open don't." : cliPath.say };
+        return cliPath;
+      case "ui.settings":
+        return ui;
+      case "ui.set": {
+        const patch = (params.patch ?? {}) as { appearance?: unknown };
+        if (patch.appearance !== undefined && patch.appearance !== "light" && patch.appearance !== "dark" && patch.appearance !== "system") throw new RpcError(-32602, "appearance is light, dark or system");
+        ui = { ...ui, ...(patch.appearance !== undefined ? { appearance: patch.appearance } : {}) };
+        return { applied: true };
+      }
       case "device.relay.get":
         return relay;
       case "device.relay.set":
@@ -672,6 +691,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
             { key: "speakReplies", type: "boolean", title: "Speak replies", scope: "account", required: false, value: true, set: false },
           ] };
         }
+        if (params.id === "moss/notifications") return { settings: Object.entries(notices).map(([key, value]) => ({ key, type: "boolean", title: key, scope: "account", required: false, value, set: false })) };
         return { settings: [] };
       case "bot.pluginSettings":
         piece("bots", method);
@@ -680,6 +700,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           { key: "silent", type: "boolean", title: "No voice for this bot", scope: "bot", required: false, value: false, set: false },
         ] }] };
       case "plugin.settings.set":
+        if (params.id === "moss/notifications" && typeof params.key === "string" && params.key in notices && typeof params.value === "boolean") notices[params.key] = params.value;
         return { applied: true };
       default:
         throw notServed(method);

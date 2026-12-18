@@ -573,7 +573,15 @@ page.on("console", (m) => {
 });
 
 await page.goto(pathToFileURL(join(site, "index.html")).href);
-await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
+try {
+  await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
+} catch (e) {
+  // Never quiet: name the world calls still in flight, so the hang names itself.
+  const busy = await page.evaluate(() => (globalThis.__galleryInFlight ? globalThis.__galleryInFlight() : ["(no in-flight list)"])).catch(() => ["(page gone)"]);
+  console.error(`the gallery never went quiet; the world's calls: ${busy.join(", ")}`);
+  for (const p of problems) console.error(`  ${p}`);
+  throw e;
+}
 await page.evaluate(async () => {
   await document.fonts.ready;
 });
@@ -713,10 +721,10 @@ for (const [themeAt, theme] of themes.entries()) {
       const bare = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle:not([aria-label="Other panels"]):not(:has(.cl-panel-toggle__image))`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
       if (bare.length > 0) problems.push(`${theme}/${id}: buttons with the stock glyph, not their plugin's own picture: ${bare.join(", ")}`);
     }
-    if (id === "settings/levels" || id === "settings/appearance") {
+    if (id === "settings/levels" || id === "settings/levels-1440" || id === "settings/appearance") {
       // A choice drawn as buttons: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
       const r = await page.locator(`[data-story="${id}"]`).first().evaluate((root) => {
-        const out = { options: 0, outside: [], covering: [] };
+        const out = { options: 0, outside: [], covering: [], wrapped: [] };
         const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
         const d = dialog.getBoundingClientRect();
         for (const row of root.querySelectorAll(".cl-settings__row--stacked")) {
@@ -728,8 +736,17 @@ for (const [themeAt, theme] of themes.entries()) {
             if (label && x.left < label.right && x.right > label.left && x.top < label.bottom && x.bottom > label.top) out.covering.push(b.textContent);
           }
         }
+        // A choice drawn in a row is on one line, or is a list of one option a line: never wrapped mid-choice.
+        for (const group of root.querySelectorAll('[role="radiogroup"]')) {
+          const tops = [...group.querySelectorAll("[role=radio]")].map((b) => Math.round(b.getBoundingClientRect().top));
+          const list = group.classList.contains("cl-settings__segmented--list");
+          const lines = new Set(tops).size;
+          if (!list && lines > 1) out.wrapped.push(group.getAttribute("aria-label"));
+          if (list && lines !== tops.length) out.wrapped.push(group.getAttribute("aria-label"));
+        }
         return out;
       });
+      if (r.wrapped.length > 0) problems.push(`${theme}/${id}: a choice wraps across lines: ${r.wrapped.join(" | ")}`);
       if (r.options === 0) problems.push(`${theme}/${id}: no choice option buttons found to check`);
       if (r.outside.length > 0) problems.push(`${theme}/${id}: option buttons outside the dialog: ${r.outside.join(" | ")}`);
       if (r.covering.length > 0) problems.push(`${theme}/${id}: option buttons over the row's label: ${r.covering.join(" | ")}`);

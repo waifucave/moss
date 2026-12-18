@@ -223,7 +223,7 @@ export async function mossListsArchived(x: MossUnitCtx, at: { port: number; log:
     const w = new MossWindow(x, cdp, at.log);
     await w.main();
     await w.click(".list__bottom .nav-item.account");
-    await w.click(`[data-section="general"]`);
+    await w.click(`[data-section="archived"]`);
     const ids = JSON.stringify(bots.map((b) => b.id));
     const shown = await w.waitFor<number>(`the ${bots.length} archived bots under Archived bots in MOSS's Settings`, `(() => { const want = ${ids}; const have = new Set([...document.querySelectorAll('[data-archived-bot]')].map((e) => e.getAttribute('data-archived-bot'))); return want.every((id) => have.has(id)) ? have.size : null; })()`, 30_000)
       .catch(async (err: unknown) => {
@@ -455,13 +455,30 @@ async function cardIds(c: MossClient): Promise<Set<string>> {
 }
 
 /** Opens a bot's conversation in MOSS (its row in the list) and waits until it is the one shown. */
+/** A bot's own settings, as the person opens them: its row in the list, then the settings button at the top of its conversation
+ *  (Settings holds no bots; the panel is the bot's). */
+/** A bot's panel or Settings left open by an earlier row is closed first: they cover the window, as a dialog does. */
+async function closeDialogs(s: UnitState): Promise<void> {
+  await s.w.eval<boolean>("(() => { const b = document.querySelector('[data-bot-panel-close]') || document.querySelector('.settings-layer .cl-settings__close'); if (b) b.click(); return true; })()").catch(() => false);
+}
+
+async function openBotPanel(s: UnitState, id: string): Promise<void> {
+  await closeDialogs(s);
+  await s.w.click(`[data-bot-row=${JSON.stringify(id)}]`);
+  await s.w.waitFor("the bot's conversation open", `!!document.querySelector("main.conversation [data-bot-settings]")`, 20_000);
+  await s.w.click("main.conversation [data-bot-settings]");
+  await s.w.waitFor("the bot's own settings panel", `!!document.querySelector(${JSON.stringify(`[data-bot-panel="${id}"] [data-bot-page="${id}"]`)})`, 20_000);
+}
+
 async function openBot(s: UnitState, id: string, name: string): Promise<void> {
+  await closeDialogs(s);
   await s.w.click(`[data-bot-row=${JSON.stringify(id)}]`);
   await s.w.waitFor(`${name}'s conversation open in MOSS`, `!!document.querySelector(${JSON.stringify(`main.conversation[aria-label="${name}'s conversation"]`)})`);
 }
 
 /** Types a message in the shown conversation's composer and presses Send, as the person does. */
 async function sendInMoss(s: UnitState, name: string, text: string): Promise<void> {
+  await closeDialogs(s);
   const field = `textarea[aria-label="Message ${name}"]`;
   await s.w.type(field, text);
   await s.w.click("button.send");
@@ -792,8 +809,7 @@ async function instructionsRow(s: UnitState): Promise<string> {
   const rule = instructionsEditRule({ kind: "user" }, { id: a.id, madeBy: a.madeBy as never });
   if (rule !== "free") s.x.fail(`instructionsEditRule says the person's edit is "${rule}"`);
   const nowText = (await s.c.request<{ text: string }>("bot.instructions.get", { id: "alpha" })).text;
-  await s.w.click(".list__bottom .nav-item.account");
-  await s.w.click(`[data-section="bot:alpha"]`);
+  await openBotPanel(s, "alpha");
   const field = "[data-instructions-text]";
   const shown = await s.w.waitFor<string>("her instructions shown in Settings", `(() => { const e = document.querySelector(${JSON.stringify(field)}); return e && !e.disabled ? JSON.stringify(e.value) : null; })()`, 30_000);
   if (JSON.parse(shown) !== nowText) s.x.fail(`Settings shows instructions that aren't the file's (${JSON.parse(shown).length} characters shown, ${nowText.length} in the file)`);
@@ -821,6 +837,7 @@ async function makeRow(s: UnitState): Promise<string> {
   // The person's: the list's +, a name, one of the models the person has set up (Alpha's: the run's key is that
   // model's plugin's), Make.
   const name = `Nova${randomBytes(2).toString("hex")}`;
+  await closeDialogs(s);
   await s.w.click(`button[aria-label="New bot"]`);
   await s.w.type(`input[aria-label="The new bot's name"]`, name);
   const want = (await alpha(s.c)).model;
@@ -866,15 +883,15 @@ async function archiveRow(s: UnitState): Promise<string> {
   if (rec === undefined) s.x.fail(`${id} isn't a record`);
   const name = nameOf(rec!.name);
   const before = (await s.c.request<{ events: { type: string }[] }>("bot.conversation", { id, limit: 200 })).events.length;
-  await s.w.click(".list__bottom .nav-item.account");
-  await s.w.click(`[data-section="bot:${id}"]`);
+  await openBotPanel(s, id!);
   await s.w.click(`[data-archive-bot=${JSON.stringify(id)}]`);
   await s.w.waitFor(`${name} gone from MOSS's list`, `!document.querySelector(${JSON.stringify(`[data-bot-row="${id}"]`)})`, 20_000);
   const archived = (await s.c.request<{ bots: { id: string }[] }>("bot.archived", {})).bots;
   if (!archived.some((b) => b.id === id)) s.x.fail(`${id} isn't in bot.archived`);
   if ((await records(s.c)).some((b) => b.id === id)) s.x.fail(`${id} is still a record after the archive`);
   // Settings' Archived bots, then Bring back.
-  await s.w.click(`[data-section="general"]`);
+  await s.w.click(".list__bottom .nav-item.account");
+  await s.w.click(`[data-section="archived"]`);
   const item = `[data-archived-bot=${JSON.stringify(id)}]`;
   await s.w.waitFor(`${name} under Archived bots`, `!!document.querySelector(${JSON.stringify(item)})`, 20_000);
   await s.w.click(`${item} .text-button`, "Bring back");
@@ -1015,6 +1032,7 @@ async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   if (!(await s.w.eval<boolean>("!!document.querySelector('.panel')"))) await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
   const sel = `.panel [data-routine=${JSON.stringify(id)}]`;
+  // A side panel left open under the bot panel reads its routines again once that dialog closes (openBot closed it).
   await s.w.waitFor(`the routine ${id} in MOSS's side panel`, `!!document.querySelector(${JSON.stringify(sel)})`, 20_000);
   return sel;
 }
@@ -1120,8 +1138,7 @@ async function memoryRow(s: UnitState): Promise<string> {
   writeFileSync(join(dir, "acceptance-plans.md"), "Lisbon in March.\n");
   const served = (await s.c.request<{ entries: { path: string }[] }>("memory.list", { bot: "alpha" })).entries.map((e) => e.path);
   if (!served.includes("MEMORY.md") || !served.includes("acceptance-plans.md")) s.x.fail(`memory.list serves ${served.join(", ") || "nothing"}`);
-  await s.w.click(".list__bottom .nav-item.account");
-  await s.w.click(`[data-section="bot:alpha"]`);
+  await openBotPanel(s, "alpha");
   const listed = await s.w.waitFor<string[]>("her memory's files on her page", `(() => { const l = [...document.querySelectorAll('[data-memory-file]')].map((e) => e.getAttribute('data-memory-file')); return l.includes('acceptance-plans.md') ? l : null; })()`, 20_000);
   if (listed.join("|") !== served.join("|")) s.x.fail(`the page lists ${listed.join(", ")}, the engine serves ${served.join(", ")}`);
   await s.w.click(`[data-memory-file="MEMORY.md"] button`);
@@ -1400,8 +1417,7 @@ async function editorRow(s: UnitState): Promise<string> {
   if (rec === undefined) s.x.fail(`${id} isn't a record`);
   const name = `${nameOf(rec!.name)} Two`;
   const open = async () => {
-    await s.w.click(".list__bottom .nav-item.account");
-    await s.w.click(`[data-section=${JSON.stringify(`bot:${id}`)}]`);
+    await openBotPanel(s, id!);
     await s.w.waitFor("the bot's own Settings page", `!!document.querySelector(${JSON.stringify(`[data-bot-page="${id}"] .ma2-name`)})`, 20_000);
   };
   await open();
@@ -1435,7 +1451,7 @@ async function editorRow(s: UnitState): Promise<string> {
   if (model !== undefined && shown.model !== model) s.x.fail(`the page opened again shows the model "${shown.model}", not ${model}`);
   const listed = await s.w.eval<string>(`document.querySelector(${JSON.stringify(`[data-bot-row="${id}"] .row__name`)})?.textContent ?? ''`);
   if (listed !== name) s.x.fail(`the list names the bot "${listed}", not "${name}"`);
-  return `${id}'s page in Settings: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
+  return `${id}'s own settings panel: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
 }
 
 /** Try again: a turn that fails (the fake provider's 400, until it is healed), its note in MOSS with Try again, one press. */
