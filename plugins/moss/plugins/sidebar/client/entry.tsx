@@ -5,10 +5,10 @@
 //
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
-import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ActivityState, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { sessionShardState, Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
@@ -120,6 +120,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   };
   const [account, setAccount] = useState<{ name: string; detail?: string }>({ name: "" });
   const [link, setLink] = useState<LinkState | undefined>(undefined);
+  const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
+  const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
 
   useEffect(() => {
@@ -128,7 +130,11 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     // the watch said is newer than the listing, so a listing that lands after it never puts an older view of that computer back.
     const known = new Map<string, ComputerView>();
     const fromWatch = new Set<string>();
-    const showLink = (): void => setLink(linkOf([...known.values()]));
+    const showLink = (): void => {
+      const all = [...known.values()];
+      setLink(linkOf(all));
+      setOfflineComputers(new Set(all.filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
+    };
     const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
     void listed?.then((all) => { if (!live) return; for (const c of all) if (!fromWatch.has(c.device)) known.set(c.name, c); showLink(); });
     const stopComputers = api.computers?.watch?.((c: ComputerView) => {
@@ -137,6 +143,15 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       fromWatch.add(c.device);
       showLink();
     });
+    // Live session moods from the activity feed (`activity.read.sessions`): working, thinking, done, idle, asleep.
+    const onActivity = (a: { subject?: { kind?: string; id?: string }; state?: string }) => {
+      if (!live || a.subject?.kind !== "sessions" || typeof a.subject.id !== "string" || typeof a.state !== "string") return;
+      const id = a.subject.id;
+      const st = a.state as ActivityState;
+      setSessionActivity((cur) => (cur.get(id) === st ? cur : new Map(cur).set(id, st)));
+    };
+    const stopActivity = api.activity?.watch?.("sessions", onActivity as never);
+    void Promise.resolve(api.activity?.list?.("sessions")).then((all) => { for (const a of all ?? []) onActivity(a as never); }, () => undefined);
     // The account row: who is signed in, and which computer this is.
     void Promise.all([core?.call("account.status", {}).catch(() => undefined), listed]).then(([a, computers]) => {
       if (!live) return;
@@ -178,6 +193,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       if (timer !== undefined) clearTimeout(timer);
       stop?.();
       stopComputers?.();
+      stopActivity?.();
     };
   }, [api, core]);
 
@@ -188,10 +204,18 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     const path = s.root ?? `home/${s.computer}`;
     let project = projects.find((p) => p.path === path);
     if (!project) projects.push((project = { id: path, name: folderName(path), path, sessions: [] }));
+    const { mood } = sessionShardState({
+      status: s.status,
+      failure: s.failure,
+      needsYou: s.needsYou,
+      activity: sessionActivity.get(s.id),
+      environmentOff: offlineComputers.has(s.computer),
+    });
     project.sessions.push({
       id: s.id,
       title: s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
+      mood,
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),
       ...(s.backend ? { backend: s.backend } : {}),
       computer: s.computer,

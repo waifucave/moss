@@ -35,6 +35,7 @@ export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export * from "../channel/index";
 export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
+export { SessionShard, sessionShardState, shardMotion, cachedShardBot, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
 export { TimedSpeech, type TimedSpeechClock, type TimedSpeechStats } from "./speech";

@@ -10,6 +10,7 @@
     "./ui": "./src/ui/index.tsx",
     "./ui/bridge": "./src/ui/bridge.ts",
     "./ui/faces": "./src/ui/faces/index.tsx",
+    "./ui/shards": "./src/ui/shards/index.tsx",
     "./ui/help-mark": "./src/ui/HelpMark.tsx",
     "./ui/testing": "./src/ui/testing.tsx",
     "./fold": "./src/catalogs/fold.ts",

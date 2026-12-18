@@ -20,8 +20,8 @@ import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
 import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
-import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import type { ActivityState, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
+import { sessionShardState, Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -173,6 +173,33 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // The code sessions, read once and followed through `sessions.watch` (`sessions.read`): one started outside the window
   // (the CLI, another window, a bot's coding task) is known at once.
   const listed = useLiveList<SessionView>(() => api.sessions?.list?.() ?? Promise.resolve([] as SessionView[]), api.sessions?.watch ? (l) => api.sessions!.watch(l) : undefined, (a, b) => a.id === b.id, [api]);
+  // Live session moods (`activity.read.sessions`) and computer online state (`computers.read`) drive each tab's shard.
+  const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
+  const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let live = true;
+    const onActivity = (a: { subject?: { kind?: string; id?: string }; state?: string }) => {
+      if (!live || a.subject?.kind !== "sessions" || typeof a.subject.id !== "string" || typeof a.state !== "string") return;
+      const id = a.subject.id;
+      const st = a.state as ActivityState;
+      setSessionActivity((cur) => (cur.get(id) === st ? cur : new Map(cur).set(id, st)));
+    };
+    const stopActivity = api.activity?.watch?.("sessions", onActivity as never);
+    void Promise.resolve(api.activity?.list?.("sessions")).then((all) => { for (const a of all ?? []) onActivity(a as never); }, () => undefined);
+    const known = new Map<string, ComputerView>();
+    const syncComputers = () => setOfflineComputers(new Set([...known.values()].filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
+    void api.computers?.list?.().then((all) => { if (!live) return; for (const c of all) known.set(c.name, c); syncComputers(); }, () => undefined);
+    const stopComputers = api.computers?.watch?.((c: ComputerView) => {
+      for (const [k, v] of known) if (v.device === c.device && k !== c.name) known.delete(k);
+      known.set(c.name, c);
+      syncComputers();
+    });
+    return () => {
+      live = false;
+      stopActivity?.();
+      stopComputers?.();
+    };
+  }, [api]);
 
   // A session the route shows that the loaded list doesn't hold (a window that opened before the core answered) is asked for by id,
   // twice at most: once the list has loaded, and once more after the list next changes. What it finds joins the list; the list's own view wins.
@@ -325,7 +352,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       const x = sessions?.find((y) => y.id === id);
       // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
       const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
-      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(mark !== undefined ? { mark } : {}) };
+      const shard = x !== undefined ? sessionShardState({ status: x.status, failure: x.failure, needsYou: x.needsYou, activity: sessionActivity.get(id), environmentOff: offlineComputers.has(x.computer), hasCard: cardSessions.has(id) }) : undefined;
+      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.

@@ -147,15 +147,42 @@ describe("the room for the window's controls, and ids", () => {
     expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
   });
 
-  test("running never shares a mark with needs-you or stalled", () => {
+  test("coding sessions draw their shard at 16 px, keep needs-you and stalled distinct as lower-right badges, and stop motion under reduced motion or off screen", () => {
     const { container } = setup({ projects: [...PROJECTS, { id: "stuck", name: "stuck", path: "home/Studio/stuck", sessions: [{ id: "st", title: "Stuck", status: "stalled" as const }] }] });
-    expect(container.querySelector('.cl-sidebar__dot[data-status="running"]')).toBeTruthy();
-    expect(container.querySelector('.cl-sidebar__dot[data-status="stalled"]')).toBeTruthy();
-    const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
-    const rule = (sel: string) => css.slice(css.indexOf(sel), css.indexOf("}", css.indexOf(sel)));
-    expect(rule('.cl-sidebar__dot[data-status="running"]')).toContain("--moss-color-accent");
-    expect(rule('.cl-sidebar__dot[data-status="stalled"]')).toContain("--moss-color-danger");
-    expect(rule('.cl-sidebar__dot[data-status="needs-you"]')).toContain("--moss-color-attention");
+    const running = container.querySelector('[data-shard="session-panels"]') as HTMLElement | null;
+    expect(running).not.toBeNull();
+    expect(running!.style.width).toBe("16px");
+    expect(running!.getAttribute("data-mood")).toBe("thinking");
+    expect(running!.querySelector("[data-shard-badge]")).toBeNull();
+
+    const needsYou = container.querySelector('[data-shard="session-hub"]')!;
+    const needsBadge = needsYou.querySelector('[data-shard-badge][data-status="needs-you"]') as HTMLElement | null;
+    expect(needsBadge).not.toBeNull();
+    expect(needsBadge!.style.background).toContain("--moss-color-attention");
+    expect(needsBadge!.style.boxShadow).toContain("--moss-shard-ring");
+
+    const stalled = container.querySelector('[data-shard="st"]')!;
+    const stalledBadge = stalled.querySelector('[data-shard-badge][data-status="stalled"]') as HTMLElement | null;
+    expect(stalledBadge).not.toBeNull();
+    expect(stalledBadge!.style.border).toContain("--moss-color-danger");
+
+    // Reduced motion stops animations (still SVG, no @keyframes).
+    cleanup();
+    const origMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = ((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof globalThis.matchMedia;
+    try {
+      const reduced = setup();
+      const still = reduced.container.querySelector('[data-shard="session-panels"]')!;
+      expect(still.hasAttribute("data-still")).toBe(true);
+      expect(still.innerHTML).not.toContain("@keyframes");
+    } finally {
+      globalThis.matchMedia = origMatchMedia;
+    }
   });
 });
 

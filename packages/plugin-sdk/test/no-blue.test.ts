@@ -48,6 +48,7 @@ const ALLOWED: Record<string, string> = {
   "plugins/alpha/server/stage.ts": "Alpha's mood swatches: the character's calm, focused and sad colours",
   "plugins/alpha/assets/pin.svg": "Alpha's pin artwork",
   "plugins/moss/plugins/vrm/src/placeholder/model.ts": "the placeholder character's own artwork (her navy outfit and violet palette), not the app's chrome",
+  "packages/plugin-sdk/src/ui/shards/shard-bots.js": "shard-bots SVG generator: each coding session's shard seam spans every hue (owner's design); exemption scoped to the shard's SVG only",
 };
 
 function* files(dir: string): Generator<string> {

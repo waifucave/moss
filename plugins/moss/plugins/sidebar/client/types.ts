@@ -1,5 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
+import type { ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -71,6 +72,8 @@ export interface SidebarSession {
   /** Files it has changed on that branch. */
   changes?: number;
   status: AgentStatus | "idle";
+  /** Live shard mood from real session state (`idle`, `thinking`, `working`, `done`, `asleep`). */
+  mood?: ShardMood;
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
   backend?: string;

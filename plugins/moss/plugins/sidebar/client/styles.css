@@ -97,6 +97,7 @@
 }
 
 .cl-sidebar__row {
+  --moss-shard-ring: var(--moss-color-surface);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -113,10 +114,12 @@
 }
 
 .cl-sidebar__row:hover {
+  --moss-shard-ring: var(--moss-color-hover);
   background: var(--moss-color-hover);
 }
 
 .cl-sidebar__row[aria-current="page"] {
+  --moss-shard-ring: var(--moss-color-selected);
   background: var(--moss-color-selected);
 }
 

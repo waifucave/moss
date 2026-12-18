@@ -31,6 +31,8 @@ export interface FaceCanvasProps {
   mood: Mood;
   size: number;
   surface?: "list" | "page" | "header";
+  /** Override theme darkness (for always-dark surfaces such as the island and the Dispatch pill). */
+  dark?: boolean;
 }
 
 /** A bot's living face (spec §6.9): the kit's bot for its name, or for the traits the person pinned in its record, in the
@@ -49,12 +51,12 @@ export function FaceCanvas(props: FaceCanvasProps) {
   useEffect(() => {
     const c = canvas.current;
     if (c === null) return;
-    const d = dark();
+    const d = props.dark ?? dark();
     // The surface behind the face, so a sleeping bot fades toward it.
-    const surface = surfaceColor(props.surface);
+    const surface = props.dark === true ? "#000000" : surfaceColor(props.surface);
     const h = mount(c, props.name, { ...traits, mood: props.mood, scale: 1.2, dark: d, surface, ...(faceMotion.calm !== undefined ? { calm: faceMotion.calm } : {}) });
     handle.current = h;
-    const scheme = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+    const scheme = props.dark === undefined && typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
     const onScheme = () => h.set({ dark: dark(), surface: surfaceColor(props.surface) });
     scheme?.addEventListener("change", onScheme);
     return () => {
@@ -64,7 +66,7 @@ export function FaceCanvas(props: FaceCanvasProps) {
     };
     // The kit's bot is made once per name and pinned traits; the mood changes below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, props.dark]);
   useEffect(() => {
     handle.current?.setMood(props.mood);
   }, [props.mood]);

@@ -1,0 +1,227 @@
+// Coding sessions drawn as their own shards, beside Living bots (`../faces`).
+// The generator (`shard-bots.js`) stays unmodified: VERSION 1, cuts, timings and seed rule as designed.
+// `SessionShard` renders one shard per session id, moving by real session mood (`idle`, `thinking`, `working`,
+// `done`, `asleep`), stopping animations when off screen, hidden, or under reduced motion, and drawing the
+// approved attention badge at the shard's lower right.
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import type { ActivityState } from "@waifucave/moss-protocol";
+import { endOfSession } from "../../session-words";
+import type { SessionView } from "../../views";
+import { botLiveSVG, botSVG, makeBot, type Bot, type Mood } from "./shard-bots";
+
+export * from "./shard-bots";
+
+export type ShardMood = Mood;
+
+/** Attention states that keep a lower-right badge on the shard so they stay as visible as the dot at 16 px. */
+export type ShardAttention = "needs-you" | "stalled" | "failed" | "crashed" | "sign-in";
+
+/** Whether shards hold still (for deterministic renders/tests; system reduced-motion applies otherwise). */
+export const shardMotion = { calm: undefined as boolean | undefined };
+
+const BOT_CACHE_MAX = 256;
+const botCache = new Map<string, Bot>();
+
+/** Deterministic shard data for a session id, cached so large session lists do not recompute polygons on re-render. */
+export function cachedShardBot(id: string): Bot {
+  const hit = botCache.get(id);
+  if (hit !== undefined) return hit;
+  const made = makeBot(id);
+  if (botCache.size >= BOT_CACHE_MAX) {
+    const first = botCache.keys().next().value;
+    if (first !== undefined) botCache.delete(first);
+  }
+  botCache.set(id, made);
+  return made;
+}
+
+export interface SessionShardStateInput {
+  status?: SessionView["status"] | "running" | "needs-you" | "completed" | "stalled" | "sign-in" | "crashed";
+  failure?: SessionView["failure"];
+  needsYou?: { cards: number; questions: number };
+  /** Live state from the engine's activity feed (`activity.read.sessions`). */
+  activity?: ActivityState;
+  /** True when the session's computer / environment is offline or unreachable. */
+  environmentOff?: boolean;
+  /** True when a pending approval card is known for this session. */
+  hasCard?: boolean;
+}
+
+/** Maps real session state, activity feed state, and environment availability to a shard's mood and optional attention badge. */
+export function sessionShardState(input: SessionShardStateInput): { mood: ShardMood; attention?: ShardAttention } {
+  const needs = (input.needsYou?.cards ?? 0) + (input.needsYou?.questions ?? 0) > 0;
+  let attention: ShardAttention | undefined;
+  if (needs || input.status === "needs-you") {
+    attention = "needs-you";
+  } else if (input.status === "stalled" || input.status === "sign-in" || input.status === "crashed") {
+    attention = input.status;
+  } else if (input.status === "failed") {
+    const named = endOfSession({ status: "failed", failure: input.failure });
+    attention = named === "stalled" || named === "sign-in" || named === "crashed" ? named : "failed";
+  } else if (input.status !== undefined && input.status !== "running" && input.status !== "completed") {
+    const end = endOfSession({ status: input.status, failure: input.failure });
+    if (end === "stalled" || end === "sign-in" || end === "crashed") attention = end;
+    else if (end === "failed" || end === "declined" || end === "ended") attention = "failed";
+  }
+  if (attention === undefined && input.hasCard === true) attention = "needs-you";
+
+  let mood: ShardMood;
+  if (input.status === "stopped" || input.status === "failed" || input.environmentOff === true || input.activity === "asleep") {
+    mood = "asleep";
+  } else if (input.activity === "working") {
+    mood = "working";
+  } else if (input.activity === "asking" || attention === "needs-you") {
+    mood = "idle";
+  } else if (
+    input.activity === "thinking" ||
+    input.status === "running" ||
+    input.status === "prompting" ||
+    input.status === "cancelling" ||
+    input.status === "starting"
+  ) {
+    mood = "thinking";
+  } else if (input.activity === "done") {
+    mood = "done";
+  } else {
+    mood = "idle";
+  }
+
+  return attention !== undefined ? { mood, attention } : { mood };
+}
+
+// One shared IntersectionObserver for every SessionShard on the page so off-screen rows run no CSS animations.
+let sharedObserver: IntersectionObserver | null = null;
+const visibilityCallbacks = new WeakMap<Element, (seen: boolean) => void>();
+
+function observeElement(el: Element, cb: (seen: boolean) => void): () => void {
+  if (typeof IntersectionObserver !== "function") return () => {};
+  if (sharedObserver === null) {
+    sharedObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) visibilityCallbacks.get(entry.target)?.(entry.isIntersecting);
+      },
+      { rootMargin: "64px" },
+    );
+  }
+  visibilityCallbacks.set(el, cb);
+  sharedObserver.observe(el);
+  return () => {
+    visibilityCallbacks.delete(el);
+    sharedObserver?.unobserve(el);
+  };
+}
+
+function reducedMotionMatches(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function documentVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState !== "hidden";
+}
+
+function badgeStyle(attention: ShardAttention, ring?: string): CSSProperties {
+  const ringColor = ring ?? "var(--moss-shard-ring, var(--moss-color-surface))";
+  const base: CSSProperties = {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    boxSizing: "border-box",
+    width: 6,
+    height: 6,
+    borderRadius: "999px",
+    pointerEvents: "none",
+    boxShadow: `0 0 0 1.5px ${ringColor}`,
+  };
+  if (attention === "needs-you") return { ...base, background: "var(--moss-color-attention)" };
+  if (attention === "stalled") return { ...base, border: "1.5px solid var(--moss-color-danger)", background: ringColor };
+  return { ...base, background: "var(--moss-color-danger)" };
+}
+
+export interface SessionShardProps {
+  /** Session id: seeds the shard deterministically (VERSION 1). */
+  id: string;
+  /** Session mood from real state; defaults to `idle`. */
+  mood?: ShardMood;
+  /** Attention state drawn at the lower right with a ring of the row's background. */
+  attention?: ShardAttention;
+  /** Width and height in CSS pixels (default 16). */
+  size?: number;
+  /** Accessible name; when absent, the shard is decorative (`aria-hidden="true"`). */
+  label?: string;
+  /** Tooltip title. */
+  title?: string;
+  /** Background colour for the badge's cutout ring (defaults to `--moss-shard-ring` / `--moss-color-surface`). */
+  ring?: string;
+  /** Override reduced-motion stillness. */
+  calm?: boolean;
+  className?: string;
+}
+
+/** A coding session's animated shard, generated deterministically from its session id. Off-screen rows, hidden
+ *  documents, and reduced motion render the still cut with zero running CSS animations. */
+export function SessionShard({ id, mood = "idle", attention, size = 16, label, title, ring, calm, className }: SessionShardProps) {
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(true);
+  const [docVisible, setDocVisible] = useState(documentVisible);
+  const [reduced, setReduced] = useState(reducedMotionMatches);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (el === null) return;
+    return observeElement(el, setSeen);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => setDocVisible(documentVisible());
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    setReduced(mq.matches);
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const isCalm = calm ?? shardMotion.calm ?? reduced;
+  const still = isCalm || !seen || !docVisible;
+  const bot = useMemo(() => cachedShardBot(id), [id]);
+  const svg = useMemo(
+    () =>
+      still
+        ? botSVG(bot, { size, piece: "currentColor", title: title ?? label ?? id })
+        : botLiveSVG(bot, { size, mood, piece: "currentColor", title: title ?? label ?? id }),
+    [bot, size, mood, still, title, label, id],
+  );
+
+  const svgWrapStyle: CSSProperties = {
+    display: "inline-flex",
+    width: size,
+    height: size,
+    lineHeight: 0,
+    ...(still && mood === "asleep" ? { transform: "rotate(-13deg)", opacity: 0.65 } : {}),
+  };
+
+  return (
+    <span
+      ref={hostRef}
+      className={className ? `moss-shard ${className}` : "moss-shard"}
+      data-shard={id}
+      data-mood={mood}
+      data-attention={attention}
+      data-still={still ? "" : undefined}
+      role={label !== undefined ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label === undefined ? "true" : undefined}
+      title={title}
+      style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size, flex: "none", lineHeight: 0 }}
+    >
+      <span className="moss-shard__svg" style={svgWrapStyle} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />
+      {attention !== undefined ? <span className="moss-shard__badge" data-shard-badge="" data-status={attention} aria-hidden="true" style={badgeStyle(attention, ring)} /> : null}
+    </span>
+  );
+}
