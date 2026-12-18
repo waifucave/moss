@@ -1299,6 +1299,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // deleted one (`migration/builtin-skills.ts`).
   // The `computer-use` skill describes the script computer tool, so it is kept only where that tool's helper is
   // present (a MOSS that ships none removes its own untouched copy); a daemon with an injected helper asks that one.
+  // The tool itself is re-read live at each session's build, so a helper installed while the engine runs is
+  // offered from the next session; this skill copy is seeded or retired here, at engine start only.
   if (linkedRouterSupportsRunHome()) {
     seedBuiltinSkills(home, {
       ...(helperAppPresent(profile, opts.computerUse?.launcher) ? {} : { retire: ["computer-use"] }),
@@ -2825,6 +2827,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     checkpoints: runtime?.checkpoints,
     store, hub, secrets,
     buildSessionCapabilities,
+    // Is the computer tool's helper here, read live at each incarnation (one stat): dispatch's standing
+    // text says a tool is unavailable only when this answers false and no computer server was built.
+    computerHelperPresent: () => computerUseRuntime.helper.present(),
     approvals: approvalBroker,
     elicitations: elicitationBroker,
     // SendMessage/ListAgents across sessions (agent SDK 0.0.39 `Options.hostMessaging`), late-bound.
