@@ -338,7 +338,7 @@ jobs:
           (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
 
   prepare:
-    if: !startsWith(inputs.targets, 'b2-inputs')
+    if: ${{ !startsWith(inputs.targets, 'b2-inputs') }}
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -554,7 +554,7 @@ jobs:
           if-no-files-found: error
 
   two-revs:
-    if: !startsWith(inputs.targets, 'b2-inputs')
+    if: ${{ !startsWith(inputs.targets, 'b2-inputs') }}
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
