@@ -833,7 +833,8 @@ export function mossSharedRoots(): string[] {
   const out: string[] = [];
   for (const name of ["@waifucave/moss-plugin-sdk", "@waifucave/moss-protocol", "zod"]) {
     try {
-      out.push(realpathSync(dirname(Bun.resolveSync(`${name}/package.json`, import.meta.dir))));
+      // Resolved from this file (its folder, as before), so the loop watch's module line names it as the importer.
+      out.push(realpathSync(dirname(Bun.resolveSync(`${name}/package.json`, import.meta.path))));
     } catch {
       /* not installed beside the core: not shared */
     }
