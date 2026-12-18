@@ -61,12 +61,19 @@ the previous complete palette.
 help menu retains the keyboard reference and removes standalone help, update and product links. The command's
 implementation and the file format stay unchanged.
 
-`figcraft/patches/0004-default-page-canvas.patch` draws a page that is still on the default page colour (no colour
-set) in the host theme's canvas colour, in `crates/ui-egui/src/canvas.rs` and the render job of `canvas/render.rs`
-and `canvas/render_worker.rs`. It is drawing only: the document keeps the default colour, so a save writes no theme
-colour, and exports and thumbnails use the page's own colour. A page with a colour set is drawn exactly as set. The
-rule is `page_fill` in `moss.rs`, with four tests there (`moss::page_fill_tests`, run by craft-build); the three test
-files that build a render job name the new field.
+`figcraft/patches/0004-text-ink-tests.patch` adds tests only (`crates/engine/src/moss_text_ink_tests.rs`, run by
+craft-build): without the system's fonts, the build has Inter built in, a text typed with the Text tool draws ink, a PNG
+`file.export` of it has drawn pixels, and a family the build lacks falls back to a built-in face.
+
+#### Text faces (craft-fonts)
+
+The browser has no system fonts, so a web build draws text only with the faces compiled into it. Upstream's releases
+build with [craft-fonts](https://github.com/storytold/craft-fonts) through `CRAFT_FONTS_DIR` and `CRAFT_FONTS_REQUIRED=1`;
+MOSS does the same. `pins.json`'s `craftFonts` pins the commit (upstream FigCraft's `craft-fonts-ref`) and both manifests'
+SHA-256. An editor whose pin says `"craftFonts": true` is built with that checkout: `prepare.ts fetch` checks each manifest
+against its pin and every face it names against the manifest's own SHA-256, then sets `CRAFT_FONTS_DIR` and
+`CRAFT_FONTS_REQUIRED=1` for the build. FigCraft's web build embeds Inter, Noto Sans Georgian and Noto Sans Arabic (its
+`crates/text/build.rs`); `stage-web.ts` ships their OFL texts as `OFL-<folder>.txt` and names them in `MOSS-NOTICE.txt`.
 
 ### GridCraft
 

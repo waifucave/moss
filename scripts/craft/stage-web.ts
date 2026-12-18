@@ -4,9 +4,9 @@
 // licence and notice files. Runs on the craft-build runner.
 //
 //   bun scripts/craft/stage-web.ts --editor <id> --dist <trunk dist> --src <patched checkout> --out <folder>
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readPins, type Assets } from "./prepare";
+import { manifestRows, readPins, webFaces, type Assets, type CraftFonts, type FontRow } from "./prepare";
 
 /** What MOSS's panel reads first: the files to load and where they come from. */
 export interface EditorManifest {
@@ -38,6 +38,21 @@ export function assetNotice(a: Assets | undefined): string {
   if (a === undefined || Object.keys(a.notices ?? {}).length === 0) return "";
   const faces = Object.values(a.files).map((f) => f.from.slice(f.from.lastIndexOf("/") + 1)).filter((n) => /\.(ttf|otf)$/i.test(n));
   return `The cell faces ${faces.join(", ")} are embedded from github.com/${a.repo} (${a.commit}) under the SIL Open Font License 1.1 (${Object.keys(a.notices ?? {}).join(", ")}).\n`;
+}
+
+/** The licence files of the craft-fonts faces a web build embeds, by the name the build ships them under (upstream's
+ *  `OFL-<folder>.txt`) -> their path in the craft-fonts checkout. */
+export function fontLicences(faces: readonly FontRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of faces) out[`${f.licence.startsWith("OFL") ? "OFL" : f.licence}-${f.licenceFile.split("/").at(-2)}.txt`] = f.licenceFile;
+  return out;
+}
+
+/** The notice line for the embedded craft-fonts faces: which, from where, under which licence files. */
+export function fontNotice(c: CraftFonts, faces: readonly FontRow[], licences: Record<string, string>): string {
+  if (faces.length === 0) return "";
+  const kinds = [...new Set(faces.map((f) => f.licence))].map((l) => (l === "OFL-1.1" ? "the SIL Open Font License 1.1" : l)).join(", ");
+  return `The text faces ${faces.map((f) => `${f.family} ${f.style}`).join(", ")} are embedded from github.com/${c.repo} (${c.commit}) under ${kinds} (${Object.keys(licences).join(", ")}).\n`;
 }
 
 export const BASED_ON: Record<string, string> = { figcraft: "Based on FigCraft by the ArtCraft team", gridcraft: "Based on GridCraft by the ArtCraft team" };
@@ -76,8 +91,18 @@ function main(argv: string[]): void {
     if (!existsSync(join(src, from))) throw new Error(`the checkout has no ${from} (an asset's notice)`);
     cpSync(join(src, from), join(out, name));
   }
+  let fonts = "";
+  if (pin.craftFonts === true) {
+    const c = pins.craftFonts!;
+    const dir = join(src, "..", "craft-fonts");
+    const faces = webFaces(Object.keys(c.manifests).flatMap((m) => manifestRows(readFileSync(join(dir, m), "utf8"))));
+    if (faces.length === 0) throw new Error("the craft-fonts checkout has no face a web build embeds");
+    const licences = fontLicences(faces);
+    for (const [name, from] of Object.entries(licences)) cpSync(join(dir, from), join(out, name));
+    fonts = fontNotice(c, faces, licences);
+  }
   const jpeg = editor === "figcraft" ? "This software is based in part on the work of the Independent JPEG Group.\n" : "";
-  writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n${jpeg}${assetNotice(pin.assets)}`);
+  writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n${jpeg}${assetNotice(pin.assets)}${fonts}`);
   console.log(`[stage] ${out}: ${glue}, ${wasm}, moss-boot.js, moss-editor.json, notices`);
 }
 

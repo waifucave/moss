@@ -16,6 +16,14 @@
     "repo": "storytold/egui",
     "rev": "b9770908e0f304896f9658d239a7b29cf8af1564"
   },
+  "craftFonts": {
+    "repo": "storytold/craft-fonts",
+    "commit": "37827adc41fd165f9a9234ac40f94dbad353aa69",
+    "manifests": {
+      "fonts/latin-manifest.txt": "ed0271fc566c46642ad4280bafd2fd4125b3df5ebe582ca9f85e14372a503542",
+      "fonts/manifest.txt": "e825709cd46ff7abe213c141e981c0c11e098195a134951e95dada85eaea778a"
+    }
+  },
   "editors": {
     "gridcraft": {
       "repo": "storytold/gridcraft",
@@ -68,8 +76,9 @@
         "0001-page-palette.patch": "a684186473e04336730e51c72f6b083f50077eda11079afbca56485209eda779",
         "0002-host-and-chrome.patch": "2327c36d4a2ea1cd41bd7ae3bff8177d6a38401ecfa7ced5c2c4d3e0e23c2914",
         "0003-command-help.patch": "62115c5eb929803c437d33c9cdd17c78ada15c0a47575e1379e2f94c8057699f",
-        "0004-default-page-canvas.patch": "ec4314fe7179511ce5e13f384d5a930abcdc0e5158b5b4963146b6d524dfc272"
-      }
+        "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1"
+      },
+      "craftFonts": true
     }
   },
   "twoRevs": {

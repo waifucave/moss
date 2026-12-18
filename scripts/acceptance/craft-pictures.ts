@@ -504,17 +504,20 @@ async function editorColours(ctx: ExampleCtx, png: Uint8Array, pngWidth: number,
   const other: Scheme = scheme === "dark" ? "light" : "dark";
   const c = boxColours(png, { x: left * k, y: (top + HEADER) * k, w: w * k, h: Math.max(0, h - HEADER) * k }, [...MOSS_FILLS[scheme], ...MOSS_FILLS[other]]);
   const sum = (hs: string[]) => Math.round(hs.reduce((n, x) => n + (c.watched[x] ?? 0), 0) * 1000) / 1000;
+  // The blue share leaves out MOSS's own panel header rows (PANEL_HEADER_ROWS), as every accent measure does, for every editor.
+  const below = HEADER + PANEL_HEADER_ROWS;
+  const blue = boxColours(png, { x: left * k, y: (top + below) * k, w: w * k, h: Math.max(0, h - below) * k }).blue;
   // The body in five bands from the top (the editor's bars, then its sheet): each band's three commonest colours.
   const bodyH = Math.max(0, h - HEADER) / 5;
   const bands = [0, 1, 2, 3, 4].map((i) => { const b = boxColours(png, { x: left * k, y: (top + HEADER + i * bodyH) * k, w: w * k, h: bodyH * k }, [], 3); return `${b.top.map(([x, n]) => `${x} ${n}`).join(" ")} (hued: ${b.tinted.slice(0, 3).map(([x, n]) => `${x} ${n}`).join(" ") || "none"})`; });
   // Twenty strips top to bottom, each strip's commonest colour: where in the body each fill sits.
   const stripH = Math.max(0, h - HEADER) / 20;
   const strips = Array.from({ length: 20 }, (_, i) => { const t = boxColours(png, { x: left * k, y: (top + HEADER + i * stripH) * k, w: w * k, h: stripH * k }, [], 1).top[0]; return t === undefined ? "-" : `${t[0]}@${Math.round(t[1] * 100)}`; });
-  const line = `strips ${Math.round(stripH)}px: ${strips.join(" ")}; top ${c.top.map(([x, n]) => `${x} ${n}`).join(", ")}; blue ${c.blue}; MOSS ${scheme} fills ${sum(MOSS_FILLS[scheme])}, MOSS ${other} fills ${sum(MOSS_FILLS[other])}; bands ${bands.map((x, i) => `${i + 1}: ${x}`).join(" | ")}`;
+  const line = `strips ${Math.round(stripH)}px: ${strips.join(" ")}; top ${c.top.map(([x, n]) => `${x} ${n}`).join(", ")}; blue ${blue} (${c.blue} with MOSS's header rows); MOSS ${scheme} fills ${sum(MOSS_FILLS[scheme])}, MOSS ${other} fills ${sum(MOSS_FILLS[other])}; bands ${bands.map((x, i) => `${i + 1}: ${x}`).join(" | ")}`;
   // The editor's bars: the toolbar row and the formula bar, the body's first 80 px above the grid of cells.
   const bars = boxColours(png, { x: left * k, y: (top + HEADER) * k, w: w * k, h: 80 * k }, MOSS_FILLS[scheme]);
   const barsOwn = Math.round(MOSS_FILLS[scheme].reduce((n, x) => n + (bars.watched[x] ?? 0), 0) * 1000) / 1000;
-  return { line: `${line}; bars in MOSS ${scheme} fills ${barsOwn}`, own: sum(MOSS_FILLS[scheme]), other: sum(MOSS_FILLS[other]), blue: c.blue, barsOwn };
+  return { line: `${line}; bars in MOSS ${scheme} fills ${barsOwn}`, own: sum(MOSS_FILLS[scheme]), other: sum(MOSS_FILLS[other]), blue, barsOwn };
 }
 
 /** Route B: each button of MOSS's toolbar over the sheet pressed, and whether the editor refused it (the toolbar's alert). */
@@ -581,11 +584,16 @@ interface Taken { lines: PictureLine[]; problems: string[] }
 /** What one panel's pictures said of its look: the lightness of its region and the saturated share of its top strip, per appearance. */
 type Looks = Partial<Record<Scheme, { lightness: number; accent: number }>>;
 
-/** The panel's body: its view below the panel's own header rows (title, file name and its buttons), which are MOSS's. */
-const bodyOf = (r: Rect): Rect => ({ x: r.x, y: r.y + 96, width: r.width, height: Math.max(0, r.height - 96) });
+/** MOSS's own panel header rows (title, file name and its buttons, the status line), in CSS px below the panel's view: MOSS's, not the
+ *  editor's. Every look measure starts below them, the same for every editor: their light text over a dark fill is drawn with sub-pixel
+ *  anti-aliasing, whose coloured fringes would count as the editor's accent or blue. */
+const PANEL_HEADER_ROWS = 96;
+
+/** The panel's body: its view below the panel's own header rows, which are MOSS's. */
+const bodyOf = (r: Rect): Rect => ({ x: r.x, y: r.y + PANEL_HEADER_ROWS, width: r.width, height: Math.max(0, r.height - PANEL_HEADER_ROWS) });
 
 /** The editor frame's top strip as the job measures it: below the panel's own header rows (title, file name and its buttons) and as tall as an editor's toolbars. */
-const stripOf = (r: Rect): Rect => ({ x: r.x, y: r.y + 96, width: r.width, height: Math.max(0, Math.min(150, r.height - 96)) });
+const stripOf = (r: Rect): Rect => ({ x: r.x, y: r.y + PANEL_HEADER_ROWS, width: r.width, height: Math.max(0, Math.min(150, r.height - PANEL_HEADER_ROWS)) });
 
 /** MOSS Editor's code text, in the window's CSS pixels: the one area the look's measures leave out (its syntax colours are the file's
  *  content; the gutter, tabs, cursor line, widgets and minimap stay measured). Its panel frame inside the layer, the text lines inside that. */
@@ -689,12 +697,16 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         say(`${name} drawn: ${drawn.line}`);
         // The fixture is neutral with a red rectangle. It contains no blue artwork.
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of Design is blue`);
-        if (drawn.barsOwn < 0.6 || drawn.own < 0.25) into.problems.push(`${name}: Design lacks MOSS ${scheme} fills (bars ${drawn.barsOwn}, body ${drawn.own})`);
+        // The page is the document's own (like the Sheets grid of cells): the look is judged on Design's bars and chrome, the body's
+        // fills are printed in the line above.
+        if (drawn.barsOwn < 0.6) into.problems.push(`${name}: Design's bars lack MOSS ${scheme} fills (bars ${drawn.barsOwn}, body ${drawn.own})`);
         if (scheme === "dark" && designNote !== undefined && !designNote.said) {
           designNote.said = true;
           const page = await drawnPage(ctx, png, size.width, l.inner[0]);
-          const ratio = designNote.fill !== undefined && page !== undefined ? `${contrastRatio(designNote.fill, page)}:1` : "unread";
-          const line = `${name}: the new text's fill ${designNote.fill ?? "unread"} on the drawn page ${page ?? "unread"}: contrast ${ratio}; its export colour ${designNote.exported ?? "unread"}`;
+          // The contrast of the text's drawn ink (its commonest opaque colour in the export) on the page as the picture shows it.
+          const ink = designNote.exported;
+          const ratio = ink !== undefined && page !== undefined ? `${contrastRatio(ink, page)}:1` : "unread";
+          const line = `${name}: the new text's ink ${ink ?? "unread"} (document fill ${designNote.fill ?? "unread"}) on the drawn page ${page ?? "unread"}: contrast ${ratio}`;
           say(`evidence ${line}`);
           designNote.facts.push(line);
         }
