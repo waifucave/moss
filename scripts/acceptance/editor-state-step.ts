@@ -8,7 +8,7 @@
 //
 // Every fact is an evidence line, `editor <os> state_<fact>=<value>`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fail, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { chord, EDITOR_FILE, frameSrc, openFile, openFrame, osName, out, PLUGIN_ID, pressInTree, workbench, workbenchFacts } from "./editor-step";
 import { toCodingSession } from "./ui-steps";
@@ -143,7 +143,10 @@ async function pressStateKey(ctx: ExampleCtx, s: string): Promise<void> {
 /** One of the editor's own JSON files (opened by its palette command) replaced with `text` and saved: select all, the text, Save. */
 async function writeOwnFile(ctx: ExampleCtx, s: string, command: string, text: string, onDisk: string, has: string): Promise<void> {
   await palette(ctx, s, command);
-  await until(`${command}'s file open in the editor`, 20_000, async () => ((await ctx.cdp.evaluate(s, "(() => { const a = document.activeElement; return !!a && a.classList.contains('inputarea'); })()").catch(() => false)) === true ? true : undefined));
+  // The file open with the key focus in its text: this editor's text input is a native edit context (DIV.native-edit-context, the edit
+  // row's own evidence), an older one's a textarea.inputarea; and the active tab is that file.
+  const name = basename(onDisk);
+  await until(`${command}'s file open in the editor`, 20_000, async () => ((await ctx.cdp.evaluate(s, `(() => { const a = document.activeElement; const typing = !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); const tab = document.querySelector('.tabs-container .tab.active'); return typing && !!tab && (tab.innerText || tab.getAttribute('aria-label') || '').includes(${JSON.stringify(name)}); })()`).catch(() => false)) === true ? true : undefined));
   await chord(ctx, s, "a", "KeyA", 65);
   await ctx.cdp.send("Input.insertText", { text }, s);
   await sleep(500);
@@ -181,8 +184,8 @@ async function typeUnsaved(ctx: ExampleCtx, s: string): Promise<string> {
   const text = await until("the file's text in the editor", 20_000, async () => ctx.cdp.centerOf(s, ".editor-instance .monaco-editor .view-lines"));
   await ctx.cdp.click(s, text.x, text.y);
   await sleep(300);
-  const inEditor = await ctx.cdp.evaluate(s, "(() => { const a = document.activeElement; return !!a && a.classList.contains('inputarea'); })()").catch(() => false);
-  if (inEditor !== true) await ctx.cdp.evaluate(s, "(() => { const t = document.querySelector('.editor-instance textarea.inputarea'); if (t) t.focus(); return !!t; })()").catch(() => undefined);
+  const inEditor = await ctx.cdp.evaluate(s, "(() => { const a = document.activeElement; return !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); })()").catch(() => false);
+  if (inEditor !== true) await ctx.cdp.evaluate(s, "(() => { const t = document.querySelector('.editor-instance .native-edit-context, .editor-instance textarea.inputarea'); if (t) t.focus(); return !!t; })()").catch(() => undefined);
   await chord(ctx, s, "End", "End", 35);
   await ctx.cdp.send("Input.insertText", { text: ` ${BACKUP_MARK}` }, s);
   const dirty = await until("the tab marked unsaved", 10_000, async () => ((await facts(ctx, s)).dirty.some((t) => t.includes(EDITOR_FILE)) ? true : undefined)).then(() => true, () => false);
