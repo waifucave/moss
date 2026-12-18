@@ -6,7 +6,7 @@ diff --git a/crates/ui-egui/src/brand.rs b/crates/ui-egui/src/brand.rs
  use craft::ui::display::{Picture, PictureSize};
  
 -const MARK: &[u8] = include_bytes!("../../../docs/brand/artcraft-mark.svg");
--
+ 
  /// The square ArtCraft mark at `size`.
  pub(crate) fn mark(ui: &mut egui::Ui, size: PictureSize) {
      if crate::moss::embedded() { return; }
