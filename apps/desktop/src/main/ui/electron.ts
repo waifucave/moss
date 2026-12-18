@@ -636,7 +636,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
   // A frame holds itself awake: the sender is the frame, never an argument, so it can hold no other.
   on("moss:hold", (event, a) => {
-    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held);
+    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true);
   });
   on("moss:release", (event, a) => {
     if (!Array.isArray(a.mounts)) return;
