@@ -131,6 +131,19 @@ describe("the media tools", () => {
     expect(p.asked.some((m) => m.op === "open")).toBe(true);
   });
 
+  test("a hand-over that is lost (the editor goes mid-open): the bot's call ends with a plain error naming the file and the editor", async () => {
+    const files = fakeFiles({ "home/S/A.fcproj": PROJECT });
+    const frames = new Frames();
+    await runTool(deps(frames, files), "MediaOpen", { path: "home/S/A.fcproj" });
+    const p = await panel(frames, { answer: (m) => (m.op === "open" ? "never" : undefined) });
+    const answered = runTool(deps(frames, files), "MediaInspect", { what: "media" });
+    await new Promise((r) => setTimeout(r, 20));
+    await p.host.close("the editor went");
+    const r = await answered;
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("Video editor didn't finish opening A.fcproj");
+  });
+
   test("an unsaved project: the open is refused with the words, and passes discard on the second ask", async () => {
     const files = fakeFiles({ "home/S/B.fcproj": PROJECT });
     const frames = new Frames();
