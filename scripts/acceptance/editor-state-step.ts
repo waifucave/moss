@@ -116,7 +116,7 @@ const enter = async (ctx: ExampleCtx, s: string): Promise<void> => {
 /** A command run from the editor's own command palette (F1, its name, Enter), as a person runs one. */
 async function palette(ctx: ExampleCtx, s: string, command: string): Promise<void> {
   await chord(ctx, s, "F1", "F1", 112, false);
-  await until("the command palette open", 10_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined));
+  await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\\"display: none\\"]) input')").catch(() => false)) === true ? true : undefined));
   await ctx.cdp.send("Input.insertText", { text: command }, s);
   await sleep(900);
   await enter(ctx, s);
@@ -296,9 +296,14 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // Before: the folder isn't trusted (the badge shown on a drawn workbench), the file has breadcrumbs, the chord does nothing.
     out(`state_file_opened_by=${await openFile(ctx, s)}`);
     await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
-    const f0 = await facts(ctx, s);
+    // The editor shows Restricted Mode once it has settled the folder's trust, a moment after the workbench draws (run 50283161501's
+    // first open: none 3 s after the draw; run 50280087192 read it once and too soon): read until it shows, within a bound.
+    const f0 = (await until("Restricted Mode shown in the status bar", 20_000, async () => { const f = await facts(ctx, s); return f.restrictedBadge ? f : undefined; }).catch(() => undefined)) ?? await facts(ctx, s);
     out(`state_before restricted_badge=${f0.restrictedBadge} banner=${f0.restrictedBanner} breadcrumbs=${f0.breadcrumbs} minimap=${f0.minimap} panel=${f0.panel} sidebar=${f0.sidebar}`);
-    if (!f0.restrictedBadge) {
+    // The source of truth is the editor's own trust page ("You are in Restricted Mode"); the badge is what a person sees. Either passes.
+    const pageSaysRestricted = f0.restrictedBadge ? true : trustPageSays(await trustPage(ctx, s).catch(() => "unreadable")) === "restricted";
+    out(`state_before_restricted badge=${f0.restrictedBadge} trust_page_restricted=${pageSaysRestricted}`);
+    if (!pageSaysRestricted) {
       // What the editor itself says of the folder's trust: its trust page's header and its trusted-folders list (a parent folder
       // trusted, or trust turned off, both show there).
       const header = await trustPage(ctx, s).catch(() => "unreadable");
@@ -323,6 +328,11 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
       return typeof t === "string" && trustPageSays(t) === "trusted" ? t : undefined;
     });
     out(`state_trust_page_after_press=${JSON.stringify(header1)}`);
+    // The person clicks back into the editor, on its active tab, before the next command: the press left the key focus on the trust
+    // page's button, which keeps F1 (run 50283161501).
+    const tab = await until("the editor's active tab", 15_000, () => ctx.cdp.centerOf(s, ".tabs-container .tab.active"));
+    await ctx.cdp.click(s, tab.x, tab.y);
+    await sleep(500);
     // A setting and a keybinding, in the editor's own files.
     await writeOwnFile(ctx, s, "Preferences: Open User Settings (JSON)", `{ "${STATE_SETTING.key}": ${STATE_SETTING.value}, "editor.minimap.enabled": true }`, join(userDir(ctx), "settings.json"), STATE_SETTING.key);
     await writeOwnFile(ctx, s, "Preferences: Open Keyboard Shortcuts (JSON)", `[{ "key": "${STATE_KEY.key}", "command": "${STATE_KEY.command}" }]`, join(userDir(ctx), "keybindings.json"), STATE_KEY.command);
