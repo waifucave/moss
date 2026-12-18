@@ -62,6 +62,11 @@ export interface BotMcpTool {
   title?: string;
   /** MCP Apps: the page this tool names (its `_meta.ui`), when it has one. */
   ui?: ToolUi;
+  /** A built-in tool that acts on its own machine's screen (a bundled plugin that brings a native helper: computer use): an
+   *  attached session's call runs on the environment it is attached to, by that environment's engine and helper, under its
+   *  rules; the schema is the one loaded at the start (`PluginMcp.servers`, `oneHome`). Every other plugin tool answers
+   *  from home. */
+  followsAttach?: true;
 }
 
 /** A plugin's MCP server as the session sees it (lanes B and D's host, J's placement). */
@@ -79,7 +84,8 @@ export interface BotMcpServer {
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  /** `at`: the computer a local server's call runs on (`McpCallContext.at`): an attached session names it itself. */
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -146,6 +152,10 @@ export function routedMcpServer(o: {
   level?: () => Level | undefined;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
+  /** An attached session's say on where each call runs (`McpCallContext.at`), asked at each call: a computer by name, or the
+   *  one line the agent gets instead when the environment it is attached to can't serve the tool (nothing runs). Undefined:
+   *  the router picks, as before. */
+  place?(tool: string): { at: string } | { line: string } | undefined;
   /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
   here?(command: string, signal?: AbortSignal): HereJudge | undefined;
   /** Where a result's `structuredContent` waits, by call id, for the projector's `tool_result.display`
@@ -171,12 +181,15 @@ export function routedMcpServer(o: {
       const callId = toolUseIdOf(extra) ?? `mcp-${crypto.randomUUID()}`;
       const epoch = o.epoch?.();
       const sessionLevel = o.level?.();
+      const place = o.place?.(name);
+      if (place !== undefined && "line" in place) return text(place.line, true);
       try {
         const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
         const { result, computer } = await o.runner.run(server.server, name, args, {
           session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
           ...(here === undefined ? {} : { here }),
           ...(sessionLevel === undefined ? {} : { sessionLevel }),
+          ...(place === undefined ? {} : { at: place.at }),
         });
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.

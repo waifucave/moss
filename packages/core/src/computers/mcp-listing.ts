@@ -207,9 +207,10 @@ export function kindServed(sides: Set<"bots" | "agents">, kind: SessionKind, bot
   return [...sides].some((side) => servesScope(side, { kind, ...(bot === undefined ? {} : { bot }) }));
 }
 
-/** A listing as a session's prompt lists it, on the computers that run it (their `computer` field when two or more). */
-export function botServer(l: McpListing, computers: readonly string[]): BotMcpServer {
-  const tools = placementFields({ name: l.server, kind: "local", computers }, l.tools.map(({ load: _, ...t }) => t)).tools;
+/** A listing as a session's prompt lists it, on the computers that run it (their `computer` field when two or more; `raw`:
+ *  never, each tool with its own schema, as `run_tool` takes it). */
+export function botServer(l: McpListing, computers: readonly string[], raw = false): BotMcpServer {
+  const tools = placementFields({ name: l.server, kind: "local", computers: raw ? [] : computers }, l.tools.map(({ load: _, ...t }) => t)).tools;
   return {
     server: l.server,
     plugin: l.plugin,

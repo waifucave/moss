@@ -25,6 +25,8 @@
 //   stricter of that computer's level and the call's (R1), its answer bound to the tool and its input.
 // * Mirror installs a local server on the other computers, each copy running on its own computer: `mcp.mirror` to
 //   each, which installs only with the user's answer for that computer's own card.
+// * An attached session (the owner's decision of 2026-12-18, normal tool mode) names where each call runs itself (`at`): its
+//   tools carry no `computer` field, so their schemas never change when it attaches elsewhere.
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { copyFile, lstat, rename, unlink } from "node:fs/promises";
 import { lstatSync, realpathSync } from "node:fs";
@@ -438,6 +440,11 @@ export interface McpCallContext {
   signal?: AbortSignal;
   /** In-process only: this computer's judgement of where a session's call saves its files here (`here-judge.ts`). */
   here?: HereJudge;
+  /** A local server's call runs on this computer, by name, and nowhere else (the session's own choice, never a field of the
+   *  call): an attached session's home plugin runs at home, a tool that follows the attachment runs where the session is
+   *  attached, and `run_tool` runs its tool on the environment it names. The `computer` field, if the listing gave one, is
+   *  dropped unread. A computer that doesn't run the server is refused (`not_installed`). */
+  at?: string;
 }
 
 /** Where each MCP call runs, and where its files land. */
@@ -459,7 +466,13 @@ export class McpRouter {
     const self = this.#o.directory.self();
     if (placement.kind === "local") {
       if (placement.computers.length === 0) throw new ContractError("not_installed", `${server} isn't installed on any computer`);
-      if (fields.computer) {
+      if (ctx.at !== undefined) {
+        if (fields.computer) delete input[fields.computer];
+        const c = this.#o.directory.get(ctx.at);
+        const name = c?.name ?? ctx.at;
+        if (!placement.computers.includes(name)) throw new ContractError("not_installed", `${server}'s ${tool} isn't on ${name}`, { computer: name });
+        target = name;
+      } else if (fields.computer) {
         const named = input[fields.computer];
         delete input[fields.computer];
         if (typeof named !== "string" || named === "") throw new ContractError("invalid", `say which computer runs this in ${fields.computer}: ${placement.computers.join(", ")}`);
