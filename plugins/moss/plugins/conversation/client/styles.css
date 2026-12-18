@@ -107,14 +107,14 @@
   /* The later cards take the squeeze first (ten times the keeper's share of it); a folded card takes none. */
   flex: 0 10 auto;
   flex-direction: column;
-  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 97px of card besides the
-     words with the buttons in one row, 134px in a narrow view, where they wrap to two. A card that cannot have that folds instead (below). */
-  min-height: calc(2lh + 97px);
+  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 117px of card besides the
+     words with the buttons in one row, 154px in a narrow view, where they wrap and "Show everything" takes a row (measured: 152px of chrome at 394px wide). A card that cannot have that folds instead (below). */
+  min-height: calc(2lh + 117px);
 }
 
 @container (max-width: 800px) {
   .cl-conv__stack > .cl-conv__unit {
-    min-height: calc(2lh + 134px);
+    min-height: calc(2lh + 154px);
   }
 }
 

@@ -159,7 +159,7 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
         // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
     // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 97px)");
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 117px)");
     expect(decl(".cl-conv__stack > .cl-conv__unit[data-keeps]", "flex-shrink")).toBe("1");
     expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 10 auto");
     expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
