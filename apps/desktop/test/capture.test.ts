@@ -106,6 +106,15 @@ describe("app.window.capture", () => {
     expect(page.captured).toEqual([]);
   });
 
+  test("frames: one the page is removing (a panel just closed) is left out, and so is one that goes while it is read; the rest are kept", async () => {
+    const shell = frame("moss-core://app/?surface=main", [1280, 820, "visible"]);
+    const closing = { ...frame("moss-plugin://vscode/?mount=ef56", [1, 1, "visible"]), detached: true };
+    const going = { ...frame("moss-plugin://acme/?mount=cd34", [1, 1, "visible"]), executeJavaScript: (): Promise<unknown> => { throw new Error("Render frame was disposed before WebFrameMain could be accessed"); } };
+    const page = contents(image({ width: 8, height: 4 }, [0, 0, 0, 255]), [shell, closing, going]);
+    const r = (await captureWindows(deps([{ name: "main", win: window({ page }) }]), { window: "main", frames: true, image: false })).windows[0]!;
+    expect(r.frames).toEqual([{ origin: "moss-core://app", surface: "main", width: 1280, height: 820, visibility: "visible", pid: 77 }]);
+  });
+
   test("all: every window, no pictures; an unknown name lists the ones there are", async () => {
     const a = contents(image({ width: 8, height: 4 }, [0, 0, 0, 255]));
     const b = contents(image({ width: 8, height: 4 }, [0, 0, 0, 255]));
