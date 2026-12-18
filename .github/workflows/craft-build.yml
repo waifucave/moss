@@ -48,6 +48,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The three editors at their tags, and craft-libs at each one's rev
+        if: inputs.targets == 'b2-inputs-old'
         run: |
           set -uo pipefail
           set +e
@@ -80,6 +81,7 @@ jobs:
             cd ..
           done
       - name: Round 2 - theme, chrome, toolbar, web shells, libs revs
+        if: inputs.targets == 'b2-inputs-old'
         run: |
           set -uo pipefail
           set +e
@@ -134,6 +136,7 @@ jobs:
             cd ..
           done
       - name: Round 3 - root theme wiring, chrome, samples, libs sequential
+        if: inputs.targets == 'b2-inputs-old'
         run: |
           set -uo pipefail
           set +e
@@ -178,6 +181,7 @@ jobs:
             cd ..
           done
       - name: Round 4 - derivation contexts
+        if: inputs.targets == 'b2-inputs-old'
         run: |
           set -uo pipefail
           set +e
@@ -211,6 +215,42 @@ jobs:
               echo "--light-boot"; grep -n 'async fn boot\|fn boot' -A 45 apps/lightcraft-web/src/web.rs | head -60 || true
               echo "--light-xtask-web"; nl -ba xtask/src/web.rs | sed -n '1,135p'
               echo "--light-wasm-bindgen-ver"; grep -n 'name = "wasm-bindgen"' -A 2 Cargo.lock | head -6
+            fi
+            cd ..
+          done
+      - name: Round 5 - last derivation contexts
+        run: |
+          set -uo pipefail
+          set +e
+          for spec in "vectorcraft storytold/vectorcraft v0.25.3" "pdfcraft storytold/pdfcraft v0.23.2" "lightcraft storytold/lightcraft v0.22.0"; do
+            set -- $spec; id=$1; repo=$2; tag=$3
+            echo "==R5 $id"
+            rm -rf "w-$id"; git init -q "w-$id"; cd "w-$id"
+            git fetch -q --depth 1 "https://github.com/$repo.git" "refs/tags/$tag"; git checkout -q FETCH_HEAD
+            if [ "$id" = pdfcraft ]; then
+              echo "--pdf-brand"; nl -ba crates/ui-egui/src/brand.rs | sed -n '1,80p'
+              echo "--pdf-about"; nl -ba crates/ui-egui/src/dialogs/about.rs | sed -n '1,60p'
+              echo "--pdf-links"; nl -ba crates/engine/src/links.rs | sed -n '1,60p'
+              echo "--pdf-commands-help"; nl -ba crates/engine/src/commands.rs | sed -n '455,485p'
+              echo "--pdf-panes"; nl -ba crates/ui-egui/src/panes.rs | sed -n '518,542p'
+              echo "--pdf-text-preview"; nl -ba crates/engine/src/text_preview.rs | sed -n '1,85p'
+              echo "--pdf-text-fonts"; nl -ba crates/engine/src/text_fonts.rs | sed -n '1,65p'
+              echo "--pdf-font-build-rest"; nl -ba crates/fonts/build.rs | sed -n '1195,1275p'
+              echo "--pdf-libmods"; nl -ba crates/ui-egui/src/lib.rs | sed -n '80,110p'
+            fi
+            if [ "$id" = vectorcraft ]; then
+              echo "--vector-run"; nl -ba apps/vectorcraft-web/src/web.rs | sed -n '430,580p'
+              echo "--vector-keys"; nl -ba apps/vectorcraft-web/src/keys.rs | sed -n '1,70p'
+              echo "--vector-home-all"; grep -rn 'home_showing\|fn home\b\|pub fn show_home\|home::show' crates/ui-egui/src --include='*.rs' 2>/dev/null | cut -c1-190 | head -25 || true
+              echo "--vector-strings"; grep -rn 'ArtCraft\|Discord\|getartcraft\|discord\.gg' crates/ui-egui/src crates/engine/src --include='*.rs' 2>/dev/null | grep -vi 'test' | cut -c1-170 | head -45 || true
+            fi
+            if [ "$id" = lightcraft ]; then
+              echo "--light-demo-all"; grep -rn 'demo::load\|demo::' apps crates/ui-egui/src crates/engine/src --include='*.rs' 2>/dev/null | cut -c1-170 | head -25 || true
+              echo "--light-web-560"; nl -ba apps/lightcraft-web/src/web.rs | sed -n '555,605p'
+              echo "--light-apply-kind-callers"; grep -rn 'apply_kind\|theme::apply(\|theme::apply_kind' crates/ui-egui/src apps/lightcraft-web/src --include='*.rs' 2>/dev/null | grep -v 'fn apply_kind\|fn apply(' | cut -c1-190 | head -25 || true
+              echo "--light-take-incoming"; grep -n 'take_incoming' -B4 -A14 apps/lightcraft-web/src/web.rs | head -45 || true
+              echo "--light-app-ui"; nl -ba crates/ui-egui/src/app.rs | sed -n '764,821p'
+              echo "--light-strings"; grep -rn 'ArtCraft\|Discord\|getartcraft\|discord\.gg' crates/ui-egui/src crates/engine/src apps/lightcraft-web/src --include='*.rs' 2>/dev/null | grep -vi 'test' | cut -c1-170 | head -40 || true
             fi
             cd ..
           done
