@@ -149,6 +149,8 @@ describe("the gallery", () => {
       const page = tabs.find((t) => t.textContent?.includes("Example Domain") || t.querySelector("[role=tab]")?.getAttribute("aria-label") === "Example Domain")!;
       expect(page.querySelector("img[data-site-icon]")?.getAttribute("src")).toStartWith("data:image/svg+xml;base64,");
       expect(frame.querySelector('[data-doc-area="Sheets"]')).toBeTruthy();
+      // The sheet's header line is its folder, never the name the tab right above it already shows.
+      expect(frame.querySelector('[data-doc-head="Sheets"]')?.textContent).toBe("moss / finance");
     }
   });
 

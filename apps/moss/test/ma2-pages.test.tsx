@@ -531,6 +531,9 @@ describe("Settings", () => {
     expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · last seen /);
     expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) [data-device-seen]")?.textContent).toBe("Computer · online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);
+    // "Pair a device" says what it does behind its question mark, never in a line under its title.
+    expect(r.container.querySelector("[data-pairing]")?.textContent).not.toContain("No account needed");
+    expect(r.container.querySelector("[data-pairing] h3 [data-help-mark]")).not.toBeNull();
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-begin]")!); });
     await until(() => engine.view().pairing?.code !== undefined);
     expect(callsOf(e, "device.pair.begin").length).toBe(1);

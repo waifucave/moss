@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, LONG_MODELS_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -105,6 +105,34 @@ const PAIR_DONE = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
 })()`;
 
+/** The long-model scene's check: the menus and the Save button inside the panel's box, the panel 720 px wide where the window has room,
+ *  "Runs on" on one line; any miss throws, and the render fails. */
+const LONG_MODEL_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 800));
+  const p = document.querySelector("[data-bot-panel]");
+  if (!p) throw new Error("no bot panel");
+  const box = p.getBoundingClientRect();
+  if (window.innerWidth >= 1000 && Math.abs(box.width - 720) > 1) throw new Error("the panel is " + Math.round(box.width) + " px wide, not 720");
+  const model = p.querySelector("[data-model-picker]");
+  if (!model) throw new Error("no Runs on menu");
+  if (![...model.options].some((o) => (o.textContent || "").length >= 130)) throw new Error("the model list holds no title of about 140 characters");
+  const inside = (name, el) => {
+    if (!el) throw new Error("no " + name);
+    const r = el.getBoundingClientRect();
+    if (r.left < box.left - 1 || r.right > box.right + 1) throw new Error(name + " lies past the panel's edge (" + Math.round(r.left) + " to " + Math.round(r.right) + " px; the panel " + Math.round(box.left) + " to " + Math.round(box.right) + " px)");
+  };
+  inside("the Runs on menu", model);
+  inside("the Speed menu", p.querySelector("[data-speed-picker]"));
+  inside("the Effort menu", p.querySelector("[data-effort-picker]"));
+  inside("the name's Save button", p.querySelector("[data-settings=name] button"));
+  const label = p.querySelector("[data-settings=model] .ma2-row__label");
+  if (!label) throw new Error("no Runs on label");
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  if (lines !== 1) throw new Error("Runs on is drawn on " + lines + " lines");
+})()`;
+
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
@@ -117,6 +145,8 @@ export interface Scene {
   clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
   account?: "signed-out";
+  /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
+  models?: "long";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
   cards?: "three" | "long";
   /** A refusal line under this card, as main sends one when a press is refused. */
@@ -473,6 +503,10 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-help", go: { page: "settings", section: "account", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-help-mark] button"); if (!m) throw new Error("no question mark on Account"); m.focus(); })()` },
   // One row style in a bot's panel: every row label in one font, every switch at its row's right edge.
   { name: "settings-tab-bot-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const p = document.querySelector("[data-bot-panel]"); if (!p) throw new Error("no bot panel"); const fonts = new Set([...p.querySelectorAll(".ma2-row__label")].map((e) => { const c = getComputedStyle(e); return c.fontSize + " " + c.fontWeight + " " + c.color; })); if (fonts.size !== 1) throw new Error("row labels in " + fonts.size + " styles: " + [...fonts].join(" | ")); for (const sw of p.querySelectorAll(".ma2-switch")) { const row = sw.closest(".ma2-row"); if (!row) throw new Error("a switch outside a row"); const a = sw.getBoundingClientRect(), b = row.getBoundingClientRect(); if (Math.abs(a.right - b.right) > 2) throw new Error("a switch not at its row's right (" + Math.round(b.right - a.right) + "px)"); } })()` },
+  // A bot's panel whose model has a title of about 140 characters (the fake engine's long model list): Runs on, Speed and Effort and the
+  // name's Save button all lie inside the panel's box (720 px wide at the usual size), and "Runs on" stays on one line. The old grid's
+  // column grew to the long menu and pushed them past the panel's right edge.
+  { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: LONG_MODEL_CHECK },
   { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // A running turn's one line: thinking, the browser, a file's name, a site's host.
@@ -565,7 +599,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   // A scene that opened a form or said a refusal leaves the window as it was found for the next one.
   const reset = async (scene: Scene): Promise<void> => {
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
-    if (scene.run === undefined && scene.said === undefined && scene.account === undefined) return;
+    if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
+    if (scene.run === undefined && scene.said === undefined && scene.account === undefined && scene.models === undefined) return;
     win.webContents.reload();
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
@@ -575,6 +610,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     win.webContents.setFrameRate(30);
     let cardSetNow: string = "default";
     rmSync(join(o.dir, CARD_SET_FILE), { force: true });
+    rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
@@ -603,6 +639,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
+          // The long model list: read by the bot panel when it opens (the scene's `go`), so no reload is needed first.
+          if (scene.models === "long") writeFileSync(join(o.dir, LONG_MODELS_FILE), "long");
           const wantCards = scene.cards ?? "default";
           if (wantCards !== cardSetNow) {
             writeFileSync(join(o.dir, CARD_SET_FILE), wantCards);
