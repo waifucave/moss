@@ -905,6 +905,12 @@ function wireBridge(): void {
     if (computer === undefined || level === undefined || !personPressed(w)) return false;
     return engine.setLevel(computer, level);
   });
+  // How agents reach other environments: the person's own pick in Settings, through the one settings list.
+  handle("moss:set-attach-mode", (w, a) => {
+    const mode = a.mode === "attached" || a.mode === "by-folder" ? a.mode : undefined;
+    if (mode === undefined || !personPressed(w)) return false;
+    return engine.setAttachMode(mode);
+  });
 
   // Pairing a device and removing one (spec §8.1): each the person's own press; the engine raises the sealed card for adding
   // (itself, once the other device is in: it draws the four words, this window never has them) and for removing, and the router places

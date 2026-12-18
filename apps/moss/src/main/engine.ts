@@ -55,6 +55,15 @@ export function botsRunOf(lease: LeaseNow | undefined): BotsRunRow | undefined {
   return undefined;
 }
 
+/** This environment's `computers.mode` entry from the one settings list (`settings.list`), as the window draws it:
+ *  its title, choices and help as the list has them, never a second copy here. */
+export function attachModeOf(r: { computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] } | undefined): { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } | undefined {
+  const mine = (r?.computers ?? []).find((c) => c.self === true) ?? (r?.computers ?? [])[0];
+  const e = mine?.entries?.find((x) => x.id === "computers.mode");
+  if (e === undefined || !Array.isArray(e.choices) || e.choices.length === 0) return undefined;
+  return { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change };
+}
+
 /** A lease event's lease, read defensively (an older engine's shape never breaks the list). */
 export function leaseOf(raw: unknown): LeaseNow | undefined {
   const l = (raw ?? {}) as LeaseNow;
@@ -1294,12 +1303,26 @@ export class MossEngine {
       }
       signIns = rows;
     }
+    const listed = await this.read<{ computers: { computer: string; self: boolean; entries: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>("devices", "settings.list", {});
+    const attachEntry = attachModeOf(listed);
     return {
       account: account === undefined ? "waiting" : { signedIn: account.signedIn, ...(account.user?.name !== undefined ? { name: account.user.name } : {}), ...(account.user?.email !== undefined ? { email: account.user.email } : {}) },
       signIns,
       computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true ? { self: true as const } : {}) })),
       devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
+      attach: attachEntry ?? "waiting",
     };
+  }
+
+  /** Keeps the person's pick of how agents reach other environments (`settings.set` on this environment's
+   *  `computers.mode` entry, one of the choices the list itself offers). */
+  async setAttachMode(mode: string): Promise<boolean> {
+    const listed = await this.ask<{ computers: { computer: string; self: boolean; entries: { id: string; value?: unknown; choices?: { value: unknown }[] }[] }[] }>("settings.list", {});
+    const mine = (listed?.computers ?? []).find((c) => c.self === true) ?? (listed?.computers ?? [])[0];
+    const entry = mine?.entries?.find((x) => x.id === "computers.mode");
+    if (mine === undefined || entry === undefined || !(entry.choices ?? []).some((c) => String(c.value) === mode)) return false;
+    const r = await this.act("settings.set", { computer: mine.computer, id: "computers.mode", value: mode }, "How agents reach other environments");
+    return r.ok;
   }
 
   /** Every plugin's bot-scoped settings for one bot (a voice plugin's voice), with this bot's values (`bot.pluginSettings`),

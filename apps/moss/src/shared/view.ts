@@ -326,6 +326,9 @@ export interface SettingsView {
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true }[] | "waiting";
   devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
+  /** How agents reach other environments (`computers.mode`), as the one settings list describes it: its title, choices
+   *  and help, and the choice in force. Absent while the engine hasn't answered the list. */
+  attach?: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } | "waiting";
 }
 
 /** One of a plugin's declared bot-scoped settings (a voice plugin's voice for this bot), drawn generically from its schema. */
@@ -469,6 +472,9 @@ export interface MossBridge {
   setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
+  /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
+   *  Settings. Absent on an older main process. */
+  setAttachMode?(mode: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. The window is
    *  never given the four words, and has no call that confirms: adding the device and removing one are each the engine's sealed card,
    *  which the router places here. The engine's why on a refusal. */

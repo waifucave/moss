@@ -9,7 +9,7 @@ import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
-import { SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
+import { AttachRow, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import type { ExtraSection, KeyRow, SettingsValues } from "../../../../../plugins/moss/plugins/settings/client/types";
 import type { AccountControls } from "../../../../../plugins/moss/plugins/settings/client/account";
 import { NOTIFICATION_KEYS } from "../../shared/view";
@@ -289,6 +289,13 @@ function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | und
   const [deviceNote, setDeviceNote] = useState<string | undefined>(undefined);
   return (
     <div className="ma2-tab" data-settings-tab="devices">
+      {s?.attach !== undefined && s.attach !== "waiting" ? (
+        <AttachRow
+          entry={s.attach}
+          path="computers.mode"
+          onPick={(v) => void bridge().setAttachMode?.(v).then((ok) => { if (ok) props.onChanged(); else setDeviceNote("The setting wasn't saved."); }, () => setDeviceNote("The setting wasn't saved."))}
+        />
+      ) : null}
       <Card title="Devices" id="devices">
         {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this computer.</p> : (
           <ul className="kv">

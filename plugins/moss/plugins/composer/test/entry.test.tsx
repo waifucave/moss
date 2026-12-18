@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number> } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; computers?: ComputerView[] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }) });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -40,7 +40,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   const api = fakeApi({
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
     sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
-    computers: { list: async () => [STUDIO] },
+    computers: { list: async () => opts.computers ?? [STUDIO] },
   });
   const runtime = runtimeWith({
     api: () => api,
@@ -74,6 +74,42 @@ describe("the composer entry", () => {
     expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "Hello" } }]);
     expect(core.calls.some((c) => c.method === "session.send")).toBe(false);
     expect((screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  test("a coding session attached to another environment shows it in the controls row; the list it opens is read-only", async () => {
+    const laptop = computerView("Laptop", { device: "d2", level: "ask", link: "lan" });
+    const { host, sends } = await mount(
+      session({ kind: "coding", bot: undefined, shellMode: "attached", attachedComputer: "d2" }),
+      { computers: [STUDIO, laptop] },
+    );
+    const pill = screen.getByRole("button", { name: "Attached to Laptop" });
+    expect(pill.textContent).toContain("Laptop");
+    fireEvent.click(pill);
+    await act(() => settle());
+    const menu = screen.getByRole("menu", { name: "Attached environment" });
+    expect(menu.textContent).toContain("Studio");
+    expect(menu.textContent).toContain("Laptop");
+    expect(menu.textContent).toContain("This computer");
+    expect(menu.textContent).toContain("read-only");
+    // A press on an environment changes nothing: the agent attaches, the person watches.
+    const before = [...host];
+    fireEvent.click(screen.getByRole("menuitem", { name: /Studio/ }));
+    await act(() => settle());
+    expect(host).toEqual(before);
+    expect(sends).toEqual([]);
+  });
+
+  test("a coding session attached here, or by folder, shows no attached pill", async () => {
+    const laptop = computerView("Laptop", { device: "d2", level: "ask", link: "lan" });
+    for (const s of [
+      session({ kind: "coding", bot: undefined, shellMode: "attached", attachedComputer: "d1" }),
+      session({ kind: "coding", bot: undefined, shellMode: "by-folder", attachedComputer: "d2" }),
+      session({ kind: "coding", bot: undefined }),
+    ]) {
+      cleanup();
+      await mount(s, { computers: [STUDIO, laptop] });
+      expect(screen.queryByRole("button", { name: /Attached to/ })).toBeNull();
+    }
   });
 
   test("a refused send keeps the draft and says why, in a few words, by the composer", async () => {

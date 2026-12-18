@@ -79,7 +79,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     addPlugin: (from) => engine.addPlugin("link" in from ? from : "file" in from ? { file: "/nowhere.md" } : { folder: "/nowhere" }),
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
-    setLevel: (c, l) => engine.setLevel(c, l),
+    setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
     appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
@@ -337,6 +337,19 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click([...laptop.querySelectorAll("button")].find((b) => b.textContent === "Fully automatic")!); });
     await until(() => callsOf(e, "computer.setLevel").length === 1);
     expect(callsOf(e, "computer.setLevel")[0]).toEqual({ name: "Laptop", level: "automatic" });
+    r.unmount();
+  });
+
+  test("Devices holds how agents reach other environments, from the one settings list, and a pick is kept there", async () => {
+    const { e } = await setup();
+    const r = render(h(SettingsPage, { bots: [], section: "devices" }));
+    await until(() => r.container.querySelector('[role=radiogroup][aria-label="How agents reach your other environments"]') !== null);
+    const group = r.container.querySelector('[role=radiogroup][aria-label="How agents reach your other environments"]')!;
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Attached", "By folder (Beta 1)"]);
+    expect(group.querySelector("[aria-checked=true]")?.textContent).toBe("Attached");
+    await act(async () => { fireEvent.click([...group.querySelectorAll("button")].find((b) => b.textContent === "By folder (Beta 1)")!); });
+    await until(() => callsOf(e, "settings.set").length === 1);
+    expect(callsOf(e, "settings.set")[0]).toEqual({ computer: "Studio", id: "computers.mode", value: "by-folder" });
     r.unmount();
   });
 

@@ -51,6 +51,33 @@ describe("the settings window", () => {
     expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Notifications"]);
   });
 
+  test("how agents reach other environments is drawn from the list entry it is given, in Devices, and a pick goes back as that choice", () => {
+    const onSetAttach = mock((_v: string) => undefined);
+    setup({
+      section: "devices",
+      attach: { title: "How agents reach your other environments", help: "Attached: one at a time. By folder (Beta 1): by folder.", value: "attached", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], change: "yes" },
+      onSetAttach,
+    });
+    const group = screen.getByRole("radiogroup", { name: "How agents reach your other environments" });
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Attached", "By folder (Beta 1)"]);
+    expect(within(group).getByRole("radio", { name: "Attached" }).getAttribute("aria-checked")).toBe("true");
+    // The extras sit behind the question mark, not under the title.
+    fireEvent.click(screen.getByRole("button", { name: "More about this" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("Attached: one at a time");
+    fireEvent.click(within(group).getByRole("radio", { name: "By folder (Beta 1)" }));
+    expect(onSetAttach).toHaveBeenCalledTimes(1);
+    expect(onSetAttach).toHaveBeenLastCalledWith("by-folder");
+    cleanup();
+    // Where the caller may not change it, the choice in force is said, not drawn as a choice.
+    setup({
+      section: "devices",
+      attach: { title: "How agents reach your other environments", value: "by-folder", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], change: "no" },
+      onSetAttach,
+    });
+    expect(screen.queryByRole("radiogroup", { name: "How agents reach your other environments" })).toBeNull();
+    expect(screen.getByText("By folder (Beta 1)")).toBeTruthy();
+  });
+
   test("every plain control sends its change through one door", () => {
     const h = setup();
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
