@@ -177,11 +177,11 @@ export function BlockView(p: BlockViewProps) {
                     {b.type === "sub" && <span className="cv-tag">{S.sub}</span>}
                   </span>
                   {/* Empty until the model is known: the line keeps its height, so nothing jumps when it arrives. The backend's vendor mark stays beside its name/model line. */}
-                  <span className="cv-meta" title={b.meta || undefined}>
+                  <span className="cv-meta-row" title={b.meta || undefined}>
                     <span className="cv-markwrap" title={b.agent}>
                       <AgentMark backend={markLook} size={13} />
                     </span>
-                    <span className="cv-meta__text">{b.meta || " "}</span>
+                    <span className="cv-meta">{b.meta || " "}</span>
                   </span>
                 </span>
               </span>

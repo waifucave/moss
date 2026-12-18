@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { MossMark } from "../client/icons";
 import { Sidebar } from "../client/Sidebar";
-import type { SidebarProps, SidebarRoute } from "../client/types";
+import type { SidebarProject, SidebarProps, SidebarRoute } from "../client/types";
 import { ACCOUNT, APPS, BUNDLED_APPS, PROJECTS } from "./fixtures";
 import type { Story } from "./story";
 
@@ -37,6 +37,31 @@ const TALL = 760;
 /** The solid colour the window frame paints behind a sidebar where there's no material. */
 const Framed = ({ children }: { children: ReactNode }) => <div className="story-sidebar">{children}</div>;
 
+const SHARD_MOOD_PROJECTS: SidebarProject[] = [
+  {
+    id: "moods",
+    name: "moss",
+    path: "home/Studio/projects/moss",
+    sessions: [
+      { id: "session-panels", title: "Working on panels", branch: "lane/shards", changes: 14, status: "running", activity: "working" },
+      { id: "session-hub", title: "Thinking through migrations", branch: "hub-staging", changes: 3, status: "running", activity: "thinking" },
+      { id: "session-docs", title: "Finished docs update", branch: "main", changes: 0, status: "completed", activity: "done" },
+      { id: "session-spread", title: "Waiting for next prompt", branch: "spread", changes: 6, status: "idle", activity: "idle" },
+      { id: "session-sleep", title: "Stopped overnight session", branch: "archive", changes: 0, status: "stopped", activity: "asleep" },
+    ],
+  },
+  {
+    id: "attention",
+    name: "tarot-panel",
+    path: "home/Laptop/code/tarot-panel",
+    sessions: [
+      { id: "session-needs", title: "Needs your approval", branch: "deploy", changes: 2, status: "needs-you", activity: "asking", needsYou: { cards: 1, questions: 0 } },
+      { id: "session-stalled", title: "Stalled on flaky test", branch: "ci-fix", changes: 1, status: "stalled", activity: "stuck" },
+      { id: "session-icons", title: "Failed build step", branch: "icons", changes: 2, status: "failed", activity: "idle" },
+    ],
+  },
+];
+
 export const stories: Story[] = [
   {
     id: "sidebar/code",
@@ -45,6 +70,14 @@ export const stories: Story[] = [
     width: 264,
     height: TALL,
     render: () => <Framed><SidebarDemo start={{ kind: "agent", agentId: "session-panels" }} initialFoldedProjects={[]} /></Framed>,
+  },
+  {
+    id: "sidebar/shard-moods",
+    title: "Session shards across all five moods and attention badges",
+    notes: "Working, thinking, done, idle and asleep shards at 16 px, plus needs-you, stalled and failed lower-right badges.",
+    width: 264,
+    height: TALL,
+    render: () => <Framed><SidebarDemo projects={SHARD_MOOD_PROJECTS} start={{ kind: "agent", agentId: "session-panels" }} initialFoldedProjects={[]} /></Framed>,
   },
   {
     id: "sidebar/banners",

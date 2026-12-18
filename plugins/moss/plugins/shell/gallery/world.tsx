@@ -291,6 +291,8 @@ export interface WorldOptions {
   cards?: CardMeta[];
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
+  /** Live activity states per session id (for the shards' five moods). */
+  sessionStates?: Record<string, string>;
   /** The computers the core lists, instead of the usual three. */
   computers?: ComputerView[];
   /** The engine's sentence for a refused send: every send of the user's words is then refused as the app hands it to a part
@@ -468,6 +470,23 @@ export function world(options: WorldOptions = {}): UiRuntime {
         : {}),
       ...(has("computers.read") ? { computers: { list: () => later(options.computers ?? COMPUTERS), watch: () => () => undefined } } : {}),
       ...(has("devices.read") ? { devices: { list: () => later(DEVICES), watch: () => () => undefined } } : {}),
+      ...(has("activity.read.sessions") || has("activity.read.bots")
+        ? {
+            activity: {
+              list: (kind: "bots" | "sessions") =>
+                later(
+                  kind === "sessions"
+                    ? sessions.map((s) => ({
+                        subject: { kind: "sessions" as const, id: s.id },
+                        state: options.sessionStates?.[s.id] ?? (s.status === "prompting" ? "working" : s.status === "stopped" ? "asleep" : "idle"),
+                        since: NOW,
+                      }))
+                    : BOTS.map((b) => ({ subject: { kind: "bots" as const, id: b.id }, state: b.state, since: NOW })),
+                ),
+              watch: () => () => undefined,
+            },
+          }
+        : {}),
       // No `approvals` area: a plugin doesn't read the cards that wait (the catalog's `notYet`); parts hear cards through
       // the runtime's own approvals (the `approvals` below).
       ...(has("files")
