@@ -87,6 +87,10 @@ export interface AgentDriverOptions {
    *  title by the call's title (`tool_call.displayTitle`), and what its successful result showed, taken once
    *  (`tool_result.display`). Display only. */
   toolShows?: AgentToolShows;
+  /** THE ONE HONEST GUARD (`bridge/attached.ts`): while the session is attached to another computer, a call the agent made with its
+   *  OWN tool (an ACP call of kind execute, edit, delete or move that isn't one of MOSS's group) is shown with this plain
+   *  word beside it (`ran on this computer`). Display only: nothing is blocked, hidden or rerouted. Undefined: nothing extra. */
+  ownCallNote?(call: { kind: string; title: string }): string | undefined;
 }
 
 /** How a session's agent calls find their plugin tool's display (the manager's, from the bridge). */
@@ -268,8 +272,25 @@ export class AgentDriver implements SessionDriver {
     ctl.record(this.#opts.redact ? this.#opts.redact(shown) : shown);
   }
 
-  /** A plugin tool's call with its title, and its successful end with what it showed (`toolShows`). */
+  /** The record as the conversation shows it: a plugin tool's title and result (`toolShows`), and the guard's word on a call the
+   *  agent made with its own tool while the session is attached elsewhere (`ownCallNote`). */
   #shown(e: AgentLogEvent): AgentLogEvent {
+    const out = this.#shownByPlugin(e);
+    if (e.type !== "agent_tool_call" || out.type !== "agent_tool_call" || out.displayTitle !== undefined || this.#opts.ownCallNote === undefined) return out;
+    try {
+      const note = this.#opts.ownCallNote({ kind: e.kind, title: e.title });
+      if (note === undefined) return out;
+      const suffix = ` — ${note}`;
+      const title = e.title.replace(/\s+/g, " ").trim();
+      const room = 60 - suffix.length;
+      return { ...out, displayTitle: `${title.length > room ? `${title.slice(0, Math.max(1, room - 1))}…` : title}${suffix}` };
+    } catch {
+      return out;
+    }
+  }
+
+  /** A plugin tool's call with its title, and its successful end with what it showed (`toolShows`). */
+  #shownByPlugin(e: AgentLogEvent): AgentLogEvent {
     const shows = this.#opts.toolShows;
     if (shows === undefined) return e;
     try {
@@ -283,7 +304,8 @@ export class AgentDriver implements SessionDriver {
       if (e.type === "agent_tool_call_update" && (e.status === "completed" || e.status === "failed")) {
         const call = this.#calls.get(e.id);
         this.#calls.delete(e.id);
-        if (call === undefined || e.status !== "completed" || e.refused === true) return e;
+        if (call === undefined || e.refused === true) return e;
+        // A failed call keeps what the group showed beside it too (a plugin tool's display is put only on success, so none waits for it).
         const display = shows.take(call.title, call.rawInput);
         const app = shows.takeApp?.(call.title, call.rawInput, e.id);
         return display === undefined && app === undefined ? e : { ...e, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };

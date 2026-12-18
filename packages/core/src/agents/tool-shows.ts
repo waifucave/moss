@@ -17,9 +17,17 @@ export const AGENT_DISPLAYS_MAX = 64;
 /** The bridge tool a call's title names: `mcp__moss_<16 hex>__<tool>` (MOSS's own agent and Claude Code), its first word. */
 const BRIDGE_TITLE = /^mcp__moss_[0-9a-f]{16}__(\S+)/;
 
+/** The arguments of a call as the agent reports it: codex-acp wraps them as `{server, tool, arguments}`; any other agent gives them as they are. */
+function argumentsOf(v: unknown): unknown {
+  if (v !== null && typeof v === "object" && typeof (v as { tool?: unknown }).tool === "string" && typeof (v as { server?: unknown }).server === "string" && "arguments" in (v as object)) {
+    return (v as { arguments?: unknown }).arguments;
+  }
+  return v;
+}
+
 function inputKey(v: unknown): string {
   try {
-    return JSON.stringify(v ?? {}) ?? "{}";
+    return JSON.stringify(argumentsOf(v) ?? {}) ?? "{}";
   } catch {
     return "";
   }

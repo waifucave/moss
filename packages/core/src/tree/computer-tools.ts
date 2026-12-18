@@ -10,6 +10,7 @@
 //
 // Everything here reads memory only (the directory's view of each computer); nothing waits on a disk, a link or a process.
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
+import { ATTACH_BUILTINS_CLAUSE, DETACH_BUILTINS_CLAUSE } from "../agents/bridge/attached";
 import type { TreeRouter } from "./route";
 import type { TreeDirectory } from "./tree";
 
@@ -67,6 +68,10 @@ export interface ComputerToolsDeps {
   /** Whether `folder` (a tree path on `computer`) is a folder there: the reason it is not, or undefined. Asked before an attach
    *  that names a folder; never blocks the engine (the check is the tree's own asynchronous one). */
   checkFolder?(folder: string): Promise<string | undefined>;
+  /** The session is a coding harness's (Codex, Claude Code, …), which has built-in tools of its own (shell, file reading and editing, search,
+   *  images) that always act on this computer: its attach and detach results are their own text (`agents/bridge/attached.ts`), which never says
+   *  that "file tools" act on the attached computer. */
+  builtIns?: true;
   /** Told once a session attached (the driver keeps the book for the sessions it starts, and records the device). */
   attached?(computer: string, folder?: string): void | Promise<void>;
 }
@@ -133,9 +138,18 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         const system = osName(c.os);
         if (c.name === self()) {
           const was = before === c.name ? "" : `\n${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
+          if (d.builtIns === true) return text(`Attached to ${c.name} (this computer${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this computer's.${was} ${DETACH_BUILTINS_CLAUSE}`);
           return text(`Attached to ${c.name} (this computer${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this computer's.${was}`);
         }
         const start = folder ?? `home/${c.name}`;
+        // A coding harness's own tools (shell, file reading and editing, search, images) stay on this computer: its result names only this server's tools as acting there.
+        if (d.builtIns === true) {
+          return text(
+            `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. exec_command, apply_patch and view_image act on ${c.name} now, starting in ${start}${folder === undefined ? " (its home folder)" : ""}.\n`
+            + `A path you give them (/…, ~, C:\\… or a relative one) is ${c.name}'s, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
+            + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass computer: "${self()}"; transfer_files moves files between the two.`,
+          );
+        }
         return text(
           `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there.\n`
           + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; this computer's own files are home/${self()}/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between computers.`,

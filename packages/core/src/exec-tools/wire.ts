@@ -1,0 +1,64 @@
+// MossExecTools as the daemon builds it: the local starter of this OS and the session's sandbox from the agent manager (the settings a MOSS
+// Code session in the same folder gets), a scratch folder per session for `TMPDIR`. This is the one place that knows which spawn is used:
+//   * macOS and Linux: the agent runtime's own sandboxed run (`runtimeLocalStarter`);
+//   * Windows: MOSS's fenced spawner (`fencedLocalStarter`), the one a MOSS Code session's Bash uses there.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import type { Caller } from "@waifucave/moss-protocol";
+import type { MossExecTools } from "../contracts/exec-tools";
+import type { FencedSpawner } from "../fence/spawn";
+import { fencedLocalStarter, runtimeLocalStarter, type LocalStarter } from "./local";
+import { createMossExecTools } from "./moss-exec-tools";
+
+export interface ExecWiring {
+  /** The MOSS home and the person's home. */
+  mossHome: string;
+  userHome: string;
+  /** A session's command sandbox here (`AgentManager.execSandboxOf`): undefined when the session isn't here. */
+  sandboxOf(sessionId: string): SandboxSettingsConfig | undefined;
+  /** Windows only: MOSS's fenced spawner and whose run it is. Without it the runtime's own sandbox is used. */
+  windows?: { spawner: FencedSpawner; caller(session: string): Caller };
+  log?(line: string): void;
+}
+
+/** MOSS's exec tools for the daemon. */
+export function mossExecToolsFor(w: ExecWiring): MossExecTools {
+  const temps = new Map<string, string>();
+  const tempOf = (session: string): string => {
+    let dir = temps.get(session);
+    if (dir === undefined) {
+      dir = mkdtempSync(join(tmpdir(), "moss-exec-"));
+      temps.set(session, dir);
+    }
+    return dir;
+  };
+  const env = (session: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined) out[k] = v;
+    const tmp = tempOf(session);
+    out["TMPDIR"] = tmp;
+    if (process.platform === "win32") { out["TEMP"] = tmp; out["TMP"] = tmp; }
+    return out;
+  };
+  const local: LocalStarter = w.windows !== undefined
+    ? fencedLocalStarter({ spawner: w.windows.spawner, caller: w.windows.caller, env, sandbox: (session) => w.sandboxOf(session) })
+    : runtimeLocalStarter({ settings: (session) => w.sandboxOf(session) as never, writable: (session) => [tempOf(session)], env, home: w.userHome, mossHome: w.mossHome });
+  const tools = createMossExecTools({
+    local,
+    patch: { sandbox: (session) => { const s = w.sandboxOf(session.id); return s === undefined ? undefined : { filesystem: { allowWrite: [...(s.filesystem?.allowWrite ?? []), tempOf(session.id)], denyWrite: [...(s.filesystem?.denyWrite ?? [])], denyRead: [...(s.filesystem?.denyRead ?? [])] } }; }, tempDir: tempOf, home: w.userHome },
+    ...(w.log === undefined ? {} : { log: w.log }),
+  });
+  return {
+    exec_command: (s, i, sig) => tools.exec_command(s, i, sig),
+    write_stdin: (s, i, sig) => tools.write_stdin(s, i, sig),
+    apply_patch: (s, i, sig) => tools.apply_patch(s, i, sig),
+    close: async (session) => {
+      await tools.close(session);
+      const dir = temps.get(session);
+      temps.delete(session);
+      if (dir !== undefined) try { rmSync(dir, { recursive: true, force: true }); } catch { /* left for the OS's temp sweep */ }
+    },
+  };
+}
