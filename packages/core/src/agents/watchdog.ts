@@ -1,5 +1,7 @@
 // The stall watchdog (spec §9.3 "Stalled agents", spike S5 §7): an agent that makes no progress for 10 minutes is
-// stopped, and its bot gets a task notification saying so.
+// stopped, and its bot gets a task notification saying so. The limit follows the session's effort (`stallLimitFor`):
+// longer at the highest levels, none of its own at a persistent one, whose turn may wait hours on its own clock.
+// Such a turn still ends at once on the person's Stop, and a process that dies ends it by its exit.
 //
 // Progress is any message from the agent. A running command sends nothing on the wire in either agent S5 ran, so
 // while a tool call of kind `execute` is in progress, a live process under the agent that **started after the call
@@ -31,6 +33,8 @@ export interface Watched {
   runningCommands(): { id: string; startedAtWall: number }[];
   /** A permission request is waiting on its answer. */
   waitingOnUser?(): boolean;
+  /** This session's limit now, read at each check (its effort may change): null for none. Absent: the watchdog's own. */
+  stallMs?(): number | null;
 }
 
 export interface StallWatchdogOptions {
@@ -54,7 +58,7 @@ export class StallWatchdog {
   readonly #wallNow: () => number;
   readonly #log: ((line: string) => void) | undefined;
   #unreadable = false;
-  readonly #watched = new Map<Watched, { onStall: () => void; timer?: TimerHandle }>();
+  readonly #watched = new Map<Watched, { onStall: (limitMs: number) => void; timer?: TimerHandle }>();
 
   constructor(opts: StallWatchdogOptions) {
     this.#clock = opts.clock;
@@ -66,9 +70,9 @@ export class StallWatchdog {
     this.#log = opts.log;
   }
 
-  /** Watches a session until the returned function is called; `onStall` runs at most once. */
-  watch(w: Watched, onStall: () => void): () => void {
-    const entry = { onStall } as { onStall: () => void; timer?: TimerHandle };
+  /** Watches a session until the returned function is called; `onStall` runs at most once, with the limit that ran out. */
+  watch(w: Watched, onStall: (limitMs: number) => void): () => void {
+    const entry = { onStall } as { onStall: (limitMs: number) => void; timer?: TimerHandle };
     this.#watched.set(w, entry);
     this.#schedule(w);
     return () => this.#unwatch(w);
@@ -86,10 +90,18 @@ export class StallWatchdog {
     e.timer = this.#clock.setTimeout(() => void this.#check(w), this.#every);
   }
 
+  /** This session's limit now: its own, else the watchdog's. */
+  limitOf(w: Watched): number | null {
+    const own = w.stallMs?.();
+    return own === undefined ? this.#stallMs : own;
+  }
+
   /** Whether the session has stalled now. */
   async stalled(w: Watched): Promise<boolean> {
     if (!w.busy() || w.waitingOnUser?.() === true) return false;
-    if (this.#clock.now() - w.lastProgressAt() < this.#stallMs) return false;
+    const limit = this.limitOf(w);
+    if (limit === null) return false;
+    if (this.#clock.now() - w.lastProgressAt() < limit) return false;
     const commands = w.runningCommands();
     if (commands.length === 0 || w.pid <= 0) return true;
     const wall = this.#wallNow();
@@ -113,7 +125,7 @@ export class StallWatchdog {
     if (!e) return;
     if (await this.stalled(w)) {
       this.#unwatch(w);
-      e.onStall();
+      e.onStall(this.limitOf(w) ?? this.#stallMs);
       return;
     }
     this.#schedule(w);

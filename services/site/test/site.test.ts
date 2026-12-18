@@ -15,6 +15,8 @@ import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
 import { runCodeCommand } from "../../../packages/cli/src/code-cli";
+import { TASK_USAGE } from "../../../packages/cli/src/task/cli";
+import { TASK_LEVELS } from "../../../packages/cli/src/task/core";
 import { parseRoutine } from "../../../packages/core/src/routines/file";
 import { MOSS_PLUGIN_VERBS, runPluginCommand, runPluginDev, runPluginList } from "../../../packages/cli/src/moss-plugin-cli";
 import { loginEnable, loginRemove, loginStatus, type LoginOsDeps } from "../../../packages/core/src/platform/login/manager";
@@ -253,6 +255,25 @@ describe("the commands the docs print", () => {
       if (word === "autostart") expect([c, autostartSubs.has(verb!)]).toEqual([c, true]);
       if (word === "engine") expect([c, engineSubs.has(verb!)]).toEqual([c, true]);
     }
+  });
+
+  test("the tasks section: each `moss task` command, option and level it prints is one `moss task` has, and it names them all", () => {
+    const page = readFileSync(docFile("cli"), "utf8");
+    const section = page.slice(page.indexOf("## Tasks"), page.indexOf("\n## ", page.indexOf("## Tasks") + 1));
+    expect(section.length).toBeGreaterThan(100);
+    // The verbs, from the usage's command lines (`  moss task status <id> | result <id> | cancel <id>`): never from its prose.
+    const usageVerbs = new Set(TASK_USAGE.split("\n").filter((l) => l.startsWith("  moss task ")).flatMap((l) => l.trim().slice("moss task ".length).split(" | ").map((part) => part.split(/\s+/)[0]!)));
+    expect([...usageVerbs].sort()).toEqual(["cancel", "result", "start", "status", "wait"]);
+    const usageFlags = new Set([...TASK_USAGE.matchAll(/--[a-z]+/g)].map((m) => m[0]));
+    const printed = commands.filter((c) => c.startsWith("moss task "));
+    expect(printed.length).toBeGreaterThan(5);
+    for (const c of printed) expect([c, usageVerbs.has(c.split(/\s+/)[2]!)]).toEqual([c, true]);
+    const sectionFlags = new Set([...section.matchAll(/--[a-z]+/g)].map((m) => m[0]));
+    for (const f of sectionFlags) expect([f, usageFlags.has(f)]).toEqual([f, true]);
+    for (const f of usageFlags) expect([f, sectionFlags.has(f)]).toEqual([f, true]);
+    for (const v of usageVerbs) expect([v, printed.some((c) => c.split(/\s+/)[2] === v)]).toEqual([v, true]);
+    // The levels, in the composer's order.
+    expect(section).toContain(TASK_LEVELS.map((l, i) => `${i === TASK_LEVELS.length - 1 ? "or " : ""}\`${l}\``).join(", ").replace(", or", " or"));
   });
 
   test("every printed plugin command runs as printed through the CLI's own code", async () => {
