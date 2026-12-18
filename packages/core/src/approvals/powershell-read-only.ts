@@ -28,7 +28,7 @@ export const POWERSHELL_READ_ONLY_MAX = 10_000;
 /** The read-only cmdlets and their standard aliases in Windows PowerShell 5.1, by lower-case name: listing, reading,
  *  searching, the location, testing and resolving a path, and shaping output (select, sort, measure, group, a simple
  *  Where-Object comparison, format, a string). `ForEach-Object` (`%`) is not one: `gci | % Delete` calls a method. */
-export const POWERSHELL_READ_ONLY_COMMANDS: ReadonlyMap<string, string> = new Map(([
+const READ_ONLY_CMDLETS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["Get-ChildItem", ["gci", "dir", "ls"]],
   ["Get-Content", ["gc", "cat", "type"]],
   ["Select-String", ["sls"]],
@@ -53,7 +53,10 @@ export const POWERSHELL_READ_ONLY_COMMANDS: ReadonlyMap<string, string> = new Ma
   ["Get-Date", []],
   ["ConvertFrom-Json", []],
   ["ConvertTo-Json", []],
-] as const).flatMap(([name, aliases]) => [[name.toLowerCase(), name], ...aliases.map((a) => [a, name] as [string, string])]));
+];
+export const POWERSHELL_READ_ONLY_COMMANDS: ReadonlyMap<string, string> = new Map(
+  READ_ONLY_CMDLETS.flatMap(([name, aliases]): Array<[string, string]> => [[name.toLowerCase(), name], ...aliases.map((a): [string, string] => [a, name])]),
+);
 
 /** git's read-only subcommands, as the bash rule has them. */
 const GIT_READ_ONLY = new Set(["status", "log", "diff"]);
