@@ -83,10 +83,11 @@ export type DevCopyStep = (typeof DEV_COPY_STEPS)[number];
 /** Each step's inputs in the commit: the paths whose git object ids (a folder's tree, a file's blob) key it. */
 export const STEP_INPUTS: Readonly<Record<DevCopyStep, readonly string[]>> = {
   install: ["bun.lock", "package.json"],
-  engine: ["packages", "bun.lock", ".bun-version", "VERSION", "scripts/seal-bun-doors.ts", "scripts/moss-core.entitlements", "scripts/bundled-binaries.ts"],
-  link: ["native/link", "scripts/build-packages.ts"],
-  screen: ["native/screen", "VERSION", "scripts/bundled-binaries.ts"],
-  plugins: ["plugins", "packages", "bun.lock"],
+  // The build steps themselves too: a change to one of them alone rebuilds the engine.
+  engine: ["packages", "bun.lock", ".bun-version", "VERSION", "scripts/seal-bun-doors.ts", "scripts/moss-core.entitlements", "scripts/bundled-binaries.ts", "scripts/build-daemon.ts", "scripts/dev-engine.ts", "scripts/dev-daemon-lib.ts", "scripts/dev-copy-lib.ts", "scripts/bun-pin.ts"],
+  link: ["native/link", "scripts/build-packages.ts", "scripts/dev-engine.ts", "scripts/dev-daemon-lib.ts"],
+  screen: ["native/screen", "VERSION", "scripts/bundled-binaries.ts", "scripts/dev-engine.ts"],
+  plugins: ["plugins", "packages", "bun.lock", "scripts/dev-engine.ts", "scripts/dev-plugin-stage.ts", "scripts/release/plugin-staging.ts"],
   // The apps' builds also read the bundled plugins' styles, the native input helpers and the build marks (apps/*/scripts/build.ts).
   desktop: ["apps/desktop", "packages", "bun.lock", "plugins", "native/input", "scripts/test-build.ts"],
   moss: ["apps/moss", "packages", "bun.lock", "plugins", "native/input", "scripts/test-build.ts"],

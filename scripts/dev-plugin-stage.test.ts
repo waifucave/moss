@@ -63,8 +63,18 @@ describe("the dev stage of the plugins' pinned fetches", () => {
   test("bytes that don't match the pinned SHA-256 are refused, and nothing is staged", async () => {
     const s = sources();
     const bad = (async () => new Response("something else")) as unknown as typeof fetch;
-    await expect(stageDevPluginFetches({ sources: s, target: "darwin-arm64", cacheDir: join(root, "cache-3"), get: bad })).rejects.toThrow("SHA-256");
+    await expect(stageDevPluginFetches({ sources: s, target: "darwin-arm64", cacheDir: join(root, "cache-3"), get: bad, sleep: async () => {} })).rejects.toThrow("SHA-256");
     expect(existsSync(join(s, "withbuild", "bin", "tool"))).toBe(false);
+  });
+
+  test("a download that doesn't arrive (offline) leaves that folder out, says so, and the run goes on", async () => {
+    const s = sources();
+    const offline = (async () => { throw new Error("connect ECONNREFUSED"); }) as unknown as typeof fetch;
+    const r = await stageDevPluginFetches({ sources: s, target: "darwin-arm64", cacheDir: join(root, "cache-4"), get: offline, sleep: async () => {} });
+    expect(r.staged).toEqual({});
+    expect(r.notMade).toHaveLength(1);
+    expect(r.notMade[0]).toStartWith("withbuild: bin/tool (couldn't download it: ");
+    expect(r.notMade[0]).toEndWith("the plugin runs without it");
   });
 
   test("the build is handed the staged folders (`staged`), on the checkout's own core", () => {

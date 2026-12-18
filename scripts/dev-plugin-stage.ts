@@ -40,7 +40,7 @@ export interface DevStageResult {
 }
 
 /** Stages the pinned fetches of every plugin under `sources` that has a build file, for `target`. */
-export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; log?: (line: string) => void }): Promise<DevStageResult> {
+export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void }): Promise<DevStageResult> {
   const out: DevStageResult = { staged: {}, downloaded: [], inPlace: 0, fromCache: 0, notMade: [] };
   for (const id of bundledPluginIds(o.sources)) {
     const dir = join(o.sources, id);
@@ -50,12 +50,23 @@ export async function stageDevPluginFetches(o: { sources: string; target: ShipTa
       for (const decl of unit.fetches) {
         const dest = join(unitDir, ...decl.into.split("/"));
         const folder = `${unit.base}${decl.into}`;
-        (out.staged[id] ??= []).push({ folder, kind: "fetch" });
         if (fetchInPlace(dest, decl)) {
+          (out.staged[id] ??= []).push({ folder, kind: "fetch" });
           out.inPlace++;
           continue;
         }
-        const bytes = await cachedPinned(decl, o.cacheDir, o.get, out, o.log);
+        let bytes: Buffer;
+        try {
+          bytes = await cachedPinned(decl, o.cacheDir, o.get, out, o.sleep, o.log);
+        } catch (err) {
+          // Bytes that arrived and don't match the pin are refused outright; a download that didn't arrive (offline, the host
+          // down) leaves the folder out, so the run goes on without it, as a run from source did before it staged any.
+          const message = (err as Error).message;
+          if (message.startsWith(`${decl.url}: SHA-256`)) throw err;
+          out.notMade.push(`${id}: ${folder} (couldn't download it: ${message}); the plugin runs without it`);
+          continue;
+        }
+        (out.staged[id] ??= []).push({ folder, kind: "fetch" });
         unpackFetched(bytes, decl, dest, { stamp: { url: decl.url, sha256: decl.sha256 } });
         o.log?.(`${id}: ${folder} staged (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
       }
@@ -66,7 +77,7 @@ export async function stageDevPluginFetches(o: { sources: string; target: ShipTa
   return out;
 }
 
-async function cachedPinned(decl: FetchDecl, cacheDir: string, get: typeof fetch | undefined, out: DevStageResult, log?: (line: string) => void): Promise<Buffer> {
+async function cachedPinned(decl: FetchDecl, cacheDir: string, get: typeof fetch | undefined, out: DevStageResult, sleep?: (ms: number) => Promise<void>, log?: (line: string) => void): Promise<Buffer> {
   const file = join(cacheDir, decl.sha256);
   if (existsSync(file)) {
     const bytes = readFileSync(file);
@@ -76,7 +87,7 @@ async function cachedPinned(decl: FetchDecl, cacheDir: string, get: typeof fetch
     }
   }
   log?.(`downloading ${decl.url}`);
-  const bytes = await downloadPinned(decl, get, log !== undefined ? { log } : {});
+  const bytes = await downloadPinned(decl, get, { ...(log !== undefined ? { log } : {}), ...(sleep !== undefined ? { sleep } : {}) });
   out.downloaded.push({ url: decl.url, bytes: bytes.length });
   mkdirSync(cacheDir, { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;

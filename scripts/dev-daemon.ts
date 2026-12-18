@@ -109,8 +109,8 @@ async function main(): Promise<void> {
     await buildDevPlugins(ctx, home, join(REPO_ROOT, "dist", "dev", "plugin-fetch-cache"));
     ctx.log(`bundled plugins in ${devBundledDir(home)}`);
   } catch (err) {
-    if (err instanceof DevBuildError) die(err.message);
-    throw err;
+    // One line, never a stack: a build step's refusal, or a plugin download whose bytes don't match their pin.
+    die(err instanceof DevBuildError ? err.message : `the bundled plugins: ${(err as Error).message}`);
   }
   const env = devEngineEnv(REPO_ROOT, process.env, plan.env, ctx.log);
 

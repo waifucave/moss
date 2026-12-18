@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appIdentity } from "../apps/desktop/src/main/identity";
+import { locateDaemonBinary } from "../packages/app-release/src/engine-launch";
 import { mossIdentity } from "../apps/moss/src/main/identity";
 import { helperSocketPath } from "../packages/core/src/computer-use/protocol";
 import { loginLabel } from "../packages/core/src/platform/login/render";
@@ -109,6 +110,9 @@ describe("what the dev copy leaves out", () => {
     expect(engine.MOSS_HOST_COMMAND).toBeUndefined();
     expect(engine[DEV_COPY_GATE_ENV]).toBeUndefined();
     expect(engine).toMatchObject({ MOSS_HOME: "/Users/u/.moss-dev", MOSS_PROFILE: "dev", MOSS_DEV_COPY: "1" });
+    // Unpackaged with that environment, an app finds no engine to start, so it never registers a login item or starts one.
+    expect(locateDaemonBinary({ env: env as NodeJS.ProcessEnv, packaged: false })).toBeUndefined();
+    expect(locateDaemonBinary({ env: base as NodeJS.ProcessEnv, packaged: false })).toBe("/x/moss-core");
   });
 
   test("the command never runs autostart, the transition or a Keychain write, and registers no native host, shortcut or URL handler", () => {
@@ -177,5 +181,8 @@ describe("only what changed is rebuilt", () => {
     expect(STEP_INPUTS.install).toContain("bun.lock");
     for (const app of ["desktop", "moss"] as const) expect(STEP_INPUTS[app]).toEqual([`apps/${app}`, "packages", "bun.lock", "plugins", "native/input", "scripts/test-build.ts"]);
     expect(STEP_INPUTS.plugins).toContain("plugins");
+    // A change to the build steps alone rebuilds what they make.
+    for (const f of ["scripts/dev-engine.ts", "scripts/dev-daemon-lib.ts", "scripts/dev-copy-lib.ts", "scripts/seal-bun-doors.ts", "scripts/bundled-binaries.ts", "scripts/build-daemon.ts"]) expect(STEP_INPUTS.engine).toContain(f);
+    expect(STEP_INPUTS.plugins).toContain("scripts/dev-plugin-stage.ts");
   });
 });
