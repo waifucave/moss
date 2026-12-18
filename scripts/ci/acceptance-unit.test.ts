@@ -237,6 +237,36 @@ describe("the acceptance unit's verdict", () => {
     expect(v.problems.some((p) => p.includes("8.3 s with no named step"))).toBe(true);
   });
 
+  test("a starved runner whose own loop was held for a comparable time in the same window reports runner stall without failing; a 6 s block with a fine harness fails and under 5 s passes", () => {
+    const block = (s: number, from: string) => `[loop] the event loop was blocked ${s.toFixed(1)} s from ${from}; this process used 2.9 s of CPU in the time; no named step ran in it; no sync call`;
+    const rec = (s: number) => `[loop] the longest block in this run: ${s.toFixed(1)} s (2.9 s CPU), no named step; the last point before it: plugin MCP: a server answered its listing (2.3 s before it); the most a block had with no named step: ${s.toFixed(1)} s; the longest named step: 2.0 s (plugin MCP: refresh)`;
+
+    // 11.6 s engine block with harness held 20.7 s in the same window -> reported as runner stall with both numbers, not failed.
+    const starvedLogs = [{ file: "daemon-1.log", text: [block(11.6, "2026-12-18T18:54:50.000Z"), rec(11.6)].join("\n") }];
+    const starvedProgress = `acceptance: this process's own loop was held 20.7 s from 2026-12-18T18:54:45.200Z, in no step (before the first one)\n${OK_PROGRESS}`;
+    const starved = judge({ exit: 0, table: TABLE, progress: starvedProgress, logs: starvedLogs });
+    expect(starved.ok).toBe(true);
+    expect(starved.problems).toEqual([]);
+    expect(starved.blocks?.some((l) => l.includes("runner stall") && l.includes("11.6 s") && l.includes("20.7 s"))).toBe(true);
+
+    // 6.0 s engine block with harness loop fine -> FAIL as today.
+    const slowLogs = [{ file: "daemon-1.log", text: [block(6.0, "2026-12-18T18:56:00.000Z"), rec(6.0)].join("\n") }];
+    const slow = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: slowLogs });
+    expect(slow.ok).toBe(false);
+    expect(slow.problems.some((p) => p.includes("6.0 s with no named step"))).toBe(true);
+
+    // 6.0 s engine block with harness held 20.7 s in a DIFFERENT window -> FAIL as today.
+    const wrongWindow = judge({ exit: 0, table: TABLE, progress: starvedProgress, logs: slowLogs });
+    expect(wrongWindow.ok).toBe(false);
+    expect(wrongWindow.problems.some((p) => p.includes("6.0 s with no named step"))).toBe(true);
+
+    // Under 5 s engine block with harness loop fine -> PASS as today.
+    const okLogs = [{ file: "daemon-1.log", text: [block(4.2, "2026-12-18T18:56:00.000Z"), rec(4.2)].join("\n") }];
+    const ok = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: okLogs });
+    expect(ok.ok).toBe(true);
+    expect(ok.problems).toEqual([]);
+  });
+
   test("the harness ticker keeps a tick more than a second late, with its wall start", () => {
     let t = 1_000_000;
     let tick = () => {};

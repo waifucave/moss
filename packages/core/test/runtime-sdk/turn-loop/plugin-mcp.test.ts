@@ -11,6 +11,10 @@ import type { Contribution, PluginRecord, RegistryChange } from "../../../src/co
 import { ContractError } from "../../../src/contracts/common";
 import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS, LIST_RETRY_MS, toolsLoadingNote } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/driver";
+import { SystemClock } from "../../../src/clock/system-clock";
+import { observeNamedSteps } from "../../../src/loop-watch";
+import { CorePluginHost } from "../../../src/plugin-host/core-host";
+import type { RpcHandler, RpcPeer } from "../../../src/plugin-host/link";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -1784,3 +1788,94 @@ test("a file a host half hands back by path is checked against that plugin's own
     mcp.close();
   }
 });
+
+test("refreshing 10 servers slices starts and listing answers across loop turns under 1 s and records named steps", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-slice-pmcp-"));
+  temps.push(folder);
+  writeFileSync(join(folder, "instructions.md"), "Use carefully.\n");
+  const busyWait = (ms: number): void => {
+    const until = performance.now() + ms;
+    while (performance.now() < until) { /* simulate synchronous connect / post-listing work */ }
+  };
+  const count = 10;
+  const ids = Array.from({ length: count }, (_, i) => `p${i}`);
+  const entries = ids.map((id) => entry(id, "srv", { type: "host", tools: { "*": "preload" }, instructions: "instructions.md" }));
+  const folders = Object.fromEntries(ids.map((id) => [id, folder]));
+  const registry = fakeRegistry(entries, folders);
+  const pendingLists: (() => void)[] = [];
+  const host = new CorePluginHost({
+    clock: new SystemClock(),
+    computer: "Studio",
+    record: (id) => (ids.includes(id) ? { id, source: "local", process: "own", folder, entry: "index.js", dataFolder: folder } : undefined),
+    connect(_proc, pluginId): RpcPeer {
+      busyWait(130);
+      const handlers = new Map<string, RpcHandler>();
+      const closes: (() => void)[] = [];
+      let closed = false;
+      return {
+        request: () => Promise.resolve({}),
+        notify(method, params) {
+          if (closed || method !== "pluginHost.mcpMessage") return;
+          const { channel, message } = params as { channel: string; message: Record<string, unknown> };
+          if (message.method === "initialize") {
+            queueMicrotask(() => {
+              if (!closed) handlers.get("pluginHost.mcpMessage")?.({ channel, message: { jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: pluginId, version: "1" } } } });
+            });
+          } else if (message.method === "tools/list") {
+            pendingLists.push(() => {
+              if (!closed) handlers.get("pluginHost.mcpMessage")?.({ channel, message: { jsonrpc: "2.0", id: message.id, result: { tools: [{ name: `Tool_${pluginId}`, description: "A tool.", inputSchema: { type: "object" } }] } } });
+            });
+            if (pendingLists.length === count) {
+              const all = pendingLists.splice(0);
+              queueMicrotask(() => { for (const emit of all) emit(); });
+            }
+          }
+        },
+        handle(method, fn) { handlers.set(method, fn); },
+        onClose(fn) { closes.push(fn); },
+        close() { if (closed) return; closed = true; for (const fn of closes.splice(0)) fn(); },
+        get closed() { return closed; },
+      };
+    },
+  });
+  const steps = new Set<string>();
+  const offSteps = observeNamedSteps((name) => steps.add(name));
+  const mcp = new PluginMcp({
+    registry,
+    host,
+    self: () => "Studio",
+    onListed: () => busyWait(130),
+  });
+  let lastTick = performance.now();
+  let maxGap = 0;
+  const ticker = setInterval(() => {
+    const now = performance.now();
+    maxGap = Math.max(maxGap, now - lastTick - 25);
+    lastTick = now;
+  }, 25);
+  try {
+    await mcp.refresh();
+    const now = performance.now();
+    maxGap = Math.max(maxGap, now - lastTick - 25);
+    expect(mcp.servers("bot").length).toBe(count);
+    expect(mcp.servers("bot").every((s) => s.instructions === "Use carefully.")).toBe(true);
+    expect(maxGap).toBeLessThan(1_000);
+    for (const name of [
+      "plugin MCP: refresh",
+      "plugin host: connect",
+      "plugin MCP: a server's listing started",
+      "plugin MCP: a listing's tools read",
+      "plugin MCP: a server's instructions read",
+      "plugin MCP: a listing published",
+      "plugin MCP: listing watchers told",
+      "plugin MCP: tool clashes checked",
+      "plugin MCP: onListed",
+    ]) {
+      expect(steps.has(name)).toBe(true);
+    }
+  } finally {
+    clearInterval(ticker);
+    offSteps();
+    mcp.close();
+  }
+}, 20_000);
