@@ -195,16 +195,19 @@ export function peerFolderFor(o: {
 /** What a peer's command under `folder` may not write, as `denyWrite` entries (macOS: Seatbelt holds them by pattern
  *  as each path opens; Linux: the agent runtime's sandbox, `peerFolderSpawnerLinux`): the local bot sandbox's own (`shellRunLaterDenies` for the folder, globs from `/`) and the
  *  user's secret places. */
-export function peerFolderDenies(folder: string, f: PeerFolderOptions, level?: Level): string[] {
+export function peerFolderDenies(folder: string, f: PeerFolderOptions, level?: Level, heldLinks?: readonly string[]): string[] {
   // The level the call was let through at decides `.git` as it does for a local bot's command (`shellRunLaterDenies`).
-  const local = shellRunLaterDenies([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, pathFolders: f.pathFolders, ...(level === undefined ? {} : { level }) });
+  // `heldLinks` is the folder's held-link targets already worked out off the loop (`peerFolderLookOffLoop`), handed
+  // over once: used as given, so this draw reads no link. Without it the draw looks itself, as before.
+  const local = shellRunLaterDenies([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, pathFolders: f.pathFolders, ...(level === undefined ? {} : { level }), ...(heldLinks === undefined ? {} : { heldLinks }) });
   const secrets = secretReadPlaces(f.os, f.userHome).map((p) => p.path);
   return [...new Set([...local, ...secrets])];
 }
 
 /** The look `peerFolderDenies` makes for `folder`, made ahead off the event loop (`shellRunLaterLookOffLoop`): the
- *  denies drawn right after find it and walk nothing. A failure leaves the draw to look itself. */
-export function peerFolderLookOffLoop(folder: string, f: PeerFolderOptions, level?: Level): Promise<void> {
+ *  denies drawn right after find it and walk nothing, and its held-link targets come back as a value to hand the draw
+ *  (`peerFolderDenies`' `heldLinks`). A failure leaves the draw to look itself. */
+export function peerFolderLookOffLoop(folder: string, f: PeerFolderOptions, level?: Level): Promise<string[] | undefined> {
   return shellRunLaterLookOffLoop([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, ...(level === undefined ? {} : { level }) }).catch(() => undefined);
 }
 

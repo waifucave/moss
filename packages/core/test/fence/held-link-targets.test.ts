@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { heldLinkTargets, heldNames, shellRunLaterDenies } from "../../src/fence/sandbox-settings";
+import { botSandboxLookOffLoop, botSandboxSettings, heldLinkTargets, heldLinkTargetsAsync, heldNames, shellRunLaterDenies } from "../../src/fence/sandbox-settings";
 import { hostOs } from "../../src/tree/names";
 
 const temps: string[] = [];
@@ -92,6 +92,73 @@ describe("the targets of held names that are links", () => {
     symlinkSync(join(home, ".moss"), join(projects, ".envrc")); // the target is the MOSS home
     const roots = [projects, join(projects, "app")];
     expect(heldLinkTargets(roots, [".vscode", ".idea", ".envrc"], { userHome: home, os: hostOs(), mossHome: join(home, ".moss") })).toEqual([]);
+  });
+
+  // The asynchronous twin (`heldLinkTargetsAsync`, node:fs/promises), row for row against the synchronous one:
+  // the same answers, so a draw handed the twin's value denies exactly what the old draw denied.
+
+  posixTest("off the loop, a plain link to a file in a write root: its target is held, as the synchronous one holds it", async () => {
+    const h = stowHome();
+    const sync = heldLinkTargets([h.home], heldNames(), { userHome: h.home, os: hostOs() }).sort();
+    const off = (await heldLinkTargetsAsync([h.home], heldNames(), { userHome: h.home, os: hostOs() })).sort();
+    expect(off).toEqual(sync);
+    expect(off).toEqual([join(h.dotfiles, "envrc"), join(h.dotfiles, "zshrc")].sort());
+  });
+
+  posixTest("off the loop, a chain of three links: every hop and the final target are held, as the synchronous one holds them", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "xc-held-chain3-")));
+    temps.push(home);
+    mkdirSync(join(home, "real"));
+    mkdirSync(join(home, "links"));
+    writeFileSync(join(home, "real", "zshrc"), "# mine\n");
+    symlinkSync(join(home, "real", "zshrc"), join(home, "links", "two"));
+    symlinkSync(join(home, "links", "two"), join(home, "links", "one"));
+    symlinkSync(join(home, "links", "one"), join(home, ".zshrc"));
+    const sync = heldLinkTargets([home], [".zshrc"], { userHome: home, os: hostOs() }).sort();
+    const off = (await heldLinkTargetsAsync([home], [".zshrc"], { userHome: home, os: hostOs() })).sort();
+    expect(off).toEqual(sync);
+    expect(off).toEqual([join(home, "links", "one"), join(home, "links", "two"), join(home, "real", "zshrc")].sort());
+  });
+
+  posixTest("off the loop, a loop of links: refused without hanging (bounded hops), the links in the root held, as the synchronous one holds them", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "xc-held-loop-")));
+    temps.push(home);
+    symlinkSync(join(home, "b"), join(home, "a"));
+    symlinkSync(join(home, "a"), join(home, "b"));
+    symlinkSync(join(home, "a"), join(home, ".zshrc"));
+    const sync = heldLinkTargets([home], [".zshrc"], { userHome: home, os: hostOs() }).sort();
+    const off = (await heldLinkTargetsAsync([home], [".zshrc"], { userHome: home, os: hostOs() })).sort();
+    expect(off).toEqual(sync);
+    expect(off).toEqual([join(home, "a"), join(home, "b")].sort());
+  });
+
+  posixTest("off the loop, a link whose target is gone: no throw, and the path it would resolve to is held, as the synchronous one holds it", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "xc-held-dangling-off-")));
+    temps.push(home);
+    mkdirSync(join(home, "dotfiles"));
+    symlinkSync(join(home, "dotfiles", "envrc"), join(home, ".envrc"));
+    symlinkSync(join(home, "later", "deep", "zshrc"), join(home, ".zshrc"));
+    const sync = heldLinkTargets([home], [".envrc", ".zshrc"], { userHome: home, os: hostOs() }).sort();
+    const off = (await heldLinkTargetsAsync([home], [".envrc", ".zshrc"], { userHome: home, os: hostOs() })).sort();
+    expect(off).toEqual(sync);
+    expect(off).toEqual([join(home, "dotfiles", "envrc"), join(home, "later", "deep", "zshrc")].sort());
+    // The link itself is held by its name, beside the handed-over end: the handed-over draw's denies are the old draw's.
+    const o = { userHome: home, mossHome: join(home, ".moss"), os: hostOs(), pathFolders: [] };
+    expect(shellRunLaterDenies([home], { ...o, heldLinks: off })).toEqual(shellRunLaterDenies([home], o));
+  });
+
+  posixTest("the settings built from the handed-over value equal those built the old way, for the same tree", async () => {
+    const h = stowHome();
+    const mossHome = join(h.home, ".moss");
+    const o = { userHome: h.home, mossHome, os: hostOs(), pathFolders: [] };
+    const oldWay = shellRunLaterDenies([h.dotfiles], o);
+    const held = await heldLinkTargetsAsync([h.dotfiles], heldNames(), { userHome: h.home, os: hostOs(), mossHome });
+    expect(shellRunLaterDenies([h.dotfiles], { ...o, heldLinks: held })).toEqual(oldWay);
+    // At the draw a command gets (`botSandboxSettings`), the value the off-the-loop look hands over:
+    const policy = { allowWrite: [h.home], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" } as never;
+    const bo = { mossHome, userHome: h.home, level: "automatic" as const, ownFolders: [h.dotfiles], pathFolders: [] };
+    const handed = await botSandboxLookOffLoop(policy, bo);
+    expect(botSandboxSettings(policy, { ...bo, heldLinks: handed })).toEqual(botSandboxSettings(policy, bo));
   });
 
   test("only plain names are looked up, one lstat each (a wildcard or a folder in a name isn't)", () => {
