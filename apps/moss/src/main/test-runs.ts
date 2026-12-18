@@ -452,15 +452,28 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },
   // The Screen card (MOSS Screen's two macOS grants) in view, as a Mac that has allowed neither shows it: "Screen Recording is off" and Allow….
-  { name: "settings-screen", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=screen]"); if (!c) throw new Error("no Screen card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-screen", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=screen]"); if (!c) throw new Error("no Screen card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // A device's add card (MOSS_RENDER_SCENES=pair-, the fake engine's pairing): Settings stays open on the page that began it, with one
   // line saying what to do, and the engine's card with the four words stands in the window's strip over it; then Settings once the device is paired.
-  { name: "pair-card-short", clear: "[data-pair-cancel]", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
-  { name: "pair-card-long", clear: "[data-pair-cancel]", go: { page: "settings" }, run: PAIR_CODE("LONG-1"), press: "[data-pair-join]", after: PAIR_WAIT(false) },
-  { name: "pair-settings-line", clear: "[data-pair-cancel]", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
-  { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
+  { name: "pair-card-short", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
+  { name: "pair-card-long", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: PAIR_CODE("LONG-1"), press: "[data-pair-join]", after: PAIR_WAIT(false) },
+  { name: "pair-settings-line", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
+  { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
-  { name: "settings-relay", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  // Settings as MOSS Code's dialog, one scene per tab, and a bot's own panel and menu (MOSS_RENDER_SCENES=settings-tab-).
+  { name: "settings-tab-account", go: { page: "settings", section: "account", strip: false } },
+  { name: "settings-tab-keys", go: { page: "settings", section: "keys", strip: false } },
+  { name: "settings-tab-keys-add", go: { page: "settings", section: "keys", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const b = document.querySelector("[data-keys-add-open]"); if (!b) throw new Error("no Add a provider on Keys and sign-ins"); b.click(); })()` },
+  { name: "settings-tab-devices", go: { page: "settings", section: "devices", strip: false } },
+  { name: "settings-tab-appearance", go: { page: "settings", section: "appearance", strip: false } },
+  { name: "settings-tab-notifications", go: { page: "settings", section: "notifications", strip: false } },
+  { name: "settings-tab-levels", go: { page: "settings", section: "levels", strip: false } },
+  { name: "settings-tab-archived", go: { page: "settings", section: "archived", strip: false } },
+  { name: "settings-tab-help", go: { page: "settings", section: "account", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-help-mark] button"); if (!m) throw new Error("no question mark on Account"); m.focus(); })()` },
+  // One row style in a bot's panel: every row label in one font, every switch at its row's right edge.
+  { name: "settings-tab-bot-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const p = document.querySelector("[data-bot-panel]"); if (!p) throw new Error("no bot panel"); const fonts = new Set([...p.querySelectorAll(".ma2-row__label")].map((e) => { const c = getComputedStyle(e); return c.fontSize + " " + c.fontWeight + " " + c.color; })); if (fonts.size !== 1) throw new Error("row labels in " + fonts.size + " styles: " + [...fonts].join(" | ")); for (const sw of p.querySelectorAll(".ma2-switch")) { const row = sw.closest(".ma2-row"); if (!row) throw new Error("a switch outside a row"); const a = sw.getBoundingClientRect(), b = row.getBoundingClientRect(); if (Math.abs(a.right - b.right) > 2) throw new Error("a switch not at its row's right (" + Math.round(b.right - a.right) + "px)"); } })()` },
+  { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // A running turn's one line: thinking, the browser, a file's name, a site's host.
   { name: "status-thinking", go: { bot: "maple", panel: false, strip: false } },

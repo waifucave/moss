@@ -46,4 +46,19 @@ describe("the close guard", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeNull();
     expect(proceed).not.toHaveBeenCalled();
   });
+
+  test("a frame whose hold survives a quit is nothing to ask about: the request goes ahead at once", async () => {
+    const proceed = mock(() => undefined);
+    render(
+      <TestLayer runtime={runtimeWith({})}>
+        <Probe proceed={proceed} />
+      </TestLayer>,
+    );
+    await act(() => settle(4));
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m1", held: true }));
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m1", held: true, survivesQuit: true }));
+    act(() => screen.getByRole("button", { name: "ask" }).click());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(proceed).toHaveBeenCalledTimes(1);
+  });
 });

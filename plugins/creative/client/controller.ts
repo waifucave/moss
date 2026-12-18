@@ -7,6 +7,7 @@
 // when the editor's own report confirmed it; the panel's unsaved state is the shown document's own report (a save clears
 // it by the editor's report, a refused save leaves it as it was); a copy made while the document had unsaved changes
 // elsewhere than its own file leaves it unsaved.
+import type { Bundled } from "../../../vendor/craft/bundle";
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf, nameKey, OPEN_MAX, type CreativeApp } from "../shared/apps";
@@ -17,7 +18,7 @@ import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 
 export interface PanelView {
   /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
-  fetched: PanelState["fetched"] | "checking";
+  fetched: PanelState["fetched"] | "checking" | "unbundled";
   got?: number;
   size: number;
   fetchError?: string;
@@ -39,6 +40,7 @@ export interface ControllerOptions {
   app: CreativeApp;
   session?: string;
   editor: EditorLike;
+  bundle?: () => Promise<Bundled | undefined>;
   doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
   pollMs?: number;
   reconnectMs?: number;
@@ -113,7 +115,7 @@ export class PanelController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       activeAt: this.#activeAt,
@@ -131,6 +133,14 @@ export class PanelController {
 
   async init(): Promise<void> {
     void this.#connect();
+    if (this.#o.bundle) {
+      const build = await this.#o.bundle().catch(() => undefined);
+      if (this.#disposed) return;
+      if (!build) return this.#update({ fetched: "unbundled" });
+      this.#update({ fetched: "ready" });
+      void this.#o.editor.start(build.base, build.load, build.files);
+      return;
+    }
     try {
       const s = await this.#o.api.downloads.status(this.#o.app.id);
       this.#update({ fetched: s.state, size: s.size || this.#o.app.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
@@ -258,6 +268,21 @@ export class PanelController {
     this.#stale = false;
     this.#update({ name, dirty: this.#o.editor.dirty, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
     return { opened: true };
+  }
+
+  history(action: "undo" | "redo"): Promise<void> {
+    return this.#serial(async () => {
+      this.#update({ busy: action === "undo" ? "Undoing…" : "Redoing…", note: undefined });
+      try {
+        await this.#o.editor.call("execute", [`edit.${action}`, {}]);
+        await this.#o.editor.refresh();
+        this.#fromEditor();
+      } catch (e) {
+        this.#update({ note: { text: message(e), error: true } });
+      } finally {
+        this.#update({ busy: undefined });
+      }
+    });
   }
 
   /** Open…: the person picks a file (the pick first, inside their press), read through its media URL. */

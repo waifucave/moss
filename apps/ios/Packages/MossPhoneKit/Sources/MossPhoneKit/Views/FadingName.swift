@@ -7,12 +7,14 @@ struct FadingName: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// How many lines the name may take at the accessibility sizes.
     var wrapLines = 3
+    /// Fade at every size, the accessibility sizes too (a name in a one-line control that must not grow, like the model chip).
+    var alwaysFade = false
 
     /// The width of the fade at the trailing end.
     static let fadeWidth: CGFloat = 28
 
     func body(content: Content) -> some View {
-        if typeSize.isAccessibilitySize {
+        if typeSize.isAccessibilitySize && !alwaysFade {
             content.lineLimit(wrapLines)
         } else {
             FadeFit {
@@ -53,5 +55,5 @@ struct FadeFit: Layout {
 
 extension View {
     /// A session's or bot's name: whole when it fits, faded at its end when it does not.
-    func fadesWhenLong(wrapLines: Int = 3) -> some View { modifier(FadingName(wrapLines: wrapLines)) }
+    func fadesWhenLong(wrapLines: Int = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }
 }

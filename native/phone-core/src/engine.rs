@@ -263,6 +263,11 @@ pub struct SessionRow {
     /// other). `None`: none chosen. Kept last, with a default, so a constructor written before it still compiles.
     #[uniffi(default = None)]
     pub icon: Option<String>,
+    /// The coding session's own approval level (`SessionView.level`: one of `SESSION_LEVELS`). `None`: not given, or a value this
+    /// core does not know (a newer engine's, an older one's absence): the session then follows its computer's level and the phone
+    /// shows it read only. Set by `set_session_level`.
+    #[uniffi(default = None)]
+    pub level: Option<String>,
 }
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
@@ -310,6 +315,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
         archived: boolean(v, "archived").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
+        level: value(v, "level", 16).filter(|l| SESSION_LEVELS.contains(&l.as_str())),
         id,
     })
 }
@@ -1170,6 +1176,42 @@ pub async fn set_session_icon(c: &impl Caller, session: &str, icon: Option<Strin
     c.call_json("session.setIcon", json!({ "id": session, "icon": icon })).await.map(|_| ())
 }
 
+/// What `session.setLevel` answered: lowering applies at once, raising at the turn's end (`applies: "at-turn-end"`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LevelOutcome {
+    pub applies_when_turn_ends: bool,
+}
+
+/// The levels a coding session has, in the order the sheet lists them (`SessionView.level`, `session.setLevel`).
+pub const SESSION_LEVELS: [&str; 5] = ["read-only", "ask", "ask-risky", "accept-edits", "automatic"];
+
+/// The engine's call for a coding session's own approval level (per session, never a bot's).
+pub const SET_LEVEL_METHOD: &str = "session.setLevel";
+
+/// Its params: the session, the level, and `confirmed: true` for "automatic" only.
+pub fn level_params(session: &str, level: &str, confirmed: bool) -> Value {
+    let mut params = json!({ "id": session, "level": level });
+    if level == "automatic" && confirmed {
+        params["confirmed"] = json!(true);
+    }
+    params
+}
+
+/// Sets a coding session's approval level. "automatic" goes only after the person confirmed it on the phone, and then carries
+/// `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the caller shows the
+/// update line).
+pub async fn set_session_level(c: &impl Caller, session: &str, level: &str, confirmed: bool) -> Result<LevelOutcome, CoreError> {
+    need_session(session)?;
+    if !SESSION_LEVELS.contains(&level) {
+        return Err(CoreError::invalid("not an approval level"));
+    }
+    if level == "automatic" && !confirmed {
+        return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
+    }
+    let v = c.call_json(SET_LEVEL_METHOD, level_params(session, level, confirmed)).await?;
+    Ok(LevelOutcome { applies_when_turn_ends: raw_str(&v, "applies") == Some("at-turn-end") })
+}
+
 pub async fn composer(c: &impl Caller, session: &str) -> Result<ComposerOffers, CoreError> {
     need_session(session)?;
     composer_offers(&c.call_json("session.composerOffers", json!({ "id": session })).await?)
@@ -1936,6 +1978,7 @@ impl SessionRow {
             + opt(&self.root)
             + opt(&self.branch)
             + opt(&self.icon)
+            + opt(&self.level)
             + 64
     }
 }

@@ -28,3 +28,8 @@ ignore-dev-dependencies = true
 ignore-transitive-dependencies = false
 private = { ignore = true }
 workarounds = ["ring", "rustls"]
+
+# FigCraft's JPEG encoder requires IJG in addition to MIT or Apache-2.0.
+# https://spdx.org/licenses/IJG.html (2). The build checks both notices below.
+[jpeg-encoder]
+accepted = ["IJG"]

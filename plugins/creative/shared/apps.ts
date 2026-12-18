@@ -1,5 +1,5 @@
 // The editors the Creative panels run, one per panel: Vector (VectorCraft), PDF (PdfCraft) and Design (FigCraft), each an
-// unmodified web build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's press). The
+// web build either bundled by MOSS (Design) or fetched on request (Vector and PDF). The
 // panels' titles are plain words; the editors' own names appear only in the credit line.
 
 export type AppId = "vectorcraft" | "pdfcraft" | "figcraft";
@@ -24,6 +24,7 @@ export interface CreativeApp {
   wasm: string;
   /** The canvas's id the editor looks up. */
   canvasId: string;
+  bundled?: string;
   /** Formats the editor opens. */
   opens: readonly string[];
   /** Formats the document's own Save may write in place (never for Vector: see save.ts). */
@@ -67,7 +68,7 @@ export const APPS: readonly CreativeApp[] = [
     mediaTypes: [MEDIA.pdf], untitled: "Document",
   },
   {
-    id: "figcraft", panel: "design", title: "Design", editor: "FigCraft", kind: "a design editor",
+    id: "figcraft", bundled: "editors/figcraft-web", panel: "design", title: "Design", editor: "FigCraft", kind: "a design editor",
     source: "github.com/storytold/figcraft", version: "0.20.0", size: 13022548,
     glue: "figcraft-web-e8e5f40d18135c1b.js", wasm: "figcraft-web-e8e5f40d18135c1b_bg.wasm", canvasId: "figcraft_canvas",
     opens: ["figcraft", "fig", "json"], inPlace: ["figcraft"], copies: ["figcraft"], exports: ["fig", "png", "jpg", "webp", "svg", "pdf"],

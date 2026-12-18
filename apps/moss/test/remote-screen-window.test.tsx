@@ -242,10 +242,10 @@ describe("the entry point: Settings' computers", () => {
       get: (t, k: string) => (k in t ? (t as Record<string, unknown>)[k] : async () => ({ waiting: true })),
     });
     const asked: string[] = [];
-    const r = render(h(SettingsPage, { bots: [], onWatchScreen: (c: string) => asked.push(c) }));
+    const r = render(h(SettingsPage, { bots: [], section: "levels", onWatchScreen: (c: string) => asked.push(c) }));
     await settle(60);
-    const rows = [...r.container.querySelectorAll("[data-computer]")];
-    expect(rows.map((e) => [e.getAttribute("data-computer"), e.querySelector("[data-watch-screen]") !== null])).toEqual([["Laptop", false], ["Studio", true]]);
+    const rows = [...r.container.querySelectorAll(".cl-settings__row[data-item]")];
+    expect(rows.map((e) => [e.getAttribute("data-item"), e.querySelector("[data-watch-screen]") !== null])).toEqual([["Laptop", false], ["Studio", true]]);
     await act(async () => { fireEvent.click(rows[1]!.querySelector("[data-watch-screen]")!); });
     expect(asked).toEqual(["Studio"]);
     r.unmount();

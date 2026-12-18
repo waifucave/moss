@@ -187,6 +187,22 @@ describe("the computer field, across computers", () => {
     expect(events.at(-1)).toEqual({ type: "tab_closed", id: tab.id, computer: "Laptop" });
   });
 
+  test("another computer's tab shows its site icon here: the field its app reported passes through, and a navigation that drops it drops it here", async () => {
+    const { here, there, events } = twoComputers();
+    const tab = await here.open(asAlpha, { owner: alpha, url: "https://example.com/", computer: "Laptop" });
+    const icon = "data:image/png;base64,iVBORw0KGgo=";
+    there.report([{ kind: "changed", tab: { ...there.tabs(person)[0]!, title: "Example", icon } }]);
+    await tick();
+    const seen = events.filter((e) => e.type === "tab_changed" && e.tab.id === tab.id);
+    expect(seen.at(-1)).toMatchObject({ tab: { title: "Example", icon } });
+    expect((await here.list(asAlpha, { computer: "Laptop" })).find((t) => t.id === tab.id)?.icon).toBe(icon);
+    const { icon: _gone, ...without } = there.tabs(person)[0]!;
+    there.report([{ kind: "changed", tab: { ...without, url: "https://example.org/" } }]);
+    await tick();
+    const last = events.filter((e) => e.type === "tab_changed" && e.tab.id === tab.id).at(-1);
+    expect(last?.type === "tab_changed" && last.tab.icon).toBeUndefined();
+  });
+
   test("the holder's rules: another bot's session can't use it, nobody shows it here, the person's tabs there are refused", async () => {
     const { here } = twoComputers();
     const tab = await here.open(asAlpha, { owner: alpha, computer: "Laptop" });

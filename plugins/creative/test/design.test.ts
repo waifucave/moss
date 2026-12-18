@@ -2,6 +2,9 @@
 // REST .json opens read-only, exports go under another name, and the person's own Ctrl/Cmd+S (the editor's managed save) is
 // written through MOSS and confirmed. The real editor class, PanelController, Frames and tools over a fake page API (world.ts).
 import { afterEach, describe, expect, test } from "bun:test";
+import { commandKey, editorTheme } from "../../../vendor/craft/host-theme";
+import { FigEditor } from "../client/editor";
+import { appById } from "../shared/apps";
 import { FIG_COPY, JSON_READ_ONLY } from "../shared/apps";
 import { live, rawFile, textOf, world, zipFile, type FakeFig, type World } from "./world";
 
@@ -318,4 +321,37 @@ describe("design: opening over unsaved work", () => {
     expect(r.error).toBe(false);
     expect(w.craft.docs.map((d) => d.title)).toEqual(["B"]);
   });
+});
+
+test("Design asks for the embedded canvas and sends the latest appearance at ready and on every switch", async () => {
+  expect(commandKey({ platform: "MacIntel" })).toBe("Cmd");
+  expect(commandKey({ userAgentData: { platform: "macOS" } })).toBe("Cmd");
+  for (const platform of ["Win32", "Linux x86_64"]) expect(commandKey({ platform })).toBe("Ctrl");
+  const ed = new FigEditor(appById("figcraft")!, document, { watchMs: 0, startMs: 500 });
+  const canvas = ed.canvas;
+  expect(canvas.dataset.chrome).toBe("none");
+  expect(canvas.dataset.save).toBe("managed");
+  expect(canvas.dataset.commandKey).toBe(commandKey());
+  const received: unknown[] = [];
+  canvas.addEventListener("figcraft:theme", (e) => received.push((e as CustomEvent).detail));
+  const light = editorTheme({ appearance: "light" });
+  const dark = editorTheme({ appearance: "dark" });
+  ed.setTheme(light);
+  ed.setTheme(dark);
+  expect(received).toEqual([]);
+  const win = globalThis as Record<string, unknown>;
+  const old = win.figcraft;
+  try {
+    await ed.start("http://localhost/", async () => ({ default: async () => {
+      win.figcraft = { request() {}, execute() {}, docInspect() {} };
+      canvas.dispatchEvent(new Event("figcraft:ready"));
+    } }));
+    expect(ed.status).toBe("ready");
+    ed.setTheme(light);
+    expect(received).toEqual([dark, light].map(({ appearance, theme }) => ({ appearance, theme: JSON.stringify(theme) })));
+    expect(canvas.dataset.mossAppearance).toBe("light");
+  } finally {
+    if (old === undefined) delete win.figcraft;
+    else win.figcraft = old;
+  }
 });

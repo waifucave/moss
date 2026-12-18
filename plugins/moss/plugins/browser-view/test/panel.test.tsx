@@ -618,6 +618,21 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     expect(log.info.at(-1)).toMatchObject({ a: { title: "Docs preview" }, b: { title: "Plugin index" } });
   });
 
+  test("each page's site icon goes to the host with its name; a page with none has none", async () => {
+    const icon = "data:image/png;base64,iVBORw0KGgo=";
+    const { host, log } = hostFor({ page: "a" });
+    await mount(fakeBrowser([{ ...A, icon }, B]), { app: "browser", bot: "alpha", pages: host });
+    expect(log.info.at(-1)).toMatchObject({ a: { title: "Docs preview", icon } });
+    expect(log.info.at(-1)!.b).not.toHaveProperty("icon");
+  });
+
+  test("its own row draws a page's site icon as an image, and the globe for one with none", async () => {
+    const icon = "data:image/png;base64,iVBORw0KGgo=";
+    await mount(fakeBrowser([{ ...A, icon }, B]));
+    const imgs = [...document.querySelectorAll<HTMLImageElement>("[role=tab] img[data-site-icon]")];
+    expect(imgs.map((i) => i.getAttribute("src"))).toEqual([icon]);
+  });
+
   test("a tab with no page takes a page no other tab shows; with none free it opens nothing of its own, and the address typed opens the page", async () => {
     const api = fakeBrowser([A, B]);
     const first = hostFor({ taken: ["a"] });

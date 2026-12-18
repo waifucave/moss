@@ -30,6 +30,8 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const lease = useRef(newLease());
   /** What the panel opened with (the session's computer and folder), and the page it frames now. */
   const opened = useRef<{ computer?: string; root?: string }>({});
+  /** `opened` has been read from the session: unsaved work is asked for its folder only after that. */
+  const known = useRef(false);
   const framed = useRef<string | undefined>(undefined);
   const [view, setView] = useState<View>({ kind: "loading" });
   /** Bumped by Reload: the page is asked for again and the frame made anew. */
@@ -37,9 +39,10 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   /** Bumped when a beat finds the server on a new page: the frame is made anew, with no second open. */
   const [frame, setFrame] = useState(0);
   const [restarted, setRestarted] = useState(false);
-  /** The editor holds unsaved work (a buffer it keeps a backup of): the window keeps this frame awake and asks before it closes. */
+  /** The editor holds unsaved work (a buffer it keeps a backup of): the window keeps this frame awake. The editor keeps that
+   *  work on disk and puts it back by itself when it opens again, so MOSS asks nothing before a close, a leave or a quit. */
   const [dirty, setDirty] = useState(false);
-  useHoldAwake(dirty);
+  useHoldAwake(dirty, { survivesQuit: true });
   /** The frame the token has been sent for (its key): the page is framed after that. */
   const [primedKey, setPrimedKey] = useState("");
   const frameKey = `${round}-${frame}-${view.kind === "ready" ? view.src : ""}`;
@@ -55,6 +58,7 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
           ...(session?.computer !== undefined ? { computer: session.computer } : {}),
           ...(session?.root !== undefined ? { root: session.root } : {}),
         };
+        known.current = true;
         // The look goes with the open, so the workbench's first frame is MOSS's.
         const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current, look: look.current.settings }, { timeoutMs: OPEN_TIMEOUT_MS });
         lookGiven.current = JSON.stringify(look.current.settings);
@@ -88,15 +92,18 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     return () => clearInterval(t);
   }, [view.kind, api]);
 
-  // Unsaved work: asked while the editor is shown, and a page that was swapped or went away holds nothing.
+  // Unsaved work of this panel's folder, asked every DIRTY_MS for as long as the panel is open. The last answer stands through a
+  // reload, a new page or a call that fails (the work is still on disk): only an answer that says clean lets the hold go, so it
+  // doesn't blink while the page is built again.
   useEffect(() => {
-    if (view.kind !== "ready") { setDirty(false); return; }
     let live = true;
-    const ask = () => void api.host.call<{ dirty?: boolean }>("dirty").then((a) => { if (live) setDirty(a?.dirty === true); }, () => undefined);
+    const ask = () => void (known.current ? api.host.call<{ dirty?: boolean }>("dirty", { ...opened.current }) : Promise.resolve(undefined)).then((a) => {
+      if (live && typeof a?.dirty === "boolean") setDirty(a.dirty);
+    }, () => undefined);
     ask();
     const t = setInterval(ask, DIRTY_MS);
     return () => { live = false; clearInterval(t); };
-  }, [view.kind, api]);
+  }, [api]);
 
   // MOSS's look changed (light or dark, a theme, the accent): the running workbench reads the new settings live.
   const looked = JSON.stringify(look.current.settings);

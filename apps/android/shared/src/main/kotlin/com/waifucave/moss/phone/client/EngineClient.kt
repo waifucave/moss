@@ -124,6 +124,13 @@ interface EngineClient {
     suspend fun setSessionIcon(session: String, icon: String?) { throw IconsNotKept() }
 
     /**
+     * `session.setLevel`: a coding session's own approval level, an id of [PermissionLevel]. `confirmed` is true only for fully
+     * automatic and only after the person confirmed it on the phone; the engine refuses it without. Throws [LevelNotOffered]
+     * when the computer's engine is older and doesn't have the call (the screen says to update the computer).
+     */
+    suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange { throw LevelNotOffered() }
+
+    /**
      * The phone came back to the front (or the network changed): dial the computer again now. The client then follows every
      * session it was following again from the last event it heard in each, in one pass. A client with no link does nothing.
      */
@@ -138,6 +145,12 @@ interface EngineClient {
     /** A conversation that is neither on the bar nor on screen any more: no longer followed live (never one the bar keeps). */
     suspend fun stopFollowing(session: String) {}
 }
+
+/** What `session.setLevel` said: lowering applies at once, raising at the turn's end (`applies: "at-turn-end"`). */
+data class LevelChange(val appliesWhenTurnEnds: Boolean = false)
+
+/** A computer whose MOSS doesn't have `session.setLevel` yet (an older engine answers -32601). */
+class LevelNotOffered : Exception(com.waifucave.moss.phone.model.PermissionLevel.UPDATE_LINE)
 
 /** A client that cannot keep session icons. */
 class IconsNotKept : Exception("This computer's MOSS can't keep icons yet.")

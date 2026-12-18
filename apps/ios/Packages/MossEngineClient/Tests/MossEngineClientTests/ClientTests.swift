@@ -227,6 +227,15 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func setModel(session: String, model: String, effort: String?) async throws {}
     /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
     var sessionRows: [SessionRow] = []
+    /// What `setSessionLevel` was asked: (session, level); and whether the engine refuses it from a remote role (an older engine).
+    var levelAsked: [(String, String, Bool)] = []
+    var refusesLevel = false
+    var levelAtTurnEnd = false
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool {
+        if refusesLevel { throw LinkError.rpc(code: -32601, words: "method not found", dataJSON: nil) }
+        lock.withLock { levelAsked.append((session, level, confirmed)) }
+        return levelAtTurnEnd
+    }
     func setSessionIcon(session: String, icon: String?) async throws {
         lock.withLock { if let i = sessionRows.firstIndex(where: { $0.id == session }) { sessionRows[i].icon = icon } }
     }
@@ -591,6 +600,22 @@ final class ClientTests: XCTestCase {
         let unknown = try await c.sessions().first
         XCTAssertEqual(unknown?.icon, "from-a-newer-app", "the engine keeps what the person's other app chose")
         XCTAssertEqual(SessionIcons.shown(icon: unknown?.icon, session: "s9"), SessionIcons.defaultID(for: "s9"), "an id this phone doesn't have draws its default")
+    }
+
+    /// A phone sets the level through the core; a raise during a turn says it applies at its end; an older engine's
+    /// -32601 reads as `LevelNotOffered`, not as a silent failure.
+    func testSettingTheApprovalLevelAndAnOlderEnginesRefusal() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let plain = try await c.setSessionLevel(session: "s9", level: "accept-edits", confirmed: false)
+        XCTAssertFalse(plain.appliesWhenTurnEnds)
+        XCTAssertEqual(conn.levelAsked.first?.1, "accept-edits")
+        conn.levelAtTurnEnd = true
+        let later = try await c.setSessionLevel(session: "s9", level: "automatic", confirmed: true)
+        XCTAssertTrue(later.appliesWhenTurnEnds)
+        XCTAssertEqual(conn.levelAsked.map(\.2), [false, true], "fully automatic is asked with the person's confirmation, the other level without")
+        conn.refusesLevel = true
+        do { _ = try await c.setSessionLevel(session: "s9", level: "ask", confirmed: false); XCTFail("an older engine refuses it") } catch is LevelNotOffered {}
     }
 
     func testTheEnginesReasonsAreToldApart() {

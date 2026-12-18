@@ -106,6 +106,7 @@ const REDUCED: [string, string][] = [
   [`updater: ${SECRET}`, "updater: (text not kept in the file)"],
   [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" shown`, "card: a card is drawn nowhere now; the notification shown"],
   [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" (not shown: headless)`, "card: a card is drawn nowhere now; the notification (not shown: headless)"],
+  [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" (not shown: off)`, "card: a card is drawn nowhere now; the notification (not shown: off)"],
   [`sealed: a press over ${CARD} button:allow_once reached no sealed page; it says press again`, "sealed: a press reached no sealed page; it says press again"],
   [`sealed: press on ${CARD}: fresh report uncovered after 120 ms`, "sealed: a press: fresh report uncovered after 120 ms"],
   [`sealed: press on ${CARD}: ${SECRET}`, "sealed: a press: (the page's word not kept)"],

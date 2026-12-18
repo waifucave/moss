@@ -952,6 +952,29 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.heldTitles()).toEqual([]);
   });
 
+  test("a hold whose work survives a quit keeps the frame awake but is named to no one: not for Quit, and told as survivesQuit", () => {
+    const { s, shell, item, child } = withFixtureFrame();
+    const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => x.m);
+    s.rt.holdAwake(child, true, true);
+    expect(s.rt.heldTitles()).toEqual([]);
+    expect(told()).toEqual([{ type: "child-hold", child: item.mount, held: true, survivesQuit: true }, { type: "child-hold", child: shell.info.mount, held: true, survivesQuit: true }]);
+    // Still not put to sleep.
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(false);
+    // The same frame's hold turns into one to ask about, and back: each change told, Quit names it only meanwhile.
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true);
+    expect(s.rt.heldTitles()).toHaveLength(1);
+    expect(told()).toContainEqual({ type: "child-hold", child: item.mount, held: true });
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true, true);
+    expect(s.rt.heldTitles()).toEqual([]);
+    expect(told()).toContainEqual({ type: "child-hold", child: item.mount, held: true, survivesQuit: true });
+    s.sent.length = 0;
+    s.rt.holdAwake(child, false);
+    expect(told()).toContainEqual({ type: "child-hold", child: item.mount, held: false });
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
+  });
+
   test("a new document holds nothing: a reload lets the hold go, and a frame removed from its parent takes its hold with it", () => {
     const { s, shell, item, child } = withFixtureFrame();
     const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { type: string; child: string; held: boolean }));

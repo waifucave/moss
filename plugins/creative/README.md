@@ -2,9 +2,9 @@
 
 Vector, PDF and Design: three panels beside a session in MOSS Code, for .svg, .ai, .eps, .pdf and .vectorcraft drawings (Vector), .pdf files (PDF) and .figcraft designs (Design).
 
-Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases. Their licence and notice texts are in `LICENSES/`.
+Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0). Design uses MOSS’s build of FigCraft. Vector and PDF download unmodified from their GitHub releases. Their licence and notice texts are in `LICENSES/`.
 
-- Each editor is downloaded once, when the person presses "Get the editor" in its panel (the manifest's `downloads`, pinned by URL, size and SHA-256; the engine fetches and checks it).
+- Design loads the bundled web build in `editors/figcraft-web`. Vector and PDF are each downloaded once, when the person presses "Get the editor" in its panel (the manifest's `downloads`, pinned by URL, size and SHA-256; the engine fetches and checks it).
 - Files open from the Files panel's preview ("Open in PDF"), from Open…, or by a bot (`CreativeOpen`), and save through MOSS's files: never the browser's picker or a download.
 - An open counts only when the editor's own report of its documents (Vector's `document.inspect`, PDF's `ui.state`) shows the file as a new document it shows; the panel's name and save target move then, not before. One it doesn't show answers "wasn't opened". A save is written only while the editor shows the document Creative opened. The document an open replaces is closed in the editor first (forced only when the open says discard); a document with unsaved changes is never replaced without that.
 - Vector never saves a file in place. An .svg, .ai, .eps, .pdf or .vectorcraft is saved with Save as… to .svg (the editor's own .vectorcraft write has no known key here); a Save as… may name the file that was opened, and for an .svg the sheet says: "The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change". PDF saves the .pdf it opened in place.

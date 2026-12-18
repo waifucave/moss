@@ -75,7 +75,13 @@ jobs:
           [ "${{ steps.targets.outputs.web }}" = true ] && [ "$(echo '${{ steps.targets.outputs.cli }}' | grep -o target | wc -l)" = 4 ]
 
   web:
-    name: web (Trunk)
+    strategy:
+      fail-fast: false
+      matrix:
+        editor: [gridcraft, figcraft]
+    env:
+      EDITOR_ID: ${{ matrix.editor }}
+    name: web (Trunk) · ${{ matrix.editor }}
     needs: prepare
     if: needs.prepare.outputs.web == 'true'
     runs-on: ubuntu-24.04
@@ -114,6 +120,12 @@ jobs:
           cargo about generate --locked --fail -c vendor/craft/release/about.toml --target wasm32-unknown-unknown \
             -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-web/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
           grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt"
+          if [ "$EDITOR_ID" = figcraft ]; then
+            dir="$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+            grep -Fx 'This software is based in part on the work of the Independent JPEG Group.' "$dir/MOSS-NOTICE.txt"
+            grep -F '(IJG)' "$dir/NOTICE-THIRD-PARTY.txt"
+            grep -F 'jpeg-encoder 0.7.1' "$dir/NOTICE-THIRD-PARTY.txt"
+          fi
       - name: Names out
         run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
       - name: Every file's SHA-256 (for a build file's ci-artifact entry)

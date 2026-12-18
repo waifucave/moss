@@ -1,20 +1,23 @@
 // "Use moss in the terminal": one switch, its state read from the engine (`cli.path.get`, which reads the person's shell startup file, or
 // on Windows their Path, every time), and the person's press sent as `cli.path.set` (the app's door lets it through only right after that
-// press). The line under it is the engine's. An engine without the calls, or no core to ask, draws nothing.
-import { useCore } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useId, useState } from "react";
+// press). The line under it is the engine's. An engine without the calls, or no host call, draws nothing.
+import { useEffect, useId, useRef, useState } from "react";
 import { S } from "./strings";
 
 interface CliPathState { available: boolean; on: boolean; say: string }
 
-export function TerminalRow() {
-  const core = useCore();
+/** `call` is the host's way to the engine (MOSS Code's through its plugin API, MOSS's through its window's bridge), as SandboxRow's. */
+export function TerminalRow({ call: given }: { call: ((method: string, params: unknown) => Promise<unknown>) | undefined }) {
+  // The latest call, read at each use: a host may hand a new function on each draw, which must not read the state again.
+  const latest = useRef(given);
+  latest.current = given;
+  const core = given === undefined ? undefined : latest;
   const id = useId();
   const [row, setRow] = useState<CliPathState | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const call = (m: string, p: unknown): Promise<CliPathState> => (core!.call as (m: string, p: unknown) => Promise<CliPathState>)(m, p);
-  useEffect(() => { if (core !== undefined) void call("cli.path.get", {}).then(setRow, () => undefined); }, [core]);
+  const call = (m: string, p: unknown): Promise<CliPathState> => (latest.current!(m, p) as Promise<CliPathState>);
+  useEffect(() => { if (core !== undefined) void call("cli.path.get", {}).then(setRow, () => undefined); }, [core !== undefined]);
   if (core === undefined || row === undefined) return null;
   const press = (): void => {
     if (busy || !row.available) return;

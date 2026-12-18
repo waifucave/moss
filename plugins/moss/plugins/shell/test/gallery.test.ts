@@ -119,8 +119,8 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(126); // with the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
-    expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
+    expect(screenStories.length).toBe(129); // with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
+    expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
     const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden");
@@ -135,6 +135,19 @@ describe("the gallery", () => {
       expect(frame?.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
+    }
+  });
+
+  test("the tab-titles screen: tabs named after what they show, a site's icon, and the sheet's document light", () => {
+    for (const width of [1024, 1440]) {
+      const frame = root!.querySelector(`[data-story="screen/tab-titles-${width}"]`)!;
+      const tabs = [...frame.querySelectorAll<HTMLElement>(".cl-window__panel [data-panel-tab]")];
+      const names = tabs.map((t) => t.querySelector("[role=tab]")!.getAttribute("aria-label") ?? t.querySelector("[role=tab]")!.textContent);
+      // The terminal is named after the session's folder; the page the session's browser holds joins the row with its title.
+      expect([width, names]).toEqual([width, ["moss", "MOSS Editor", "Spring campaign poster.design", "Budget.xlsx", "Example Domain"]]);
+      const page = tabs.find((t) => t.textContent?.includes("Example Domain") || t.querySelector("[role=tab]")?.getAttribute("aria-label") === "Example Domain")!;
+      expect(page.querySelector("img[data-site-icon]")?.getAttribute("src")).toStartWith("data:image/svg+xml;base64,");
+      expect(frame.querySelector('[data-doc-area="Sheets"]')).toBeTruthy();
     }
   });
 
@@ -196,7 +209,7 @@ describe("the gallery", () => {
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 117]); // with the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 120]); // with the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -270,8 +283,14 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(plugins.textContent).toContain("Stopped after three crashes in two minutes");
     // What each may do is the Plugins page's (one plugin opened), not Settings' list.
     expect(plugins.textContent).toContain("Details");
-    const levels = [...frame("settings-levels").querySelectorAll('.cl-window__dialog [role="radiogroup"][aria-label$="\'s level"] [aria-checked="true"]')].map((r) => r.textContent);
+    // MOSS Code can't change a level (the core takes one only from MOSS): each is said, not drawn as a choice.
+    const levels = [...frame("settings-levels").querySelectorAll(".cl-window__dialog [data-level]")].map((r) => r.textContent);
     expect(levels).toEqual(["Ask before risky actions", "Ask before every action", "Fully automatic"]);
+    expect(frame("settings-levels").querySelector('.cl-window__dialog [role="radiogroup"]')).toBeNull();
+    // Keys and sign-ins: the two connected listed, the rest behind Add a provider.
+    const keys = frame("settings-keys").querySelector(".cl-window__dialog .cl-settings")!;
+    expect([...keys.querySelectorAll("[data-key-row]")].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0", "story-mode#0"]);
+    expect(keys.querySelector("[data-keys-add-open]")).not.toBeNull();
     const devices = frame("settings-devices").querySelector(".cl-window__dialog .cl-settings")!;
     // Making a computer the main one is offered (lane XC 5c), ending in that computer's own sealed card.
     expect(devices.querySelector('[aria-label="Make Laptop the main computer"]') !== null).toBe(true);
@@ -339,8 +358,9 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
     const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
     fireEvent.click(within(frame).getByRole("button", { name: "Approval level" }));
-    await until(() => within(frame).queryByRole("radiogroup", { name: "Studio's level" }) !== null, 2000);
-    expect(within(within(frame).getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    // Said, not a choice: MOSS Code shows each computer's level as text, and offers no control that changes it.
+    await until(() => frame.querySelector(".cl-window__dialog [data-level]") !== null, 2000);
+    expect(within(frame).queryByRole("radiogroup", { name: "Studio's level" })).toBeNull();
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
     fireEvent.click(within(wide).getByRole("button", { name: "Devices" }));
     await until(() => within(wide).queryByText(/Laptop/) !== null, 2000);
