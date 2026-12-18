@@ -102,6 +102,8 @@ async function readyFrame(d: ToolDeps, app: MediaApp): Promise<Frame> {
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
   if (s.hidden) return refuse(`the ${app.title} panel is open but not showing, and its editor answers only while it shows. Ask the person to bring it into view (${button(app)}).`);
+  // A file being handed to the editor (its open, its media read from beside the project) is finished first: the answer is the project as opened.
+  await d.frames.settled(app.id);
   return frame;
 }
 

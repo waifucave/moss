@@ -31,7 +31,7 @@ function fakeFiles(initial: Record<string, Uint8Array> = {}) {
 
 const state = (app: AppId, patch: Partial<PanelState> = {}): PanelState => ({ app, fetched: "ready", ready: true, hidden: false, dirty: false, activeAt: 1, ...patch });
 
-async function panel(frames: Frames, o: { app?: AppId; session?: string; state?: Partial<PanelState>; answer?: (m: ToPanel) => unknown } = {}) {
+async function panel(frames: Frames, o: { app?: AppId; session?: string; state?: Partial<PanelState>; answer?: (m: ToPanel) => unknown | Promise<unknown> } = {}) {
   const app = o.app ?? "filmcraft";
   const pair = await channelPair("media", { app, ...(o.session !== undefined ? { session: o.session } : {}) });
   frames.add(pair.host, pair.host.meta);
@@ -40,7 +40,7 @@ async function panel(frames: Frames, o: { app?: AppId; session?: string; state?:
     const m = msg as ToPanel;
     asked.push(m);
     if (reply === undefined) return;
-    const a = o.answer?.(m) ?? (m.op === "open" || m.op === "import" ? { opened: true } : undefined);
+    const a = (await o.answer?.(m)) ?? (m.op === "open" || m.op === "import" ? { opened: true } : undefined);
     if (a === "never") return;
     if (a instanceof Uint8Array) return void (await reply({ name: "copy" }, a));
     await reply(a ?? { result: { echoed: m } });
@@ -106,6 +106,29 @@ describe("the media tools", () => {
     expect(textOf(imp)).toContain("Imported clip.mov into the open project");
     expect(textOf(imp)).toContain("only read, never written");
     expect(p.asked.filter((m) => m.op === "import")).toEqual([{ op: "import", name: "clip.mov", path: "home/S/clip.mov" }]);
+  });
+
+  test("a bot's call while a waiting file is being handed to the editor is answered after the open is done, never on the half-open project", async () => {
+    const files = fakeFiles({ "home/S/A.fcproj": PROJECT });
+    const frames = new Frames();
+    await runTool(deps(frames, files), "MediaOpen", { path: "home/S/A.fcproj" });
+    let finish: () => void = () => undefined;
+    const held = new Promise<void>((r) => (finish = r));
+    const order: string[] = [];
+    const p = await panel(frames, {
+      answer: (m) => {
+        if (m.op === "open") return held.then(() => (order.push("opened"), { opened: true }));
+        if (m.op === "call") order.push("inspect");
+        return undefined;
+      },
+    });
+    const answered = runTool(deps(frames, files), "MediaInspect", { what: "media" }).then(() => order.push("answered"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(order).toEqual([]);
+    finish();
+    await answered;
+    expect(order).toEqual(["opened", "inspect", "answered"]);
+    expect(p.asked.some((m) => m.op === "open")).toBe(true);
   });
 
   test("an unsaved project: the open is refused with the words, and passes discard on the second ask", async () => {
