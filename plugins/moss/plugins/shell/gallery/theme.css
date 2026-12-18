@@ -262,6 +262,12 @@
   color-scheme: dark;
 }
 
+/* The base theme's selected-text rule (base-theme/theme.css), which the theme engine gives every part. */
+::selection {
+  background: var(--moss-color-accent-soft);
+  color: var(--moss-color-text);
+}
+
 /* The base theme's focus rules (base-theme/theme.css), which the theme engine adds to every part; the gallery has no engine, so the same
    two rules stand here (shell/test/gallery.test.ts checks they match the theme's). */
 :focus-visible {
