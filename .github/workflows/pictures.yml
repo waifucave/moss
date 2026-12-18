@@ -150,7 +150,8 @@ jobs:
         if: ${{ !cancelled() && !inputs.readme_only }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
-          [ -n "${{ inputs.scenes }}" ] || bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-wide '-wide\.png$'
 
       # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
       - name: The README's pictures are clean

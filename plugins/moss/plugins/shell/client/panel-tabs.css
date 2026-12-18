@@ -59,6 +59,42 @@
   color: var(--moss-color-text);
 }
 
+/* The full-area button: the last thing in the row, at its right end. It sticks there while the tabs scroll, so it is reachable
+   however many tabs there are; the row's ground under it keeps a tab scrolling past from showing through. Only the column has
+   it: a drawer, a float or a sheet already covers what it covers. */
+.cl-panel-tabs__expand {
+  position: sticky;
+  right: 0;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--moss-control-tab-height);
+  height: var(--moss-control-tab-height);
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: var(--moss-plugin-moss-bar-tint);
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-panel-tabs__expand:hover:not(:disabled),
+.cl-panel-tabs__expand[data-full] {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-panel-tabs__expand:disabled {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
+.cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand {
+  display: none;
+}
+
 /* The options page: every panel the session can open, one press each. */
 .cl-panel-options {
   display: flex;

@@ -2,7 +2,7 @@
 // (the shell's `sidebarWidth` setting, a device setting kept across a restart), written once when a drag or a key press ends; with none
 // kept, the sidebar is `SIDEBAR_DEFAULT` wide. A kept width is held to what the window leaves room for and never changed by that.
 //
-// Only the stock sidebar, unfolded, has the handle: a folded one is its icons' width, and a plugin that fills the sidebar spot sizes its
+// Only the stock sidebar, shown, has the handle: a hidden one has no element, and a plugin that fills the sidebar spot sizes its
 // own. Under the narrow-window line (where the panel turns into a drawer) the sidebar keeps its width and has no handle.
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { clampWidth, Divider } from "./Divider";
@@ -34,6 +34,8 @@ interface Options {
   onKeep?: (px: number | undefined) => void;
   root: RefObject<HTMLElement | null>;
   sidebar: RefObject<HTMLElement | null>;
+  /** Changes when the sidebar's element comes or goes (the sidebar is hidden or shown): the geometry is read again. */
+  rev?: unknown;
 }
 
 export interface SidebarResize {
@@ -43,24 +45,24 @@ export interface SidebarResize {
   handle: ReactNode;
 }
 
-export function useSidebarResize({ kept, onKeep, root, sidebar }: Options): SidebarResize {
+export function useSidebarResize({ kept, onKeep, root, sidebar, rev }: Options): SidebarResize {
   const [geo, setGeo] = useState({ win: 0, stock: false });
   useLayoutEffect(() => {
     const els = [root.current, sidebar.current];
     const measure = () => {
       const win = els[0] ? Math.round(els[0].getBoundingClientRect().width) : 0;
-      const stock = els[1]?.querySelector(".cl-sidebar:not([data-collapsed])") != null;
+      const stock = els[1]?.querySelector(".cl-sidebar") != null;
       setGeo((g) => (g.win === win && g.stock === stock ? g : { win, stock }));
     };
     measure();
     if (typeof ResizeObserver !== "function") return;
     const ro = new ResizeObserver(measure);
     for (const el of els) if (el) ro.observe(el);
-    // A fold changes the sidebar's attribute before its width settles: watch the attribute too.
+    // The stock sidebar arrives in the spot after the window drew it: watch what the spot holds too.
     const mo = typeof MutationObserver === "function" && els[1] ? new MutationObserver(measure) : undefined;
-    if (mo && els[1]) mo.observe(els[1], { subtree: true, childList: true, attributes: true, attributeFilter: ["data-collapsed"] });
+    if (mo && els[1]) mo.observe(els[1], { subtree: true, childList: true });
     return () => { ro.disconnect(); mo?.disconnect(); };
-  }, [root, sidebar]);
+  }, [root, sidebar, rev]);
 
   const [width, setWidth] = useState<number | undefined>(kept);
   const latest = useRef<number | undefined>(kept);

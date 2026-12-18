@@ -4,7 +4,7 @@ import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactElement, ReactNode } from "react";
 import { PanelHost } from "../client/PanelHost";
 import { PanelOptions } from "../client/PanelOptions";
-import { layoutFor, PanelTabRow, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
+import { FULL_SLOT, layoutFor, PanelTabRow, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
 import { belongsIn, PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
 import type { PanelView } from "../client/panel-types";
@@ -119,6 +119,42 @@ describe("the row, the options page and the host", () => {
     expect(layoutFor(need + 51, 2)).toEqual({ compact: false, icons: [1] });
     expect(layoutFor(2 * (TAB_ICON + TAB_GAP) + 52, 2)).toEqual({ compact: true, icons: [0, 1] });
     expect(layoutFor(undefined, 9)).toEqual({ compact: false, icons: [] });
+  });
+
+  test("the full-area button takes its slot out of the room the tabs share, and says what a press does", () => {
+    const need = 2 * (TAB_READABLE + TAB_GAP);
+    expect(layoutFor(need + 52, 2, -1, FULL_SLOT)).toEqual({ compact: false, icons: [1] });
+    expect(layoutFor(need + 52 + FULL_SLOT, 2, -1, FULL_SLOT)).toEqual({ compact: false, icons: [] });
+  });
+
+  test("a row with the button draws it last, at the row's right end; a press asks for the other way, and the label and icon follow the state", () => {
+    const onFull = mock(() => undefined);
+    const { container, rerender } = render(row({ onFull, full: false }));
+    const tabs = container.querySelector(".cl-panel-tabs")!;
+    const button = screen.getByRole("button", { name: "Fill the window with the panel" });
+    expect(tabs.lastElementChild).toBe(button);
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    const fillIcon = button.querySelector("svg")?.getAttribute("class");
+    fireEvent.click(button);
+    expect(onFull).toHaveBeenCalledTimes(1);
+    rerender(row({ onFull, full: true }));
+    const back = screen.getByRole("button", { name: "Back to the conversation and the panel" });
+    expect(back.getAttribute("aria-pressed")).toBe("true");
+    expect(back.querySelector("svg")?.getAttribute("class")).not.toBe(fillIcon);
+  });
+
+  test("a waiting question turns the button off, and the way back stays open", () => {
+    const onFull = mock(() => undefined);
+    const { rerender } = render(row({ onFull, fullBlocked: true }));
+    const off = screen.getByRole("button", { name: "A question is waiting in the conversation" }) as HTMLButtonElement;
+    expect(off.disabled).toBe(true);
+    rerender(row({ onFull, fullBlocked: true, full: true }));
+    expect((screen.getByRole("button", { name: "Back to the conversation and the panel" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("no handler, no button", () => {
+    render(row());
+    expect(document.querySelector("[data-panel-expand]")).toBeNull();
   });
 
   test("names use the room before any goes: at every width, no tab is its icon while the named ones could spare a readable name's room", () => {

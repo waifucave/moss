@@ -1,6 +1,7 @@
 // What a plugin's long-running outside programs share, whether the plugin frames the pages a server serves
 // (`outside-servers.ts`) or talks to a program through its input and output (`outside-spawns.ts`): starting a process as the
-// person (and on Windows a `.cmd`'s whole tree ended with it), ending one (SIGTERM, a grace, SIGKILL), the ring of its last
+// person (and on Windows a `.cmd`'s whole tree ended with it; a server's whole tree everywhere: its own process group on Linux and macOS,
+// `taskkill /T` on Windows), ending one (SIGTERM, a grace, SIGKILL), the ring of its last
 // output lines the log gets when it ends without being asked, and the rules for starting one again after such an end.
 // Nothing here knows what a program is for.
 import { join } from "node:path";
@@ -34,13 +35,37 @@ export interface ServerChild {
   /** The signal that ended it, once it has ended (null when none did). */
   readonly exitSignal?: () => string | null;
   kill(signal: NodeJS.Signals): void;
+  /** A server's (started with `group`) on Linux and macOS: `signal` to its whole process group, which holds what it started and
+   *  nothing else (its own group, made at its start). For what it leaves behind once it has ended. */
+  killGroup?(signal: NodeJS.Signals): void;
 }
 
+const taskkillTree = (pid: number): void => {
+  try { blocking("taskkill (child process)", () => Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 })); } catch { /* the kill after it is the fallback */ }
+};
+
 /** Starts `argv` as the person: `stdin` is "ignore" (a server's) or "pipe" (a spawn's). Windows: a `.cmd` or `.bat` (an npm
- *  bin's shim) runs through `cmd.exe` (`spawnPlan`); anything else as it is. */
-export function spawnChild(argv: readonly string[], o: { cwd: string; env: Record<string, string>; stdin: "ignore" | "pipe" }): ServerChild {
+ *  bin's shim) runs through `cmd.exe` (`spawnPlan`); anything else as it is. `group` (a server's, lane CE12): what it starts goes
+ *  with it. On Linux and macOS it leads a process group of its own (`detached`: setsid), which each signal reaches whole; on
+ *  Windows (never `detached` there: it can give the program a console of its own) its tree is ended with `taskkill /T /F`. A
+ *  server's children otherwise outlived it: the MOSS Editor's server ended on SIGTERM and left two of its node processes running. */
+export function spawnChild(argv: readonly string[], o: { cwd: string; env: Record<string, string>; stdin: "ignore" | "pipe"; group?: boolean }): ServerChild {
   const plan = spawnPlan(argv[0]!, argv.slice(1));
-  const child = Bun.spawn([plan.file, ...plan.args], { cwd: o.cwd, env: o.env, stdin: o.stdin, stdout: "pipe", stderr: "pipe", windowsVerbatimArguments: plan.verbatim });
+  const win = process.platform === "win32";
+  const posixGroup = o.group === true && !win;
+  const child = Bun.spawn([plan.file, ...plan.args], {
+    cwd: o.cwd, env: o.env, stdin: o.stdin, stdout: "pipe", stderr: "pipe", windowsVerbatimArguments: plan.verbatim,
+    ...(posixGroup ? { detached: true } : {}),
+    ...(win && o.group === true ? { windowsHide: true } : {}),
+  });
+  let ended = false;
+  void child.exited.then(() => { ended = true; }, () => { ended = true; });
+  // Its own group's id is its pid. A group id isn't given to a new process while any member of the group lives, and a group with no
+  // member left answers ESRCH, so this reaches what this program started and nothing else.
+  const signalGroup = (signal: NodeJS.Signals): boolean => {
+    if (!posixGroup || child.pid <= 0) return false;
+    try { process.kill(-child.pid, signal); return true; } catch { return false; }
+  };
   const sink = o.stdin === "pipe" ? (child.stdin as unknown as { write(b: Uint8Array): number | Promise<number>; flush(): number | Promise<number>; end(): number | Promise<number> }) : undefined;
   return {
     pid: child.pid,
@@ -65,25 +90,32 @@ export function spawnChild(argv: readonly string[], o: { cwd: string; env: Recor
     exitSignal: () => (typeof child.signalCode === "string" ? child.signalCode : null),
     kill: (signal) => {
       // A `.cmd` plan's process is `cmd.exe`: ending it alone leaves the program under it running, so its whole tree
-      // is ended first (`taskkill /T /F`), then the process itself as everywhere else. Every other program is signalled as before.
-      if (plan.verbatim && child.pid > 0) {
-        try { blocking("taskkill (child process)", () => Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 })); } catch { /* the kill below is the fallback */ }
-      }
+      // is ended first (`taskkill /T /F`), as is a server's on Windows, then the process itself as everywhere else. A process
+      // that has already ended is never signalled (its pid may be another's by now).
+      if (ended) return;
+      if (win && (plan.verbatim || o.group === true) && child.pid > 0) taskkillTree(child.pid);
+      if (signalGroup(signal)) return;
       child.kill(signal);
     },
+    ...(posixGroup ? { killGroup: (signal: NodeJS.Signals) => { signalGroup(signal); } } : {}),
   };
 }
 
-/** SIGTERM to the process the engine started, and SIGKILL after the grace if it hasn't ended. Only that process is signalled,
- *  never anything by name. */
-export function endChild(child: ServerChild, graceMs: number = SERVER_STOP_GRACE_MS): void {
+/** SIGTERM to the process the engine started (a server's whole group or tree), and SIGKILL after the grace if it hasn't ended.
+ *  Once it has ended, SIGKILL to what is left of its group (a child that didn't go with it). Only what the engine started is
+ *  signalled, never anything by name. Settles when that is done, within the grace: the engine's stop waits for it, so the SIGKILL
+ *  is never lost to an engine that exits first. */
+export function endChild(child: ServerChild, graceMs: number = SERVER_STOP_GRACE_MS): Promise<void> {
   let ended = false;
-  void child.exited.then(() => { ended = true; }, () => { ended = true; });
+  const exit = child.exited.then(() => { ended = true; }, () => { ended = true; });
   try { child.kill("SIGTERM"); } catch { /* it already ended */ }
-  const t = setTimeout(() => {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const grace = new Promise<void>((r) => { t = setTimeout(r, graceMs); });
+  return Promise.race([exit, grace]).then(() => {
+    if (t !== undefined) clearTimeout(t);
     if (!ended) try { child.kill("SIGKILL"); } catch { /* it already ended */ }
-  }, graceMs);
-  (t as { unref?: () => void }).unref?.();
+    else try { child.killGroup?.("SIGKILL"); } catch { /* nothing of it is left */ }
+  });
 }
 
 /** The last lines a program wrote, kept for the log. */

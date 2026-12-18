@@ -9,7 +9,8 @@ export function useDropWhole(row: RefObject<HTMLElement | null>, cut: string, ke
     if (!el || el.querySelector("[data-drop-order]") === null) return;
     const fit = () => {
       el.dataset.drop = "0";
-      const isCut = [...el.querySelectorAll<HTMLElement>(cut)].some((t) => t.getClientRects().length > 0 && t.scrollWidth > t.clientWidth + 1);
+      // Cut: one of the main words is, or the row itself is wider than its room (a dropped part alone can be wider than the row).
+      const isCut = el.scrollWidth > el.clientWidth + 1 || [...el.querySelectorAll<HTMLElement>(cut)].some((t) => t.getClientRects().length > 0 && t.scrollWidth > t.clientWidth + 1);
       if (isCut) el.dataset.drop = "1";
     };
     fit();

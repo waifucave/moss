@@ -1100,13 +1100,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offStreamsRegistry();
       offMessagesRegistry();
       offDownloadsRegistry();
-      servers.close();
+      // The servers end while the plugins stop; the stop waits for both (a server's children with it, lane CE12).
+      const serversEnded = servers.close();
       spawns.close();
       offStreamsHost();
       offCallEnded?.();
       streams.close();
       const running = o.registry.list().map((p) => p.id);
-      await Promise.allSettled(running.map((id) => host.stop(id, "MOSS is stopping")));
+      await Promise.allSettled([...running.map((id) => host.stop(id, "MOSS is stopping")), serversEnded]);
       for (const p of processes.values()) p.kill();
       for (const p of proxies.values()) p.close();
       proxies.clear();
