@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 import { MAIN_PAGE_URL } from "./cdp";
-import { type Bar, type DocRead, frameOffsets, judge, publicUrl, sampleBar, sampleProblems } from "./scroll-bars-step";
+import { type Bar, type DocRead, frameOffsets, judge, offsetOf, publicUrl, sampleBar, sampleProblems } from "./scroll-bars-step";
 
 const bar = (kind: Bar["kind"], px: number, what = "div.cl-conv__viewport"): Bar => ({ what, kind, px, axis: "y", x: 0, y: 0, w: 100, h: 300, bl: 0, br: 0, bt: 0, bb: 0, show: 300, hold: 900 });
 const doc = (o: Partial<DocRead>): DocRead => ({ url: "moss-plugin://moss/?mount=secret", marked: true, frames: [], bars: [], idle: 0, idleThin: 0, idleOwn: 0, idleOther: [], pseudoOnThin: [], ...o });
@@ -46,6 +46,10 @@ describe("the scroll bars row's reading", () => {
     expect(at.get("moss-plugin://moss/?mount=b")).toEqual({ x: 260, y: 45 });
     expect(at.get("moss-sealed://card/c/own?token=t")).toEqual({ x: 280, y: 345 });
     expect(at.has("moss-plugin://island/?mount=z")).toBe(false);
+    // A frame whose own address differs from its iframe's src in its query: found by its address alone, when one frame has it.
+    expect(offsetOf(at, "moss-plugin://moss/?mount=b#x")).toBeUndefined();
+    expect(offsetOf(at, "moss-sealed://card/c/own?token=other")).toEqual({ x: 280, y: 345 });
+    expect(frameOffsets([doc({ url: MAIN_PAGE_URL, frames: [{ src: "moss-plugin://moss/?mount=a", x: 5, y: 6 }] }), doc({ url: "moss-plugin://moss/?mount=a&v=2", frames: [{ src: "moss-plugin://sidebar/?mount=s", x: 1, y: 1 }] })], MAIN_PAGE_URL).get("moss-plugin://sidebar/?mount=s")).toEqual({ x: 6, y: 7 });
     expect(publicUrl("moss-sealed://card/c/own?token=t")).toBe("moss-sealed://card/c/own");
   });
 

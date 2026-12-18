@@ -4271,7 +4271,8 @@ async function setupRun(app: { exe: string; args: string[] }): Promise<void> {
     // The `app` role, as from source: on a packaged core through its test seam when it has one (the card row asks the
     // router for a card's place, card.placement, which the cli role may not), else the CLI as the packaged chain does.
     driver: async () => (harnessIsApp() ? await helloApp("moss-acceptance", {}) : await appDriver()).client,
-    startCodeApp: (port, appearance) => startChild("setup-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+    // Drawn offscreen (`--moss-capture`, as the unit app's): a hidden headless window is "not drawn" and has no picture (the scroll bars row's).
+    startCodeApp: (port, appearance) => startChild("setup-code-app", app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "setup-code-capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], {
       ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }),
     }),
     startMossApp: (port) => {

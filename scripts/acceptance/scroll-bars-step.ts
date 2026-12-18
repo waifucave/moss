@@ -163,13 +163,22 @@ export function judge(app: string, reads: readonly DocRead[], platform: NodeJS.P
   return v;
 }
 
+/** A document's place: by its address, else by its address without query or fragment when one frame alone has that (a frame's
+ *  own address can differ from its iframe's src in its query or fragment). */
+export function offsetOf(at: ReadonlyMap<string, { x: number; y: number }>, url: string): { x: number; y: number } | undefined {
+  const exact = at.get(url);
+  if (exact !== undefined) return exact;
+  const same = [...at.entries()].filter(([u]) => publicUrl(u) === publicUrl(url));
+  return same.length === 1 ? same[0]![1] : undefined;
+}
+
 /** Where each document's (0, 0) is in the window's page: the root at 0, a frame at its iframe's box in its parent, matched by address. */
 export function frameOffsets(reads: readonly DocRead[], rootUrl: string): Map<string, { x: number; y: number }> {
   const at = new Map<string, { x: number; y: number }>([[rootUrl, { x: 0, y: 0 }]]);
   for (let changed = true; changed;) {
     changed = false;
     for (const r of reads) {
-      const o = at.get(r.url);
+      const o = offsetOf(at, r.url);
       if (o === undefined) continue;
       for (const f of r.frames) {
         if (at.has(f.src)) continue;
@@ -263,7 +272,7 @@ async function shoot(s: ScrollBarsCtx, app: "code" | "moss", rootSession: string
     const dir = mkdtempSync(join(s.x.root, "bars-shot-"));
     const r = await s.x.appCli(["screenshot", "--window", "main", "--out", dir]);
     const file = join(dir, "main.png");
-    if (r.code !== 0 || !existsSync(file)) return `the app CLI's screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 200)})`;
+    if (r.code !== 0 || !existsSync(file)) return `the app CLI's screenshot ended ${r.code} with no picture (${(/"note":"[^"]*"/.exec(r.stdout)?.[0] ?? (r.stdout || r.stderr)).replace(/\s+/g, " ").slice(0, 200)})`;
     png = readFileSync(file);
   } else {
     if (process.platform !== "darwin") await cdp.send("Page.bringToFront", {}, rootSession).catch(() => undefined);
@@ -317,8 +326,9 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
     const rootAt = publicUrl((await cdp.documents()).find((d) => d.session === rootSession)?.url ?? "");
     const rootUrl = reads.find((r) => publicUrl(r.url) === rootAt)?.url ?? "";
     const offsets = frameOffsets(reads, rootUrl);
-    const target = reads.flatMap((r) => r.bars.filter((b) => b.kind === "thin" && b.axis === "y" && offsets.has(r.url)).map((b) => ({ b, o: offsets.get(r.url)! })))
-      .map(({ b, o }) => ({ ...b, x: b.x + o.x, y: b.y + o.y }))
+    const thinY = reads.flatMap((r) => r.bars.filter((b) => b.kind === "thin" && b.axis === "y").map((b) => ({ b, o: offsetOf(offsets, r.url) })));
+    const placed = thinY.filter((t) => t.o !== undefined).map(({ b, o }) => ({ ...b, x: b.x + o!.x, y: b.y + o!.y }));
+    const target = placed
       // A thumb well short of its track: the track's colour is the column's commonest, the thumb the run that differs.
       .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120 && b.hold > 0 && b.show / b.hold <= 0.7)
       .sort((a, b) => b.h - a.h)[0];
@@ -330,7 +340,7 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
       const file = `${app === "code" ? "moss-code" : "moss"}-bars-${name}-${scheme}.png`;
       if (s.renders !== undefined) { mkdirSync(s.renders, { recursive: true }); writeFileSync(join(s.renders, file), png); }
       printPicture(file, png);
-      if (target === undefined) { samples.push(`${scheme}: no thin vertical bar in the window's page long enough to sample`); continue; }
+      if (target === undefined) { samples.push(`${scheme}: no thin vertical bar in the window's page long enough to sample (${thinY.length} thin vertical, ${placed.length} placed in the window: ${placed.map((b) => `${b.what} ${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.w)}x${Math.round(b.h)} shows ${b.show} of ${b.hold}`).join("; ").slice(0, 400)})`); continue; }
       const sample = sampleBar(png, target, scale);
       if (sample === undefined) { problems.push(`${name} ${scheme}: no thumb drawn on ${target.what}'s bar at x ${Math.round(target.x + target.w - target.br - THIN_BAR_PX / 2)}`); continue; }
       problems.push(...sampleProblems(scheme, sample).map((p) => `${name}: ${p}`));
@@ -468,6 +478,9 @@ async function mossRow(s: ScrollBarsCtx): Promise<StateResult[]> {
   const out = [await state(s, "moss", "conversation")];
   await s.moss.eval("(window.__mossTest.go({ page: 'settings' }), true)");
   await sleep(1_000);
+  // Its longest scroller at its middle: at the top its thumb sits under the page's header.
+  const set = await s.moss.eval<string | null>(`(() => { const all = [...document.querySelectorAll('*')].filter((p) => p.scrollHeight > p.clientHeight + 1 && p.clientHeight > 200 && /auto|scroll/.test(getComputedStyle(p).overflowY)); if (all.length === 0) return null; const p = all.sort((a, b) => b.clientHeight - a.clientHeight)[0]; p.scrollTop = Math.round((p.scrollHeight - p.clientHeight) / 2); return "scrolls " + p.scrollHeight + " in " + p.clientHeight; })()`).catch(() => null);
+  console.error(`acceptance: scroll bars: MOSS's Settings ${set ?? "fits the window"}`);
   out.push(await state(s, "moss", "settings"));
   await s.moss.eval("(window.__mossTest.go({ bot: 'alpha' }), true)").catch(() => undefined);
   return out;
