@@ -6,14 +6,21 @@ import MossEngineCore
 
 @main
 struct MOSSApp: App {
-    #if MOSS_REAL_ENGINE
-    // The real engine (project-real.yml): the phone core over the Keychain. Pictures and UI tests still pass a screen
-    // or a scenario and run on the fake.
-    private let engine: (any EngineClient)? = MossEngine.client(app: .moss)
-    #else
-    private let engine: (any EngineClient)? = nil
-    #endif
+    // The computer's bots may open tabs on this phone: the host serves them, and its sheet opens over the app.
+    private let phoneBrowser: PhoneBrowserHost
+    private let engine: (any EngineClient)?
+    init() {
+        let host = PhoneBrowserHost()
+        phoneBrowser = host
+        #if MOSS_REAL_ENGINE
+        // The real engine (project-real.yml): the phone core over the Keychain. Pictures and UI tests still pass a screen
+        // or a scenario and run on the fake.
+        engine = MossEngine.client(app: .moss, phoneBrowser: host.backend)
+        #else
+        engine = nil
+        #endif
+    }
     var body: some Scene {
-        WindowGroup { MossRoot(engine: engine) }
+        WindowGroup { MossRoot(engine: engine).phoneBrowserSheet(phoneBrowser) }
     }
 }

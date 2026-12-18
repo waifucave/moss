@@ -33,6 +33,14 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 pub use crate::cards::CardView;
+mod screen_watch;
+mod tab_input;
+mod tab_phone;
+mod tab_watch;
+pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
+pub use tab_phone::PhoneBrowserItem;
+pub use screen_watch::{ScreenControlEvent, ScreenWatch};
+pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;
 use crate::{
@@ -41,7 +49,7 @@ use crate::{
     computers::PairedComputer,
     error::CoreError,
     identity::Identity,
-    net::{self, Target, ALPN_LINK, CLOSE_PROTOCOL, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, RESET_NOT_FOUND},
+    net::{self, Target, ALPN_LINK, CLOSE_PROTOCOL, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED},
     pairing::now_ms,
 };
 
@@ -52,6 +60,12 @@ const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(20);
+/// How long a probe on a network change or a return waits for any frame from the computer before it closes the
+/// connection and dials again: on a direct path, and over a relay.
+const PROBE_DIRECT: Duration = Duration::from_secs(2);
+const PROBE_RELAY: Duration = Duration::from_secs(4);
+/// The probe's call: an existing read the computer answers to any phone, with a small answer (the main computer's lease).
+const PROBE_METHOD: &str = "main.get";
 /// The engine's redial backoff (`redialBackoffMs`).
 const BACKOFF_MS: [u64; 7] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000];
 const MAX_SEQ_JUMP: u64 = 1_000_000;
@@ -109,6 +123,8 @@ pub enum ConnEvent {
     SessionRemoved { id: String },
     /// An event of a session's log this connection follows (`event`), typed as a conversation shows it.
     SessionEvent { item: crate::engine::SessionItem },
+    /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
+    NoticeChanged { notices: Vec<crate::engine::Notice>, gone: bool },
     /// A message from the engine larger than the phone takes was read and dropped (`bytes` long); the link stays.
     MessageDropped { bytes: u64 },
     /// Any other notification from the engine: `core.event` (params is the event) or a session's `event`.
@@ -141,6 +157,7 @@ impl ConnEvent {
             ConnEvent::BotRemoved { id } | ConnEvent::SessionRemoved { id } => id.len(),
             ConnEvent::SessionChanged { session } => session.size(),
             ConnEvent::SessionEvent { item } => item.size(),
+            ConnEvent::NoticeChanged { notices, .. } => notices.iter().map(|n| n.size()).sum(),
             ConnEvent::Notification { method, params_json } => method.len() + params_json.len(),
             ConnEvent::Down { reason } => reason.len(),
         }
@@ -280,11 +297,20 @@ struct Session {
     queue_room: Arc<tokio::sync::Semaphore>,
     pending: Pending,
     next_id: AtomicU64,
-    started: Instant,
+    /// When it began, on the link's clock (`clock::now_ms`, which counts the phone's sleep).
+    started_ms: u64,
     last_in: AtomicU64,
+    /// Frames heard on this connection, counted: a probe (`probe`) looks only for one more than when it began.
+    heard_count: AtomicU64,
+    /// A probe on a network change or a return is under way: a second one does nothing.
+    probing: AtomicBool,
     last_out: AtomicU64,
     /// Why this side closed it, in the core's own words, for `Down`.
     failure: StdMutex<Option<&'static str>>,
+    /// The tabs this phone watches over this connection (`tab_watch.rs`).
+    watches: tab_watch::WatchBook,
+    /// The displays this phone watches over this connection (`screen_watch.rs`).
+    screens: screen_watch::ScreenBook,
 }
 
 /// One frame waiting for the writer, holding its room in the queue until written or dropped.
@@ -315,10 +341,17 @@ async fn writer(s: std::sync::Weak<Session>, mut rx: tokio::sync::mpsc::Unbounde
 
 impl Session {
     fn now(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        crate::clock::now_ms().saturating_sub(self.started_ms)
     }
     fn heard(&self) {
         self.last_in.store(self.now(), Ordering::Relaxed);
+        self.heard_count.fetch_add(1, Ordering::Relaxed);
+    }
+    /// How long a probe waits for a frame: the path's round trip is longer over a relay.
+    fn probe_window(&self) -> Duration {
+        let paths = self.conn.paths();
+        let relayed = paths.iter().find(|p| p.is_selected()).map(|p| matches!(p.remote_addr(), iroh::TransportAddr::Relay(_))).unwrap_or(true);
+        if relayed { PROBE_RELAY } else { PROBE_DIRECT }
     }
     /// Closes the connection because of what the computer sent; the reason is shown as `Down`'s.
     fn fail(&self, why: &'static str) {
@@ -394,12 +427,21 @@ struct Inner {
     events: Events,
     closed: AtomicBool,
     wake: Notify,
+    /// The last probe closed a session that heard nothing in its window: the next probe only looks and never closes, so
+    /// a slow link that answers late is not torn down twice in a row. A probe that hears a frame clears it.
+    probe_closed_last: AtomicBool,
     last_seq: AtomicU64,
     state: StdMutex<LinkState>,
     /// This connection's own number: a `CardView` it issued names it, and only its own are answered here.
     serial: u64,
     /// The cards issued here and still waiting, and the resolutions heard: both bounded.
     cards: StdMutex<CardTable>,
+    /// The phone's own browser: the computer's `browser.phone` stream, across reconnects (`tab_phone.rs`).
+    phone: Arc<tab_phone::PhoneBridge>,
+    /// Each bot's last known face and view, across reconnects: a `bot_changed` (no face) keeps the face its record has.
+    faces: StdMutex<crate::engine::Faces>,
+    /// A `bot.records` that failed is asked again once in the background; set while that is under way.
+    faces_retry: AtomicBool,
 }
 
 /// A paired computer's link and client connection, kept up by the core until `disconnect`.
@@ -451,6 +493,9 @@ enum End {
     Unpaired,
     Shutdown,
     Lost(String),
+    /// A network change or a return to the front woke the dial: the attempt still under way (dialling, or in its hello)
+    /// was given up and is dialled again at once, with no backoff and no `Down` in between.
+    Retry,
 }
 
 static SERIAL: AtomicU64 = AtomicU64::new(1);
@@ -529,10 +574,14 @@ pub fn start(ep: iroh::Endpoint, identity: Arc<Identity>, computer: PairedComput
         events: Events { q: StdMutex::new(Queue { q: VecDeque::new(), bytes: 0, dropped: 0, closed: false }), notify: Notify::new() },
         closed: AtomicBool::new(false),
         wake: Notify::new(),
+        probe_closed_last: AtomicBool::new(false),
         last_seq: AtomicU64::new(0),
         state: StdMutex::new(LinkState::Connecting),
         serial: SERIAL.fetch_add(1, Ordering::Relaxed),
         cards: StdMutex::new(CardTable::default()),
+        phone: Arc::default(),
+        faces: StdMutex::default(),
+        faces_retry: AtomicBool::new(false),
     });
     let me = inner.clone();
     crate::runtime::handle().spawn(async move { me.run().await });
@@ -604,6 +653,11 @@ impl Inner {
             let end = self.clone().session_once().await;
             let _ = self.session.send_replace(None);
             match end {
+                // Woken mid-attempt: dial again now, from the start of the backoff.
+                End::Retry => {
+                    attempt = 0;
+                    continue;
+                }
                 End::Revoked => {
                     self.emit(ConnEvent::Revoked);
                     break;
@@ -642,12 +696,27 @@ impl Inner {
     }
 
     async fn session_once(self: Arc<Self>) -> End {
-        let conn = match net::dial(&self.ep, &self.target, ALPN_LINK, DIAL_TIMEOUT).await {
-            Ok(c) => c,
-            Err(_) => return End::Lost("the computer can't be reached".into()),
+        // Until the session is up, a wake (`network_changed`) ends the attempt at once: a dial started against a computer
+        // that was unreachable burns its whole timeout otherwise (the hello's stages theirs), and the return to the front
+        // waits for it. Once serving, a wake is the probe's business, not this race's.
+        let conn = tokio::select! {
+            _ = self.wake.notified() => return End::Retry,
+            r = net::dial(&self.ep, &self.target, ALPN_LINK, DIAL_TIMEOUT) => match r {
+                Ok(c) => c,
+                Err(_) => return End::Lost("the computer can't be reached".into()),
+            },
         };
         let failure: Arc<StdMutex<Option<&'static str>>> = Arc::default();
-        match self.clone().hello(&conn, failure.clone()).await {
+        let hello = self.clone().hello(&conn, failure.clone());
+        tokio::pin!(hello);
+        let helloed = tokio::select! {
+            _ = self.wake.notified() => {
+                conn.close(VarInt::from_u32(CLOSE_SUPERSEDED), b"dialled again after a network change");
+                return End::Retry;
+            }
+            r = &mut hello => r,
+        };
+        match helloed {
             Ok(s) => self.serve(s).await,
             Err(e) => {
                 // The computer's door closes an unknown or revoked key at once: that close is the answer.
@@ -680,10 +749,14 @@ impl Inner {
             queue_room: Arc::new(tokio::sync::Semaphore::new(SEND_QUEUE_BYTES / 1024)),
             pending: StdMutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
-            started: Instant::now(),
+            started_ms: crate::clock::now_ms(),
             last_in: AtomicU64::new(0),
+            heard_count: AtomicU64::new(0),
+            probing: AtomicBool::new(false),
             last_out: AtomicU64::new(0),
             failure: StdMutex::new(None),
+            watches: tab_watch::WatchBook::default(),
+            screens: screen_watch::ScreenBook::default(),
         });
         // A failure seen before the session is handed out is reported through this too.
         let report = {
@@ -740,7 +813,15 @@ impl Inner {
             )
             .await?;
             if !self.options.areas.is_empty() {
-                s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await?;
+                if let Err(e) = s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await {
+                    // An engine older than the screen area refuses the whole list: the rest is subscribed without it (a
+                    // screen watch still ends by its own stream).
+                    let older: Vec<&String> = self.options.areas.iter().filter(|a| a.as_str() != "screen").collect();
+                    if older.is_empty() || older.len() == self.options.areas.len() || !matches!(e, CoreError::Rpc { .. }) {
+                        return Err(e);
+                    }
+                    s.request("events.subscribe", json!({ "areas": older }), timeout).await?;
+                }
             }
             if self.options.areas.iter().any(|a| a == "approvals") {
                 let r = s.request("card.list", json!({}), timeout).await?;
@@ -772,20 +853,31 @@ impl Inner {
     }
 
     /// One stream the computer opened: a lane (its answers, requests, notifications and pings), or a stream it wants
-    /// this phone to serve, which is refused.
-    async fn incoming(self: Arc<Self>, s: Arc<Session>, mut send: SendStream, mut recv: RecvStream, hello: Arc<StdMutex<Option<oneshot::Sender<Cbor>>>>) {
+    /// this phone to serve, which is refused unless it is the tab this phone is watching.
+    async fn incoming(self: Arc<Self>, s: Arc<Session>, send: SendStream, mut recv: RecvStream, hello: Arc<StdMutex<Option<oneshot::Sender<Cbor>>>>) {
         let first = match net::read_frame(&mut recv, LANE_FRAME_MAX).await {
             Ok(Some(f)) => f,
             Ok(None) => return,
             Err(_) => return s.fail("the computer sent a frame larger than a lane takes"),
         };
         s.heard();
-        match decode_with(&first, LANE_LIMITS).ok().as_ref().and_then(Cbor::as_array).and_then(|a| a.first()).and_then(Cbor::as_str) {
+        let head = decode_with(&first, LANE_LIMITS).ok();
+        match head.as_ref().and_then(Cbor::as_array).and_then(|a| a.first()).and_then(Cbor::as_str) {
             Some("L") => {}
+            // A stream the computer wants this phone to serve: taken only when it is a tab this phone asked to watch
+            // (`tab_watch.rs`), reset otherwise.
             Some("S") => {
-                let _ = send.reset(VarInt::from_u32(RESET_NOT_FOUND));
-                let _ = recv.stop(VarInt::from_u32(RESET_NOT_FOUND));
-                return;
+                let head = head.as_ref().expect("decoded above");
+                // The two streams a phone serves, each only as that feature asks (a watch it started, the computer's
+                // browser for the phone's own tabs); every other label is reset.
+                if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(tab_phone::PHONE_LABEL) {
+                    return self.take_phone_stream(s, send, recv).await;
+                }
+                // A display this phone asked to watch (`screen_watch.rs`), taken as a tab's stream is.
+                if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(screen_watch::SCREEN_STREAM_LABEL) {
+                    return self.take_screen_stream(s, head, send, recv).await;
+                }
+                return self.take_watch_stream(s, head, send, recv).await;
             }
             _ => return s.fail("the computer opened a stream of an unknown kind"),
         }
@@ -880,16 +972,43 @@ impl Inner {
         }
         let kind = if method == "core.event" { params.get("type").and_then(Value::as_str) } else { None };
         let typed = match kind {
-            Some("bot_changed") => params.get("bot").and_then(crate::engine::bot).map(|bot| ConnEvent::BotChanged { bot }),
+            Some("bot_changed") => params.get("bot").and_then(crate::engine::bot).map(|bot| ConnEvent::BotChanged { bot: self.faces().view(bot) }),
             Some("bot_summary_changed") => params.get("summary").and_then(crate::engine::summary).map(|summary| ConnEvent::BotSummaryChanged { summary }),
             Some("bot_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_bot_id(i)).map(|id| ConnEvent::BotRemoved { id: id.to_string() }),
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
             Some("session_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_session_id(i)).map(|id| ConnEvent::SessionRemoved { id: id.to_string() }),
+            Some("notice_changed") => crate::engine::notice_change(&params).map(|(notices, gone)| ConnEvent::NoticeChanged { notices, gone }),
             _ => None,
         };
         if let Some(e) = typed {
+            if let ConnEvent::BotRemoved { id } = &e {
+                self.faces().removed(id);
+            }
             self.emit(e);
             return;
+        }
+        // A bot's record changed (its face among it): the bot as last shown, with its state kept and the record's face, so
+        // a face the person changed on the computer shows. The notification is still handed on as it came.
+        match kind {
+            Some("bot_record_changed") => {
+                let changed = params.get("bot").and_then(|r| self.faces().record(r));
+                if let Some(bot) = changed {
+                    self.emit(ConnEvent::BotChanged { bot });
+                }
+            }
+            Some("bot_record_removed") => {
+                if let Some(id) = params.get("id").and_then(Value::as_str) {
+                    self.faces().removed(id);
+                }
+            }
+            _ => {}
+        }
+        // A screen session ended on the computer: the watch it names ends with its reason (`screen_watch.rs`). The
+        // notification is still handed on as it came.
+        if kind == Some("screen_ended") {
+            if let Some(s) = self.session.borrow().clone() {
+                s.screens.ended_by_computer(&params);
+            }
         }
         if kind == Some("card_requested") {
             let card = params.get("card").cloned().unwrap_or(Value::Null);
@@ -915,6 +1034,38 @@ impl Inner {
         self.emit(ConnEvent::Notification { method: method.into(), params_json: params.to_string() });
     }
 
+    fn faces(&self) -> std::sync::MutexGuard<'_, crate::engine::Faces> {
+        self.faces.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `bot.list` with the faces kept here. A `bot.records` that failed leaves the known faces, and is asked again once a
+    /// little later: the faces it brings that differ reach the app as `bot_changed`.
+    async fn bots(self: &Arc<Self>) -> Result<Vec<crate::engine::Bot>, CoreError> {
+        let (bots, failed) = crate::engine::bots_kept(&**self, &self.faces).await?;
+        if failed && !self.faces_retry.swap(true, Ordering::AcqRel) {
+            let me = self.clone();
+            crate::runtime::handle().spawn(async move {
+                for wait in [2u64, 8, 30] {
+                    tokio::time::sleep(Duration::from_secs(wait)).await;
+                    if me.closed.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if let Ok(r) = me.call("bot.records", json!({})).await {
+                        if r.is_object() {
+                            let changed = me.faces().records(&r);
+                            for bot in changed {
+                                me.emit(ConnEvent::BotChanged { bot });
+                            }
+                            break;
+                        }
+                    }
+                }
+                me.faces_retry.store(false, Ordering::Release);
+            });
+        }
+        Ok(bots)
+    }
+
     async fn session(&self, wait: Duration) -> Result<Arc<Session>, CoreError> {
         if self.closed.load(Ordering::Acquire) {
             return Err(CoreError::Closed { reason: "the connection was closed".into() });
@@ -925,6 +1076,44 @@ impl Inner {
             Ok(Ok(s)) => Ok(s.clone().unwrap()),
             _ => Err(CoreError::offline(format!("{} can't be reached", self.computer.name))),
         }
+    }
+
+    /// One probe of a live session (`network_changed`): alive when any frame is heard within the window.
+    async fn probe(&self, s: Arc<Session>) {
+        if s.probing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let window = s.probe_window();
+        let before = s.heard_count.load(Ordering::Relaxed);
+        let asked = s.clone();
+        // The answer is not what counts (any frame does): the call only makes the computer send one.
+        let call = crate::runtime::handle().spawn(async move { asked.request(PROBE_METHOD, json!({}), Some(window)).await });
+        let end = tokio::time::Instant::now() + window;
+        let alive = loop {
+            if s.heard_count.load(Ordering::Relaxed) > before {
+                break true;
+            }
+            if tokio::time::Instant::now() >= end || s.conn.close_reason().is_some() {
+                break false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        call.abort();
+        s.probing.store(false, Ordering::Release);
+        if alive {
+            self.probe_closed_last.store(false, Ordering::Relaxed);
+            return;
+        }
+        if s.conn.close_reason().is_some() || self.closed.load(Ordering::Acquire) {
+            return;
+        }
+        // Closed by the last probe already: this one leaves the connection to the silence rule.
+        if self.probe_closed_last.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        s.failure.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert("nothing heard from the computer after a network change");
+        s.conn.close(VarInt::from_u32(CLOSE_SUPERSEDED), b"nothing heard after a network change");
+        self.wake.notify_one();
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
@@ -1115,6 +1304,7 @@ impl Inner {
         if let Some(s) = self.session.borrow().clone() {
             s.conn.close(VarInt::from_u32(CLOSE_SHUTDOWN), b"the phone closed the link");
         }
+        self.phone.close();
         self.wake.notify_one();
     }
 }
@@ -1211,7 +1401,7 @@ impl Connection {
 
     /// `bot.list`, each bot with its face (`bot.records`).
     pub async fn bots(&self) -> Result<Vec<crate::engine::Bot>, CoreError> {
-        typed!(self, |i| crate::engine::bots(&*i))
+        typed!(self, |i| i.bots())
     }
     pub async fn bot_summaries(&self) -> Result<Vec<crate::engine::BotSummary>, CoreError> {
         typed!(self, |i| crate::engine::bot_summaries(&*i))
@@ -1238,6 +1428,14 @@ impl Connection {
     /// `session.setModel` (with its effort).
     pub async fn set_model(&self, session: String, model: String, effort: Option<String>) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::set_model(&*i, &session, &model, effort))
+    }
+    /// `session.setIcon`: the person's icon for a session (a short name from the app's own set); `None` clears it.
+    pub async fn set_session_icon(&self, session: String, icon: Option<String>) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::set_session_icon(&*i, &session, icon))
+    }
+    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`).
+    pub async fn set_session_level(&self, session: String, level: String, confirmed: bool) -> Result<crate::engine::LevelOutcome, CoreError> {
+        typed!(self, |i| crate::engine::set_session_level(&*i, &session, &level, confirmed))
     }
     /// `session.composerOffers`.
     pub async fn composer_offers(&self, session: String) -> Result<crate::engine::ComposerOffers, CoreError> {
@@ -1267,6 +1465,18 @@ impl Connection {
     /// Stops following a conversation (`session.detach`).
     pub async fn detach(&self, session: String) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::detach(&*i, &session))
+    }
+    /// `notices.list`: the engine's notices, newest first, and how many are unseen.
+    pub async fn notices(&self) -> Result<crate::engine::NoticeList, CoreError> {
+        typed!(self, |i| crate::engine::notices(&*i))
+    }
+    /// `notices.seen`: one notice, or every one when `id` is None. How many changed.
+    pub async fn notices_seen(&self, id: Option<String>) -> Result<u32, CoreError> {
+        typed!(self, |i| crate::engine::notices_seen(&*i, id))
+    }
+    /// `notices.dismiss`: one notice, or every one when `id` is None. How many were removed.
+    pub async fn notices_dismiss(&self, id: Option<String>) -> Result<u32, CoreError> {
+        typed!(self, |i| crate::engine::notices_dismiss(&*i, id))
     }
     /// The ids of the cards pending now (`card.list`).
     pub async fn pending_card_ids(&self) -> Result<Vec<String>, CoreError> {
@@ -1306,16 +1516,60 @@ impl Connection {
         typed!(self, |i| crate::engine::run_command(&*i, &name))
     }
 
+    /// The next thing the computer's `browser.phone` stream brings (a request `{id, method, params}`, or its end), waiting
+    /// for one; None once the connection is closed. Safe to abandon.
+    pub async fn next_phone_item(&self) -> Option<PhoneBrowserItem> {
+        self.inner.phone.next().await
+    }
+
+    /// Sends the computer one JSON object on its `browser.phone` stream: an answer `{id, ok, value | error}` or a tab
+    /// event. Refused (offline) while the computer has no such stream open.
+    pub fn send_phone_message(&self, json: String) -> Result<(), CoreError> {
+        self.inner.phone.send(&json)
+    }
+
+    /// `browser.watchable`: the tabs on this computer the person may watch from here, read-only.
+    pub async fn watchable(&self) -> Result<Vec<crate::engine::WatchableTab>, CoreError> {
+        typed!(self, |i| crate::engine::watchable(&*i))
+    }
+    /// Starts watching a tab (`browser.stream`; H.264 or JPEG, never VP8) and waits for the computer's stream. Take its
+    /// frames with `TabWatch::next_frame` and acknowledge each; `stop` it when done. One watch per tab at a time.
+    /// `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
+    pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>) -> Result<Arc<TabWatch>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps).await }).await
+    }
+
+    /// `screen.displays`: this computer's displays the person may watch and drive from here, and why the list is empty
+    /// when it is empty for a reason.
+    pub async fn screen_displays(&self) -> Result<crate::engine::ScreenDisplays, CoreError> {
+        typed!(self, |i| crate::engine::screen_displays(&*i))
+    }
+    /// Starts watching a display (`screen.watch`) and waits for the computer's stream, then opens the control stream.
+    /// Take its frames with `ScreenWatch::next_frame` and acknowledge each; drive it with `send_input`; `stop` it when done.
+    /// One watch per display at a time. `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
+    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>) -> Result<Arc<ScreenWatch>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps).await }).await
+    }
+
     /// The link's state now (`next_event` tells each change).
     pub fn state(&self) -> LinkState {
         *self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The OS reported a network change or a wake: re-dial now instead of waiting out the backoff.
+    /// The OS reported a network change or a wake, or the app came back to the front: re-dial now instead of waiting out
+    /// the backoff — an attempt still dialling or saying its hello is given up at once and dialled again. A connection
+    /// that has heard nothing for two keep-alive intervals is closed at once; one that has is probed: the computer is
+    /// asked for a small existing read, and if no frame at all comes back within the window (2 s direct, 4 s over a
+    /// relay) the connection is closed and dialled again, once.
     pub fn network_changed(&self) {
         if let Some(s) = self.inner.session.borrow().clone() {
             if s.now().saturating_sub(s.last_in.load(Ordering::Relaxed)) > 2 * KEEPALIVE.as_millis() as u64 {
                 s.conn.close(VarInt::from_u32(CLOSE_SUPERSEDED), b"stale after a network change");
+            } else {
+                let inner = self.inner.clone();
+                crate::runtime::handle().spawn(async move { inner.probe(s).await });
             }
         }
         self.inner.wake.notify_one();

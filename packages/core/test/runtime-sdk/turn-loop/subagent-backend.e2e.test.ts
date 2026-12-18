@@ -149,7 +149,9 @@ describeWithEmbeddedRuntime("the in-process agent backend", (spawn) => {
     const off = await inProcessAgentBackend({ ...deps, sandboxReady: () => false }).detect();
     expect(off).toEqual(notAvailableHere(IN_PROCESS_BACKEND_ID));
     expect(off.installed).toBe(false);
-    expect(off.reason).toContain("macOS-only for now");
+    // Linux says what its sandbox needs (bubblewrap); Windows and others keep the older sentence.
+    if (process.platform === "linux") expect(off.reason).toContain("bubblewrap");
+    else expect(off.reason).toContain("macOS-only for now");
     expect((await inProcessAgentBackend({ ...deps, sandboxReady: () => true }).detect()).installed).toBe(true);
     // By default it reads lane K's check itself.
     expect((await inProcessAgentBackend(deps).detect()).installed).toBe(inProcessSandboxReady());
@@ -257,6 +259,53 @@ describeWithEmbeddedRuntime("the in-process agent backend", (spawn) => {
       expect(r[2]!.content).toContain("the hook's view of the file");
       // No bot named: the user's own session on MOSS's runtime, which the hooks see as `coding` (the manager's name).
       expect(seen.map((x) => `${x.kind}:${x.tool}`)).toEqual(["coding:Write", "coding:Write", "coding:Read"]);
+    } finally {
+      await session.stop();
+    }
+  }, 60_000);
+
+  // Agent runtime 0.0.115: a command that exits nonzero is a failed call to the runtime; the plugins' tool.after hooks still see it.
+  darwinTest("a delegation's failing Bash reaches the plugins' tool.after with its [exit N] text, as one that exits 0 does; another tool's failure doesn't", async () => {
+    const home = temp("moss-a3-sub-home-");
+    const root = temp("moss-a3-sub-root-");
+    const seen: { tool: string; result: string }[] = [];
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _input, result) => { seen.push({ tool: tool.name, result: String(result) }); return result; } };
+    const session = await inProcessAgentBackend({ home, spawn, defaultModel: () => "winter-test/calls", pauseGateFor: () => OPEN, hooks: () => hooks }).start(spec(root, "winter-test/calls"));
+    session.onPermission(async () => ({ outcome: "selected", optionId: "allow" }));
+    try {
+      const end = await session.prompt({ text: [
+        `CALL Bash ${JSON.stringify({ command: "exit 3", description: "fail" })}`,
+        `CALL Bash ${JSON.stringify({ command: "echo fine", description: "ok" })}`,
+        `CALL Read ${JSON.stringify({ file_path: join(root, "missing.txt") })}`,
+      ].join("\n") });
+      const r = JSON.parse(end.text) as { isError: boolean; content: string }[];
+      expect(r[0]).toMatchObject({ isError: true, content: expect.stringContaining("[exit 3]") });
+      expect(r[1]!.isError).toBe(false);
+      expect(r[2]!.isError).toBe(true);
+      expect(seen.map((x) => x.tool)).toEqual(["Bash", "Bash"]);
+      expect(seen.some((x) => x.result.includes("[exit 3]"))).toBe(true);
+      expect(seen.some((x) => x.result.includes("fine"))).toBe(true);
+    } finally {
+      await session.stop();
+    }
+  }, 60_000);
+
+  // Needs the runtime to read `updatedToolOutput` from a failure hook (agent runtime 0.0.115, #164).
+  darwinTest("a plugin's tool.after replacement of a delegation's failing Bash's text is what the model sees", async () => {
+    const home = temp("moss-a3-sub-home-");
+    const root = temp("moss-a3-sub-root-");
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _input, result) => (tool.name === "Bash" ? String(result).replace("hunter2", "[redacted]") : result) };
+    const session = await inProcessAgentBackend({ home, spawn, defaultModel: () => "winter-test/calls", pauseGateFor: () => OPEN, hooks: () => hooks }).start(spec(root, "winter-test/calls"));
+    session.onPermission(async () => ({ outcome: "selected", optionId: "allow" }));
+    try {
+      const end = await session.prompt({ text: `CALL Bash ${JSON.stringify({ command: "echo password=hunter2; exit 3", description: "fail" })}` });
+      const [r] = JSON.parse(end.text) as { isError: boolean; content: string }[];
+      // The replaced text comes back as the result's content (a string or its text blocks).
+      const shown = typeof r!.content === "string" ? r!.content : JSON.stringify(r!.content);
+      expect(r!.isError).toBe(true);
+      expect(shown).toContain("password=[redacted]");
+      expect(shown).not.toContain("hunter2");
+      expect(shown).toContain("[exit 3]");
     } finally {
       await session.stop();
     }

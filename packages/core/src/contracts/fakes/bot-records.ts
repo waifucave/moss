@@ -101,7 +101,7 @@ export class FakeBotRecords implements BotRecords {
     if (patch.face !== undefined && patch.face !== null && !BotFaceSchema.safeParse(patch.face).success) throw new ContractError("invalid", "a face pins the kit's shape, colour, eyes and temper only");
     const next: BotRecord = { ...held.record };
     if (patch.name !== undefined) next.name = patch.name;
-    for (const k of ["model", "effort", "greeting", "face"] as const) {
+    for (const k of ["model", "effort", "visualAnswers", "greeting", "face"] as const) {
       const v = patch[k];
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;

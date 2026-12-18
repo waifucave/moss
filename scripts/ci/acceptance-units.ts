@@ -9,7 +9,7 @@
 // that every unit that exists is in one.
 export const ON_GITHUB: readonly string[] = [
   "chain", "window-1", "window-2", "window-3", "workshop", "plugin-app", "browser", "bundled-tools", "examples", "reopen", "host", "cards", "moss", "setup",
-  "arrivals", "addons", "archive", "acp", "workshop-points", "models", "builder-examples", "browser-host", "surface-copy-host", "canvas", "canvas-app",
+  "arrivals", "addons", "archive", "acp", "workshop-points", "models", "builder-examples", "browser-host", "surface-copy-host", "canvas", "canvas-app", "office", "creative", "media", "editor",
   // Lane XC: two engines over the real link sidecar (macOS and Linux; ci.yml keeps it out of the Windows set for now).
   "computers",
 ];
@@ -17,5 +17,6 @@ export const ON_GITHUB: readonly string[] = [
 export const NOT_ON_GITHUB: Readonly<Record<string, string>> = {
   cold: "measures the cold start's deadline, alone on the machine: the Mac's merge check runs it",
   idle: "measures idle CPU, alone on the machine: the Mac's merge check runs it",
+  "preview-device": "runs the device preview plugin against the real tool (baguette) and fetches it on the runner: ci.yml's own `preview-device` job runs it (only=preview-device, or a change to plugins/preview), never this matrix",
   release: "needs a packaged test build signed with the Developer ID, which a GitHub runner does not have: the Mac's merge check runs it on the try build",
 };

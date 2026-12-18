@@ -24,6 +24,10 @@ import { EXA_API_KEY_SECRET } from "../../src/agent/exa-key";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 import { darwinTest } from "../helpers/darwin-only";
+import { sandboxAvailable } from "../../src/agent/sandbox";
+
+/** ComputerV2 is offered only where its worker can start (the macOS sandbox). */
+const CU: string[] = sandboxAvailable() ? ["ComputerV2"] : [];
 
 class TestClient {
   private decoder = new LineDecoder();
@@ -170,9 +174,9 @@ describe("the tool surface (Exa key stored)", () => {
     // ComputerV2 (2026-10-08) is built instead of the old Computer, deferred like it.
     // SendMessage's standing twin loads with it (deferred, the same executor); ListAgents is not Dispatch's, so
     // its twin is hidden.
-    expect([...search.matches].sort()).toEqual(["Browser", "ComputerV2", "CronList", "ListSessions", "SpawnSession", SEND_MESSAGE_TWIN]);
+    expect([...search.matches].sort()).toEqual(["Browser", ...CU, "CronList", "ListSessions", "SpawnSession", SEND_MESSAGE_TWIN]);
     // The deferred pool: the three the ruling names, plus SendMessage's standing twin (see above).
-    expect(search.total_deferred_tools).toBe(4);
+    expect(search.total_deferred_tools).toBe(3 + CU.length);
     // `ListSessions` runs (a real listing); the OLD spelling — what a resumed coordinator's history may
     // teach the model — still runs as the same tool; and a built-in outside the allowed list is refused
     // as no such tool.
@@ -188,7 +192,7 @@ describe("the tool surface (Exa key stored)", () => {
     expect(calls.map((c) => c.name)).toContain("list_sessions");
     // The MODEL is told which tools are deferred: the runtime's persisted `deferred_tools_delta` names
     // exactly the three the ruling defers (never the standing server's twin of SendMessage).
-    expect(announcedDeferred(d.daemon, sessionId)).toEqual(["Browser", "ComputerV2", "CronList"]);
+    expect(announcedDeferred(d.daemon, sessionId)).toEqual(["Browser", ...CU, "CronList"]);
     // The incarnation passed the fail-closed init check (nothing outside its allowed list was offered).
     expect(d.daemon.sessions.read(sessionId).filter((e) => e.type === "agent_error")).toEqual([]);
   }, 60_000);
@@ -258,12 +262,12 @@ describeWithEmbeddedRuntime("the tool surface — CODE (embedded, like every ses
     ]);
     const search = toolSearchResult(s);
     expect([...search.matches].sort()).toEqual([
-      "Agent", "Browser", "ComputerV2", "CronList", "Edit", "Glob", "Grep", "ListAgents", "Monitor", "Write",
+      "Agent", "Browser", ...CU, "CronList", "Edit", "Glob", "Grep", "ListAgents", "Monitor", "Write",
       LIST_AGENTS_TWIN, "mcp__moss__lsp__lsp", "mcp__moss__office__docs", "mcp__moss__office__sheets", "mcp__moss__office__slides",
       SEND_MESSAGE_TWIN,
     ]);
     // Browser, ComputerV2, CronList, the three office tools, LSP — and the two standing twins.
-    expect(search.total_deferred_tools).toBe(9);
+    expect(search.total_deferred_tools).toBe(8 + CU.length);
   }, 60_000);
 
   // ComputerV2 (2026-10-08): no card per script — the call itself must REACH the daemon under every

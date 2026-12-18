@@ -36,6 +36,6 @@ A quirks file that fails MOSS's check leaves the agent out, with the reason in M
 
 ## Its OK before it starts
 
-Like every plugin, yours asks for your OK on a card before it loads. The agent then asks once more before it starts, when MOSS has no sandbox it trusts for it, or its version is outside the range its quirks file names. MOSS trusts a sandbox only for some of the agents it ships, never for one from another plugin, so yours asks. The card names the agent, its version, the program, who started it, the folder, and what it gets from your environment. MOSS asks again for each new version, and on each computer.
+Like every plugin, yours asks for your OK on a card before it loads. When you start the agent yourself, it then asks once more before it starts, when MOSS has no sandbox it trusts for it, or its version is outside the range its quirks file names. MOSS trusts a sandbox only for some of the agents it ships, never for one from another plugin, so yours asks. The card names the agent, its version, the program, who started it, the folder, and what it gets from your environment. MOSS asks again for each new version, and on each computer. A bot's start of it follows the computer's level instead ([A bot starting a coding agent](/docs/approvals/#a-bot-starting-a-coding-agent)).
 
 To try your folder while you work on it, use `moss plugin dev <folder>` ([Write your first plugin](/docs/first-plugin/)).

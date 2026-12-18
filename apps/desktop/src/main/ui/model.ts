@@ -67,6 +67,12 @@ export interface UiPlugin {
   /** The core's load-time build of a TypeScript client entry: its folder, the module's name and its SHA-256 (hex),
    *  served at `/_b/` (`builtClientFile`) only while the file still has that hash. */
   clientBuild?: { base: string; file: string; sha256: string };
+  /** Its pinned downloads (the manifest's `downloads`): each name, the hash pinned now and the engine's folder for that
+   *  pin, served at `/_x/<id>/<name>/` (`downloadFile`) on its own layer only. */
+  downloads?: readonly { name: string; sha256: string; folder: string }[];
+  /** A bundled plugin's placed folders (the engine's registry/placed.ts): a folder relative to `assetBase` whose files the
+   *  engine's copy of the build keeps at `at` (never copied into the plugin's folder); `pluginFile` serves them from there. */
+  placed?: readonly { folder: string; at: string }[];
   /** Its client CSS files, relative to its folder (the manifest's `client.css`). */
   css: readonly string[];
   source: UiSource;
@@ -86,6 +92,9 @@ export interface UiPlugin {
   dataFiles: readonly DataFilesView[];
   /** The manifest's `client.isolated`: its layer's frames may be cross-origin isolated (SharedArrayBuffer). */
   isolated?: true;
+  /** It declares servers of its own (`host.outside.servers`): its layer's frames may show the pages they serve on this
+   *  computer's loopback (`server-frames.ts`). The view's `servesPages`. */
+  servesPages?: true;
   /** Its picture for lists (the view's `icon`): a file in its folder, served as an image only (`/_t/`). */
   icon?: string;
   themes: readonly { id: string; file: string }[];
@@ -242,6 +251,8 @@ export function readUiPlugins(views: readonly unknown[], extras: Readonly<Record
       assetBase: view.assetBase,
       ...(view.clientEntry !== undefined ? { clientEntry: view.clientEntry } : {}),
       ...(view.clientBuild !== undefined ? { clientBuild: { ...view.clientBuild } } : {}),
+      ...(view.downloads !== undefined && view.downloads.length > 0 ? { downloads: view.downloads.map((d) => ({ ...d })) } : {}),
+      ...(view.placed !== undefined && view.placed.length > 0 ? { placed: view.placed.map((p) => ({ ...p })) } : {}),
       css: x.css ?? [],
       source: x.source ?? (SAFE_MODE_PLUGINS.includes(top) ? "bundled" : "installed"),
       enabledAt: x.enabledAt ?? index,
@@ -251,6 +262,7 @@ export function readUiPlugins(views: readonly unknown[], extras: Readonly<Record
       ...(x.name !== undefined ? { name: x.name } : {}),
       ...(x.botTheme !== undefined ? { botTheme: x.botTheme } : {}),
       ...((view as { isolated?: unknown }).isolated === true ? { isolated: true as const } : {}),
+      ...(view.servesPages === true ? { servesPages: true as const } : {}),
       dataFiles: view.dataFiles ?? [],
       ...(typeof view.icon === "string" ? { icon: view.icon } : {}),
       themes: view.themes,

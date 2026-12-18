@@ -5,6 +5,7 @@ public struct BotsScreen: View {
     @Bindable var model: BotsListModel
     let cards: CardsModel
     @Environment(\.nowMs) private var nowOverride
+    @Environment(\.linkReconnecting) private var reconnecting
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var searching = false
     @State private var query = ""
@@ -13,10 +14,13 @@ public struct BotsScreen: View {
     let onBell: () -> Void
     let onNew: () -> Void
     let onOpen: (Bot) -> Void
+    let notices: NoticesModel?
+    let onNotices: () -> Void
 
     public init(model: BotsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {},
-                onNew: @escaping () -> Void = {}, onOpen: @escaping (Bot) -> Void = { _ in }) {
+                onNew: @escaping () -> Void = {}, onOpen: @escaping (Bot) -> Void = { _ in }, notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {}) {
         self.model = model; self.cards = cards; self.computer = computer; self.onSettings = onSettings; self.onBell = onBell; self.onNew = onNew; self.onOpen = onOpen
+        self.notices = notices; self.onNotices = onNotices
     }
 
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
@@ -39,15 +43,12 @@ public struct BotsScreen: View {
     public var body: some View {
         let waiting = waitingBots
         List {
-            TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell,
-                   onSearch: { searching = true }, onPlus: onNew)
-                .listRow()
-            if searchingNow {
-                SearchField(text: $query, prompt: "Search bots and what was said", onCancel: { searching = false; query = "" })
-                    .listRow(top: 8, bottom: 8)
-            }
-            if model.loadFailed || model.connection != .connected {
-                UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
+            if let notices, !notices.notices.isEmpty, !searchingNow { NoticesRow(model: notices, onOpen: onNotices).listRow() }
+            switch LinkNotice.of(connection: model.connection, loadFailed: model.loadFailed, reconnecting: reconnecting) {
+            case .none: EmptyView()
+            // Coming back: the rows as they were, with one quiet line.
+            case .reconnecting: ReconnectingLine().padding(.horizontal, 4).listRow(top: 10, bottom: 10)
+            case .unreachable: UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
             }
             if !searchingNow, !model.pinned.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 3), spacing: 16) {
@@ -62,6 +63,7 @@ public struct BotsScreen: View {
             ForEach(searchingNow ? found : model.others) { row in
                 NavigationLink(value: row.bot) { BotListRow(row: row, now: now, waiting: waiting.contains(row.id)) }
                     .navigationLinkIndicatorVisibility(.hidden)
+                    .accessibilityIdentifier("list-row")
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -80,6 +82,15 @@ public struct BotsScreen: View {
             else if searchingNow, found.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 80) }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
+        .listTop {
+            TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell,
+                   onSearch: { searching = true }, onPlus: onNew)
+            if searchingNow {
+                SearchField(text: $query, prompt: "Search bots and what was said", onCancel: { searching = false; query = "" })
+                    .padding(.vertical, 8)
+            }
+        }
         .task { model.start() }
     }
 }
@@ -101,7 +112,7 @@ struct PinnedFace: View {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 76)
                 .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 12).padding(2) } }
                 .overlay(alignment: .topTrailing) { if waiting { Circle().fill(Theme.waiting).frame(width: 12, height: 12).overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2)).padding(2).accessibilityHidden(true) } }
-            Text(row.bot.name).font(.footnote).foregroundStyle(.secondary).lineLimit(1).padding(.top, 2)
+            Text(row.bot.name).font(.footnote).foregroundStyle(.secondary).fadesWhenLong(wrapLines: 1).padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -122,7 +133,7 @@ struct BotListRow: View {
                 .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 11).padding(1) } }
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())) {
-                    Text(row.bot.name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(row.bot.name).font(.body.weight(.semibold)).fadesWhenLong()
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     if row.lastAt > 0 { Text(TimeText.stamp(at: row.lastAt, now: now)).font(.subheadline).foregroundStyle(.secondary) }
                 }

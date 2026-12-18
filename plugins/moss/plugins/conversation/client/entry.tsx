@@ -18,10 +18,14 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { plain } from "./local";
-import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
+import { colourName, type ColourName } from "./openui/palette";
+import { TurnLiveContext } from "./openui/press";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
 import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
@@ -91,10 +95,35 @@ function spotRenderers(): Partial<MessageRenderers> {
 
 const RENDERERS = spotRenderers();
 
+/** Why a press in a reply's interface did not send, in a few words, the way the composer says a refused send. */
+const PRESS_REFUSED = {
+  stopped: "MOSS isn't running, so your choice wasn't sent.",
+  gesture: "Your choice wasn't sent: press it again.",
+  other: "Your choice wasn't sent.",
+  /** After the engine's own sentence: the choice stays on the screen. */
+  again: "You can press it again.",
+};
+/** What the app puts in front of the sentence the engine gave for a refused send. A literal here: a plugin imports from neither the app
+ *  (apps/desktop/src/main/ui/engine-send.ts) nor the composer (its client/strings.ts `engineSaid`), which both say the same text. */
+const ENGINE_SAID = "the engine said: ";
+export function pressRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(ENGINE_SAID);
+  const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
+  if (said !== "") return `${/[.!?…]$/.test(said) ? said : `${said}.`} ${PRESS_REFUSED.again}`;
+  return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
+}
+
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
   const openLink = useOpenLink();
   const core = useCore();
+  // A press in a reply's interface sends the person's words the way the composer does (`useUserSend` to this session,
+  // inside the press: the app counts it as theirs only there).
+  const send = useUserSend();
+  // A refused press says why, under the conversation, until the next press or another session.
+  const [pressNotice, setPressNotice] = useState<string | undefined>(undefined);
+  useEffect(() => setPressNotice(undefined), [props.session]);
   // MOSS Code's window shows code sessions only (spec §9.4): read through `sessions.*` (`sessions.read`); the user's
   // answer to a question card goes through `conversation.answer` (`conversation.post`). An archived session (the
   // previous app's, whose kind isn't kept) is read with both reads (`archive.history`), so the part keeps
@@ -122,6 +151,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [conv, archived, props.session]);
   const shownKind = archived ? "archived" : kindOf?.session === props.session ? kindOf.kind : undefined;
   const hints = useMemo(() => (shownKind === undefined ? {} : { session: shownKind }), [shownKind]);
+  // A card in a bot's reply wears that bot's face colour (the faces kit's own, from its name: the bot's record is not read
+  // here, so a colour the person pinned on the face is not seen). An agent's or a coding session's reply has no bot face: neutral.
+  const botName = props.bot.name;
+  const accent = useMemo<ColourName | undefined>(() => (shownKind === "bot" || shownKind === "side-thread" ? colourName(botFaceLook(botName).colorName) : undefined), [shownKind, botName]);
 
   useEffect(() => {
     let live = true;
@@ -206,9 +239,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     setAgentStatus({});
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
-      const s = (e as { session?: { id?: string; kind?: string; parent?: string; status?: string; backend?: string; definition?: string } }).session;
+      const s = (e as { session?: { id?: string; kind?: string; parent?: string; status?: string; failure?: SessionView["failure"]; backend?: string; definition?: string } }).session;
       if (!s || s.kind !== "agent" || s.parent !== props.session || typeof s.id !== "string") return;
-      const next: AgentStatus = { status: String(s.status ?? "working"), ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) };
+      const next: AgentStatus = { status: failureEndWhenIdle({ status: String(s.status ?? "working"), failure: s.failure }) ?? String(s.status ?? "working"), ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) };
       setAgentStatus((m) => ({ ...m, [s.id as string]: next }));
     });
   }, [core, archived, props.session]);
@@ -252,9 +285,12 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
 
   return (
     <SpotHints.Provider value={hints}>
+     <TurnLiveContext.Provider value={turn?.running === true}>
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
         bot={props.bot}
         session={props.session}
+        {...(accent !== undefined ? { accent } : {})}
         items={items as ConversationItem[]}
         turn={turn}
         now={now}
@@ -277,7 +313,30 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
         onTryAgain={archived || !core ? undefined : () => core.call("session.resend", { session: props.session })}
+        {...(archived || send === undefined
+          ? {}
+          : {
+              // Returns whether the send went, so the block lets the person press again when it did not.
+              onVisualPress: (text: string) => {
+                setPressNotice(undefined);
+                return send({ session: props.session }, { text }).then(
+                  () => true,
+                  (err: unknown) => {
+                    setPressNotice(pressRefusal(err));
+                    return false;
+                  },
+                ) as unknown as void;
+              },
+            })}
       />
+      {pressNotice !== undefined && (
+        // In the reading column, in the words' colour the composer gives a refused send (styles.css `.cl-conv__notice`).
+        <div className="cl-conv__notice">
+          <p role="status">{pressNotice}</p>
+        </div>
+      )}
+      </div>
+     </TurnLiveContext.Provider>
     </SpotHints.Provider>
   );
 }

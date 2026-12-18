@@ -1,0 +1,8 @@
+{
+  "type": "agent_start_refused",
+  "seq": 20,
+  "sessionId": "s_alpha",
+  "ts": 1781270008000,
+  "backend": "codex",
+  "reason": "The tool was refused: the person declined it."
+}

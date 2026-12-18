@@ -16,7 +16,7 @@
 // * A source checkout (not a dist build) may name its own start (`MOSS_HOST_COMMAND`, a JSON argv), which the engine
 //   runs as its child in its own process group, so a run that started the engine ends the host with it.
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { APP_RECORDS_DIR, AppInstallRecord, HOST_LOCK_FILE, HOST_START_FILE, PROGRAM_IDENTIFIERS, compareReleases, type HostExitReason } from "@waifucave/moss-protocol";
 import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID } from "../bundled-identities";
@@ -25,6 +25,8 @@ import { schtasksExe, type Runner } from "../platform/login/live";
 import type { DaemonPlatform } from "../platform/transport";
 import type { MossProfile } from "../profile";
 import type { HostWorldExtras } from "./supervisor";
+import { blocking } from "../loop-watch";
+import { binaryPlistString } from "./plist";
 
 /** macOS's lock-on-open flags (`<sys/fcntl.h>`): `open(2)` takes a flock-style lock atomically with the open. */
 export const DARWIN_O_SHLOCK = 0x10;
@@ -101,11 +103,10 @@ export function appRecordsSource(home: string, exists: (p: string) => boolean = 
 export function bundleRelease(bundlePath: string, read: (path: string) => Buffer = (p) => readFileSync(p)): string | undefined {
   let raw: Buffer;
   try { raw = read(join(bundlePath, "Contents", "Info.plist")); } catch { return undefined; }
-  let xml = raw.toString("utf8");
-  if (raw.subarray(0, 6).toString("latin1") === "bplist") {
-    try { xml = execFileSync("plutil", ["-convert", "xml1", "-o", "-", join(bundlePath, "Contents", "Info.plist")], { encoding: "utf8", timeout: 5_000 }); } catch { return undefined; }
-  }
-  return /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/.exec(xml)?.[1];
+  // A binary plist (what Xcode writes) is read here, never through `plutil`: a child process on the engine's event loop,
+  // at its start, that a busy Mac took seconds to answer (plist.ts).
+  if (raw.subarray(0, 6).toString("latin1") === "bplist") return binaryPlistString(raw, "CFBundleShortVersionString");
+  return /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/.exec(raw.toString("utf8"))?.[1];
 }
 
 /** The host helper's product name per profile: the nested app's name inside each app. */
@@ -337,7 +338,7 @@ export function recordedHostPid(home: string): number | null {
 /** A process's executable path (macOS `ps -o comm=`, the exec path the kernel holds; Linux `/proc/<pid>/exe`). */
 export function processImage(pid: number): string | undefined {
   try {
-    if (process.platform === "darwin") return execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim() || undefined;
+    if (process.platform === "darwin") return blocking("process image (child process)", () => execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 })).trim() || undefined;
     if (process.platform === "linux") return readlinkSync(`/proc/${pid}/exe`);
   } catch { /* gone, or not ours to read */ }
   return undefined;
@@ -350,16 +351,31 @@ export function isHostImage(image: string, sourceExe?: string): boolean {
   return /\.app\/Contents\/Frameworks\/MOSS Host( Dev)?\.app\/Contents\/MacOS\/[^/]+$/.test(image);
 }
 
+/** The executable a Windows or Linux record starts: the record names the install FOLDER (`bundlePathOf`), whose executable is
+ *  `MOSS.exe` / `MOSS Code.exe` on Windows and `moss-app` / `moss-code` in /opt on Linux (`executableName` in the apps'
+ *  electron-builder.yml); an AppImage record is the .AppImage file itself, and a record that already names a file names it. */
+export function appExecutable(bundlePath: string, os: "win32" | "linux", program: "moss" | "code", isFile: (p: string) => boolean = (p) => { try { return statSync(p).isFile(); } catch { return false; } }): string {
+  if (isFile(bundlePath)) return bundlePath;
+  const name = os === "win32" ? (program === "moss" ? "MOSS.exe" : "MOSS Code.exe") : (program === "moss" ? "moss-app" : "moss-code");
+  return os === "win32" ? `${bundlePath.replace(/[\\/]+$/, "")}\\${name}` : `${bundlePath.replace(/\/+$/, "")}/${name}`;
+}
+
 /** Opens MOSS or MOSS Code for the host's menu when it isn't running: the newest record of that program, through the OS
- *  (Launch Services on macOS, so the app is its own responsible process). A checkout's run has no records: nothing. */
-export async function launchApp(input: { home: string; os: DaemonPlatform; run: Runner; exists?: (p: string) => boolean; log?: (line: string) => void }, program: "moss" | "code"): Promise<void> {
+ *  (Launch Services on macOS, so the app is its own responsible process; on Windows and Linux the app's own executable, detached).
+ *  A checkout's run has no records: nothing. A start that fails is a log line, never a throw or an unhandled error. */
+export async function launchApp(input: { home: string; os: DaemonPlatform; run: Runner; exists?: (p: string) => boolean; log?: (line: string) => void; spawn?: typeof spawn }, program: "moss" | "code"): Promise<void> {
   const rec = appRecordsSource(input.home, input.exists ?? existsSync, program);
   if (rec === undefined) { input.log?.(`[host] no ${program === "moss" ? "MOSS" : "MOSS Code"} on disk to open`); return; }
-  const argv = input.os === "darwin" ? ["open", "-a", rec.bundlePath] : [rec.bundlePath];
   if (input.os !== "darwin") {
-    try { spawn(rec.bundlePath, [], { detached: true, stdio: "ignore" }).unref(); } catch (e) { input.log?.(`[host] ${rec.bundlePath} did not open: ${(e as Error).message}`); }
+    const exe = appExecutable(rec.bundlePath, input.os, program);
+    if (!(input.exists ?? existsSync)(exe)) { input.log?.(`[host] ${exe} is not there: ${program === "moss" ? "MOSS" : "MOSS Code"} was not opened`); return; }
+    try {
+      const child = (input.spawn ?? spawn)(exe, [], { detached: true, stdio: "ignore" });
+      child.on("error", (e) => input.log?.(`[host] ${exe} did not open: ${e.message}`));
+      child.unref();
+    } catch (e) { input.log?.(`[host] ${exe} did not open: ${(e as Error).message}`); }
     return;
   }
-  const r = await input.run(argv);
+  const r = await input.run(["open", "-a", rec.bundlePath]);
   if (!r.ok) input.log?.(`[host] Launch Services did not open ${rec.bundlePath}`);
 }

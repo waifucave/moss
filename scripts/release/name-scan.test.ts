@@ -3,7 +3,9 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
-import { attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, formatOf, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { untilDetached } from "../../packages/core/test/helpers/until-detached";
+import { ATTACH_WAITS } from "./disk-image";
 
 // A stand-in guard with the real one's interface (`<guard> artifacts <paths…>`, non-zero on a hit), looking for a
 // planted word that is nobody's name.
@@ -68,10 +70,10 @@ describe("the release's identity scan", () => {
   });
 
   // First among the rows that use `hdiutil`: the two rows below attach text that is no image, and the disk-image service has seen nothing yet when this one runs.
-  darwinTest("a real dmg with its Applications link scans clean, and a planted hit inside it still fails", () => {
+  darwinTest("a real dmg with its Applications link scans clean, and a planted hit inside it still fails", async () => {
     for (const planted of [false, true]) {
       // Nothing of an earlier row may still be attached: a mount that was left would be what the service refuses to serve a second one for.
-      expect(attachedHere()).toEqual([]);
+      await untilDetached(attachedHere, "an earlier row's dmg");
       const out = mkdtempSync(join(tmpdir(), "moss-name-scan-dmg-"));
       const src = mkdtempSync(join(tmpdir(), "moss-name-scan-dmg-src-"));
       try {
@@ -85,10 +87,11 @@ describe("the release's identity scan", () => {
         rmSync(src, { recursive: true, force: true });
         rmSync(out, { recursive: true, force: true });
       }
-      // The scan let go of its mount (by its exact mount point) before the next image is made.
-      expect(attachedHere()).toEqual([]);
+      // The scan let go of its mount (by its exact mount point) before the next image is made; the system's detach may still be finishing.
+      await untilDetached(attachedHere, "the scan's dmg");
     }
-  }, 120_000);
+    // Two scans, each of which may wait out a busy disk-image service (disk-image.ts ATTACH_WAITS, about 75 s): 36.9 s were measured with 15 s of waits.
+  }, 300_000);
 
   test("an installer the scan can't open fails it (never read raw only)", () => {
     const out = release();
@@ -163,6 +166,31 @@ function attachedHere(): string[] {
   return r.exitCode !== 0 ? [] : r.stdout.toString().split("\n").filter((l) => l.includes("moss-name-scan"));
 }
 
+describe("what the scan takes for a tar archive", () => {
+  test("a real archive is one; program text with the letters ustar at the same place is read raw", () => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-tar-sniff-"));
+    try {
+      mkdirSync(join(dir, "src"));
+      writeFileSync(join(dir, "src", "inside.txt"), "inside\n");
+      const made = Bun.spawnSync(["bsdtar", "-cf", join(dir, "real.bin"), "-C", join(dir, "src"), "inside.txt"]);
+      expect(made.exitCode).toBe(0);
+      expect(formatOf(join(dir, "real.bin"))).toBe("tar");
+      // GNU's form of the mark: "ustar", two spaces, NUL.
+      const gnu = new Uint8Array(512);
+      gnu.set([...("ustar  ")].map((c) => c.charCodeAt(0)), 257);
+      writeFileSync(join(dir, "gnu.bin"), gnu);
+      expect(formatOf(join(dir, "gnu.bin"))).toBe("tar");
+      // A source file that spells the mark out as text at that offset (as tar-stream's headers.js does).
+      const text = "/".repeat(250) + ".from('ustar\\x20', 'binary')\n";
+      expect(text.indexOf("ustar")).toBe(257);
+      writeFileSync(join(dir, "headers.js"), text);
+      expect(formatOf(join(dir, "headers.js"))).toBe("raw");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the disk-image attach is asked again while the service is busy", () => {
   const busy = { ok: false, why: "hdiutil exit 1: hdiutil: attach failed - Resource temporarily unavailable" };
   test("the state printed for a refused attach names the images and the disk-image processes by name and age only", () => {
@@ -195,5 +223,14 @@ describe("the disk-image attach is asked again while the service is busy", () =>
     expect(attachWithRetry(() => ({ ok: false, why: "hdiutil exit 1: no mountable file systems" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
     expect(waits).toEqual([]);
     expect(attachWithRetry(() => ({ ok: true, why: "" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
+  });
+  // Run 49056933650: eleven minutes into a fresh runner the service still attached the simulator runtimes' images, and 15 s of waits ran out.
+  test("by default the waits outlast a minute of a busy service, and stay bounded", () => {
+    const total = ATTACH_WAITS.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(60_000);
+    expect(total).toBeLessThanOrEqual(120_000);
+    let waited = 0;
+    const r = attachWithRetry(() => (waited < 60_000 ? busy : { ok: true, why: "" }), undefined, (ms) => { waited += ms; });
+    expect(r.ok).toBe(true);
   });
 });

@@ -4,7 +4,11 @@
 // * `oks/<id>.json`: what each OK'd tree held (`OkSnapshot`), so a later change can be told apart (§5.6);
 // * `adult.json`: the user's confirmation that they are 18 or older (§5.7);
 // * `indexes.json`: the indexes the user added (by URL), the plugins pinned here, updates coming up, and what a plugin
-//   whose folder went left (`leftovers.ts`).
+//   whose folder went left (`leftovers.ts`);
+// * `synced.json`: the synced plugin list as this computer last wrote or received it (`synced-list.ts`): one record
+//   per top-level plugin, the stream's values. Its records can carry the OK another computer gave (`ok`), but that never
+//   decides what runs here: a computer counts it only after checking the files it holds (below), and what runs is
+//   decided by `installed.json`. The entries also keep, beside each record, where an OK that was carried came from.
 // A child's id names a file with `--` for its `/` (§5.1). Writes go through a temporary file and a rename.
 //
 // The rule a future sync of `installed.json` must keep (lane J's question; nothing syncs it yet): an OK is given on a
@@ -13,6 +17,12 @@
 // decides what runs (the registry's approval, the MCP ticks migration, `#okd`, `#runsHere`) may treat a synced-in
 // record as approved. Only `approved: true` approves an input (`core.ts`): the bundled and development-folder paths,
 // and the user's answer on the OK card; anything else, a record with no OK of its own here included, waits.
+// The synced list (`synced-list.ts`) keeps this rule with one exception, the owner's word of 2026-12-12 ("carry the OK"): a
+// record carries no refusal or held card, and one that arrives installs here as `found`, behind this computer's own OK
+// card, UNLESS it carries the person's OK for the tree (`ok`: "OK'd for <tree hash> on <device>") from one of their
+// computers now. Then, only if the files here hash (computed here, from the folder) to that tree, this computer writes
+// the same OK a local one writes (`RegistryCore.approveCarried`); a different tree, or a revoked or unknown device,
+// counts for nothing and the card still asks.
 //
 // The fence keeps sessions out of `plugins-state/`; past it (#197's review), each file is schema-checked and, with a key
 // from the secret store, carries an HMAC-SHA256 over its name, its write counter and its body. The counters live in the
@@ -20,11 +30,14 @@
 // put back all fail closed: the records read as empty (every plugin asks for its OK again) and the adult confirmation
 // as not given.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { z } from "zod";
 import { PluginProvenance as PluginProvenanceSchema, PluginSource as PluginSourceSchema, type PluginProvenance, type PluginSource } from "@waifucave/moss-protocol";
+import { Scope as ScopeSchema, type Scope } from "@waifucave/moss-protocol";
 import type { OkSnapshot } from "./changes";
+import { SyncedListSchema, type SyncedListFile } from "./synced-schema";
+import { fileLanded, fileWritesSettled, queuedFiles, queuedText, queueFileWrite, type FileWriteIo } from "../file-writes";
 
 export interface PluginState {
   /** The user's switch; absent until they set one. */
@@ -41,6 +54,8 @@ export interface PluginState {
   cardHeld?: boolean;
   /** Its parts beside its bot are switched off (§5.5, the owner's rule of November 14); absent, on. */
   appParts?: false;
+  /** The user's override of its scope (`plugin.setScope`, §5.1); absent, the manifest's. */
+  scope?: Scope;
 }
 
 export interface DevFolderState {
@@ -107,6 +122,15 @@ export interface RegistryStore {
   /** The index records (`indexes.json`); a store without them keeps none (tests). */
   loadIndexes?(): IndexesStateFile;
   saveIndexes?(state: IndexesStateFile): void;
+  /** The synced plugin list's values (`synced.json`, `synced-list.ts`); a store without them keeps none. */
+  loadSynced?(): SyncedListFile;
+  saveSynced?(state: SyncedListFile): void;
+  /** Resolves once every write this store queued so far is on disk: a record that an action after it relies on at the
+   *  next start (an update's `updating` before its renames, the carry before its file goes) is awaited there. */
+  settled?(): Promise<void>;
+  /** Resolves once the records a person's action writes (the installed records, the OK snapshots, the age confirmation)
+   *  are on disk as last saved; rejects with the error of a try that failed (the change stays queued and is tried again). */
+  written?(): Promise<void>;
 }
 
 export const emptyIndexesState = (): IndexesStateFile => ({ v: 1, added: [] });
@@ -114,14 +138,37 @@ export const emptyIndexesState = (): IndexesStateFile => ({ v: 1, added: [] });
 export const emptyState = (): RegistryStateFile => ({ v: 1, order: [], plugins: {}, dev: [] });
 const fileId = (id: string) => id.replace("/", "--");
 
-function writeAtomic(path: string, text: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp-${process.pid}`;
-  writeFileSync(tmp, text, { mode: 0o600 });
-  renameSync(tmp, path);
+// The records' writes are made off the main thread, through the engine's file queues (`file-writes.ts`): one queue per
+// file, read from its newest queued text until it lands, never dropped when a write fails (kept, served and tried again).
+// On disk it is the same as before: the text written to `<file>.tmp-<pid>` in the same folder, then renamed over the file.
+// A person's action that writes a record answers once it is on disk (`written`, the registry's `recorded`), and a
+// failed write is its answer.
+
+/** What writes and renames a record's file: node:fs/promises, or a test's own. */
+export type RecordIo = FileWriteIo;
+
+/** A file's newest queued change not yet landed: `{ text }` (undefined for a removal), or undefined when none is queued. */
+export function latestQueued(path: string): { text: string | undefined } | undefined {
+  const q = queuedText(path);
+  return q === undefined ? undefined : { text: typeof q.text === "string" || q.text === undefined ? q.text : Buffer.from(q.text).toString("utf8") };
 }
 
+/** Puts `text` (or the file's removal) in its file's queue; `landed` runs once it, or a newer one that superseded it, is on
+ *  disk. Resolves then; rejects with the error of a try that failed (the text stays queued and is tried again). */
+export function queueWrite(path: string, text: string | undefined, landed?: () => void, io?: RecordIo): Promise<void> {
+  return queueFileWrite(path, text, { what: "plugin records", ...(landed !== undefined ? { landed } : {}), ...(io !== undefined ? { io } : {}) });
+}
+
+/** Resolves when every file write queued so far in this process has landed or been tried once more (`fileWritesSettled`). */
+export const registryWritesSettled = (): Promise<void> => fileWritesSettled();
+
 function readJson<T>(path: string): T | undefined {
+  // A write not yet landed is read from its text: this process sees its own writes at once.
+  const queued = latestQueued(path);
+  if (queued !== undefined) {
+    if (queued.text === undefined) return undefined;
+    try { return JSON.parse(queued.text) as T; } catch { return undefined; }
+  }
   try {
     return JSON.parse(readFileSync(path, "utf8")) as T;
   } catch {
@@ -138,6 +185,7 @@ const StoredPlugin = z.object({
   refusedHash: z.string().optional(),
   cardHeld: z.boolean().optional(),
   appParts: z.literal(false).optional(),
+  scope: ScopeSchema.optional(),
 });
 const StateSchema = z.object({
   v: z.literal(1),
@@ -147,7 +195,7 @@ const StateSchema = z.object({
   active: z.record(z.string().max(256), z.object({ pluginId: z.string().min(1).max(200), entryId: z.string().min(1).max(256) })).optional(),
 });
 const Fingerprint = z.object({
-  class: z.enum(["data", "web", "code"]), capabilities: z.array(z.string()), networkHosts: z.array(z.string()), helperPermissions: z.array(z.string()),
+  class: z.enum(["data", "web", "code"]), capabilities: z.array(z.string()), networkHosts: z.array(z.string()), helperPermissions: z.array(z.string()), botCode: z.array(z.string()).optional(),
   hookEvents: z.array(z.string()), fetchesCode: z.array(z.string()), addons: z.boolean(), adult: z.boolean(), runs: z.string(), defaults: z.string(),
   reaches: z.string(), dynamicHosts: z.boolean(), label: z.string().optional(), agentBackends: z.string().optional(), agentDefinitions: z.string().optional(),
   fillsDecl: z.string().optional(),
@@ -179,10 +227,27 @@ const IndexesSchema = z.object({
 });
 
 /** The file envelope: its body as written, and with a key, its write counter and the HMAC over both and its name. */
-interface Envelope {
+export interface Envelope {
   body: string;
   gen?: number;
   mac?: string;
+}
+
+/** The registry's own envelope tag: every file under `plugins-state/` is signed under it. */
+const REGISTRY_ENVELOPE_TAG = "clover/plugin-registry/1";
+
+/** The HMAC-SHA256 of one envelope: its tag (which kind of record it is), its file name, its write counter and its body.
+ *  Exported for the engine's other signed records, each under a tag of its own, so one kind is never read as another. */
+export function envelopeMac(macKey: Uint8Array, tag: string, name: string, gen: number, body: string): string {
+  return createHmac("sha256", macKey).update(`${tag}\0${name}\0${gen}\0${body}`).digest("hex");
+}
+
+/** Whether `env`'s MAC is the one `envelopeMac` gives for it (a constant-time compare). */
+export function envelopeMacMatches(macKey: Uint8Array, tag: string, name: string, env: Envelope): boolean {
+  if (typeof env.body !== "string" || typeof env.gen !== "number") return false;
+  const want = Buffer.from(envelopeMac(macKey, tag, name, env.gen, env.body), "hex");
+  const got = Buffer.from(typeof env.mac === "string" ? env.mac : "", "hex");
+  return got.length === want.length && timingSafeEqual(got, want);
 }
 
 /** The records on disk, under `<mossHome>/plugins-state/`. With `macKey` (32 bytes from the secret store) every file
@@ -192,8 +257,11 @@ export interface RegistryStoreOptions {
   macKey?: Uint8Array;
   /** Each file's write counter, by its name under `plugins-state/`, as the secret store last kept them. */
   counters?: Record<string, number>;
-  /** The counters after a write, for the secret store. */
+  /** The counters after a write, for the secret store: said once the write is on disk, with only the counters of files
+   *  whose writes landed, so the secret store's counter is never ahead of its file. */
   onCounters?: (counters: Record<string, number>) => void;
+  /** The records' file writes; node:fs/promises unless a test gives its own. */
+  io?: RecordIo;
   onTampered?: (file: string) => void;
 }
 
@@ -203,10 +271,13 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
   const ok = (id: string) => join(stateDir, "oks", `${fileId(id)}.json`);
   const adult = join(stateDir, "adult.json");
   const indexes = join(stateDir, "indexes.json");
+  const synced = join(stateDir, "synced.json");
   const counters: Record<string, number> = { ...(opts.counters ?? {}) };
+  // The counters whose files are on disk: what the secret store is told.
+  const landedCounters: Record<string, number> = { ...(opts.counters ?? {}) };
   const nameOf = (file: string) => relative(stateDir, file).split(sep).join("/");
-  const mac = (name: string, gen: number, body: string) =>
-    createHmac("sha256", opts.macKey!).update(`clover/plugin-registry/1\0${name}\0${gen}\0${body}`).digest("hex");
+  const personal = (file: string) => file === installed || file === adult || file.startsWith(join(stateDir, "oks") + sep);
+  const mac = (name: string, gen: number, body: string) => envelopeMac(opts.macKey!, REGISTRY_ENVELOPE_TAG, name, gen, body);
   const write = (file: string, value: unknown) => {
     const body = JSON.stringify(value);
     let env: Envelope = { body };
@@ -214,10 +285,15 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
       const name = nameOf(file);
       const gen = (counters[name] ?? 0) + 1;
       counters[name] = gen;
-      opts.onCounters?.({ ...counters });
       env = { body, gen, mac: mac(name, gen, body) };
+      void queueWrite(file, `${JSON.stringify(env)}\n`, () => {
+        if ((landedCounters[name] ?? 0) >= gen) return;
+        landedCounters[name] = gen;
+        opts.onCounters?.({ ...landedCounters });
+      }, opts.io);
+      return;
     }
-    writeAtomic(file, `${JSON.stringify(env)}\n`);
+    void queueWrite(file, `${JSON.stringify(env)}\n`, undefined, opts.io);
   };
   const read = <T>(file: string, schema: z.ZodType<T>): T | undefined => {
     const env = readJson<Envelope>(file);
@@ -232,12 +308,11 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
       // counter adopted. No one without the key can write one ahead.
       const held = counters[name] ?? 0;
       if (typeof env.gen !== "number" || !Number.isSafeInteger(env.gen) || env.gen < 1 || env.gen < held) return bad();
-      const want = Buffer.from(mac(name, env.gen, env.body), "hex");
-      const got = Buffer.from(typeof env.mac === "string" ? env.mac : "", "hex");
-      if (got.length !== want.length || !timingSafeEqual(got, want)) return bad();
+      if (!envelopeMacMatches(opts.macKey, REGISTRY_ENVELOPE_TAG, name, env)) return bad();
       if (env.gen > held) {
         counters[name] = env.gen;
-        opts.onCounters?.({ ...counters });
+        landedCounters[name] = Math.max(landedCounters[name] ?? 0, env.gen);
+        opts.onCounters?.({ ...landedCounters });
       }
     }
     let parsed: unknown;
@@ -260,7 +335,7 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
       return read(ok(id), OkSchema) as OkSnapshot | undefined;
     },
     saveOk(id, snapshot) {
-      if (snapshot === undefined) rmSync(ok(id), { force: true });
+      if (snapshot === undefined) void queueWrite(ok(id), undefined, undefined, opts.io);
       else write(ok(id), snapshot);
     },
     adultConfirmed() {
@@ -275,6 +350,16 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
     saveIndexes(state) {
       write(indexes, state);
     },
+    loadSynced() {
+      return (read(synced, SyncedListSchema) as SyncedListFile | undefined) ?? { v: 1, plugins: {} };
+    },
+    saveSynced(state) {
+      write(synced, state);
+    },
+    settled: () => registryWritesSettled(),
+    async written() {
+      await Promise.all(queuedFiles().filter(personal).map((file) => fileLanded(file)));
+    },
   };
 }
 
@@ -282,10 +367,13 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
 export function memoryRegistryStore(init: { adult?: boolean } = {}): RegistryStore & { state: RegistryStateFile; oks: Map<string, OkSnapshot> } {
   let adult = init.adult ?? false;
   let indexes = emptyIndexesState();
+  let synced: SyncedListFile = { v: 1, plugins: {} };
   const store = {
     state: emptyState(),
     loadIndexes: () => structuredClone(indexes),
     saveIndexes: (s: IndexesStateFile) => void (indexes = structuredClone(s)),
+    loadSynced: () => structuredClone(synced),
+    saveSynced: (s: SyncedListFile) => void (synced = structuredClone(s)),
     oks: new Map<string, OkSnapshot>(),
     load: () => structuredClone(store.state),
     save: (s: RegistryStateFile) => void (store.state = structuredClone(s)),

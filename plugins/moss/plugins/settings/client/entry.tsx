@@ -5,19 +5,20 @@
 // It reads and changes them through the core, as the `moss` layer may (§5.5): `plugin.list` and `plugin.get` for the
 // plugins, `plugin.setEnabled`, `plugin.logs`, `ui.settings` and `ui.set` for the theme and language, `account.status`.
 // The computers, devices and bots come through the plugin API. A sensitive change (a computer's level, removing a
-// device) comes back as a sealed card, and the window closes Settings while it waits (the shell's `cardPending`).
+// device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
 import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
-import { APPEARANCE_KEYS, NOTIFICATION_KEYS, OWN_SETTING_KEYS, settingKey } from "./keys";
+import { APPEARANCE_KEYS, NOTIFICATION_KEYS, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
+import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
 import { S } from "./strings";
-import type { ExtraSection, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
+import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
 
 /** `tool.permissions`' answer. */
 /** A bot's id as a name when nothing better is known: `alpha` -> `Alpha`, `crew/luna` -> `Luna`. */
@@ -29,7 +30,7 @@ export function botNameOf(id: string): string {
 interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; tools: { name: string; title?: string; permission: ToolPermission; availability?: ToolAvailability; declared?: "preload" | "on-demand"; isNew?: boolean; cardRules: { bot: string; computers: string[] }[] }[] }[] }
 
 const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default" };
-const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: false };
+const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
 export interface SettingsEntryProps {
   route?: string;
@@ -65,7 +66,11 @@ const OK_WORDS: Record<string, string> = {
   "devices.relay": "Chooses the relay your devices connect through when you press its controls (a relay sees which devices are online, which talk and how much)",
 };
 
-export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts">): string[] {
+/** The OK card's line for a plugin with `botCode`, word for word the SDK's `BOT_CODE_LINE` (a test pins it). Written
+ *  here, since a value from the SDK's root would bring its validator into the window's bundle. */
+export const BOT_CODE_WORDS = "Runs code the bot writes";
+
+export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts"> & Partial<Pick<PluginDetail, "manifest">>): string[] {
   const out: string[] = [];
   for (const c of detail.capabilities) {
     if (c.startsWith("network:")) continue;
@@ -73,6 +78,9 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
     else out.push(OK_WORDS[c] ?? c);
   }
   for (const h of detail.networkHosts) out.push(`Reaches ${h}`);
+  // A runtime that runs code the bot writes (the manifest's `botCode`), as its OK card says.
+  const botCode = detail.manifest?.botCode;
+  if (Array.isArray(botCode) && botCode.length > 0) out.push(BOT_CODE_WORDS);
   return out;
 }
 
@@ -178,6 +186,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     setBusy(new Set(busyRef.current));
     if (!ok) setFailed((f) => new Set(f).add(path));
   };
+  // The sandbox row's door to the core, kept the same between draws.
+  const sandboxCall = useMemo(() => (core ? (m: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, {}) : undefined), [core]);
+  const terminalCall = useMemo(() => (core ? (m: string, p: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined), [core]);
   const [themePick, setThemePick] = useState<"light" | "dark" | "system" | undefined>(undefined);
   const [computers, setComputers] = useState<Awaited<ReturnType<NonNullable<NonNullable<typeof api.computers>["list"]>>>>([]);
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
@@ -204,6 +215,42 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   }, [section, core, oneRev, revision]);
   const toolsCall = (m: string, p: unknown): void => {
     void (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p).then(() => setToolsRev((r) => r + 1), () => setFailure(S.choiceFailed(S.section.tools)));
+  };
+  // Keys and sign-ins: every enabled plugin's (`plugin.auth.list`), read when the section is open and after each change.
+  const [keys, setKeys] = useState<KeyRow[] | undefined>(undefined);
+  const [keysRev, setKeysRev] = useState(0);
+  useEffect(() => {
+    if (section !== "keys" || core === undefined || loaded === undefined) return;
+    let live = true;
+    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string }[] }>;
+    void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
+      const connected = a.state === "signed-in";
+      return { id: `${p.id}#${a.index}`, name: plain(p.name), method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
+    }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
+    return () => { live = false; };
+  }, [section, core, loaded, keysRev]);
+  // Whether this host lets Settings reach the sign-ins: the tab is listed from the first paint (the list never moves under a
+  // press), and its buttons come once one read has answered, so a host whose core keeps `plugin.auth.*` to the app's own
+  // window shows no button that could only fail.
+  const [keysReachable, setKeysReachable] = useState(false);
+  useEffect(() => {
+    if (core === undefined || loaded === undefined || keysReachable) return;
+    const first = loaded.plugins.find((p) => p.enabled);
+    if (first === undefined) return;
+    let live = true;
+    void (core.call as (m: string, p: unknown) => Promise<unknown>)("plugin.auth.list", { id: first.id }).then(() => { if (live) setKeysReachable(true); }, () => undefined);
+    return () => { live = false; };
+  }, [core, loaded, keysReachable]);
+  // MOSS's own key dialog is a window of its own: the rows are read again when this page has the focus back.
+  useEffect(() => {
+    if (section !== "keys") return;
+    const again = () => setKeysRev((n) => n + 1);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [section]);
+  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
+    const at = id.lastIndexOf("#");
+    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
   };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
@@ -278,10 +325,19 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     if (core) load(core).then((l) => live && setLoaded(l), () => undefined);
     api.computers?.list?.().then((c) => live && setComputers(c), () => undefined);
     api.devices?.list().then((d) => live && setDevices(d), () => undefined);
-    void Promise.all(OWN_SETTING_KEYS.map(async (k) => [k, await api.settings.get(k)] as const)).then(
-      (pairs) => {
+    // The switches edit the notifier's own fields, just like the Plugins page.
+    const notices = core?.call("plugin.settings.get", { id: "moss/notifications" })
+      .then(({ settings }: { settings: { key: string; value?: unknown }[] }) => settings)
+      .catch(() => []);
+    void Promise.all(APPEARANCE_KEYS.map(async (field) => {
+      const key = settingKey("appearance", field);
+      return [key, await api.settings.get(key)] as const;
+    })).then(
+      async (pairs) => {
+        const fields = await notices;
         if (!live) return;
         const got = new Map(pairs);
+        for (const { key, value } of fields ?? []) got.set(settingKey("notifications", key), value);
         const pick = <G extends "appearance" | "notifications">(group: G, fields: readonly string[]) => {
           const out: Record<string, unknown> = {};
           for (const f of fields) {
@@ -306,7 +362,10 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     return { id: ref, title: fieldText(e.fields?.title) ?? e.pluginId, render: () => <Spot name="settings.section" only={ref} /> };
   });
 
-  const main = computers.find((c) => c.isMain)?.name ?? "";
+  // One source for "the main computer" on both pages: the devices list's mark, the computer the person chose (what "Make X the
+  // main computer" sets, and what the CLI and the sidebar's banner name). The computers list's mark follows who runs the bots
+  // right now (a takeover, an outage), so it only stands in while no device is marked (a single computer with no choice made).
+  const main = devices.find((d) => d.isMain)?.name ?? (devices.some((d) => d.isMain) ? "" : computers.find((c) => c.isMain)?.name ?? "");
   const accountControls = useAccount({
     call: core ? (m, p) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined,
     signedIn: loaded?.signedIn,
@@ -332,9 +391,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     levels: computers.map((c) => ({ computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: c.level })),
     levelOptions: [
       { id: "read-only", label: "Read only" },
-      { id: "ask", label: "Ask first" },
-      { id: "ask-risky", label: "Ask when risky" },
-      { id: "accept-edits", label: "Accept edits" },
+      { id: "ask", label: "Ask before every action" },
+      { id: "ask-risky", label: "Ask before risky actions" },
+      { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
       { id: "automatic", label: "Fully automatic" },
     ],
     devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
@@ -362,7 +421,11 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         : { ...o, notifications: { ...(o.notifications ?? values.notifications), [key]: v } as SettingsValues["notifications"] }));
       put(value);
       pressedSince.current.add(settingKey(head, key));
-      void Promise.resolve().then(() => api.settings.set(settingKey(head, key), value)).then(
+      void Promise.resolve().then(async () => {
+        if (head === "appearance") return api.settings.set(settingKey(head, key), value);
+        const result = await core?.call("plugin.settings.set", { id: "moss/notifications", key, value });
+        if (!result?.applied) throw new Error("Notification setting was not saved");
+      }).then(
         () => endSave(path, true),
         () => { put(stored); endSave(path, false); },
       );
@@ -394,6 +457,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
 
   return (
     <SettingsModal
+      cards={<SettingsCards />}
       {...(failure !== undefined ? { failure } : {})}
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}
@@ -459,8 +523,25 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           }
         : {})}
       {...(pairing ? { pairing } : {})}
+      {...(sandboxCall ? { sandboxCall } : {})}
+      {...(terminalCall ? { terminalCall } : {})}
+      keys={keys}
+      keysListed={core !== undefined}
+      {...(core && keysReachable
+        ? {
+            // A key is never typed into this page here: MOSS's own key dialog takes it (`ui.secret`, the app's door), and
+            // the row is read again when the dialog's change arrives.
+            onKeyDialog: (id: string) => {
+              const at = id.lastIndexOf("#");
+              return (core.call as (m: string, p: unknown) => Promise<unknown>)("ui.secret", { id: id.slice(0, at), index: Number(id.slice(at + 1)) }).then(() => { setKeysRev((n) => n + 1); return undefined; });
+            },
+            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
+            onKeyRemove: (id: string) => keyCall(id, "plugin.auth.signOut").then(() => { setKeysRev((n) => n + 1); return S.keysCardNote; }),
+          }
+        : {})}
       {...(relay ? { relay } : {})}
-      relayPlugins={(loaded?.plugins ?? []).filter((p) => p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}
+      {...(core ? { screenCall: (method: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, {}) } : {})}
+      relayPlugins={(loaded?.plugins ?? []).filter((p) => p.id !== "moss" && p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}
       {...(logs ? { logs: { ...logs, onBack: () => setLogs(undefined) } } : {})}
       extraSections={extra}
       {...(toolsRaw !== undefined ? { tools: { plugins: toolsRaw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: bots.find((b) => b.id === r.bot)?.name ?? botNameOf(r.bot) })) })) })) } } : {})}

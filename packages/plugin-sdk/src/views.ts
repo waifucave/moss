@@ -36,6 +36,9 @@ export type SessionView = {
   branch?: string;
   changes?: number;
   routine?: string;
+  shellMode?: string;
+  attachedComputer?: string;
+  level?: string;
   definition?: string;
   needsYou?: {
     cards: number;
@@ -69,6 +72,7 @@ export type SessionView = {
     startedAt: number;
     endedAt?: number;
   }[];
+  icon?: string;
 };
 
 export type ArchivedSessionView = {
@@ -88,11 +92,13 @@ export type ComputerView = {
   device: string;
   os: "macos" | "windows" | "linux";
   hasDisplay: boolean;
+  kind?: string;
   agents: string[];
   level: "read-only" | "ask" | "ask-risky" | "accept-edits" | "automatic";
   state: "online" | "offline" | "asleep";
   link?: "self" | "lan" | "direct" | "relay";
   isMain: boolean;
+  command?: string;
   secrets?: {
     backend: "keychain" | "encrypted-file" | "memory";
     keySource?: "credential-manager" | "secret-service" | "systemd-creds" | "key-file";
@@ -257,6 +263,7 @@ export type PluginDetail = {
   computers?: {
     [key: string]: string[];
   };
+  okFrom?: string;
   pinned: boolean;
 };
 
@@ -295,6 +302,7 @@ export type CardMeta = {
   pluginId?: string;
   ownedBy?: string[];
   origin: "user" | "bot" | "routine" | "task-notification" | "agent" | "plugin" | "peer";
+  subject?: "routine-level" | "computer-level" | "device-add" | "device-revoke" | "main-computer" | "plugin-load" | "dev-folder" | "repo-trust" | "saved-rule" | "connector-permission" | "computer-create" | "computer-resize" | "computer-delete" | "agent-unsandboxed" | "core-setting" | "answer-key-rotate" | "peer-answer-key" | "answer-key-lost" | "agent-adapter" | "bot-provider" | "plugin-remove" | "plugin-setting-host" | "plugin-sign-out" | "plugin-index-remove" | "plugin-update" | "plugin-confirm-adult" | "home-copy" | "account-delete" | "session-delete" | "bot-delete" | "home-erase";
   issuedAt: number;
   expiresAt: number | null;
   options: {
@@ -349,11 +357,21 @@ export type UiPluginView = {
   assetBase: string;
   clientEntry?: string;
   isolated?: true;
+  servesPages?: true;
   clientBuild?: {
     base: string;
     file: string;
     sha256: string;
   };
+  downloads?: {
+    name: string;
+    sha256: string;
+    folder: string;
+  }[];
+  placed?: {
+    folder: string;
+    at: string;
+  }[];
   ui: {
     [key: string]: unknown;
   }[];

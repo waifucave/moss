@@ -7,6 +7,7 @@
 // the press. Each placement is read from the app's own `router:` lines (ids and places only).
 import { join } from "node:path";
 import { fail, sleep, until, type ExampleCtx } from "./example-steps";
+import { routerDiagnosis, stripRead } from "./router-diagnosis";
 
 export const ROUTER_STEP = "the engine's router: a card with no session is placed in the focused window's strip and its Approve is taken there; the window visible but not focused moves it to the island, and the next such card is drawn and pressed on the island";
 
@@ -19,8 +20,13 @@ export async function routerStep(ctx: ExampleCtx): Promise<string> {
   const { rpc, cdp } = ctx;
   const lines: string[] = [];
   const logHas = (re: RegExp) => ctx.appLog().split("\n").some((l) => re.test(l));
-  const ownGone = (id: string) => cdp.absent((u) => u.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`));
-  const ownPage = async (id: string) => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`));
+  /** The address of the card's own page (the window's strip, or the safety net's card: one page, each drawn with a token of its own), if one is listed. */
+  const ownPage = async (id: string) => (await cdp.documents()).find((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`))?.url;
+  /** What a failed wait on this card's strip or island adds to its failure text (ids and places only; router-diagnosis.ts). */
+  const diagnoseCard = (id: string) => async (): Promise<string> => {
+    const documents = await cdp.documents();
+    return routerDiagnosis({ appLog: ctx.appLog(), cardId: id, documents, silent: cdp.silent });
+  };
   const stateOf = async () => (await rpc.request<{ plugin?: { state?: string } }>("plugin.get", { id: ID }).catch(() => undefined))?.plugin?.state;
   try {
     // 1. The window focused: a plugin's OK card (no session) goes to the window's strip.
@@ -30,23 +36,33 @@ export async function routerStep(ctx: ExampleCtx): Promise<string> {
     const ok = await until(`${ID}'s OK card`, 60_000, async () => (await rpc.request<{ cards: Card[] }>("card.list")).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === ID));
     const placed = (id: string, where: string) => new RegExp(`router: ${id} placed ${where}`);
     await until("the router placing the OK card in the window's strip", 20_000, () => (logHas(placed(ok.id, "strip \\(code main\\)")) ? true : undefined));
-    await until("the window's strip drawing the OK card", 20_000, async () => ((await ownPage(ok.id)) ? true : undefined));
+    const stripUrl = await until("the window's strip drawing the OK card", 20_000, () => ownPage(ok.id), diagnoseCard(ok.id));
     lines.push("a card with no session, the window focused: placed in the window's strip, which drew it");
-    // 2. Visible but not focused: the island takes it, and the strip lets go.
+    // 2. Visible but not focused: the island takes it, and the strip lets go. The strip is the page step 1 saw (its token): the safety
+    // net's card is the same page with a token of its own, and it comes up when the island's buttons stop showing (router-diagnosis.ts).
     front(false);
     await until("the router moving the OK card to the island", 20_000, () => (logHas(placed(ok.id, "island from strip")) ? true : undefined));
-    await until("the window's strip letting go of the OK card", 20_000, async () => ((await ownGone(ok.id)) ? true : undefined));
-    lines.push("the window visible but not focused: the router moved it to the island and the strip let go");
+    let read = "";
+    const strip = await until("the window's strip letting go of the OK card", 20_000, async () => {
+      const r = stripRead({ appLog: ctx.appLog(), cardId: ok.id, stripUrl, documents: await cdp.documents(), silent: cdp.silent });
+      read = r.note;
+      return r.state === "gone" || r.state === "net" ? r : undefined;
+    }, async () => `the last read: ${read}; ${await diagnoseCard(ok.id)()}`);
+    const netCame = strip.state === "net";
+    lines.push(`the window visible but not focused: the router moved it to the island and the strip let go${netCame ? `; ${strip.note}` : ""}`);
     // 3. Focused again: back in the strip, and its Approve there is taken.
     front(true);
     await until("the router moving the OK card back to the strip", 20_000, () => (logHas(placed(ok.id, "strip \\(code main\\) from island")) ? true : undefined));
     const strips = () => ctx.appLog().split("\n").filter((l) => l.includes(`the window's strip for ${ok.id}`)).length;
     if (strips() === 0) fail("the app never drew the OK card as the window's strip");
-    if (logHas(new RegExp(`the fallback card for ${ok.id}`))) fail("the app drew the safety net's fallback card for the OK card, though the router placed it in the window's strip");
+    // The safety net's card that came up in step 2 stays open as the window's own card (the app opens no second one): only a net card
+    // with none of step 2's is the app drawing it while the router placed the card in the window.
+    if (!netCame && logHas(new RegExp(`the fallback card for ${ok.id}`))) fail("the app drew the safety net's fallback card for the OK card, though the router placed it in the window's strip");
+    if (netCame) lines.push("focused again: the safety net's card from step 2 stays open as the window's own card");
     // The strip's own page is drawn a moment after the router's line (it loads, offscreen): the press below prefers it when it is
     // there and, when it is not yet, takes the island's frame that is still standing (a stale frame of the same card, which the app
     // accepts), so the row waits for the strip's page, as step 1 does, before it presses (a Linux run answered on the island here).
-    await until("the window's strip drawing the OK card again", 20_000, async () => ((await ownPage(ok.id)) ? true : undefined));
+    await until("the window's strip drawing the OK card again", 20_000, () => ownPage(ok.id), diagnoseCard(ok.id));
     // The run's app log is two files joined (its own output, then the home's app.log), so a position in it moves: each card's
     // id is unique, and the whole log is read.
     await ctx.pressCard(`${ID}'s OK card`, (c) => c.id === ok.id);

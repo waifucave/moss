@@ -76,7 +76,9 @@ describeWithEmbeddedRuntime("the in-process backends on another computer", (spaw
       // there), not a hang.
       const n = await waitFor(() => notification(p.a), "the refusal");
       expect(n.stopReason).toBe("error");
-      expect(n.text).toContain(`${backend} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available`);
+      // Linux names bubblewrap (what to install, or MOSS's hint for Ubuntu's restriction); Windows and others keep the older sentence.
+      if (process.platform === "linux") expect(n.text).toMatch(new RegExp(`${backend} runs (its commands )?in a sandbox`));
+      else expect(n.text).toContain(`${backend} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available`);
       expect(Date.now() - t0).toBeLessThan(5_000);
       expect(readRan(p)).toBe(false);
     });

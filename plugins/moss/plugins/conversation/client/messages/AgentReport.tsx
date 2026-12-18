@@ -4,6 +4,7 @@ import { IconAgent, IconMessage, IconPlug } from "../icons";
 import { MarkdownText } from "../Markdown";
 import { S } from "../strings";
 import type { AgentReportItem } from "../types";
+import { DeliveryMark } from "./DeliveryMark";
 
 /** A message another session sent this bot: a background agent's report while it works, or another
  *  bot's message, folded into the turn (spec §6.4, §9.3). Never drawn as the user's. */
@@ -48,6 +49,7 @@ export function AgentReport({ item, ctx }: { item: AgentReportItem; ctx: Message
           <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />
         </div>
       )}
+      <DeliveryMark delivery={item.delivery} />
     </section>
   );
 }

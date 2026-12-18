@@ -8,10 +8,12 @@
 // What depends on the account (items 79-81): a device without one publishes to n0's address lookup (the relay URL
 // only) and keeps pair credentials at the handshake; a signed-in one does neither. The lookup follows sign-in and
 // sign-out while running (m10 of H-M1's review).
+import { LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { Lease, LeaseState } from "../contracts/lease";
-import type { Unsubscribe } from "../contracts/common";
-import type { SecretMeta, SecretStore } from "../contracts/secret-store";
+import { Listeners, type Unsubscribe } from "../contracts/common";
+import type { SecretStore } from "../contracts/secret-store";
+import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { AccountClient } from "../identity/account";
 import { BoxKey } from "../identity/box-key";
 import { DeviceKey } from "../identity/device-key";
@@ -27,6 +29,9 @@ import { DialPolicy, type NatMapping } from "./dial-policy";
 import { GroupKeeper } from "./group";
 import { KnownAddresses, withKnownAddresses } from "./known-addresses";
 import { MemorySync, type MemorySyncOptions } from "../sync/memory";
+import { rotationItems } from "../sync/key-items";
+import type { KeyItemId } from "../sync/key-origin";
+import { KeySync, type KeySyncOptions } from "../sync/keys";
 import type { CardOpener } from "../devices/rpc";
 import type { HandshakeClient } from "./handshake";
 import { HandshakeDirectory } from "./handshake-directory";
@@ -106,6 +111,10 @@ export interface DeviceLinks {
   programKeys?: NonNullable<DeviceLinksOptions["programKeys"]>;
   /** What a revocation needs (devices.revoke, `revokeDevice`), with the group's quorum removal. */
   revokeOptions(): RevokeOptions;
+  /** A device the person revoked HERE, through `revokeOptions` (the devices.revoke door): never one this computer learns
+   *  was revoked elsewhere (the account's list, a peer), so one computer acts on each revocation (the sign-in sync's
+   *  `claimFrom`). */
+  onRevokedHere(fn: (device: string) => void): Unsubscribe;
   /** The shared clock (§6.4): the lease's holder is the reference. What every stamp a message carries reads. */
   clock: SharedClock;
   /** Publishes this device's addresses to its pairs and the account, and sends pending registrations and revocations
@@ -148,6 +157,7 @@ export function fencingLease(lease: MainComputerHandle["lease"]): Lease {
   return {
     self: lease.self,
     state: () => scoped(lease.state()),
+    outlasting: () => lease.outlasting(),
     canAct: () => lease.canAct(),
     acquire: async (opts) => scoped(await lease.acquire(opts)),
     renew: async () => scoped(await lease.renew()),
@@ -165,7 +175,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   const key = await DeviceKey.loadOrCreate(o.store);
   const boxKey = await BoxKey.loadOrCreate(o.store);
   const registry = await FileDeviceRegistry.open({
-    home: o.home, key, clock: o.clock, self: o.self, syncedSecrets: async (): Promise<SecretMeta[]> => (await o.store.list()).filter((m) => m.synced),
+    // A revocation's rotation list: the plugins' synced secrets here, until the key sync is up and names the named
+    // store's keys and sign-ins too (`startKeySync`).
+    home: o.home, key, clock: o.clock, self: o.self, rotationItems: () => rotationItems({ contract: o.store }),
   });
   registry.setBoxKey(key.id, boxKey.publicKeyBase64Url);
   o.onRegistry?.(registry);
@@ -266,7 +278,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     if (directory) return withKnown(id, await directory.target(id).catch(() => undefined)) ?? fallback(id);
     return fallback(id);
   };
-  const peers: PeerDirectory = o.directory ?? { target };
+  // The addresses kept for a peer and nothing else: what a redial's knock inside its fast window dials (no directory, no relay).
+  const knownTarget = (id: string): DialTarget | undefined => (known.list(id).length > 0 ? fallback(id) : undefined);
+  const peers: PeerDirectory = { ...(o.directory ?? { target }), knownTarget };
   const planner = new DialPolicy({
     selfMapping: () => mapping,
     peerMapping: (peer) => (accountDirectory?.covers(peer) ? accountDirectory.mapping(peer) : (directory?.mapping(peer) ?? "unknown")),
@@ -284,6 +298,10 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       if (d && d.runsCore && d.revokedAt === undefined) known.record(peer, path.addr);
     },
     log: (line) => console.error(line),
+    // What this computer's doors take beyond the protocol's first form, named in its hello (a sender leaves out what a peer
+    // doesn't name).
+    // `settings-1`: the one settings list's `settings.set` and `settings.choices` (settings-list/rpc.ts, mounted with the parts).
+    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS],
     ...o.transport,
   });
 
@@ -392,8 +410,22 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   });
 
   let mailReading = false;
+  // The revoke door's registry: the same registry, whose `revoke` also tells `onRevokedHere`.
+  const revokedHere = new Listeners<string>();
+  const doorRegistry = new Proxy(registry, {
+    get(t, p) {
+      if (p === "revoke") {
+        return async (id: string, reason?: string) => {
+          await t.revoke(id, reason);
+          revokedHere.emit(id);
+        };
+      }
+      const v: unknown = Reflect.get(t, p, t);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
   const revokeOptions = (): RevokeOptions => ({
-    registry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
+    registry: doorRegistry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
     ...(o.services ? { services: o.services } : {}),
     ...(groups ? { removeGroupMember: (group: string, member: string, device?: string) => groups.removeMember(group, member, device) } : {}),
   });
@@ -440,6 +472,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     key, boxKey, registry, wire, transport, pairing, ...(directory ? { directory } : {}),
     ...(accountDirectory ? { accountDirectory } : {}), ...(driver ? { driver } : {}), ...(main ? { main } : {}), clock: sharedClock,
     ...(groups ? { groups } : {}), ...(memory ? { memory } : {}), revokeOptions,
+    onRevokedHere: (fn) => revokedHere.add(fn),
     ...(o.programKeys ? { programKeys: o.programKeys } : {}),
     async refresh() {
       if (driver) await driver.refresh();
@@ -465,6 +498,37 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       await transport.close();
     },
   };
+}
+
+/** What the key sync takes beyond the links: the stores and what the daemon knows of plugins and notices. */
+export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "mcpName" | "signInsRevoked" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
+  /** The MOSS home (the links' own). */
+  home: string;
+  /** The contract secret store (the links' own `store`). */
+  contract: KeySyncOptions["contract"];
+  /** Named sign-ins the named store can't list, for the rotation list (the sign-in stream's MCP sign-ins). */
+  moreSignIns?: () => string[] | Promise<string[]>;
+  /** The items another sync stream holds (the sign-in stream's), by name, for the rotation list. */
+  moreHeld?: () => KeyItemId[];
+};
+
+/** The person's API keys on his paired computers (lead L12's key sync, sync/keys.ts), on these links: started by the
+ *  daemon once the links are up, as the bots' memories are above, with versions signed by this device's link key and
+ *  stamped by the shared clock. From then on a revocation's rotation list names the named store's keys and sign-ins
+ *  too. (Lane KS2's sign-in stream starts beside it, from the same links and deps, and hands its records and refresher
+ *  to `KeySync.origins` through `combineKeyOrigins`.) */
+export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock"> & Partial<Pick<DeviceLinks, "onRevokedHere">>, o: KeySyncDeps): Promise<KeySync> {
+  const ks = await KeySync.start({
+    ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+    rotations: () => links.registry.rotations(), ...(links.onRevokedHere ? { onRevokedHere: (fn) => links.onRevokedHere!(fn) } : {}),
+    revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer,
+  });
+  // Every item the stream holds is named even while a store can't be read (a revocation made while it is locked).
+  links.registry.setRotationItems(() => rotationItems({
+    named: o.named, contract: o.contract, ...(o.moreSignIns ? { moreNamed: o.moreSignIns } : {}),
+    held: () => [...ks.heldItems(), ...(o.moreHeld?.() ?? [])],
+  }));
+  return ks;
 }
 
 /** The port the link is bound on: a local address's (a STUN answer's port is the NAT's, not this socket's). */

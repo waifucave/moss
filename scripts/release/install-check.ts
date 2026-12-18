@@ -14,6 +14,7 @@ import { engineFile } from "./lib";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { installersOf, type AppKey } from "./artifacts";
 import { HOST_HELPER, HOST_TREE_DIR, hostExecutableName } from "./two-apps";
+import { attachDmg, attachWithRetry, detachDmg, type Runner } from "./disk-image";
 
 const APPS: Readonly<Record<AppKey, { product: string; identifier: string }>> = {
   code: { product: "MOSS Code", identifier: "com.waifucave.moss.code" },
@@ -31,6 +32,13 @@ function fuses(label: string, targets: string[]): void {
   console.log(r.out);
   must(`${label}: the fuses are off in every packaged binary`, r.status === 0, r.out);
 }
+
+/** `run` as a disk-image runner: whether the command worked and, if not, its exit code and first line (as name-scan.ts's `shWhy` says it). */
+const diskImageRunner: Runner = (cmd) => {
+  const r = run(cmd);
+  const first = r.out.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+  return { ok: r.status === 0, why: r.status === 0 ? "" : `${cmd[0]} exit ${r.status}${first !== "" ? `: ${first.slice(0, 200)}` : ""}` };
+};
 
 function must(what: string, cond: boolean, detail = ""): void {
   if (!cond) throw new Error(`${what}${detail === "" ? "" : `: ${detail}`}`);
@@ -56,7 +64,10 @@ export function checkMac(dist: string, version: string): void {
       const mount = join(work, `mount-${key}`);
       mkdirSync(mount);
       // Read-only, not browsable, never opened: mounted and detached in this step.
-      must(`${dmg} mounts read-only`, run(["hdiutil", "attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", mount, dmg]).status === 0);
+      // Asked again while the runner's disk-image service is busy with its own images (disk-image.ts ATTACH_WAITS), as the name scan does.
+      const attached = attachWithRetry(() => attachDmg(dmg, mount, diskImageRunner));
+      must(`${dmg} mounts read-only`, attached.ok, attached.tries > 1 ? `${attached.why}; ${attached.tries} tries` : attached.why);
+      console.log(`install-check: ${app.product}'s dmg mounted read-only and not browsable with ${attached.tool === "diskutil" ? "diskutil image attach" : "hdiutil attach (diskutil image did not mount it here)"}`);
       try {
         const bundle = join(mount, `${app.product}.app`);
         must(`${app.product}.app is in its dmg`, existsSync(join(bundle, "Contents", "Info.plist")));
@@ -74,7 +85,7 @@ export function checkMac(dist: string, version: string): void {
         rmSync(installed, { recursive: true, force: true });
         must(`${app.product}.app is removed`, !existsSync(copy));
       } finally {
-        if (run(["hdiutil", "detach", mount]).status !== 0) run(["hdiutil", "detach", "-force", mount]);
+        detachDmg(mount, diskImageRunner);
       }
     }
   } finally {

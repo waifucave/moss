@@ -5,6 +5,7 @@ import { MarkdownText } from "../Markdown";
 import { S } from "../strings";
 import type { RoutineResultItem } from "../types";
 import { Collapsible } from "./Collapsible";
+import { DeliveryMark } from "./DeliveryMark";
 
 /** A routine ran in a side thread on its computer and posted this short result (spec §7). */
 export function RoutineResult({ item, ctx }: { item: RoutineResultItem; ctx: MessageContext }) {
@@ -19,6 +20,7 @@ export function RoutineResult({ item, ctx }: { item: RoutineResultItem; ctx: Mes
         {item.status === "failed" && <span className="cl-conv-event__badge">{S.routineFailed}</span>}
         <span className="cl-conv-event__facts">{facts.join(" · ")}</span>
       </header>
+      <DeliveryMark delivery={item.delivery} />
       {item.trigger && <div className="cl-conv-event__sub">{item.trigger}</div>}
       <div className="cl-conv-md cl-conv-event__body">
         <Collapsible text={item.summary}>

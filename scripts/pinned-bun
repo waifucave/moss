@@ -14,7 +14,13 @@
 # a fifth of a second): anything that can write the user's cache folder could otherwise swap the Bun that the dev
 # daemon, the tests and the dev plugin-Bun copy run. A mismatch is fetched again; a fetch that doesn't match fails. It lands in
 # ~/Library/Caches/moss-bun/<version>/bun on macOS and ${XDG_CACHE_HOME:-~/.cache}/moss-bun/<version>/bun on
-# Linux. MOSS_BUN_CACHE sets the cache folder; MOSS_BUN_RELEASES the download base (both for tests).
+# Linux. MOSS_BUN_CACHE sets the cache folder (a throwaway HOME uses the existing cache that way; tests too);
+# MOSS_BUN_RELEASES the download base (tests). When the version is not in the cache, the download goes ahead on its
+# own only from the account's own HOME into the account's own default cache folder (MOSS_BUN_CACHE unset, or naming
+# that folder). In any other case (a throwaway HOME, or a MOSS_BUN_CACHE that is empty, mistyped or some other
+# folder) it refuses, naming the existing cache folder, before any request: set MOSS_BUN_CACHE to that folder, or
+# MOSS_BUN_DOWNLOAD=1 (or MOSS_BUN_RELEASES, or CI) to download on purpose. A cached binary that matches its pin
+# always runs, whatever these say.
 set -euo pipefail
 
 say() { echo "pinned-bun: $*" >&2; }
@@ -67,6 +73,46 @@ case "$want_bin" in [0-9a-f]*) [ "${#want_bin}" -eq 64 ] || die "$shapin pins no
 
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
+# The account's own home, read from the passwd entry (`~name` goes through getpwnam; plain `~` would read $HOME).
+# Empty when it cannot be read.
+account_home() {
+  local name home
+  name="$(id -un 2>/dev/null || true)"
+  case "$name" in ''|*[!A-Za-z0-9._-]*) return 0 ;; esac
+  eval "home=~$name" 2>/dev/null || return 0
+  case "$home" in "~$name"|'') return 0 ;; esac
+  (cd "$home" 2>/dev/null && pwd -P) || echo "$home"
+}
+
+# A folder spelled one way: trailing slashes stripped, and `pwd -P` when it exists, so two names for one folder match.
+normalize() {
+  local p="$1"
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+  if [ -d "$p" ]; then (cd "$p" 2>/dev/null && pwd -P) || echo "$p"; else echo "$p"; fi
+}
+
+# A download that nobody asked for goes ahead only into the account's own default cache, from the account's own home:
+# anything else (a throwaway HOME, a MOSS_BUN_CACHE that is empty, mistyped or some other folder) would fetch the
+# pinned Bun into a folder that is thrown away or that was never meant to hold it. MOSS_BUN_DOWNLOAD=1, a MOSS_BUN_RELEASES
+# or a CI variable says the download is meant.
+refuse_unmeant_download() {
+  [ "${MOSS_BUN_DOWNLOAD:-}" != "1" ] && [ -z "${MOSS_BUN_RELEASES:-}" ] && [ -z "${CI:-}" ] || return 0
+  local real mine suggest default
+  real="$(account_home)"
+  [ -n "$real" ] || return 0
+  mine="$(cd "$HOME" 2>/dev/null && pwd -P || true)"
+  if [ "$(uname -s)" = "Darwin" ]; then suggest="$real/Library/Caches/moss-bun"; else suggest="$real/.cache/moss-bun"; fi
+  if [ -z "${MOSS_BUN_CACHE:-}" ]; then
+    [ -n "$mine" ] && [ "$mine" = "$real" ] && return 0
+    die "HOME is a throwaway folder and MOSS_BUN_CACHE is not set: set MOSS_BUN_CACHE to your existing cache folder ($suggest), or MOSS_BUN_DOWNLOAD=1 to download on purpose"
+  fi
+  if [ -n "$mine" ] && [ "$mine" = "$real" ]; then
+    if [ "$(uname -s)" = "Darwin" ]; then default="$HOME/Library/Caches/moss-bun"; else default="${XDG_CACHE_HOME:-$HOME/.cache}/moss-bun"; fi
+    [ "$(normalize "$MOSS_BUN_CACHE")" = "$(normalize "$default")" ] && return 0
+  fi
+  die "MOSS_BUN_CACHE ($MOSS_BUN_CACHE) does not hold Bun $version: set MOSS_BUN_CACHE to your existing cache folder ($suggest), or MOSS_BUN_DOWNLOAD=1 to download on purpose"
+}
+
 fetch() {
   local base tmp want got
   base="${MOSS_BUN_RELEASES:-https://github.com/oven-sh/bun/releases/download}/bun-v$version"
@@ -101,7 +147,7 @@ if [ -e "$bin" ]; then
     rm -f "$bin"
   fi
 fi
-[ -x "$bin" ] || fetch
+[ -x "$bin" ] || { refuse_unmeant_download; fetch; }
 
 if [ "${1:-}" = "--dir" ]; then
   [ $# -eq 1 ] || die "--dir takes no other argument"

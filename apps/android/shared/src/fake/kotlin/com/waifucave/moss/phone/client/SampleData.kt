@@ -1,6 +1,11 @@
 package com.waifucave.moss.phone.client
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import com.waifucave.moss.phone.model.*
+import java.io.ByteArrayOutputStream
 
 /** Sample data shaped like the engine's payloads: the iPhone fake's, value for value. Not real people, bots or paths. */
 object SampleData {
@@ -40,6 +45,30 @@ object SampleData {
         BotSummary("briar", last("Nothing new in the inbox since Friday.", BotSummary.From.bot, ago(9 * 86400)), unread = false),
     )
 
+    /** Names longer than their rows (scenario longNames): two bots and three sessions. */
+    val longNameBots: List<Bot> = listOf(
+        Bot("longbot", "Quarterly Receipts And Travel Planning Helper", model = "fireworks/kimi-k3", face = BotFaceSpec(color = "sky"), state = BotState.idle, computer = computerName, mainSession = "s_longbot"),
+        Bot("longbot2", "Marlowe The Keeper Of Every Archive", state = BotState.idle, computer = computerName, mainSession = "s_longbot2"),
+    )
+    val longNameSummaries: List<BotSummary> = listOf(
+        BotSummary("longbot", last("Three receipts are still missing a date.", BotSummary.From.bot, ago(300)), unread = true),
+        BotSummary("longbot2", last("Filed.", BotSummary.From.bot, ago(900)), unread = false),
+    )
+    val longNameSessions: List<SessionRow> = listOf(
+        SessionRow("ln1", computer = computerName, title = "Move the whole settings page to the new form component and delete the old form folder afterwards", status = SessionStatus.prompting,
+            startedAt = ago(1500), updatedAt = ago(30), backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/settings-form-with-a-long-branch-name"),
+        SessionRow("ln2", computer = computerName, title = "Why does the pairing test fail one run in five on a busy runner", status = SessionStatus.prompting,
+            startedAt = ago(1400), updatedAt = ago(60), backend = "codex", model = "gpt-5-codex", root = "home/Studio/moss"),
+        SessionRow("ln3", computer = "Mac mini", title = "A short one", status = SessionStatus.idle, startedAt = ago(5000), updatedAt = ago(4000),
+            backend = "gemini", model = "gemini-pro", root = "home/Mac mini/tools"),
+    )
+
+    /** A conversation of two messages: the person's, and the reply. */
+    fun shortChat(role: MessageRole): List<ChatMessage> = listOf(
+        ChatMessage("sc1", MessageRole.user, "Can you check the docs for the same typo?", ago(600)),
+        ChatMessage("sc2", role, "Yes. I found it in two pages and fixed both.", ago(560)),
+    )
+
     /** The bots the person pinned: the phone keeps this itself (the engine has no such field). */
     val pinned: List<String> = listOf("luna", "juniper", "tansy")
 
@@ -62,6 +91,138 @@ object SampleData {
         )
     }
 
+    /** A reply with every Markdown block the phone draws, for the screen pictures. */
+    const val MARKDOWN_REPLY = "## Deploy summary\n\nThe **docs fix** is out, and *nothing* needed a retry. Details at [the notes](https://example.com/notes), or `moss status`.\n\n" +
+        "- Checks passed\n  - lint\n  - tests\n- Build folder cleared\n\n1. Review the notes\n2. Tell me if it looks wrong\n\n" +
+        "> One approval is still waiting.\n\n```sh\nmoss deploy --channel stable --notes ./release-notes.md --verbose\n```"
+
+    // Replies with interface (scenario visualReply): the desktop gallery's programs (plugins/moss/plugins/conversation/gallery/fixtures.ts).
+
+    val visualTrip = """
+        root = Card([header, table, chart, choose])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        table = Table(["Weekend", "Sun", "Rain", "Price"], [["May 3", "6 h", "10%", 420], ["May 10", "4 h", "35%", 380], ["May 17", "7 h", "5%", 455]])
+        chart = BarChart(["May 3", "May 10", "May 17"], [Series("Sun (h)", [6, 4, 7]), Series("Rain (%)", [10, 35, 5])], "Sun and rain")
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Show more dates")])
+    """.trimIndent()
+    val visualForm = """
+        root = Card([title, form])
+        title = CardHeader("Your booking")
+        form = Form("booking", [name, guests, room, extras, nights], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two"), Option("3", "Three")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        extras = FormControl("Extras", CheckBoxGroup("extras", [Option("bfast", "Breakfast"), Option("park", "Parking")]))
+        nights = FormControl("Nights", Slider("nights", 1, 7, 1))
+    """.trimIndent()
+    val visualTip = """
+        ${'$'}bill = 84
+        ${'$'}tip = 15
+        root = Card([bill, tip, total, trend])
+        bill = FormControl("Bill", Input("bill", "0", "number", ${'$'}bill))
+        tip = FormControl("Tip %", Slider("tip", 0, 30, 1, ${'$'}tip))
+        total = Stat("Each of two pays", @Round(${'$'}bill * (1 + ${'$'}tip / 100) / 2, 2))
+        trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")
+    """.trimIndent()
+    val visualFallback = """
+        root = Card([map])
+        map = CoastMap("Brittany", 12)
+    """.trimIndent()
+    val visualChoice = """
+        root = Card([header, days, choose, form])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        days = List([ListItem("May 3", "6 h sun, 10% rain"), ListItem("May 10", "4 h sun, 35% rain"), ListItem("May 17", "7 h sun, 5% rain")])
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Docs", @OpenUrl("https://example.com/coast"))])
+        form = Form("booking", [name, guests, room], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+    """.trimIndent()
+
+    private fun fenced(program: String) = "```openui-lang\n$program\n```"
+
+    /** A conversation whose replies draw interface; `role` is the replies' (a bot's or a coding agent's). */
+    /**
+     * Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the ones
+     * written for the bot, which the phone doesn't show): allowed, finished with exit 0, finished with exit 2, declined.
+     */
+    fun approvalConversation(): List<ChatMessage> {
+        fun note(id: String, at: Long, approval: CommandApproval) =
+            ChatMessage(id, MessageRole.note, "Command approval: Approved: run it now; this approval is for exactly this command.", at, approval = approval)
+        return listOf(
+            ChatMessage("a1", MessageRole.user, "Install ffmpeg, then build the site and push it.", ago(900)),
+            ChatMessage("a2", MessageRole.bot, "I need your OK to install ffmpeg first.", ago(890)),
+            note("a3", ago(850), CommandApproval(CommandApproval.Outcome.Allowed, command = "brew install ffmpeg")),
+            note("a4", ago(700), CommandApproval(CommandApproval.Outcome.Finished, exitCode = 0, command = "brew install ffmpeg")),
+            ChatMessage("a5", MessageRole.bot, "ffmpeg is in. Building the site now.", ago(690)),
+            note("a6", ago(500), CommandApproval(CommandApproval.Outcome.Finished, exitCode = 2,
+                command = "npm run build -- --config ./site/config.production.json --out ./dist --clean --minify --sourcemap --report ./reports/build-report.html")),
+            ChatMessage("a7", MessageRole.bot, "The build failed. I would like to push what is there anyway.", ago(480)),
+            note("a8", ago(300), CommandApproval(CommandApproval.Outcome.Declined, command = "git push --force origin main")),
+            ChatMessage("a9", MessageRole.bot, "Understood, I will leave it unpushed.", ago(290)),
+        )
+    }
+
+    fun visualConversation(role: MessageRole): List<ChatMessage> = listOf(
+        ChatMessage("v1", MessageRole.user, "Which weekend in May is best for the coast? Then help me book it.", ago(900)),
+        ChatMessage("v2", role, "Here are the three May weekends side by side:\n\n${fenced(visualTrip)}\n\nMay 17 has the most sun and the least rain. When you've picked, fill this in:\n\n${fenced(visualForm)}", ago(880)),
+        ChatMessage("v3", MessageRole.user, "And split the dinner bill?", ago(700)),
+        ChatMessage("v4", role, "Move the tip and it adds up as you go:\n\n${fenced(visualTip)}", ago(690)),
+        ChatMessage("v5", MessageRole.user, "Show me a map of the coast.", ago(500)),
+        ChatMessage("v6", role, "I can't draw a map here, so here is the program as written:\n\n${fenced(visualFallback)}\n\nThe towns, north to south: Saint-Malo, Dinard, Erquy.", ago(490)),
+        ChatMessage("v7", MessageRole.user, "Which one should I book?", ago(120)),
+        ChatMessage("v8", role, "Pick a weekend, or fill in the booking:\n\n${fenced(visualChoice)}", ago(110)),
+    )
+
+    // Replies whose cards wear colour (scenario cardColours): the trip card of the desktop's gallery for three bots, a chart in a bot's
+    // colours, one in the colours an agent picked, and a text card with bold, italic, code and a link.
+    val colourLines = """
+        root = Card([header, chart])
+        header = CardHeader("Steps this week", "Three people, one week")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400]), Series("Ben", [3100, 3600, 4800, 4400, 5200]), Series("Caro", [2500, 2900, 3300, 3000, 3900])], "Steps")
+    """.trimIndent()
+    val colourPicked = """
+        root = Card([header, chart, best, choose])
+        header = CardHeader("Steps this week", "Colours picked by the agent")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400], "ember"), Series("Ben", [3100, 3600, 4800, 4400, 5200], "violet"), Series("Caro", [2500, 2900, 3300, 3000, 3900], "lagoon")], "Steps")
+        best = Stat("Best day", 7000, "ember")
+        choose = Buttons([Button("Show Ben", null, "primary", "violet"), Button("Show Caro", null, "secondary", "lagoon")])
+    """.trimIndent()
+    val colourText = """
+        root = Card([header, notes, heads, rows])
+        header = CardHeader("Release notes", "Version 2.4")
+        notes = TextContent("Fixed **three crashes**, made *search* faster and renamed the `--fast` flag. Read the [changelog](https://example.com/changelog) for the rest.")
+        heads = Callout("Heads up", "Run `moss update` once, then restart.", "warning")
+        rows = List([ListItem("**Search** is faster", "now under *50 ms* on a cold start"), ListItem("A [new theme](https://example.com/theme)", "set in `Settings`")])
+    """.trimIndent()
+
+    /** A conversation of the card-colours pictures: the trip card, and (as `extra`) one more reply with its own id. */
+    fun cardColoursConversation(role: MessageRole, extra: ChatMessage? = null): List<ChatMessage> = listOfNotNull(
+        ChatMessage("t1", MessageRole.user, "Which weekend in May is best for the coast?", ago(900)),
+        ChatMessage("t2", role, "Here are the three May weekends side by side:\n\n${fenced(visualTrip)}", ago(880)),
+        extra,
+    )
+
+    /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
+    val notices: List<EngineNotice> = listOf(
+        EngineNotice("n3", "A folder on another computer was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Projects/site\"", first = ago(600), at = ago(120)),
+        EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
+        EngineNotice("n1", "A file was moved aside because another computer changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
+    )
+
+    /** A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped. */
+    fun deliveryConversation(role: MessageRole): List<ChatMessage> = listOf(
+        ChatMessage("d1", MessageRole.user, "Can you ship the docs fix tonight?", ago(900)),
+        ChatMessage("d2", role, "Yes. I will run the checks first and tell you when it is out.", ago(880)),
+        ChatMessage("d3", MessageRole.user, "Also bump the version after that.", ago(300), delivery = Delivery.Queued),
+        ChatMessage("d4", MessageRole.user, "And post the notes in the team channel.", ago(240),
+            delivery = Delivery.NotDelivered("its turn failed")),
+        ChatMessage("d5", MessageRole.user, "Then archive the old branch.", ago(120),
+            delivery = Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy)),
+        ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100)),
+        ChatMessage("d7", MessageRole.note, DeliveryWords.agentNotStarted("Codex", "The tool was refused: the person declined it."), ago(60)),
+    )
+
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),
@@ -72,6 +233,15 @@ object SampleData {
             ChatMessage("m6", MessageRole.bot, "One approval is waiting: I would like to clear the old build folder.", ago(150)),
             ChatMessage("m7", MessageRole.bot, "The release notes are written up at https://example.com/notes", ago(140)),
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
+            ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
+            // A background agent's message while it works, then each way an agent's end is told.
+            ChatMessage.agentMessage("m10", null, "Tests pass; opening the PR next.", ago(125), "s_agent_1")!!,
+            ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120), "s_agent_1"),
+            ChatMessage.agentFinished("m12", "claude-code", AgentEnd.finished, "", ago(115)),
+            ChatMessage.agentFinished("m13", "opencode", AgentEnd.of("stopped"), "", ago(110)),
+            ChatMessage.agentFinished("m14", "gemini", AgentEnd.of("sign-in"), "", ago(105)),
+            ChatMessage.agentFinished("m15", "codex", AgentEnd.of("crashed"), "It ran out of memory while building.", ago(100)),
+            ChatMessage.agentFinished("m16", "claude-code", AgentEnd.of("a-new-end"), "", ago(95)),
         )
         else -> {
             val name = bots.firstOrNull { it.id == bot }?.name ?: "Bot"
@@ -80,7 +250,10 @@ object SampleData {
     }
 
     // Sessions, shaped as `session.list` serves them; root is `home/<Computer>/<project>`.
-    val sessions: List<SessionRow> = listOf(
+    /** The approval level each sample coding session keeps (`SessionView.level`). */
+    val levels: Map<String, String> = mapOf("c1" to "accept-edits", "c2" to "ask-risky", "c3" to "ask", "c4" to "read-only")
+    val sessions: List<SessionRow> get() = baseSessions.map { it.copy(level = levels[it.id]) }
+    private val baseSessions: List<SessionRow> = listOf(
         SessionRow("c1", computer = computerName, title = "Fix the flaky pairing test", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20),
             backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/pairing", changes = 4),
         SessionRow("c2", computer = computerName, title = "Move the settings page to the new form", status = SessionStatus.idle, startedAt = ago(9000), updatedAt = ago(600),
@@ -232,6 +405,9 @@ object SampleData {
         AgentBackend("codex", "Codex"), AgentBackend("gemini", "Gemini"), AgentBackend("opencode", "OpenCode"),
     )
 
+    /** A model with six efforts, the last "persistent": what the slider's six stops show. */
+    val astra = ModelOption("astra-6-3", "6.3 Astra", listOf("none", "low", "medium", "high", "xhigh", "persistent"), "high")
+
     fun options(backend: String): BackendOptions = when (backend) {
         "claude-code" -> BackendOptions(backend, models = listOf(
             ModelOption("claude-opus", "Opus", listOf("low", "medium", "high"), "high"),
@@ -240,7 +416,10 @@ object SampleData {
         "codex" -> BackendOptions(backend, models = listOf(ModelOption("gpt-5-codex", "GPT-5 Codex", listOf("low", "medium", "high"), "medium")),
             defaultModel = "gpt-5-codex", defaultEffort = "medium")
         "moss-code" -> BackendOptions(backend, models = listOf(ModelOption("kimi-k3", "Kimi K3", listOf("medium", "high"), "medium"),
-            ModelOption("gpt-5", "GPT-5", listOf("low", "medium", "high"), "medium")), defaultModel = "kimi-k3", defaultEffort = "medium")
+            ModelOption("gpt-5", "GPT-5", listOf("low", "medium", "high"), "medium"),
+            // A faster mode is its own row with `variantOf`; one whose base isn't listed shows as a row of its own.
+            ModelOption("gpt-5-fast", "GPT-5 Fast", listOf("low", "medium", "high"), "medium", ModelVariant("gpt-5", "fast")),
+            ModelOption("kimi-k3-turbo", "Kimi K3 Turbo", listOf("medium"), "medium", ModelVariant("kimi-k3-base", "turbo"))), defaultModel = "kimi-k3", defaultEffort = "medium")
         // An agent whose models are unknown until it starts.
         else -> BackendOptions(backend, known = false, models = emptyList())
     }
@@ -249,5 +428,29 @@ object SampleData {
         last = RecentStart.Choice("claude-code", "claude-sonnet", "medium"),
         byBackend = listOf(RecentStart.Choice("claude-code", "claude-sonnet", "medium"), RecentStart.Choice("codex", "gpt-5-codex", "high")),
         roots = listOf("home/Studio/moss", "home/Studio/website", "home/Studio/tools"),
+    )
+
+    // A tab Alpha has open, and the stream the fake watch brings
+
+    val alphaTab = ViewableTab("tab_alpha_1", computerName, ViewableTab.Owner.Bot("alpha"), "Quarterly report", "https://example.com/reports/q3", 640, 400)
+
+    /** A plain picture of the given grey, as a JPEG: what a headless tab's stream is made of. Needs the platform's graphics (a device or Robolectric). */
+    fun tabJPEG(shade: Int, label: String = ""): ByteArray {
+        val bitmap = Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(shade, shade, shade))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 24f }
+        canvas.drawText(label, 16f, 40f, paint)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        return out.toByteArray()
+    }
+
+    /** A JPEG stream: its config, then three pictures, each a keyframe. */
+    fun tabPieces(): List<TabPiece> = listOf(
+        TabPiece.Config(TabVideoCodec.jpeg, 640, 400, "jpeg"),
+        TabPiece.Frame(true, 1_000, tabJPEG(242, "Quarterly report")),
+        TabPiece.Frame(true, 2_000, tabJPEG(217, "Quarterly report")),
+        TabPiece.Frame(true, 3_000, tabJPEG(191, "Quarterly report")),
     )
 }

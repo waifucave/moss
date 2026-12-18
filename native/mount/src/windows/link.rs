@@ -29,6 +29,13 @@ pub enum Note {
 
 type Answer = Result<J, NTSTATUS>;
 
+thread_local! {
+    /// The measurement's (`--trace`, iotrace.rs): this thread's last answered call, the time its JSON line took to make and
+    /// the time from handing it to the writer until its answer came. Read by the caller right after the call; nothing
+    /// is decided by it.
+    pub static LAST_CALL: std::cell::Cell<(Duration, Duration)> = const { std::cell::Cell::new((Duration::ZERO, Duration::ZERO)) };
+}
+
 pub struct Link {
     /// Lines for the engine, written by a thread of their own: a caller (or the heartbeat's answer) never waits on the
     /// pipe itself, so an engine that stops reading costs each call its deadline, not a block for ever.
@@ -108,9 +115,13 @@ impl Link {
         std::thread::Builder::new().name("mount-link-out".into()).spawn(move || {
             let mut out = std::io::stdout();
             for b in rx {
+                let t0 = super::iotrace::TRACE.load(Ordering::Relaxed).then(Instant::now);
                 if out.write_all(&b).and_then(|_| out.flush()).is_err() {
                     lw.close();
                     break;
+                }
+                if let Some(t) = t0 {
+                    super::iotrace::pipe(t.elapsed());
                 }
             }
         }).expect("the link's writer");
@@ -204,6 +215,9 @@ impl Link {
                     let paths = p.and_then(|p| p.get("paths")).and_then(|a| a.arr()).unwrap_or(&[]).iter().filter_map(|x| x.str().map(|s| s.to_string())).collect();
                     self.note(Note::Invalidate { paths, all });
                 }
+                // A watch ended: what was kept under it goes. Everything kept goes, as on `mount.invalidate {all}` (the
+                // listings of folders below the path included), whatever path it names.
+                Some("mount.unwatched") => self.note(Note::Invalidate { paths: Vec::new(), all: true }),
                 Some("mount.end") => {
                     let r = p.and_then(|p| p.get("reason")).and_then(|r| r.str()).unwrap_or("the engine ended the mount").to_string();
                     // The mount is being taken down: nothing still waiting may hold a thread the teardown waits on.
@@ -277,13 +291,22 @@ impl Link {
             self.pending.lock().unwrap().remove(&id);
             return Err(LINK_CLOSED);
         }
-        if self.w.lock().unwrap().send(line_of(id, method, params).into_bytes()).is_err() {
+        // Measured only under `--trace` (iotrace.rs): the line's making, and its wait for the answer.
+        let l0 = super::iotrace::TRACE.load(Ordering::Relaxed).then(Instant::now);
+        let line = line_of(id, method, params).into_bytes();
+        let sent = l0.map(|l| (l, Instant::now()));
+        if self.w.lock().unwrap().send(line).is_err() {
             self.pending.lock().unwrap().remove(&id);
             return Err(LINK_CLOSED);
         }
         let answer_by = cap(Instant::now() + d);
         match rx.recv_timeout(answer_by.saturating_duration_since(Instant::now())) {
-            Ok(a) => a,
+            Ok(a) => {
+                if let Some((l, at)) = sent {
+                    LAST_CALL.with(|c| c.set((at - l, at.elapsed())));
+                }
+                a
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(LINK_CLOSED),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.pending.lock().unwrap().remove(&id);

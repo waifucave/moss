@@ -7,6 +7,8 @@ description: Your devices connect to each other directly. When two of them can't
 
 Your computers and phone connect to each other directly whenever they can: on the same network, or across the internet. Some can't, for example two devices behind strict routers or on a mobile carrier's network. For those, a relay carries their traffic between them.
 
+A link through n0's public relays carries only about 90 KB a second, far slower than a direct one: [Working across computers](/docs/computers/#when-two-computers-can-t-connect-directly) says what that means for files and folders.
+
 ## What a relay sees
 
 Everything stays end-to-end encrypted, so a relay never sees what your devices say. It does see which of your devices are online, their IP addresses, which of them talk to each other, and how much they send.

@@ -17,7 +17,7 @@ import type { LeaseScope } from "./scope";
 export interface MainComputerOptions {
   home: string;
   self: string;
-  registry: { list(): DeviceRecord[]; get(id: string): DeviceRecord | undefined };
+  registry: { list(): DeviceRecord[]; get(id: string): DeviceRecord | undefined; since?(id: string): number | undefined; watch?(fn: () => void): () => void };
   transport: LeaseCoordinatorOptions["transport"];
   clock: Clock;
   /** Where the lease is held now (the account's, or the group's); undefined with neither. */
@@ -31,7 +31,7 @@ export interface MainComputerOptions {
   power?: PowerKeeper;
   log?: (line: string) => void;
   timings?: Pick<MainLeaseOptions, "ttlMs" | "marginMs" | "ttlSec"> &
-    Pick<LeaseCoordinatorOptions, "renewEveryMs" | "readEveryMs" | "takeoverDelayMs" | "nudgeWaitMs" | "reachTimeoutMs" | "retryMs">;
+    Pick<LeaseCoordinatorOptions, "renewEveryMs" | "readEveryMs" | "takeoverDelayMs" | "nudgeWaitMs" | "reachTimeoutMs" | "retryMs" | "noScopeGraceMs" | "makeMainWaitMs" | "handOverConfirmMs">;
 }
 
 export interface MainComputerHandle {
@@ -40,10 +40,16 @@ export interface MainComputerHandle {
   coordinator: LeaseCoordinator;
   /** A device's tree name (`DeviceRecord.computer`), for lane D's `LeaseMainComputer.computerOf`. */
   computerOf(device: string): string | undefined;
+  /** The tree names of the other paired computers that run MOSS (the bots' pause sentence names the one other computer). */
+  otherComputers(): string[];
   /** Holds the machine awake while a turn, an agent or a routine runs (lanes D and K call `hold`, §6.4 "Sleep"). */
   power: PowerKeeper;
   /** Lane D's `BotService.handBack`, once the bot service exists. */
-  setHandBack(fn: (() => Promise<void>) | undefined): void;
+  setHandBack(fn: ((o?: { to?: string }) => Promise<void>) | undefined): void;
+  /** Whether this computer's bot side can run the bots now: what a peer's "ready" asks. */
+  setCanRun(fn: (() => boolean) | undefined): void;
+  /** Where the person sees that the computer they chose can't run the bots yet (raised with its name, cleared when the bots move). */
+  setWaitingNotice(n: { raise(computer: string): void; clear(): void } | undefined): void;
   /** The scope changed (signed in or out, a group made or merged). */
   scopeChanged(): void;
   /** Just before an update's restart (lane M's `UpdateGate.beforeRestart`): a holder renews now, so the restart runs
@@ -59,12 +65,18 @@ export interface UpdateRestartGate {
 }
 
 export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
-  const choice = new MainChoice({ home: o.home, self: o.self, devices: () => o.registry.list() });
+  const choice = new MainChoice({
+    home: o.home, self: o.self, devices: () => o.registry.list(),
+    ...(o.registry.since ? { since: (id: string) => o.registry.since!(id) } : {}), now: () => o.clock.now(),
+    linkAgeMs: (id: string) => coordinator?.linkAgeMs(id),
+  });
+  // A date that comes (or changes) re-reads who the automatic main is.
+  const offDates = o.registry.watch?.(() => choice.datesChanged());
   let coordinator: LeaseCoordinator | undefined;
   const monotonic = o.monotonic ?? (() => machineClocks().boot());
   const lease = new MainLease({
     self: o.self, scope: o.scope, clock: o.clock, monotonic, main: () => choice.current(),
-    mayOutlast: (deadline) => coordinator?.mayOutlast(deadline) ?? false,
+    mayOutlast: (deadline, holder) => coordinator?.mayOutlast(deadline, holder) ?? false,
     ...(o.timings?.ttlMs === undefined ? {} : { ttlMs: o.timings.ttlMs }),
     ...(o.timings?.marginMs === undefined ? {} : { marginMs: o.timings.marginMs }),
     ...(o.timings?.ttlSec === undefined ? {} : { ttlSec: o.timings.ttlSec }),
@@ -77,7 +89,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
     self: o.self, lease, choice, registry: o.registry, transport: o.transport, clock,
     ...(o.userActive ? { userActive: o.userActive } : {}),
     ...(o.log ? { log: o.log } : {}),
-    ...pick(o.timings ?? {}, ["renewEveryMs", "readEveryMs", "takeoverDelayMs", "nudgeWaitMs", "reachTimeoutMs", "retryMs"]),
+    ...pick(o.timings ?? {}, ["renewEveryMs", "readEveryMs", "takeoverDelayMs", "nudgeWaitMs", "reachTimeoutMs", "retryMs", "noScopeGraceMs", "makeMainWaitMs", "handOverConfirmMs"]),
   });
   const offs: Unsubscribe[] = [];
   if (o.watchSleep !== false) {
@@ -94,7 +106,10 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
       const d = o.registry.get(device);
       return d && d.revokedAt === undefined ? d.computer : undefined;
     },
+    otherComputers: () => o.registry.list().filter((d) => d.id !== o.self && d.runsCore && d.revokedAt === undefined && d.computer !== undefined).map((d) => d.computer!),
     setHandBack: (fn) => c.setHandBack(fn),
+    setCanRun: (fn) => c.setCanRun(fn),
+    setWaitingNotice: (n) => c.setWaitingNotice(n),
     scopeChanged: () => {
       lease.scopeChanged();
       c.wake();
@@ -106,6 +121,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
       o.log?.(`[lease] renewed before an update's restart (epoch ${lease.state().epoch})`);
     },
     close() {
+      offDates?.();
       for (const off of offs.splice(0)) off();
       c.close();
     },

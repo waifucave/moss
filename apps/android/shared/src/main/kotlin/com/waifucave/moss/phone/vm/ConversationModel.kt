@@ -4,9 +4,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
 import java.util.UUID
+
+/** Said when a press of a reply's interface did not go. */
+const val PRESS_FAILED = "Your choice wasn't sent."
 
 /** One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls. */
 class ConversationModel(
@@ -22,8 +27,15 @@ class ConversationModel(
 
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
-    var statusLine by mutableStateOf<String?>(null)
+    /** The turn's own line ("Alpha is thinking"), as the computer says it. */
+    var turnLine by mutableStateOf<String?>(null)
         private set
+    /** The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it. */
+    var link: LinkKeeper? = null
+    /** The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top. */
+    val reconnecting: Boolean get() = link?.reconnecting == true
+    /** The turn's line, or "Reconnecting…" while the link comes back (the conversation draws the two apart). */
+    val statusLine: String? get() = turnLine ?: if (link?.reconnecting == true) RECONNECTING_TEXT else null
     var hasEarlier by mutableStateOf(false)
         private set
     var errorText by mutableStateOf<String?>(null)
@@ -44,6 +56,24 @@ class ConversationModel(
         private set
     var isInterrupting by mutableStateOf(false)
         private set
+    /** The tab this conversation drives on the computer, if the computer offers watching and there is one: the Browser button shows only then. */
+    var browserTab by mutableStateOf<ViewableTab?>(null)
+        private set
+    private var turnRunning = false
+    /** The coding session's own approval level as the computer last said it (an id of [PermissionLevel]); `null`: it follows its computer's. */
+    var level by mutableStateOf((source as? Source.OfSession)?.session?.level?.takeIf { PermissionLevel.of(it) != null })
+        private set
+    /** The computer that runs the session: with no level given, the session follows that computer's level. */
+    var computerName by mutableStateOf((source as? Source.OfSession)?.session?.computer)
+        private set
+    /** What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next. */
+    var permissionNote by mutableStateOf<String?>(null)
+        private set
+    /** What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one. */
+    var changeNote by mutableStateOf<String?>(null)
+        private set
+    /** A read failed while the link was down: the conversation is read again when it is back. */
+    private var readAgain = false
 
     private var sessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
@@ -56,8 +86,16 @@ class ConversationModel(
         is Source.OfBot -> source.bot.name
         is Source.OfSession -> source.session.title ?: "Session"
     }
-    val isRunning: Boolean get() = statusLine != null
+    val isRunning: Boolean get() = turnLine != null
     val canSend: Boolean get() = draft.isNotBlank()
+
+    /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
+    val blocks = ReplyBlocks()
+    /** A press of a reply's interface is on its way to the engine: no second one starts. */
+    var pressInFlight by mutableStateOf(false)
+        private set
+    /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
+    val canPress: Boolean get() = !isRunning && question == null && !pressInFlight
     val placeholder: String get() = when (source) {
         is Source.OfBot -> "Message ${source.bot.name}"
         is Source.OfSession -> "Message"
@@ -72,13 +110,29 @@ class ConversationModel(
         try {
             val p = page(null)
             sessionID = p.session
-            messages = foldQuestions(p.messages)
+            messages = ChatMessage.named(foldQuestions(p.messages))
             hasEarlier = p.hasMore
             errorText = null
             val s = source
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            errorText = UNREACHABLE_TEXT
+            // What it already shows stays, with no error under it: it is read again when the link is back.
+            if (messages.isEmpty()) errorText = UNREACHABLE_TEXT else readAgain = true
+        }
+    }
+
+    /**
+     * Reads the newest page again and puts it in place of what is shown, whole. Until it arrives (or when it fails) what is shown
+     * stays: the conversation is never blank. Events heard meanwhile are applied after it, in order.
+     */
+    suspend fun reread() {
+        try {
+            val p = page(null)
+            sessionID = p.session
+            messages = ChatMessage.named(foldQuestions(p.messages))
+            hasEarlier = p.hasMore
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // Kept as it is; the next sign reads it again.
         }
     }
 
@@ -87,23 +141,76 @@ class ConversationModel(
         if (!hasEarlier) return
         try {
             val p = page(first.at)
-            messages = foldQuestions(p.messages + messages)
+            messages = ChatMessage.named(foldQuestions(p.messages + messages))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
 
-    suspend fun run() = listener.run(client, {
+    /**
+     * An owner (the tab bar) reads this conversation once and hands it the events: the screen showing it neither reads it again
+     * nor stops it, and leaving the screen does not close its reply blocks. Set before the first [prepare].
+     */
+    var ownerDriven = false
+    private var prepared = false
+
+    /** The first reading of an owner-driven conversation: its first page, the composer's offers and the tab. Once. */
+    suspend fun prepare() {
+        if (prepared) return
+        prepared = true
+        readFirst()
+    }
+
+    private suspend fun readFirst() {
         load()
         loadComposer()
+        refreshBrowser()
         autoSend?.let { draft = it; send() }
-    }) { apply(it) }
+    }
+
+    suspend fun run() {
+        if (ownerDriven) { prepare(); return }
+        listener.run(client, ::readFirst) { apply(it) }
+    }
 
     suspend fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = foldQuestions(messages + event.message)
-            is EngineEvent.StatusLine -> if (event.subject == sessionID) statusLine = event.line
+            is EngineEvent.Message -> if (event.subject == sessionID) {
+                val m = event.message
+                val held = messages.firstOrNull { it.id == m.id }
+                when {
+                    // Another record at a place this conversation holds: the computer's log was set back there (what it held was set
+                    // aside for the computer running it). The page is read again; what is shown stays until then.
+                    held != null -> if (held.at != m.at || held.device != m.device) reread()
+                    // A record the computer shows as set aside, which this conversation never read: its page is read again.
+                    EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
+                    else -> messages = ChatMessage.named(foldQuestions(messages + m))
+                }
+            }
+            is EngineEvent.EventsMissed -> reread()
+            // Back after a failed read: read now what was missed.
+            is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
+                readAgain = false
+                if (messages.isEmpty()) load() else reread()
+            }
+            is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+            is EngineEvent.StatusLine -> if (event.subject == sessionID) {
+                turnLine = event.line
+                // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
+                if ((event.line != null) != turnRunning) {
+                    turnRunning = event.line != null
+                    refreshBrowser()
+                }
+            }
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
+            // The computer's own answer for this session: the Mac and the phone show the same level and model.
+            is EngineEvent.SessionChanged -> if (source is Source.OfSession && event.session.id == sessionID) {
+                level = event.session.level?.takeIf { PermissionLevel.of(it) != null }
+                computerName = event.session.computer
+                val m = event.session.model
+                val o = offers
+                if (m != null && o != null && m != o.model) offers = o.copy(model = m, efforts = o.models.firstOrNull { it.id == m }?.efforts ?: o.efforts)
+            }
             else -> {}
         }
     }
@@ -128,6 +235,41 @@ class ConversationModel(
         }
     }
 
+    /**
+     * A press of a reply's interface: [text] goes as the person's message, once. It leaves the composer's words and files
+     * as they are. Says whether it went; when it didn't, the person is told and may press again.
+     */
+    suspend fun sendPress(text: String): Boolean {
+        val words = text.trim()
+        if (words.isEmpty() || pressInFlight) return false
+        pressInFlight = true
+        return try {
+            client.send(sessionID, words, makeID(), emptyList(), emptyList())
+            if (errorText == PRESS_FAILED) errorText = null
+            true
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            errorText = PRESS_FAILED
+            false
+        } finally { pressInFlight = false }
+    }
+
+    // Browser
+
+    /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
+    suspend fun refreshBrowser() {
+        val tabs = try { client.watchableTabs() } catch (e: CancellationException) { throw e } catch (e: Exception) { browserTab = null; return }
+        val mine = tabs.firstOrNull { t ->
+            when (val s = source) {
+                is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
+                is Source.OfSession -> (t.owner as? ViewableTab.Owner.Session)?.id == s.session.id
+            }
+        }
+        if (mine != browserTab) browserTab = mine
+    }
+
+    /** The watching of the conversation's tab, for the Browser screen. */
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client) }
+
     // Composer
 
     suspend fun loadComposer() {
@@ -135,16 +277,38 @@ class ConversationModel(
         question = try { client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     }
     suspend fun setEffort(effort: String) {
-        try { client.setModel(sessionID, null, effort); offers = offers?.copy(effort = effort) }
+        val running = isRunning
+        try { client.setModel(sessionID, null, effort); offers = offers?.copy(effort = effort); noteChange(running) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
     }
     suspend fun setModel(choice: ModelChoice) {
+        val running = isRunning
         try {
             val current = offers?.effort
             val effort = if (current != null && current in choice.efforts) current else choice.efforts.firstOrNull()
             client.setModel(sessionID, choice.id, effort)
             offers = offers?.copy(model = choice.id, efforts = choice.efforts, effort = effort)
+            noteChange(running)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
+    }
+    private fun noteChange(duringTurn: Boolean) { changeNote = if (duringTurn) PermissionLevel.TAKES_EFFECT_NEXT else null }
+
+    /**
+     * The phone sets the session's own approval level (`session.setLevel`). The computer's row comes back as `SessionChanged`; until
+     * it does the level is shown as chosen. "Applies when this turn ends." shows only when the engine says `at-turn-end`; an older
+     * engine says so plainly and nothing changes. Fully automatic is confirmed by the sheet first ([confirmed]): without that it is
+     * not sent at all, and with it the call carries `confirmed: true`; no other level does.
+     */
+    suspend fun setPermission(chosen: PermissionLevel, confirmed: Boolean = false) {
+        permissionNote = null
+        if (chosen.needsConfirmation && !confirmed) return
+        try {
+            val result = client.setSessionLevel(sessionID, chosen.id, chosen.needsConfirmation && confirmed)
+            level = chosen.id
+            if (result.appliesWhenTurnEnds) permissionNote = PermissionLevel.APPLIES_LATER
+        } catch (e: CancellationException) { throw e }
+        catch (e: LevelNotOffered) { permissionNote = PermissionLevel.UPDATE_LINE }
+        catch (e: Exception) { permissionNote = PermissionLevel.CHANGE_FAILED }
     }
     suspend fun run(command: PluginCommand) {
         try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }

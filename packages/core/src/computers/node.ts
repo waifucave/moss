@@ -37,6 +37,7 @@ import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, ty
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
 import { ComputerPeers } from "./peers";
+import { type ComputerKind, installedAppsKind } from "./environment-kind";
 import { CoreComputerRegistry, type SelfStateStore } from "./registry";
 import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedCardsPath } from "./store";
 
@@ -49,12 +50,12 @@ export interface ComputerNodeOptions {
   clock: Pick<Clock, "now">;
   transport: LinkTransport;
   /** This computer: its name in the tree and its device id (the link's). */
-  self: { name: string; device: string; os?: Os; hasDisplay?: boolean; agents?: string[] };
+  self: { name: string; device: string; os?: Os; hasDisplay?: boolean; agents?: string[]; kind?: ComputerKind };
   /** The user's home folder: `home/<this computer>/`. */
   home: string;
   /** The MOSS home: the bots' folders (`bots/`) and this computer's own entry (`levels/computer.json`). */
   mossHome: string;
-  fence?: Pick<Fence, "check" | "fencedSet">;
+  fence?: Pick<Fence, "check" | "fencedSet"> & Partial<Pick<Fence, "oneFencedSet">>;
   /** The paired devices (lane H): the computers in the tree and the only devices served (review minor 1). */
   devices: DeviceRegistry;
   /** What checks a signed answer here: the paired devices, the ledger of card ids used, this computer's own cards. */
@@ -174,6 +175,9 @@ export interface ComputerNode {
   readRulesChanged(): Promise<void>;
   /** Called with the name of a computer whose read rules changed (it sent `tree.readRules`). */
   onReadRules(fn: (computer: string) => void): Unsubscribe;
+  /** A MOSS or MOSS Code window connected to this engine: this computer is a desktop (`environment-kind.ts`), whatever its home's
+   *  app records say (a desktop whose record is missing), and its hello says so to the others. In memory only. */
+  appConnected(): void;
   /** Cloud computers (with `cloud` and a lease): kept in line with their folders while this computer holds the lease;
    *  `cloud.door()` is what lane H's pairing door calls with a VM's token. */
   cloud: CloudPoint | undefined;
@@ -228,7 +232,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   if (o.fence) makeFencedFolders(o.mossHome, o.fence);
   const registry = new CoreComputerRegistry({
     clock: o.clock,
-    self: { name: o.self.name, device: o.self.device, os, hasDisplay: o.self.hasDisplay ?? true, agents: o.self.agents ?? [] },
+    // Its kind for agents: what it was given, else its home's record of the installed apps (`environment-kind.ts`), read once here.
+    self: { name: o.self.name, device: o.self.device, os, hasDisplay: o.self.hasDisplay ?? true, kind: o.self.kind ?? installedAppsKind(o.mossHome), agents: o.self.agents ?? [] },
     store: o.store ?? new FileSelfStateStore(selfStatePath(o.mossHome)),
     ...(o.answers ? { devices: o.answers.devices, ledger: o.answers.ledger, render: o.answers.render } : {}),
     // A card raises a level only through the broker's own record (`cardRecord`; without it, none does), once: the
@@ -264,6 +269,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.botPlacement ? { placement: o.botPlacement } : {}), ...(o.log ? { log: o.log } : {}),
     ...(o.answers ? { render: o.answers.render } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
   });
+  // A computer's old name still finds it here, so a computer paired or renamed onto one is suffixed rather than refused.
+  o.devices.setOldNames?.(() => registry.list().flatMap((c) => c.aliases.map((name) => ({ device: c.device, name }))));
   // Each tick change goes to the other computers at once, in the hello.
   const ticksChanged = (): void => {
     peers.announce();
@@ -406,7 +413,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       // R1: asks the user up front for each holder whose level needs their answer, then sends the call once.
       return transferAsking({
         ...(fence ? { fence } : {}),
-        transport: o.transport, holder, receiveHere: xfer.receiveHere, as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }),
+        transport: o.transport, holder, receiveHere: xfer.receiveHere, as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }), ...(call.cardNotice === undefined ? {} : { cardNotice: call.cardNotice }),
         source: where(source), destination: where(destination),
         params: {
           from, to, move, level: call.level ?? registry.self().level,
@@ -509,6 +516,9 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   return {
     registry, peers, holder, service, tree, tools, terminals, holds, bulk, mcp: mcpRouter, cloud,
     terminalCount: () => localTerminals.count,
+    appConnected: () => {
+      if (registry.self().kind !== "desktop") registry.updateSelf({ kind: "desktop" });
+    },
     mcpComputers,
     mcpTicks,
     mcpRemoteServers,
@@ -532,6 +542,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       fn(d.computer);
     }),
     close: () => {
+      o.devices.setOldNames?.(undefined);
       fence?.close();
       offMain();
       offCloud?.();

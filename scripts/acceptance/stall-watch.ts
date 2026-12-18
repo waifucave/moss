@@ -13,11 +13,21 @@
 // about one run in three, and nothing kept said whether the app or the runner stopped. Nothing here changes what a row
 // does; every command it runs reads state (`ps` names, never arguments or environments).
 import { execFile, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cpus, loadavg } from "node:os";
 
 export const diagnosing = (): boolean => process.env.GITHUB_ACTIONS === "true" || process.env.MOSS_ACCEPT_DIAGNOSE === "1";
+
+/** When this process said each STALL (not its "STALL over"): a row that fails under load says how many fell inside its own window. */
+const stallTimes: number[] = [];
+function noteStall(): void {
+  stallTimes.push(Date.now());
+}
+/** How many STALLs this process has said since `t` (a time from Date.now()). */
+export function stallsSince(t: number): number {
+  return stallTimes.filter((x) => x >= t).length;
+}
 
 const run = (cmd: string, args: string[], timeoutMs = 4_000): string => {
   try {
@@ -53,8 +63,66 @@ export function processTree(pid: number): string {
   return rows.filter((c) => under.has(Number(c[0]))).map((c) => `${c.slice(0, 7).join(" ")} ${c.slice(7).join(" ").replace(/\/[^\s]*\//g, "")}`).join("\n");
 }
 
-/** `sample <pid> <seconds>` into `file` (what the main thread is doing); resolves when it has finished or after 60 s. */
+/** A Linux process's threads now: per thread its name, state (R running, S sleeping, D waiting on the disk), kernel wait channel and
+ *  the CPU ticks it used over `ms` (a busy thread spins; a blocked one does not move). Read from /proc, names only. */
+export function linuxThreads(pid: number, ms = 1_000): string {
+  const tasks = (() => { try { return readdirSync(`/proc/${pid}/task`); } catch { return [] as string[]; } })();
+  const ticks = (tid: string): number => { try { const f = readFileSync(`/proc/${pid}/task/${tid}/stat`, "utf8").replace(/^.*\) /, "").split(" "); return Number(f[11]) + Number(f[12]); } catch { return -1; } };
+  const before = new Map(tasks.map((t) => [t, ticks(t)]));
+  spawnSync("sleep", [String(ms / 1000)]);
+  const rows = tasks.map((t) => {
+    const read = (f: string): string => { try { return readFileSync(`/proc/${pid}/task/${t}/${f}`, "utf8").trim(); } catch { return "?"; } };
+    const state = read("stat").replace(/^.*\) /, "").split(" ")[0] ?? "?";
+    const used = ticks(t) - (before.get(t) ?? 0);
+    return { t, line: `${t}${t === String(pid) ? " (main)" : ""} ${read("comm")} state=${state} wchan=${read("wchan") || "0"} ticks_in_${ms}ms=${used}`, used };
+  });
+  return rows.sort((a, b) => b.used - a.used).map((r) => r.line).join("\n");
+}
+
+/** Linux: the main process's threads (`linuxThreads`), its main thread's kernel stack, what it holds open (its fds' kinds and the unix
+ *  sockets it is connected to: names, never contents), and native backtraces by gdb: every thread of the main process, and the main
+ *  thread of each process under it. The runner's passwordless sudo is used (a runner forbids attaching to another process as the same
+ *  user); a runner with no gdb gets it from its own package source first (CI only: this runs only where `diagnosing()`). Into `file`;
+ *  resolves when done or after 4 minutes. */
+function linuxStacksTo(pid: number, file: string): Promise<void> {
+  return new Promise((done) => {
+    const fds = (() => {
+      try {
+        const kinds = new Map<string, number>();
+        for (const fd of readdirSync(`/proc/${pid}/fd`)) {
+          let to = "?";
+          try { to = readlinkSync(`/proc/${pid}/fd/${fd}`).replace(/\[\d+\]$/, "").replace(/^\/.*\//, "file:"); } catch { /* gone */ }
+          kinds.set(to, (kinds.get(to) ?? 0) + 1);
+        }
+        return [...kinds].map(([k, n]) => `${k} x${n}`).join(", ");
+      } catch { return "(unread)"; }
+    })();
+    const sockets = run("sudo", ["-n", "ss", "-xp"], 5_000).split("\n").filter((l) => l.includes(`pid=${pid},`)).map((l) => l.replace(/\s+/g, " ").replace(/users:\(.*$/, "").trim()).slice(0, 60).join("\n");
+    const parts = [`threads of ${pid} (busiest first):`, linuxThreads(pid), "", `kernel stack of the main thread (${pid}):`, run("sudo", ["-n", "cat", `/proc/${pid}/stack`], 4_000) || "(none read)", "", `its syscall now (number and arguments): ${run("sudo", ["-n", "cat", `/proc/${pid}/syscall`], 2_000)}`, "", `its open fds by kind: ${fds}`, "", `its unix sockets (ss -xp):`, sockets || "(none listed)"];
+    const children = processTree(pid).split("\n").map((l) => Number(l.trim().split(/\s+/)[0])).filter((p) => Number.isFinite(p) && p !== pid).slice(0, 10);
+    const write = (gdb: string): void => { try { writeFileSync(file, `${parts.join("\n")}\n\nnative backtraces (gdb):\n${gdb}\n`); } catch { /* the folder is gone */ } done(); };
+    const gdbPath = (): string => run("sh", ["-c", "command -v gdb || true"], 2_000);
+    let gdb = gdbPath();
+    if (gdb === "") {
+      // CI's own runner, which has none: its package source, a few seconds to a minute. The hung app waits meanwhile; nothing else does.
+      run("sudo", ["-n", "sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1 || (apt-get update -q >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1)"], 180_000);
+      gdb = gdbPath();
+      if (gdb === "") return write("(no gdb on this runner, and it couldn't be installed)");
+      parts.push("", "(gdb was installed for this report)");
+    }
+    const args = ["-n", gdb, "-p", String(pid), "-batch", "-nx", "-ex", "set pagination off", "-ex", "thread apply all bt 40"];
+    execFile("sudo", args, { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 }, (err, outText, errOut) => {
+      const main = `${String(outText)}${err !== null ? `\n(gdb: ${err.message.slice(0, 200)}) ${String(errOut).slice(0, 400)}` : ""}`;
+      const kids = children.map((c) => `--- process ${c} (${run("cat", [`/proc/${c}/comm`], 1_000)}), its main thread:\n${run("sudo", ["-n", gdb, "-p", String(c), "-batch", "-nx", "-ex", "set pagination off", "-ex", "bt 30"], 30_000)}`).join("\n");
+      write(`${main}\n\n${kids}`);
+    });
+  });
+}
+
+/** `sample <pid> <seconds>` into `file` (what the main thread is doing); resolves when it has finished or after 60 s. On Linux, the
+ *  threads and the native backtraces instead (`linuxStacksTo`). */
 function sampleTo(pid: number, seconds: number, file: string): Promise<void> {
+  if (process.platform === "linux") return linuxStacksTo(pid, file);
   return new Promise((done) => {
     const finish = (): void => done();
     const first = execFile("/usr/bin/sample", [String(pid), String(seconds), "-file", file], { timeout: 60_000 }, (err) => {
@@ -86,7 +154,7 @@ const ASK_TIMEOUT_MS = 2_500;
 const MAX_REPORTS = 4;
 /** Reports in flight (a sample takes a few seconds): the run waits for them before it ends. */
 const pending = new Set<Promise<void>>();
-export const stallReportsDone = async (): Promise<void> => { await Promise.race([Promise.allSettled([...pending]), new Promise((r) => setTimeout(r, 70_000))]); };
+export const stallReportsDone = async (): Promise<void> => { await Promise.race([Promise.allSettled([...pending]), new Promise((r) => setTimeout(r, process.platform === "linux" ? 300_000 : 70_000))]); };
 
 const defaultAsk = async (port: number, timeoutMs: number): Promise<void> => {
   const r = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(timeoutMs) });
@@ -108,7 +176,7 @@ export function watchAppStall(o: StallOptions): () => void {
     if (!o.alive()) { stop(); return; }
     const t0 = Date.now();
     // The harness's own timer: a tick far later than a second means this process was not run for that long.
-    if (t0 - lastTick > 2_500) o.say(`STALL: the harness itself ran ${((t0 - lastTick) / 1000).toFixed(1)} s late (its 1 s timer): the whole runner was held up. ${runnerState().split("\n").slice(0, 4).join("; ")}`);
+    if (t0 - lastTick > 2_500) { noteStall(); o.say(`STALL: the harness itself ran ${((t0 - lastTick) / 1000).toFixed(1)} s late (its 1 s timer): the whole runner was held up. ${runnerState().split("\n").slice(0, 4).join("; ")}`); }
     lastTick = t0;
     void Promise.race([ask(o.port, ASK_TIMEOUT_MS), new Promise<void>((_, no) => setTimeout(() => no(new Error("no answer")), ASK_TIMEOUT_MS + 200).unref?.())]).then(
       () => {
@@ -135,6 +203,7 @@ export function watchAppStall(o: StallOptions): () => void {
     const n = reports;
     const base = join(o.logs, `stall-${o.name}-${o.pid}-${n}`);
     const state = runnerState();
+    noteStall();
     o.say(`STALL: ${o.name} (pid ${o.pid}) has not answered its DevTools target list for ${((Date.now() - stalledSince) / 1000).toFixed(1)} s (report ${base}.txt). ${state.split("\n").slice(0, 4).join("; ")}`);
     mkdirSync(o.logs, { recursive: true });
     writeFileSync(`${base}.txt`, `${state}\n\nthe app's processes (pid ppid %cpu rss state elapsed cputime command):\n${processTree(o.pid)}\n`);
@@ -193,6 +262,7 @@ export function watchPingLines(o: { logs: string; apps(): { name: string; pid: n
         if (n >= MAX_REPORTS) return;
         n++;
         const apps = o.apps().filter((a) => a.alive());
+        noteStall();
         o.say(`STALL: the daemon (${f}) says the app (connection ${m[1]}) has not answered app.ping for ${m[2]} ms; looking at ${apps.map((a) => `${a.name} (pid ${a.pid})`).join(", ") || "no running app"}. ${runnerState().split("\n").slice(0, 4).join("; ")}`);
         for (const a of apps) {
           const base = join(o.logs, `stall-ping-${n}-${a.name}-${a.pid}`);

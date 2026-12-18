@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::engine::{self, BotState, ItemKind, MessageFrom, SessionKind, SessionStatus};
+use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, SessionKind, SessionStatus, VariantOf};
 use serde_json::{json, Value};
 
 fn fixture(name: &str) -> Value {
@@ -38,12 +38,79 @@ fn the_protocols_fixtures_decode() {
     let m = item("bot_message");
     assert_eq!((m.id.as_str(), m.session.as_str(), m.seq, m.at), ("s_alpha#12", "s_alpha", 12, 1781270000000));
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
-    assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into() });
-    assert_eq!(item("agent_message").kind, ItemKind::Agent { text: "Tests pass; opening the PR next.".into() });
-    assert_eq!(item("agent_finished").kind, ItemKind::Agent { text: "Fixed the login bug; PR #12.".into() });
+    assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
+    assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
+    assert_eq!(
+        item("agent_finished").kind,
+        ItemKind::AgentFinished { agent: Some("s_agent_1".into()), backend: Some("claude-code".into()), end: AgentEnd::EndTurn, text: "Fixed the login bug; PR #12.".into() }
+    );
     assert_eq!(item("routine_result").kind, ItemKind::Routine { name: Some("Morning brief".into()), text: "3 new issues, no failed deploys.".into() });
     assert_eq!(item("session_message").kind, ItemKind::FromSession { text: "The API moved to v2; update the client.".into() });
     assert_eq!(item("plugin_message").kind, ItemKind::FromPlugin { text: "Render the next frame.".into() });
+}
+
+#[test]
+fn an_agents_end_is_kept_apart_from_its_message() {
+    let fin = |reason: Value, extra: Value| {
+        let mut v = json!({ "type": "agent_finished", "seq": 5, "sessionId": "s1", "ts": 1, "agent": "s_a", "backend": "codex", "stopReason": reason, "text": "" });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        engine::session_item(&v).unwrap().kind
+    };
+    for (reason, end) in [
+        ("end_turn", AgentEnd::EndTurn),
+        ("refusal", AgentEnd::Refusal),
+        ("cancelled", AgentEnd::Cancelled),
+        ("stopped", AgentEnd::Stopped),
+        ("stalled", AgentEnd::Stalled),
+        ("sign-in", AgentEnd::SignIn),
+        ("crashed", AgentEnd::Crashed),
+        ("error", AgentEnd::Error),
+    ] {
+        assert_eq!(fin(json!(reason), json!({})), ItemKind::AgentFinished { agent: Some("s_a".into()), backend: Some("codex".into()), end, text: String::new() }, "{reason}");
+    }
+    // An end this build doesn't know, or none, is `Other`: never read as a finish.
+    assert!(matches!(fin(json!("teleported"), json!({})), ItemKind::AgentFinished { end: AgentEnd::Other { value }, .. } if value == "teleported"));
+    assert!(matches!(fin(json!(7), json!({})), ItemKind::AgentFinished { end: AgentEnd::Other { value }, .. } if value.is_empty()));
+    // A backend that holds a hidden character or is too long, and an agent that isn't a session id, are dropped.
+    assert!(matches!(fin(json!("end_turn"), json!({ "backend": "co\u{202E}dex", "agent": "not a session" })), ItemKind::AgentFinished { backend: None, agent: None, .. }));
+    assert!(matches!(fin(json!("end_turn"), json!({ "backend": "x".repeat(129) })), ItemKind::AgentFinished { backend: None, .. }));
+    // A message has no end, with or without words.
+    let m = engine::session_item(&json!({ "type": "agent_message", "seq": 6, "sessionId": "s1", "ts": 1, "agent": "s_a" })).unwrap();
+    assert_eq!(m.kind, ItemKind::Agent { agent: Some("s_a".into()), text: String::new() });
+}
+
+#[test]
+fn a_fast_mode_names_its_base() {
+    let rows = engine::models(&json!({ "models": [
+        { "id": "gpt-5", "name": "GPT-5", "efforts": ["low"], "signedIn": true },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "signedIn": true, "variantOf": { "model": "gpt-5", "label": "fast" } },
+        { "id": "a", "variantOf": { "model": "gpt-5" } },
+        { "id": "b", "variantOf": { "label": "fast" } },
+        { "id": "c", "variantOf": { "model": "gpt-5", "label": "x".repeat(33) } },
+        { "id": "d", "variantOf": { "model": "gpt-5", "label": "fa\u{202E}st" } },
+        { "id": "e", "variantOf": "gpt-5" },
+    ] }));
+    assert_eq!(rows.models[0].variant_of, None);
+    assert_eq!(rows.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
+    assert!(rows.models[2..].iter().all(|m| m.variant_of.is_none()), "a variantOf that isn't whole is none");
+    let c = engine::composer_offers(&json!({ "kind": "bot", "models": [
+        { "id": "gpt-5", "name": "GPT-5" },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "variantOf": { "model": "gpt-5", "label": "fast" } },
+    ] })).unwrap();
+    assert_eq!(c.models[0].variant_of, None);
+    assert_eq!(c.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
+}
+
+#[test]
+fn a_backends_fast_mode_names_its_base() {
+    let o = engine::backend_options(&json!({ "backend": "moss-code", "known": true, "models": [
+        { "id": "gpt-5", "name": "GPT-5", "efforts": ["low"] },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "efforts": ["low"], "variantOf": { "model": "gpt-5", "label": "fast" } },
+        { "id": "z", "name": "Z", "efforts": [], "variantOf": { "model": "gpt-5" } },
+    ] }), "moss-code");
+    assert_eq!(o.models[0].variant_of, None);
+    assert_eq!(o.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
+    assert_eq!(o.models[2].variant_of, None);
 }
 
 #[test]
@@ -183,4 +250,71 @@ fn a_card_is_typed_for_the_app() {
     let mut u = bad.unreadable.clone(); u.sort();
     assert_eq!(u, ["checkbox", "newThing", "option", "paths"]);
     assert_eq!(bad.expires_at, None, "no expiry: it waits until answered");
+}
+
+#[test]
+fn a_watchable_tab_decodes_and_one_the_phone_could_not_hand_back_is_dropped() {
+    let tab = |v: Value| engine::watchable_tab(&v);
+    let t = tab(json!({
+        "id": "tab_1", "computer": "Studio", "owner": { "kind": "session", "session": "s_code_1" }, "partition": "session-s_code_1",
+        "url": "https://example.com/a", "title": "A page", "place": "shown", "viewport": { "width": 1280, "height": 800 },
+        "loading": true, "heldByUser": true, "view": "main",
+    }))
+    .expect("a tab");
+    assert_eq!((t.id.as_str(), t.computer.as_str(), t.title.as_str(), t.url.as_str()), ("tab_1", "Studio", "A page", "https://example.com/a"));
+    assert_eq!((t.owner, t.width, t.height, t.loading, t.held_by_user), (engine::WatchOwner::Session { id: "s_code_1".into() }, 1280, 800, true, true));
+    let user = tab(json!({ "id": "t2", "computer": "Studio", "owner": { "kind": "user" }, "title": "Mine", "url": "", "viewport": { "width": 800, "height": 600 } })).unwrap();
+    assert_eq!(user.owner, engine::WatchOwner::User);
+    // An id with a hidden character is not one the phone could hand back unchanged; an owner of a kind it doesn't know is kept plainly.
+    assert!(tab(json!({ "id": "t\u{200b}3", "computer": "Studio", "owner": { "kind": "user" } })).is_none());
+    assert!(tab(json!({ "computer": "Studio", "owner": { "kind": "user" } })).is_none());
+    assert!(matches!(tab(json!({ "id": "t4", "computer": "Studio", "owner": { "kind": "robot" } })).unwrap().owner, engine::WatchOwner::Other { .. }));
+}
+
+#[test]
+fn the_kind_of_computer_in_a_display_list_is_one_of_three_or_nothing() {
+    for os in ["macos", "windows", "linux"] {
+        assert_eq!(engine::screen_os(&json!({ "displays": [], "os": os })).as_deref(), Some(os));
+    }
+    assert_eq!(engine::screen_os(&json!({ "displays": [] })), None);
+    assert_eq!(engine::screen_os(&json!({ "os": "beos" })), None);
+    assert_eq!(engine::screen_os(&json!({ "os": 7 })), None);
+}
+
+#[test]
+fn a_sessions_level_is_read_when_it_is_one_the_core_knows() {
+    let base = fixture("session_changed")["session"].clone();
+    assert_eq!(engine::session_row(&base).expect("the session").level, None, "an older engine never sends it");
+    let with = |p: Value| {
+        let mut v = base.clone();
+        v["level"] = p;
+        engine::session_row(&v).expect("the session").level
+    };
+    for l in engine::SESSION_LEVELS {
+        assert_eq!(with(json!(l)).as_deref(), Some(l));
+    }
+    assert_eq!(with(json!("from-a-newer-engine")), None, "an unknown value is treated as absent");
+    assert_eq!(with(json!("bypass")), None, "the old policy names are not levels");
+    assert_eq!(with(json!(5)), None);
+}
+
+#[test]
+fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit() {
+    let base = fixture("session_changed")["session"].clone();
+    // No icon on the wire: none on the row.
+    assert_eq!(engine::session_row(&base).expect("the session").icon, None);
+    // A chosen icon is read as it is (the app draws the names it has and its default for any other).
+    let with = |icon: Value| {
+        let mut v = base.clone();
+        v["icon"] = icon;
+        engine::session_row(&v).expect("the session").icon
+    };
+    assert_eq!(with(json!("rocket")).as_deref(), Some("rocket"));
+    assert_eq!(with(json!("star-2")).as_deref(), Some("star-2"));
+    assert_eq!(with(json!("a".repeat(32))).as_deref(), Some("a".repeat(32).as_str()));
+    // What isn't a `SessionIcon` is no icon: never a row dropped for it.
+    for bad in [json!(""), json!("Rocket"), json!("1x"), json!("-x"), json!("has space"), json!("a".repeat(33)), json!("\u{202E}rocket"), json!(5), json!(null), json!(["rocket"])] {
+        assert_eq!(with(bad.clone()), None, "{bad}");
+    }
+    assert!(engine::is_session_icon("rocket") && !engine::is_session_icon("Rocket") && !engine::is_session_icon(""));
 }

@@ -11,6 +11,8 @@ import { TabDebugger } from "./cdp";
 import { AGENT_VIEWPORT, MAX_VIEWPORT_PIXELS, isBrowserUrlAllowed, partitionFor, type AppTabEvent, type Screenshot, type ScreenshotFormat, type TabOwner, type TabPlace, type TabView, type Viewport } from "./contract";
 import { FrameStore } from "./frames";
 import { guardPage, hardenSession } from "./session";
+import { PRESENTING_RESETS } from "./presenting";
+import { firstIcon, siteIconData } from "./site-icon";
 
 /** Frame rates (S7 §7.1): a bot's tab draws at 10 fps while nobody watches, at 60 while the person does. */
 export const BOT_FPS = 10;
@@ -63,6 +65,22 @@ export abstract class BrowserTab {
   view: string | undefined;
   readonly debugger: TabDebugger;
   private closedBy: "user" | "page" | "crash" | undefined;
+  /** The device preview's calls made on this tab (`presenting.ts`), and the view it was shown in then: undone when the
+   *  tab leaves that view, so a bot's next use sees a desktop's page. */
+  private readonly presented = new Set<string>();
+  private presentedIn: string | undefined;
+  private touchFromMouse = false;
+  /** The site's icon (`site-icon.ts`), the URL it was asked from (asked once per document), and the round of the ask
+   *  in flight: an answer from before a navigation is dropped. */
+  private icon: string | undefined;
+  private iconAsked: string | undefined;
+  private iconRound = 0;
+
+  /** Whether the person's mouse reaches the page as touch (the device preview's `Emulation.setEmitTouchEventsForMouse`):
+   *  the viewport then sends it as touch events itself (`viewport.ts`). */
+  get mouseAsTouch(): boolean {
+    return this.touchFromMouse;
+  }
 
   protected constructor(readonly id: string, readonly owner: TabOwner, readonly kind: "offscreen" | "host", readonly contents: WebContents, protected readonly env: TabEnv) {
     this.partition = partitionFor(owner);
@@ -78,6 +96,9 @@ export abstract class BrowserTab {
     guardPage(c);
     c.setWindowOpenHandler((details) => this.env.windowOpen(this, details));
     c.on("did-create-window", (child, details) => this.env.windowCreated(this, child, details));
+    // Another document (not a move within the page): its site icon is the new page's to declare; until then, none.
+    c.on("did-navigate", () => this.forgetIcon());
+    c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));
     for (const ev of ["did-start-loading", "did-stop-loading", "page-title-updated", "did-navigate", "did-navigate-in-page"] as const) {
       c.on(ev as "did-start-loading", () => this.changed());
     }
@@ -89,7 +110,12 @@ export abstract class BrowserTab {
     });
     c.on("context-menu", (_e, params) => { if (this.place === "shown") this.env.contextMenu(this, params); });
     c.on("cursor-changed", (_e, type) => { if (this.place === "shown") this.env.cursor(this, type); });
-    this.debugger.onDetach = () => this.forgetPin();
+    this.debugger.onDetach = () => {
+      // What was set through DevTools went with the debugger: nothing is left to undo.
+      this.presented.clear();
+      this.touchFromMouse = false;
+      this.forgetPin();
+    };
     this.debugger.attach();
     // File choosers never open a native dialog on their own: while shown, the person picks through the app's dialog.
     void this.debugger.internal("Page.enable").then(() => this.debugger.internal("Page.setInterceptFileChooserDialog", { enabled: true })).catch(() => undefined);
@@ -115,7 +141,32 @@ export abstract class BrowserTab {
       heldByUser: false,
       // lane HS: the view it is shown in, so a report never takes it away (the window half of the browser follows it).
       ...(this.place === "shown" && this.view !== undefined ? { view: this.view } : {}),
+      ...(!destroyed && this.icon !== undefined ? { icon: this.icon } : {}),
     };
+  }
+
+  /** The page declared its icons: the first is fetched once, through this tab's own session (`site-icon.ts`). The same
+   *  URL again asks nothing; a failure leaves the tab without one until the page's next declaration or document. */
+  private loadIcon(urls: readonly string[]): void {
+    const url = firstIcon(urls);
+    if (url === undefined || url === this.iconAsked || this.contents.isDestroyed()) return;
+    this.iconAsked = url;
+    const round = ++this.iconRound;
+    const session = this.contents.session;
+    void siteIconData(url, (u, init) => session.fetch(u, init)).then(
+      (icon) => {
+        if (round !== this.iconRound || this.contents.isDestroyed() || icon === this.icon) return;
+        this.icon = icon;
+        this.changed();
+      },
+      () => undefined,
+    );
+  }
+
+  private forgetIcon(): void {
+    this.iconRound++;
+    this.iconAsked = undefined;
+    this.icon = undefined;
   }
 
   changed(): void {
@@ -130,7 +181,25 @@ export abstract class BrowserTab {
   }
 
   async cdp(method: string, params?: Record<string, unknown>): Promise<unknown> {
-    return this.debugger.call(method, params);
+    const result = await this.debugger.call(method, params);
+    if (PRESENTING_RESETS[method] !== undefined) {
+      this.presented.add(method);
+      this.presentedIn = this.view;
+      if (method === "Emulation.setEmitTouchEventsForMouse") this.touchFromMouse = params?.enabled === true;
+    }
+    return result;
+  }
+
+  /** After a place change: the device preview is the view's that set it, and is undone when the tab leaves that view
+   *  (hidden, resting, drawing for its bot, or shown in another view). */
+  protected leftPresentingView(): void {
+    if (this.presented.size === 0 || (this.place === "shown" && this.view === this.presentedIn)) return;
+    const undo = [...this.presented];
+    this.presented.clear();
+    this.presentedIn = undefined;
+    this.touchFromMouse = false;
+    if (this.contents.isDestroyed()) return;
+    for (const method of undo) void this.debugger.internal(method, { ...PRESENTING_RESETS[method] }).catch(() => undefined);
   }
 
   /** The debugger let go or the renderer is gone: what was set through DevTools is gone too. */
@@ -232,6 +301,7 @@ export class OffscreenTab extends BrowserTab {
       this.drawn = false;
     }
     this.applyRate();
+    this.leftPresentingView();
     if (place !== "resting") this.contents.invalidate();
     this.changed();
   }
@@ -385,6 +455,7 @@ export class HostTab extends BrowserTab {
     this.webView.setBounds(place === "shown" && target !== undefined
       ? { x: Math.round(target.bounds.x), y: Math.round(target.bounds.y), width: viewport.width, height: viewport.height }
       : { x: 0, y: 0, width: viewport.width, height: viewport.height });
+    this.leftPresentingView();
     this.changed();
   }
 

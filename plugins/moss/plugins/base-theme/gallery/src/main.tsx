@@ -7,6 +7,7 @@ import { ISLAND_STORIES } from "../../../island/src/gallery";
 import { PILL_STORIES } from "../../../pill/src/gallery";
 import { VRM_STORIES } from "../../../vrm/src/gallery";
 import { USAGE_STORIES } from "../../../usage/src/gallery";
+import { DELEGATION_STORIES } from "../../../delegation/src/gallery";
 import { NOTIFICATION_STORIES } from "../../../notifications/src/gallery";
 import { LIVE2D_STORIES } from "../../../live2d/src/gallery";
 import { ISLAND_TAB_STORIES } from "./island-tabs";
@@ -39,7 +40,7 @@ const THEME_STORIES: GalleryStory[] = [
   { id: "theme/base-dark", title: "Base theme, dark", width: 1000, height: 470, theme: "base-dark", render: () => <Specimen title="MOSS, dark" /> },
 ];
 
-export const STORIES: GalleryStory[] = [...THEME_STORIES, ...ISLAND_STORIES, ...ISLAND_TAB_STORIES, ...USAGE_STORIES, ...PILL_STORIES, ...NOTIFICATION_STORIES, ...VRM_STORIES, ...LIVE2D_STORIES];
+export const STORIES: GalleryStory[] = [...THEME_STORIES, ...ISLAND_STORIES, ...ISLAND_TAB_STORIES, ...USAGE_STORIES, ...DELEGATION_STORIES, ...PILL_STORIES, ...NOTIFICATION_STORIES, ...VRM_STORIES, ...LIVE2D_STORIES];
 
 declare global {
   interface Window {

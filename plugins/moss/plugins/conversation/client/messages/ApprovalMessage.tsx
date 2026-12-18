@@ -6,7 +6,9 @@
 // classes. A field the card doesn't have draws nothing, and its holder collapses. A tool card reads as the
 // island's does: the app's composed line and preview (`summary`, `preview`) and what "Always allow" would
 // store, never the call's raw input (`detail`, the owner's rule: no card shows raw JSON); the other kinds
-// place their own fields.
+// place their own fields. A `change` card (the manager's start of an agent) says who and where in `source` and keeps the rest, as
+// the core's own rows, in `detail`: that one field is placed behind the same control, bounded to a few lines (the frame offers
+// the rest). No other kind places `detail`: a tool card's holds the call's raw input.
 import type { CardFieldProps } from "@waifucave/moss-plugin-sdk";
 import { Card as CardRoot, CardApprove, CardDeny, CardField } from "@waifucave/moss-plugin-sdk/ui";
 
@@ -15,7 +17,7 @@ const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, D
 
 /** A sealed field's name. */
 type SealedField = CardFieldProps["name"];
-import type { ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
@@ -50,10 +52,11 @@ function Slot({ name, lines }: { name: SealedField; lines?: number }) {
 /** One sealed button per option: the deny options first, then an "always" approve, then the plain
  *  approve, so the one-time OK sits last, where the eye ends. With no options known, the first of
  *  each kind. */
-function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }) {
+function Buttons({ options, lead }: { options: readonly ApprovalOption[] | undefined; lead?: ReactElement | null }) {
   if (!options || options.length === 0) {
     return (
       <div className="cl-conv-approval__buttons">
+        {lead}
         <span className="cl-conv-approval__button">
           <Card.Deny />
         </span>
@@ -70,6 +73,7 @@ function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }
   ];
   return (
     <div className="cl-conv-approval__buttons">
+      {lead}
       {ordered.map((o) => (
         <span key={o.id} className="cl-conv-approval__button" data-kind={o.kind} data-always={o.remember === "always" || undefined}>
           {o.kind === "approve" ? <Card.Approve option={o.id} /> : <Card.Deny option={o.id} />}
@@ -79,7 +83,74 @@ function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }
   );
 }
 
+/** A card the app says in a line and a preview of its own (each app's card-summary.ts): a bot's tool call, and a coding agent's
+ *  (`agent-permission`, which has the same shape). Its fields sit behind one control. */
+/** The most lines of a start card's `detail` shown at once. */
+const DETAIL_LINES = 12;
+
+const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool") === "tool" || kind === "agent-permission";
+
 export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
+  const [all, setAll] = useState(false);
+  const moreId = useId();
+  // The same container rules that show the open button decide when the sealed title gets one line.
+  const openRef = useRef<HTMLButtonElement>(null);
+  const [folded, setFolded] = useState(false);
+  // A capped card's words scroll in their own box; while more of them lie above or below the box, it says so (`data-more`), and the
+  // stylesheet fades that edge. A card whose words fit never has the mark.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    // A capped card's words end on a whole field, never through the middle of a line: the box takes the height its room gives it, then is cut back
+    // to the foot of the last field that fits whole (the first field is always shown; a box that would hold under two lines is left as it is).
+    const snap = () => {
+      el.style.maxHeight = "";
+      const room = el.clientHeight;
+      if (el.scrollHeight <= room + 1) return;
+      const top = el.getBoundingClientRect().top;
+      const lh = (Number.parseFloat(getComputedStyle(el).fontSize) || 14) * 1.38;
+      let end = 0;
+      let first = true;
+      for (const child of Array.from(el.children)) {
+        const r = child.getBoundingClientRect();
+        if (r.height === 0) continue;
+        const bottom = r.bottom - top + el.scrollTop;
+        if (first) { end = Math.min(bottom, room); first = false; continue; }
+        if (bottom > room + 0.5) break;
+        end = bottom;
+      }
+      const border = el.offsetHeight - el.clientHeight;
+      if (end >= 2 * lh && end < room - 0.5) el.style.maxHeight = `${Math.ceil(end) + border}px`;
+    };
+    const update = () => {
+      const above = el.scrollTop > 1;
+      const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      const more = above && below ? "both" : below ? "below" : above ? "above" : "";
+      if (more === "") el.removeAttribute("data-more");
+      else el.setAttribute("data-more", more);
+    };
+    snap();
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    let watcher: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      // The box itself (a window resize) and what is in it (a sealed frame sizing itself as it loads).
+      const open = openRef.current;
+      watcher = new ResizeObserver(() => {
+        snap();
+        update();
+        if (open) setFolded(open.offsetHeight > 0);
+      });
+      watcher.observe(el);
+      if (open) watcher.observe(open);
+      for (const child of Array.from(el.children)) watcher.observe(child);
+    }
+    return () => {
+      el.removeEventListener("scroll", update);
+      watcher?.disconnect();
+    };
+  }, [all, item.state]);
   if (item.state !== "pending") {
     const { text, icon } = outcome(item);
     return (
@@ -100,7 +171,9 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
       </section>
     );
   }
-  const tool = (item.cardKind ?? "tool") === "tool";
+  const tool = summarised(item.cardKind);
+  // The core's rows for a start card's rest, one press away (never a tool call's input).
+  const withDetail = item.cardKind === "change";
   return (
     <section
       className="cl-conv-approval"
@@ -111,16 +184,27 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
     >
       <Card id={item.cardId}>
         <div className="cl-conv-approval__card">
+          {/* A capped card is its title row, its words (the only part that scrolls) and its buttons, so the title and the buttons stay in view. */}
           <div className="cl-conv-approval__head">
             <IconShield />
             <div className="cl-conv-approval__title">
-              <Card.Field name="title" />
+              <Card.Field name="title" lines={folded ? 1 : undefined} />
             </div>
           </div>
+          <div className="cl-conv-approval__body" ref={bodyRef}>
           {tool ? (
             <>
               <Slot name="summary" />
               <Slot name="preview" />
+              {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
+              {all ? (
+                <div className="cl-conv-approval__more" id={moreId}>
+                  <Slot name="source" />
+                  <Slot name="what" />
+                  <Slot name="paths" />
+                  <Slot name="command" />
+                </div>
+              ) : null}
             </>
           ) : (
             <>
@@ -129,6 +213,11 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
               <Slot name="host" />
               <Slot name="command" />
               <Slot name="paths" />
+              {withDetail && all ? (
+                <div className="cl-conv-approval__more" id={moreId}>
+                  <Slot name="detail" lines={DETAIL_LINES} />
+                </div>
+              ) : null}
             </>
           )}
           <div className="cl-conv-approval__facts">
@@ -138,7 +227,20 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <Slot name="reason" />
           <Slot name="always" />
           <Slot name="expires" />
-          <Buttons options={item.options} />
+          </div>
+          <Buttons
+            options={item.options}
+            lead={<>
+              <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
+                {S.approvalOpen}
+              </button>
+              {tool || withDetail ? (
+                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
+                  {all ? S.showLess : S.approvalShowAll}
+                </button>
+              ) : null}
+            </>}
+          />
         </div>
       </Card>
     </section>

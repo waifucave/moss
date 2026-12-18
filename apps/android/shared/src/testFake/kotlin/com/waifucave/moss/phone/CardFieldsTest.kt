@@ -26,6 +26,7 @@ import com.waifucave.moss.phone.ui.CARD_FIELD_LABELS
 import com.waifucave.moss.phone.ui.CardView
 import com.waifucave.moss.phone.ui.MAX_CHILD_LABEL
 import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.ui.drawable
 import com.waifucave.moss.phone.ui.cutFields
 import androidx.compose.foundation.rememberScrollState
@@ -98,6 +99,28 @@ class CardFieldsTest {
         assertTrue(compose.onAllNodes(hasText("fireworks")).fetchSemanticsNodes().isNotEmpty())
         // It never expires (Long.MAX_VALUE): no expiry line.
         assertTrue(compose.onAllNodes(hasText("Expires", substring = true)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun anOpenCardSaysHowLongItHasLeftAndAClosedOneSaysNothing() {
+        val soon = card(mapOf("title" to SealedValue.Text("T"))).copy(expiresAt = System.currentTimeMillis() + 10 * 60_000L)
+        fun expiryShown(note: CardNote?): Boolean {
+            compose.setContent { MossTheme(false) { CardView(soon, busy = false, note = note, onAnswer = {}, onSettle = {}) } }
+            return compose.onAllNodes(hasText("Expires in", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue("an open card shows its time left", expiryShown(null))
+    }
+
+    @Test fun anExpiredCardShowsNoExpiryLine() {
+        val soon = card(mapOf("title" to SealedValue.Text("T"))).copy(expiresAt = System.currentTimeMillis() + 10 * 60_000L)
+        compose.setContent { MossTheme(false) { CardView(soon, busy = false, note = CardNote.expired, onAnswer = {}, onSettle = {}) } }
+        assertTrue(compose.onAllNodes(hasText("This card expired before it was answered.")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("Expires in", substring = true)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun anAnsweredElsewhereCardShowsNoExpiryLine() {
+        val soon = card(mapOf("title" to SealedValue.Text("T"))).copy(expiresAt = System.currentTimeMillis() + 10 * 60_000L)
+        compose.setContent { MossTheme(false) { CardView(soon, busy = false, note = CardNote.answeredElsewhere, onAnswer = {}, onSettle = {}) } }
+        assertTrue(compose.onAllNodes(hasText("Expires in", substring = true)).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun aCardHoldingWhatThisBuildCantDrawHasNoButtons() {

@@ -13,9 +13,10 @@
  * where a parsable page sees only its own). */
 
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
-import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
+import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
-import type { CardSummary, PreviewBlock } from "./card-summary";
+import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
 
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:
@@ -463,8 +464,7 @@ export function ownCardPage(input: {
     const v = input.fields[name] as SealedValue | undefined;
     return v !== undefined && typeof v === "object" && typeof v.type === "string";
   });
-  const bits = fields.map((name) => {
-    const value = input.fields[name] as SealedValue;
+  const bit = (name: string, value: SealedValue, extra = ""): string => {
     const sealedNow = (text: string): string => sealedEscape(text);
     const body = value.type === "text"
       ? `<p class="text">${esc(sealedNow(value.text))}</p>`
@@ -473,8 +473,9 @@ export function ownCardPage(input: {
         : value.type === "list"
           ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
           : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-    return `<section class="field" data-name="${esc(name)}"><h3 class="fname">${esc(FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
-  }).join("\n");
+    return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(name === "detail" && value.type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
+  };
+  const bits = fields.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n");
   // Deny first, then an "always" approve, then the plain approve last, where the eye ends.
   const kids = drawChildren(input.children);
   // A card whose boxes can't be drawn whole is never approved from here: its Deny stays (a no grants nothing).
@@ -502,11 +503,28 @@ export function ownCardPage(input: {
   const head = input.summary !== undefined
     ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
     : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : "A request"}</p>${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
-  // A summarised card keeps its fields behind one control; any other card shows them.
+  // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
+  // (`mainFieldNames`: the files, the link, the command, what it asks) and its buttons; every other field sits behind the
+  // same control, and a main item that was cut for the first look is there whole. Its title and place are already in the
+  // head, so a card with nothing else has no control.
+  const present = new Set<string>(fields);
+  const mains = input.summary !== undefined ? [] : mainFieldNames((name) => present.has(name));
+  const views = new Map(mains.map((name) => [name, mainView(name, input.fields[name] as SealedValue)] as const));
+  const anyCut = [...views.values()].some((v) => v.cut);
+  const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);
+  // The title and the place the head already says whole are not a reason for a control of their own.
+  const saidInHead = (name: string): boolean => (name === "title" && titleField?.type === "text") || (name === "computer" && input.computer != null && textOfField(input.fields.computer) === input.computer);
+  const worthOpening = behind.some((name) => !saidInHead(name) || views.has(name));
+  const shortenedNote = anyCut ? `<p class="more shortened">Shortened here. Show everything to see all of it before you decide.</p>` : "";
+  const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, " main")).join("\n")}</div>`;
   const all = input.summary !== undefined
     ? `<details class="all"><summary>Show everything this approves</summary>\n${bits}\n</details>`
-    : bits;
-  const preview = input.summary !== undefined ? previewHtml(input.summary) : "";
+    : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n")}\n</details>`;
+  const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
+  // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
+  // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
+  const pair = pairCardOf(input.fields);
+  const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(REVIEW_BUTTON_TEXT)}</button><span class="review-note">${esc(REVIEW_NOTE_TEXT)}</span></div><h3 class="review-head" hidden>${esc(REVIEW_HEAD_TEXT)}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
@@ -526,8 +544,10 @@ export function ownCardPage(input: {
   window.addEventListener("resize", moved);
   document.addEventListener("pointerover", () => { pointerEntered = true; }, { passive: true });
   document.addEventListener("mouseover", () => { pointerEntered = true; }, { passive: true });
-  // The page's own height, for the window that holds it (numbers only).
-  const size = () => { try { b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
+  // The page's own height, for the window that holds it (numbers only). A reading made while the frame has no width is no reading (the frame
+  // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
+  // a width, and it is said when it does (the observer fires as the body takes its width).
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
@@ -655,9 +675,8 @@ export function ownCardPage(input: {
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
-<header class="own-head">${SHIELD}<div class="own-words">${head}</div></header>
-${preview}
-${all}
+<header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
+${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids)}
 ${review}
 <div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>
@@ -679,6 +698,14 @@ export function kidsHtml(d: DrawnChildren): string {
 const FIELD_TITLES: Record<string, string> = {
   title: "What", what: "Tool", command: "Command", computer: "Computer", risk: "Risk", reason: "Why", source: "From", host: "Site",
   paths: "Files", detail: "Everything it sends", expires: "Expires",
+};
+
+/** A card's `detail` is a tool call's whole input as code ("Everything it sends"); any other card's is the core's own rows or list ("Details"). */
+const DETAIL_ROWS_TITLE = "Details";
+
+const textOfField = (v: unknown): string | undefined => {
+  const f = v as SealedValue | undefined;
+  return f?.type === "text" ? f.text : undefined;
 };
 
 const SHIELD = `<svg class="shield" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 1.5l5 1.8v4.2c0 3-2.1 5.2-5 6.5-2.9-1.3-5-3.5-5-6.5V3.3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
@@ -745,16 +772,21 @@ export function placeholderPage(real: string, kind: "button" | "field"): string 
 /** The fields in B's own order (§5.5), read at once. */
 export const CARD_FIELD_ORDER = ["title", "what", "command", "computer", "risk", "reason", "source", "host", "paths", "detail", "expires"] as const;
 
+/** Whether the pages carry MOSS's thin scroll bars (`@waifucave/moss-plugin-sdk/scroll-bars`): main sets it at start, on every OS but macOS
+ *  (`thinBarsOn(process.platform)`); off, a page is byte for byte what it was, as the tests draw it. */
+export const SEALED_BARS = { on: false };
+
 function page(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>> }, body: string, extraClass: string, script = false, extra = ""): string {
   const style = tokenCss(input.tokens);
+  const bars = SEALED_BARS.on;
   return `<!doctype html>
-<html lang="en" class="${extraClass}">
+<html lang="en" class="${extraClass}"${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 ${style === "" ? "" : `<style>${style}</style>`}
 <style>${PAGE_CSS}</style>
-${script ? `<script>${extra}</script>` : ""}
+${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : ""}${script ? `<script>${extra}</script>` : ""}
 </head>
 <body data-token="${esc(input.token)}">
 ${body}
@@ -777,6 +809,9 @@ const PAGE_CSS = `
   :root { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; }
 }
 html, body { margin: 0; background: transparent; }
+:root { accent-color: var(--seal-text); }
+/* Two-tone, inside the frame (the page is iframed and a button fills it): the outline, and beside it a band of the surface colour, so the ring shows on a button filled with the accent as on one on the surface. */
+:focus-visible { outline: 2px solid var(--seal-text); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--seal-surface); }
 body {
   font-family: var(--moss-card-font-family, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif);
   font-size: var(--moss-card-font-size, 14px);
@@ -791,7 +826,7 @@ body {
 .ask { margin: 0; font-weight: 600 }
 .ask .target { font-weight: 700 }
 .ask .by { font-weight: 700 }
-.always { margin: 0 0 8px; font-size: 0.92em; line-height: 1.35 }
+.always { margin: 0 0 8px; font-size: 0.85em; line-height: 1.35 }
 .ask .note, .always { color: var(--moss-card-muted, var(--seal-muted)); font-weight: 500 }
 .diff, .codeblock, .plainblock, .rowsblock { margin: 0; font-family: var(--seal-mono); font-size: 0.93em; line-height: 1.45; border-radius: 8px; padding: 6px 8px; background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent); }
 .plainblock { font-family: inherit }

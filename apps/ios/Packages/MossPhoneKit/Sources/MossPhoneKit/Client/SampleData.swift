@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 // Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
 #if DEBUG
@@ -54,6 +55,35 @@ public enum SampleData {
                 ChatMessage(id: "m6", role: .bot, text: "One approval is waiting: I would like to clear the old build folder.", at: ago(150)),
                 ChatMessage(id: "m7", role: .bot, text: "The release notes are written up at https://example.com/notes", at: ago(140)),
                 ChatMessage(id: "m8", role: .bot, text: "", at: ago(130), file: ChatFile(name: "Release notes.pdf", detail: "12 pages · 1.2 MB")),
+                // A background agent's message while it works, then each way an agent's end is told.
+                AgentReport.message(id: "m9", backend: nil, text: "Tests pass; opening the PR next.", at: ago(125), agent: "s_agent_1")!,
+                AgentReport.finished(id: "m10", backend: "codex", end: .finished, text: "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", at: ago(120), agent: "s_agent_1"),
+                AgentReport.finished(id: "m11", backend: "claude-code", end: .finished, text: "", at: ago(115)),
+                AgentReport.finished(id: "m12", backend: "opencode", end: AgentEnd(reason: "stopped"), text: "", at: ago(110)),
+                AgentReport.finished(id: "m13", backend: "gemini", end: AgentEnd(reason: "sign-in"), text: "", at: ago(105)),
+                AgentReport.finished(id: "m14", backend: "codex", end: AgentEnd(reason: "crashed"), text: "It ran out of memory while building.", at: ago(100)),
+                AgentReport.finished(id: "m15", backend: "claude-code", end: AgentEnd(reason: "a-new-end"), text: "", at: ago(95)),
+            ]
+        case "luna":
+            return [
+                ChatMessage(id: "luna-1", role: .bot, text: """
+                    ## This week's receipts
+
+                    I sorted **14** receipts and found *two* that need you:
+
+                    - The hotel invoice has no date
+                    - A [parking receipt](https://example.com/parking) is unreadable
+
+                    1. Send me a new photo
+                    2. Or tell me the date
+
+                    > Totals are in `receipts.csv`.
+
+                    ```
+                    total,date,place
+                    182.40,2026-12-02,Hotel Marlow
+                    ```
+                    """, at: ago(90)),
             ]
         default:
             let name = bots.first { $0.id == bot }?.name ?? "Bot"
@@ -64,7 +94,10 @@ public enum SampleData {
     }
 
     // Sessions, shaped as `session.list` serves them; root is `home/<Computer>/<project>`.
-    public static let sessions: [SessionRow] = [
+    /// The approval level each sample session stores (`session.list`'s `level`).
+    static let levels: [String: String] = ["c1": "accept-edits", "c2": "ask-risky", "c3": "ask", "c4": "read-only"]
+    public static var sessions: [SessionRow] { baseSessions.map { var r = $0; r.level = levels[r.id]; return r } }
+    static let baseSessions: [SessionRow] = [
         SessionRow(id: "c1", computer: computerName, title: "Fix the flaky pairing test", status: .prompting, startedAt: ago(1800), updatedAt: ago(20),
                    backend: "claude-code", model: "claude-opus", root: "home/Studio/moss", branch: "lane/pairing", changes: 4),
         SessionRow(id: "c2", computer: computerName, title: "Move the settings page to the new form", status: .idle, startedAt: ago(9000), updatedAt: ago(600),
@@ -103,6 +136,149 @@ public enum SampleData {
         .init(header: "Trip", text: "Which day should I book the train for?", options: [.init(label: "Friday"), .init(label: "Saturday")]),
         .init(header: "Seat", text: "Which seats do you want?", options: [.init(label: "Window"), .init(label: "Aisle"), .init(label: "Table")], multiSelect: true),
     ])
+
+    // MARK: Replies with interface (`-scenario visualReply`)
+
+    /// The desktop gallery's programs (plugins/moss/plugins/conversation/gallery/fixtures.ts), word for word.
+    static let visualTrip = """
+        root = Card([header, table, chart, choose])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        table = Table(["Weekend", "Sun", "Rain", "Price"], [["May 3", "6 h", "10%", 420], ["May 10", "4 h", "35%", 380], ["May 17", "7 h", "5%", 455]])
+        chart = BarChart(["May 3", "May 10", "May 17"], [Series("Sun (h)", [6, 4, 7]), Series("Rain (%)", [10, 35, 5])], "Sun and rain")
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Show more dates")])
+        """
+    static let visualForm = """
+        root = Card([title, form])
+        title = CardHeader("Your booking")
+        form = Form("booking", [name, guests, room, extras, nights], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two"), Option("3", "Three")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        extras = FormControl("Extras", CheckBoxGroup("extras", [Option("bfast", "Breakfast"), Option("park", "Parking")]))
+        nights = FormControl("Nights", Slider("nights", 1, 7, 1))
+        """
+    static let visualTip = """
+        $bill = 84
+        $tip = 15
+        root = Card([bill, tip, total, trend])
+        bill = FormControl("Bill", Input("bill", "0", "number", $bill))
+        tip = FormControl("Tip %", Slider("tip", 0, 30, 1, $tip))
+        total = Stat("Each of two pays", @Round($bill * (1 + $tip / 100) / 2, 2))
+        trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")
+        """
+    static let visualFallback = """
+        root = Card([map])
+        map = CoastMap("Brittany", 12)
+        """
+    /// The phone's own reply: a list, buttons (one opens a link) and a short form.
+    static let visualChoice = """
+        root = Card([header, days, choose, form])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        days = List([ListItem("May 3", "6 h sun, 10% rain"), ListItem("May 10", "4 h sun, 35% rain"), ListItem("May 17", "7 h sun, 5% rain")])
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Docs", @OpenUrl("https://example.com/coast"))])
+        form = Form("booking", [name, guests, room], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        """
+
+    static func fenced(_ program: String) -> String { "```openui-lang\n\(program)\n```" }
+
+    // MARK: Replies whose cards wear colour (`-scenario cardColours`)
+
+    /// A chart of three people's week, drawn in the bot's colours.
+    static let colourLines = """
+        root = Card([header, chart])
+        header = CardHeader("Steps this week", "Three people, one week")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400]), Series("Ben", [3100, 3600, 4800, 4400, 5200]), Series("Caro", [2500, 2900, 3300, 3000, 3900])], "Steps")
+        """
+    /// The same chart in colours an agent picked, with a figure and two buttons that name theirs.
+    static let colourPicked = """
+        root = Card([header, chart, best, choose])
+        header = CardHeader("Steps this week", "Colours picked by the agent")
+        chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400], "ember"), Series("Ben", [3100, 3600, 4800, 4400, 5200], "violet"), Series("Caro", [2500, 2900, 3300, 3000, 3900], "lagoon")], "Steps")
+        best = Stat("Best day", 7000, "ember")
+        choose = Buttons([Button("Show Ben", null, "primary", "violet"), Button("Show Caro", null, "secondary", "lagoon")])
+        """
+    /// A text card with bold, italic, code and links.
+    static let colourText = """
+        root = Card([header, notes, heads, rows])
+        header = CardHeader("Release notes", "Version 2.4")
+        notes = TextContent("Fixed **three crashes**, made *search* faster and renamed the `--fast` flag. Read the [changelog](https://example.com/changelog) for the rest.")
+        heads = Callout("Heads up", "Run `moss update` once, then restart.", "warning")
+        rows = List([ListItem("**Search** is faster", "now under *50 ms* on a cold start"), ListItem("A [new theme](https://example.com/theme)", "set in `Settings`")])
+        """
+
+    /// A conversation of the card-colours pictures: the trip card, and one more reply (`extra`) with its own id.
+    public static func cardColoursConversation(role: MessageRole, extra: (id: String, said: String, program: String)? = nil) -> [ChatMessage] {
+        var out = [
+            ChatMessage(id: "t1", role: .user, text: "Which weekend in May is best for the coast?", at: ago(900)),
+            ChatMessage(id: "t2", role: role, text: "Here are the three May weekends side by side:\n\n\(fenced(visualTrip))", at: ago(880)),
+        ]
+        if let extra { out.append(ChatMessage(id: extra.id, role: role, text: "\(extra.said)\n\n\(fenced(extra.program))", at: ago(400))) }
+        return out
+    }
+
+    /// A conversation whose replies draw interface: the desktop's gallery replies (a table and a bar chart, a form, a
+    /// calculator with a line chart, a block that can't be drawn), and last the phone's own choice. `role` is the
+    /// replies' (a bot's or a coding agent's).
+    /// Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first.
+    public static let notices: [EngineNotice] = [
+        EngineNotice(id: "n3", text: "A folder on another computer was not checked before it was shared.", names: "\"Laptop\" · \"/Users/sam/Projects/site\"", first: ago(600), at: ago(120)),
+        EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
+        EngineNotice(id: "n1", text: "A file was moved aside because another computer changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
+    ]
+
+    /// A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped.
+    public static func deliveryConversation(role: MessageRole) -> [ChatMessage] {
+        [
+            ChatMessage(id: "d1", role: .user, text: "Can you ship the docs fix tonight?", at: ago(900)),
+            ChatMessage(id: "d2", role: role, text: "Yes. I will run the checks first and tell you when it is out.", at: ago(880)),
+            ChatMessage(id: "d3", role: .user, text: "Also bump the version after that.", at: ago(300), delivery: .queued),
+            ChatMessage(id: "d4", role: .user, text: "And post the notes in the team channel.", at: ago(240), delivery: .notDelivered(why: "its turn failed")),
+            ChatMessage(id: "d5", role: .user, text: "Then archive the old branch.", at: ago(120), delivery: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy)),
+            ChatMessage(id: "d6", role: .note, text: DeliveryWords.interrupted, at: ago(100)),
+            ChatMessage(id: "d7", role: .note, text: DeliveryWords.agentNotStarted(backend: "Codex", reason: "The tool was refused: the person declined it."), at: ago(60)),
+        ]
+    }
+
+    public static func visualConversation(role: MessageRole) -> [ChatMessage] {
+        [
+            ChatMessage(id: "v1", role: .user, text: "Which weekend in May is best for the coast? Then help me book it.", at: ago(900)),
+            ChatMessage(id: "v2", role: role, text: ["Here are the three May weekends side by side:", "", fenced(visualTrip), "",
+                                                     "May 17 has the most sun and the least rain. When you've picked, fill this in:", "",
+                                                     fenced(visualForm)].joined(separator: "\n"), at: ago(880)),
+            ChatMessage(id: "v3", role: .user, text: "And split the dinner bill?", at: ago(700)),
+            ChatMessage(id: "v4", role: role, text: ["Move the tip and it adds up as you go:", "", fenced(visualTip)].joined(separator: "\n"), at: ago(690)),
+            ChatMessage(id: "v5", role: .user, text: "Show me a map of the coast.", at: ago(500)),
+            ChatMessage(id: "v6", role: role, text: ["I can't draw a map here, so here is the program as written:", "", fenced(visualFallback), "",
+                                                     "The towns, north to south: Saint-Malo, Dinard, Erquy."].joined(separator: "\n"), at: ago(490)),
+            ChatMessage(id: "v7", role: .user, text: "Which one should I book?", at: ago(120)),
+            ChatMessage(id: "v8", role: role, text: ["Pick a weekend, or fill in the booking:", "", fenced(visualChoice)].joined(separator: "\n"), at: ago(110)),
+        ]
+    }
+
+    // MARK: Commands that waited for the person (`-scenario approvals`)
+
+    /// Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the
+    /// ones written for the bot, which the phone doesn't show): allowed, finished with exit 0, finished with exit 2, declined.
+    public static func approvalConversation() -> [ChatMessage] {
+        func note(_ id: String, _ at: Int64, _ approval: CommandApproval) -> ChatMessage {
+            ChatMessage(id: id, role: .note, text: "Command approval: Approved: run it now; this approval is for exactly this command.", at: at, approval: approval)
+        }
+        return [
+            ChatMessage(id: "a1", role: .user, text: "Install ffmpeg, then build the site and push it.", at: ago(900)),
+            ChatMessage(id: "a2", role: .bot, text: "I need your OK to install ffmpeg first.", at: ago(890)),
+            note("a3", ago(850), CommandApproval(outcome: .allowed, command: "brew install ffmpeg")),
+            note("a4", ago(700), CommandApproval(outcome: .finished, exitCode: 0, command: "brew install ffmpeg")),
+            ChatMessage(id: "a5", role: .bot, text: "ffmpeg is in. Building the site now.", at: ago(690)),
+            note("a6", ago(500), CommandApproval(outcome: .finished, exitCode: 2,
+                command: "npm run build -- --config ./site/config.production.json --out ./dist --clean --minify --sourcemap --report ./reports/build-report.html")),
+            ChatMessage(id: "a7", role: .bot, text: "The build failed. I would like to push what is there anyway.", at: ago(480)),
+            note("a8", ago(300), CommandApproval(outcome: .declined, command: "git push --force origin main")),
+            ChatMessage(id: "a9", role: .bot, text: "Understood, I will leave it unpushed.", at: ago(290)),
+        ]
+    }
 
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
@@ -174,6 +350,12 @@ public enum SampleData {
              fields: ["title": .text("Change these files?"), "what": .text("Alpha wants to write to them."),
                       "paths": .list((1...38).map { $0 == 15 ? "~/.ssh/authorized_keys" : "notes/file-\($0).md" })],
              options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
+    /// At the foot of Alpha's conversation: eight paths shown, 112 more cut. Opened, the list is longer than the screen.
+    public static let hugeListCard = Card(id: "card_huge0120", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(20), expiresAt: now + 580_000, hash: String(repeating: "9", count: 64),
+             fields: ["title": .text("Change these files?"), "what": .text("Alpha wants to write to them."),
+                      "paths": .list((1...120).map { "notes/file-\($0).md" })],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
     /// At the foot of Alpha's conversation, taller than the screen: it opens at its bottom, its heading out of sight.
     public static let tallCard = Card(id: "card_tall0002", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
              issuedAt: ago(20), expiresAt: now + 580_000, hash: String(repeating: "8", count: 64),
@@ -243,7 +425,12 @@ public enum SampleData {
                                   defaultModel: "gpt-5-codex", defaultEffort: "medium")
         case "moss-code":
             return BackendOptions(backend: backend, models: [ModelOption(id: "kimi-k3", name: "Kimi K3", efforts: ["medium", "high"], defaultEffort: "medium"),
-                                                             ModelOption(id: "gpt-5", name: "GPT-5", efforts: ["low", "medium", "high"], defaultEffort: "medium")],
+                                                             // Six levels, the last the most thorough (the slider's stops are whatever the model lists).
+                                                             ModelOption(id: "astra-6-3", name: "6.3 Astra", efforts: ["none", "low", "medium", "high", "xhigh", "persistent"], defaultEffort: "high"),
+                                                             ModelOption(id: "gpt-5", name: "GPT-5", efforts: ["low", "medium", "high"], defaultEffort: "medium"),
+                                                             // A faster mode is its own row with `variantOf`; one whose base isn't listed shows as a row of its own.
+                                                             ModelOption(id: "gpt-5-fast", name: "GPT-5 Fast", efforts: ["low", "medium", "high"], defaultEffort: "medium", variantOf: ModelVariant(model: "gpt-5", label: "fast")),
+                                                             ModelOption(id: "kimi-k3-turbo", name: "Kimi K3 Turbo", efforts: ["medium"], defaultEffort: "medium", variantOf: ModelVariant(model: "kimi-k3-base", label: "turbo"))],
                                   defaultModel: "kimi-k3", defaultEffort: "medium")
         default:
             // An agent whose models are unknown until it starts.
@@ -254,5 +441,27 @@ public enum SampleData {
         last: .init(backend: "claude-code", model: "claude-sonnet", effort: "medium"),
         byBackend: [.init(backend: "claude-code", model: "claude-sonnet", effort: "medium"), .init(backend: "codex", model: "gpt-5-codex", effort: "high")],
         roots: ["home/Studio/moss", "home/Studio/website", "home/Studio/tools"])
+
+    // MARK: A tab Alpha has open (the Browser button, the live view)
+
+    public static let alphaTab = ViewableTab(id: "tab_alpha_1", computer: computerName, owner: .bot("alpha"), title: "Quarterly report", url: "https://example.com/reports/q3", width: 640, height: 400)
+
+    /// A plain picture of the given shade, as a JPEG: what a headless tab's stream is made of.
+    public static func tabJPEG(shade: CGFloat, label: String = "") -> Data {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200))
+        return renderer.jpegData(withCompressionQuality: 0.8) { ctx in
+            UIColor(white: shade, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+            (label as NSString).draw(at: CGPoint(x: 16, y: 16), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.black])
+        }
+    }
+
+    /// A JPEG stream: its config, then three pictures, each a keyframe.
+    public static var tabPieces: [TabPiece] {
+        [.config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"),
+         .frame(key: true, timestamp: 1_000, data: tabJPEG(shade: 0.95, label: "Quarterly report")),
+         .frame(key: true, timestamp: 2_000, data: tabJPEG(shade: 0.85, label: "Quarterly report")),
+         .frame(key: true, timestamp: 3_000, data: tabJPEG(shade: 0.75, label: "Quarterly report"))]
+    }
 }
 #endif

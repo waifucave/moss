@@ -20,6 +20,8 @@ export interface RemoteViewport {
   place(target: RemoteTarget): void;
   /** One picture (a jpeg, png or webp, base64). */
   draw(frame: { format: string; width: number; height: number; data: string }): void;
+  /** A quiet bar at the top of the page area while the tab is loading, over whatever picture there is. */
+  setLoading?(on: boolean): void;
   /** The page's input, with whether it has the keyboard focus. */
   onInput(fn: (ev: ViewportInput, focused: boolean) => void): void;
   /** The real input the main process saw on the view's own contents. */
@@ -68,6 +70,8 @@ export class RemoteViews {
     const before = this.#tabs.get(tab.id)?.view;
     if (tab.view !== before) this.deps.log?.(`browser: the host's tab ${tab.id} is ${tab.view !== undefined ? `placed in view ${tab.view}` : `out of any view (${tab.place})`}`);
     this.#tabs.set(tab.id, tab);
+    // A view already showing this tab follows its loading at once (no settling: the bar is not a place).
+    for (const o of this.#open.values()) if (o.tab === tab.id && !o.closed) o.vp.setLoading?.(tab.loading);
     for (const view of new Set([before, tab.view].filter((v): v is string => v !== undefined))) this.#sync(view);
   }
 
@@ -125,6 +129,7 @@ export class RemoteViews {
     if (now !== undefined) { now.vp.place(target); return; }
     const vp = this.deps.makeViewport();
     vp.place(target);
+    vp.setLoading?.(tab.loading);
     const o: Open = { tab: tab.id, vp, opening: true, closed: false };
     this.#open.set(view, o);
     vp.onInput((ev, focused) => this.#input(o, ev, focused));

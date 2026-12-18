@@ -56,7 +56,7 @@ It prints `autostart removed (dist); the daemon:` and what happened to the runni
 
 On macOS, the login start it removes is `~/Library/LaunchAgents/com.waifucave.moss.core.plist`. The uninstallers remove it only in some cases:
 
-- MOSS's Homebrew cask removes it only when MOSS Code isn't installed. MOSS Code's cask always removes it, even with MOSS still installed; MOSS sets it up again the next time you open it. MOSS Code's `--zap` also removes its file.
+- Each app's Homebrew cask removes it only when the other app isn't installed, and `--zap` follows the same rule.
 - On Windows, removing the last of the two apps removes it.
 - On Linux, removing a package leaves it.
 

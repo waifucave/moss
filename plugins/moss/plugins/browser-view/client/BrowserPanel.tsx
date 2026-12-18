@@ -26,8 +26,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BrowserChrome } from "./BrowserChrome";
 import { BrowserTabs } from "./BrowserTabs";
+import { deviceViewport, FIT, type DeviceChoice, type DeviceKind } from "./device";
 import { readSteps, type Steps } from "./history";
 import { useLiveView } from "./live-view";
+import { usePresenting } from "./presenting";
 import { S } from "./strings";
 import type { BrowserApi, BrowserEntryProps, BrowserTab, TabOwner, TabView, Viewport } from "./types";
 import { normalizeAddress, tabName } from "./url";
@@ -43,6 +45,13 @@ const sameOwner = (a: TabOwner, b: TabOwner): boolean =>
 /** The list with `tab` in it: replaced where it is, or added at the end. */
 const upsert = (list: TabView[], tab: TabView): TabView[] => (list.some((t) => t.id === tab.id) ? list.map((t) => (t.id === tab.id ? tab : t)) : [...list, tab]);
 
+/** The record without one key. */
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const rest = { ...record };
+  delete rest[key];
+  return rest;
+}
+
 /** One sentence for a failure: what it was doing, then the browser's own reason when it gave one. */
 function describe(lead: string, error: unknown): string {
   const reason = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
@@ -57,9 +66,13 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const session = props?.session;
   const header = props?.header ?? null;
   const usedLast = props?.usedLast;
+  // Pages as the host's tabs: the host names the page, the panel draws no row.
+  const host = props?.pages;
   const owner = useMemo<TabOwner>(() => (bot ? { kind: "bot", bot } : session ? { kind: "session", session } : { kind: "user" }), [bot, session]);
 
   const [tabs, setTabs] = useState<TabView[]>([]);
+  // The owner's list has been read at least once (a host is told the pages only then).
+  const [loaded, setLoaded] = useState(false);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [steps, setSteps] = useState<Steps>({});
@@ -70,7 +83,12 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     setFrame(el);
     viewFrame(el);
   }, [viewFrame]);
-  const [size, setSize] = useState<Viewport | null>(null);
+  // The device area (a phone or a tablet draws its bezel in it), and what the panel measured: the frame in Fit, the
+  // area in a device.
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState<{ el: Element; size: Viewport } | null>(null);
+  // Each tab's device, kept while the panel lives: switching back to a tab brings its device back. Fit is the default.
+  const [devices, setDevices] = useState<Record<string, DeviceChoice>>({});
   // The tab this panel last had in the view, and its last picture once another panel took the view (R8).
   const [liveHere, setLiveHere] = useState<string | null>(null);
   const [still, setStill] = useState<{ id: string; picture: string } | null>(null);
@@ -89,6 +107,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       const list = await api.tabs({ owner });
       if (mine !== load.current.n) return;
       setTabs(load.current.buffered.reduce(upsert, list));
+      setLoaded(true);
     } catch (e) {
       if (mine === load.current.n) setError(describe(S.failed.tabs, e));
     } finally {
@@ -103,12 +122,15 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   useEffect(() => {
     if (!api) return;
     setTabs([]);
+    setLoaded(false);
+    setDevices({});
     setPicked(undefined);
     closed.current.clear();
     const unwatch = api.watch((change) => {
       if (change.type === "closed") {
         // A tab gone (closed here, by the page or by its bot): out of the row.
         setTabs((cur) => cur.filter((t) => t.id !== change.id));
+        setDevices((cur) => withoutKey(cur, change.id));
         return;
       }
       const tab = change.tab;
@@ -126,23 +148,34 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   }, [api, owner, refresh]);
 
   // The tab shown: the one picked, else the one already in a view, else the first.
-  const active = tabs.find((t) => t.id === picked) ?? tabs.find((t) => t.place === "shown") ?? tabs[0];
+  const active = host !== undefined ? tabs.find((t) => t.id === host.page) : (tabs.find((t) => t.id === picked) ?? tabs.find((t) => t.place === "shown") ?? tabs[0]);
 
-  // The frame's size in whole CSS pixels, never larger than the frame; none while it has no area (a hidden panel).
+  const choice = (active && devices[active.id]) || FIT;
+  const shaped = choice.kind !== "fit";
+
+  // What the panel measures, in whole CSS pixels, never larger than the element; none while it has no area (a hidden
+  // panel). In Fit it is the frame, so the page fills the panel. In a device it is the area around the device, and the
+  // page's size is the device's cut to fit it.
+  const measuring = shaped ? stage : frame;
   useEffect(() => {
-    if (!frame || typeof ResizeObserver === "undefined") return;
+    setMeasured(null);
+    if (!measuring || typeof ResizeObserver === "undefined") return;
     const measure = (width: number, height: number) => {
       const w = Math.min(Math.floor(width), MAX_SIDE);
       const h = Math.min(Math.floor(height), MAX_SIDE);
-      setSize((cur) => (w > 0 && h > 0 ? (cur && cur.width === w && cur.height === h ? cur : { width: w, height: h }) : null));
+      setMeasured((cur) => (w > 0 && h > 0 ? (cur && cur.el === measuring && cur.size.width === w && cur.size.height === h ? cur : { el: measuring, size: { width: w, height: h } }) : null));
     };
     const observer = new ResizeObserver((entries) => {
       const last = entries[entries.length - 1];
       if (last) measure(last.contentRect.width, last.contentRect.height);
     });
-    observer.observe(frame);
+    observer.observe(measuring);
     return () => observer.disconnect();
-  }, [frame]);
+  }, [measuring]);
+  // What was measured counts only for the element that is measured now: when the device changes, the old element's size
+  // is not this one's, and the page waits for the new one (so nothing is sent to a tab that is about to move).
+  const measuredSize = measured !== null && measured.el === measuring ? measured.size : null;
+  const size = useMemo(() => (shaped ? deviceViewport(choice, measuredSize) : measuredSize), [shaped, choice, measuredSize]);
 
   const fail = useCallback(
     (lead: string, e: unknown) => {
@@ -165,6 +198,10 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // Paused: this panel had the tab in the view, and it has left (another panel took the live view, R8).
   const paused = active !== undefined && size !== null && liveHere === active.id && active.place !== "shown";
   const pausedId = paused ? active.id : undefined;
+
+  // The page acts like the device chosen, on the tab shown here and no other, while the view is at the size it wants
+  // (a tab on its way to another size or out of the view gets nothing).
+  usePresenting(api, active !== undefined && size !== null && liveHere === active.id && active.place === "shown" ? active.id : null, choice.kind, (e) => fail(S.failed.device, e));
 
   // R8: becoming the panel the person used last takes the live view back, if another panel has it.
   const wasUsedLast = useRef(usedLast);
@@ -204,6 +241,17 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     };
   }, [api, activeId, activeUrl, activeLoading]);
 
+  const pickKind = (kind: DeviceKind) => {
+    if (!active) return;
+    const id = active.id;
+    setDevices((cur) => ({ ...cur, [id]: { kind, rotated: (cur[id] ?? FIT).rotated } }));
+  };
+  const rotate = () => {
+    if (!active) return;
+    const id = active.id;
+    setDevices((cur) => ({ ...cur, [id]: { ...(cur[id] ?? FIT), rotated: !(cur[id] ?? FIT).rotated } }));
+  };
+
   const select = (id: string) => {
     setError(null);
     setPicked(id);
@@ -231,6 +279,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       setPicked((tabs[at + 1] ?? tabs[at - 1])?.id);
     }
     closed.current.add(id);
+    setDevices((cur) => withoutKey(cur, id));
     setTabs((cur) => cur.filter((t) => t.id !== id));
     try {
       await api.close(id);
@@ -240,8 +289,52 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     }
   };
 
+  // As the host's page tab (see `PageHost`): a tab with no page takes an unclaimed page of the owner; with none free it shows an empty
+  // page, and a page opens only when the person types an address (never of its own accord: opening one at once on a press, with the
+  // window and the engine still starting, kept the Browser tool's own page from loading). The host is told every page there is and
+  // each page's name, and gets a handle that closes a page.
+  const hostTab = host?.tab;
+  const hostPage = host?.page;
+  const taken = host?.taken.join("\n");
+  useEffect(() => {
+    if (host === undefined || !api || !loaded || hostTab === undefined || hostPage !== undefined) return;
+    const free = tabs.find((t) => !host.taken.includes(t.id) && !closed.current.has(t.id));
+    if (free !== undefined) {
+      host.onPage(hostTab, free.id);
+      return;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, loaded, hostTab, hostPage, tabs, taken]);
+  useEffect(() => {
+    if (host !== undefined && loaded) host.onList(tabs.map((t) => t.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, tabs]);
+  useEffect(() => {
+    host?.onInfo(Object.fromEntries(tabs.map((t) => [t.id, { title: tabName(t.title, t.url) || S.newTab, url: t.url === "about:blank" ? "" : t.url, loading: t.loading, held: t.heldByUser, ...(t.icon !== undefined ? { icon: t.icon } : {}) }])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabs]);
+  const control = host?.control;
+  useEffect(() => {
+    if (control === undefined || !api) return;
+    control.current = { close: async (page) => { closed.current.add(page); setTabs((cur) => cur.filter((t) => t.id !== page)); await api.close(page); } };
+    return () => { control.current = null; };
+  }, [control, api]);
+
   const navigate = async (input: string): Promise<boolean> => {
     const url = normalizeAddress(input);
+    // A host's page-less tab: the address typed opens the page, in this panel's view when it has a size.
+    if (api && !active && host !== undefined && hostTab !== undefined && hostPage === undefined && url !== "") {
+      setError(null);
+      try {
+        const tab = await api.open({ owner, url, ...(size ? { show: { view: VIEW, viewport: size } } : {}) });
+        setTabs((cur) => upsert(cur, tab));
+        host.onPage(hostTab, tab.id);
+        return true;
+      } catch (e) {
+        setError(describe(S.failed.open, e));
+        return false;
+      }
+    }
     if (!api || !active || url === "") return false;
     setError(null);
     try {
@@ -262,6 +355,18 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     api.cdp(active.id, method, params).catch((e) => fail(lead, e));
   };
 
+  /** The person gives a held tab back to its bot (the engine tells the bot). */
+  const giveBack = async (id: string) => {
+    if (!api || api.giveBack === undefined) return;
+    setError(null);
+    try {
+      await api.giveBack(id);
+      setTabs((cur) => cur.map((t) => (t.id === id ? { ...t, heldByUser: false } : t)));
+    } catch (e) {
+      fail(S.failed.giveBack, e);
+    }
+  };
+
   const rows: BrowserTab[] = tabs.map((t) => ({
     id: t.id,
     title: tabName(t.title, t.url) || S.newTab,
@@ -269,6 +374,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     url: t.url === "about:blank" ? "" : t.url,
     loading: t.loading,
     held: t.heldByUser,
+    ...(t.icon !== undefined ? { icon: t.icon } : {}),
   }));
   const current = rows.find((r) => r.id === active?.id);
 
@@ -276,17 +382,22 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
 
   return (
     <div className="cl-browser-panel" data-owner={owner.kind} data-used-last={usedLast === undefined ? undefined : String(usedLast)}>
-      {header ? createPortal(<div className="cl-panel__head-own cl-browser-panel__head-own">{tabRow}</div>, header) : <div className="cl-browser-panel__head">{tabRow}</div>}
+      {host !== undefined ? null : header ? createPortal(<div className="cl-panel__head-own cl-browser-panel__head-own">{tabRow}</div>, header) : <div className="cl-browser-panel__head">{tabRow}</div>}
       <BrowserChrome
         tab={current}
+        focusAddress={host?.focus === true && hostPage === undefined && active === undefined}
+        onFocused={host?.onFocused}
+        canOpen={host !== undefined && hostTab !== undefined && hostPage === undefined && active === undefined}
         live={active?.place === "shown"}
         paused={paused ? { picture: still?.id === active.id ? still.picture : undefined, onResume: live.claim } : undefined}
         error={error ?? (api ? null : S.unavailable)}
         frameRef={frameRef}
+        device={active ? { choice, onKind: pickKind, onRotate: rotate, size, stageRef: setStage } : undefined}
         onBack={steps.back !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.back }) : undefined}
         onForward={steps.forward !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.forward }) : undefined}
         onReload={active ? () => devtools(S.failed.reload, "Page.reload") : undefined}
         onNavigate={navigate}
+        onGiveBack={active !== undefined && api?.giveBack !== undefined ? () => void giveBack(active.id) : undefined}
       />
     </div>
   );

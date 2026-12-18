@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { buildSessionAddress, serializeRuntimeAddress } from "@waifucave/clover-agent-sdk/messaging";
 import { isWinterMcpServerInstance, type Query, type WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
+import { sandboxAvailable } from "../src/agent/sandbox";
 import type { CapabilitySession } from "../src/capabilities";
 import type { RuntimeDirectoryEntry } from "../src/runtime-sdk/host";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -206,7 +207,7 @@ describe("daemon boot — the capability servers (Tasks 6-7, P8b-36)", () => {
       // same "inert not absent" contract every other capability server already follows) since this
       // daemon boot wires no `CapabilityDeps.external`.
       expect(Object.keys(servers)).toEqual([
-        "moss__sessions", "moss__computer_v2", "moss__browser", "moss__office",
+        "moss__sessions", ...(sandboxAvailable() ? ["moss__computer_v2"] : []), "moss__browser", "moss__office",
         // `moss__web` was here until 2026-09-18 (`web_fetch`/`web_search` retired in favour of the
         // runtime child's own `WebFetch`/`WebSearch`), and `moss__research` until 2026-10-01 (`Search`
         // is the agent SDK's built-in now).

@@ -34,7 +34,7 @@ import type { FencedSpawner } from "../fence/spawn";
 import type { PeerReviewer } from "../tree/judge";
 import { hostOs } from "../tree/names";
 import { fencedExecutor, type HolderNoticeAbout } from "./fenced-executor";
-import { levelShellRoots, type PeerFloorOptions, type PeerWriteFolder } from "../fence/peer-floor";
+import { levelShellRoots, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
 import type { ComputerNodeOptions } from "./node";
 
 /** MOSS's own words for the paste card. */
@@ -102,7 +102,7 @@ export function reviewInputFor(call: Parameters<PeerReviewer>[0]): ReviewInput {
     if (tool === "Bash" && typeof input.command === "string") return { class: "bash", command: input.command, justification: why };
     return { class: "external", precis: cut(`${tool} ${JSON.stringify(input)} (${why})`) };
   }
-  const paths = ["path", "from", "to", "target", "source", "destination"]
+  const paths = ["path", "file", "from", "to", "target", "source", "destination"]
     .flatMap((k) => (str(p[k]) !== undefined ? [`${k}: ${str(p[k])}`] : typeof p[k] === "object" && p[k] && str((p[k] as { path?: unknown }).path) ? [`${k}: ${(p[k] as { path: string }).path}`] : []));
   const data = p.data as { text?: unknown; base64?: unknown } | undefined;
   const size = typeof data?.text === "string" ? `, ${data.text.length} characters` : typeof data?.base64 === "string" ? `, ${Math.floor((data.base64.length * 3) / 4)} bytes` : "";
@@ -137,7 +137,7 @@ export function nodeParts(o: {
     /** Another computer's command: the fenced process for its own write root (`peerFence`); none, refused. */
     peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
     /** What a peer's folder is judged against (step 3b); without it a peer's command writes only its temp folder. */
-    peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[] };
+    peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[]; outside?: PeerOutsideDeps };
     /** The calling computer's name from its device, for the holder's notice (this computer's registry). */
     computerName?: (device: string) => string | undefined };
   /** This computer's paired devices and its MOSS home: the node takes another computer's signed answers. */

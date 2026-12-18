@@ -1,5 +1,5 @@
 // The engine's notices in MOSS Code's window (the engine has things to tell the person that are neither a card nor a
-// message): one small quiet pill in the window's lower corner, only while there are notices, with a count while some are
+// message): one small quiet pill in a strip under the stage (never over the shell's frame), only while there are notices, with a count while some are
 // unseen. It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
@@ -53,8 +53,11 @@ export function noticeRows(raw: unknown): NoticeRow[] {
   return rows.sort((a, b) => b.at - a.at);
 }
 
-/** Mounts the pill in `host` (the window's root); `refresh` reads the notices again (at start, and when the engine says they changed). */
-export function mountNotices(host: HTMLElement, t: Translate, call: Call): { refresh(): Promise<void> } {
+/** Mounts the pill in `host` (the window's root); `refresh` reads the notices again (at start, and when the engine says they changed)
+ *  and tells whether the read worked (a thrown or unusable answer is a miss). `retry` is for the engine's "ready" signal: it reads
+ *  again only while no read has worked yet, so a first read that came too early is made up and a later one costs nothing. */
+export function mountNotices(host: HTMLElement, t: Translate, call: Call): { refresh(): Promise<boolean>; retry(): Promise<void> } {
+  let worked = false;
   let open = false;
   let rows: NoticeRow[] = [];
   const draw = (): void => {
@@ -84,9 +87,16 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
     });
     host.append(pill);
   };
-  async function refresh(): Promise<void> {
-    rows = noticeRows(await call("notices.list", {}).catch(() => undefined));
+  async function refresh(): Promise<boolean> {
+    const answer = await call("notices.list", {}).catch(() => undefined);
+    const ok = Array.isArray((answer as { notices?: unknown } | undefined)?.notices);
+    if (ok) worked = true;
+    rows = noticeRows(answer);
     draw();
+    return ok;
   }
-  return { refresh };
+  async function retry(): Promise<void> {
+    if (!worked) await refresh();
+  }
+  return { refresh, retry };
 }

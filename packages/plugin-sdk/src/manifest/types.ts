@@ -2,7 +2,7 @@
 // validator never drift apart (spec §5.6 "from one source").
 import type { z } from "zod";
 import type {
-  AgentBackendSchema, AgentDefSchema, AuthSchema, BotSchema, CommandSchema, ComputerProviderSchema, ComputerSchema,
+  AgentBackendSchema, AgentDefSchema, AuthSchema, DownloadSchema, BotSchema, CommandSchema, ComputerProviderSchema, ComputerSchema,
   ContributionsSchema, DeclaresSchema, HookSchema, LocaleEntrySchema, ManifestSchema, McpServerSchema, ModelSchema,
   PointDeclSchema, RelaySchema, ServiceSchema, SettingSchema, ThemeEntrySchema, TriggerSchema, UiSchema, TurnEntrySchema,
 } from "./schema";
@@ -29,6 +29,7 @@ export type Relay = z.infer<typeof RelaySchema>;
 export type ThemeEntry = z.infer<typeof ThemeEntrySchema>;
 export type LocaleEntry = z.infer<typeof LocaleEntrySchema>;
 export type Ui = z.infer<typeof UiSchema>;
+export type Download = z.infer<typeof DownloadSchema>;
 
 /** The entry type each core point's `contributes` key holds, one entry at a time. */
 export interface CoreEntries {

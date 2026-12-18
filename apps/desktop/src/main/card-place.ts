@@ -69,6 +69,35 @@ export function pressMayBeTaken(input: { from: PressSource; placed: CardPlacemen
   return pressMatchesPlacement(placed, input.from === "island" ? { kind: "island" } : { kind: "window", program: "code", window: MAIN_WINDOW });
 }
 
+/** What the app calls each program of the product. */
+const PROGRAM_NAME: Record<string, string> = { code: "MOSS Code", moss: "MOSS" };
+const programName = (program: string): string => PROGRAM_NAME[program] ?? program;
+
+/** The words for where a card really is, by the router's placement: "on the island", "in MOSS Code's window, its conversation"
+ *  (or "its own card", the window's strip), "nowhere on this computer" (no window or host to draw it), or "not placed yet".
+ *  Ids and words of the app only: the one name the refusal's log line and its reason both use. */
+export function cardPlaceName(placed: CardPlacement | undefined): string {
+  if (placed === undefined) return "not placed yet";
+  if (placed.kind === "island") return "on the island";
+  if (placed.kind === "elsewhere") return "nowhere on this computer (no window of MOSS's is in front)";
+  return `in ${programName(placed.program)}'s window, ${placed.kind === "conversation" ? "its conversation" : "its own card"}`;
+}
+
+/** The words for where a press came from. */
+export function pressSourceName(from: PressSource): string {
+  return from === "island" ? "the island" : from === "window" ? "MOSS Code's window" : "MOSS Code's own card";
+}
+
+/** A refused press: the log line, and the reason the person reads (where the card is now, in the app's words). */
+export function pressRefusal(from: PressSource, placed: CardPlacement | undefined): { log: string; reason: string } {
+  const at = placed === undefined ? "the router has not placed yet" : `the router placed ${cardPlaceName(placed)}`;
+  const log = `sealed: answer refused (a press from ${pressSourceName(from)} for a card ${at})`;
+  if (placed === undefined) return { log, reason: "this card has no place yet; try again in a moment" };
+  if (placed.kind === "island") return { log, reason: "this card is on the island now" };
+  if (placed.kind === "elsewhere") return { log, reason: "this card is waiting: no window of MOSS's was in front to take it; bring MOSS Code forward and press it again" };
+  return { log, reason: `this card is in ${programName(placed.program)}'s window now` };
+}
+
 /** Whether the frames of a window count as showing a card's buttons: only those of the place the router put the card (the island's
  *  surfaces for a card on the island, the window's own frames for one in the window). A button in a place a press is refused
  *  from shows the card to nobody who can answer it. While the engine has placed none, every window counts. */
@@ -310,4 +339,11 @@ export class PlacementBook {
   entries(): IterableIterator<[string, CardPlacement]> {
     return this.#places.entries();
   }
+}
+
+/** Whether a change the person made themselves (a device added, a level changed) may have an own fallback card in this program: only once the router has
+ *  placed it in a window (its strip or its conversation). Never on the island, never `elsewhere` (no floating card: a notification tells the person to open the window), never
+ *  before it is placed. */
+export function ownChangeMayDraw(placed: CardPlacement | undefined): boolean {
+  return placed !== undefined && placed.kind !== "island" && placed.kind !== "elsewhere";
 }

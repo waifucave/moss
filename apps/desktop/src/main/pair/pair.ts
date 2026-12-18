@@ -94,12 +94,17 @@ export interface PairOptions {
   /** Each new connection, after its hello: the runtime fetches the registry and the user's choices, subscribes. */
   onConnected?: (client: DaemonClient, hello: MossHelloResult) => void | Promise<void>;
   onState?: (state: PairState) => void;
+  /** How long each part of a dial took (the start's timing lines): the socket, the daemon's proof, its answer to the hello. */
+  onStep?: (step: "dial" | "prove" | "hello", ms: number) => void;
   /** The engine refused the hello because this app is behind its release (`MOSS_ERR.RELEASE_REFUSED`); `needs` is the release. */
   onBehind?: (b: { engine: string; client: string; needs: string }) => void;
   /** The hello was served as `ahead` (the release door only): `onConnected` isn't called; this is, instead. */
   onAhead?: (client: DaemonClient, hello: MossHelloResult) => void | Promise<void>;
   /** The daemon asked the app to quit (`app.quit`): the pair is stopping, for a Quit elsewhere or an update. */
   onDaemonQuit?: (reason: "quit" | "update") => void;
+  /** Asked when the daemon says to quit for an update (a newer copy of this program took over): true goes on (nothing unsaved, or the
+   *  person said quit anyway); false keeps the app open, and the daemon is told so (`kept`). Absent: always yes. */
+  mayLeave?: () => Promise<boolean>;
 }
 
 type HelloParamsOrUndefined = MossHelloParams | undefined | Promise<MossHelloParams | undefined>;
@@ -161,10 +166,12 @@ export class Pair {
     this.now = opts.now ?? Date.now;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.log = opts.log ?? (() => {});
-    this.handlers.set("app.quit", (params) => {
+    this.handlers.set("app.quit", async (params) => {
       const parsed = APP_METHODS.appQuit.params.safeParse(params);
       if (!parsed.success) throw new Error("app.quit needs a reason: quit or update");
       const reason = parsed.data.reason;
+      // A window that holds unsaved work asks its person first when a newer copy took over; "Keep open" leaves it up and says so.
+      if (reason === "update" && this.opts.mayLeave !== undefined && !(await this.opts.mayLeave().catch(() => false))) return { ok: true, kept: true };
       this.leaving = true;
       this.setState({ kind: "quitting" });
       // Answer first, then leave: the daemon waits for the answer before it stops.
@@ -239,9 +246,11 @@ export class Pair {
       this.answered = true;
       return false;
     }
+    let began = this.now();
     const client = await (this.opts.dial ?? dialSocket)(this.opts.endpoint);
     this.refusal = undefined;
     this.answered = client !== undefined;
+    if (client !== undefined) this.opts.onStep?.("dial", this.now() - began);
     if (client === undefined) return false;
     if (this.gone) {
       client.close();
@@ -265,7 +274,9 @@ export class Pair {
       return false;
     }
     if (this.opts.prove !== undefined) {
+      began = this.now();
       const why = await proveServer(client, params.token, this.opts.prove.pid, this.timing.helloTimeoutMs);
+      this.opts.onStep?.("prove", this.now() - began);
       if (why !== undefined) {
         client.close();
         this.refusal = `the endpoint isn't this user's daemon (${why.why}); the app sent it nothing`;
@@ -291,8 +302,10 @@ export class Pair {
     for (const [method, handler] of this.handlers) client.handle(method, handler);
     for (const l of this.notificationListeners) client.onNotification(l);
     let hello: MossHelloResult;
+    began = this.now();
     try {
       hello = await client.request<MossHelloResult>("protocol.hello", params, this.timing.helloTimeoutMs);
+      this.opts.onStep?.("hello", this.now() - began);
     } catch (err) {
       client.close();
       const why = err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err);

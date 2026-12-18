@@ -8,25 +8,31 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 //   phonecore/jniLibs/  `cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o phonecore/jniLibs build --release`
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
 }
 
 android {
     namespace = "com.waifucave.moss.phone.engine"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         minSdk = 26
         // :shared's real flavour: the engine client is the real build's alone.
         missingDimensionStrategy("engine", "real")
         consumerProguardFiles("consumer-rules.pro")
     }
-    sourceSets["main"].java.srcDir("phonecore/kotlin")
-    sourceSets["main"].jniLibs.srcDir("phonecore/jniLibs")
+    // With AGP 9's built-in Kotlin, Kotlin sources are added to the source set's `kotlin` directories.
+    sourceSets.getByName("main").kotlin.directories += "phonecore/kotlin"
+    sourceSets.getByName("main").jniLibs.directories += "phonecore/jniLibs"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+            // Each test's name and result in the job's log, so a run shows which rows passed.
+            all { it.testLogging { events("passed", "failed", "skipped") } }
+        }
+    }
 }
 
 kotlin {
@@ -40,5 +46,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+    // The pairing screen's QR decoder is :shared's; its test makes a code with ZXing's writer.
+    testImplementation(libs.zxing.core)
     testImplementation(libs.kotlinx.coroutines.test)
 }

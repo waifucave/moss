@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LAYER_METHODS, LayerLinks, OWN_EVENT_KEYS, OwnEventMailbox } from "../src/main/layer-links";
+import { KEEP } from "../src/main/file-log";
 import { Pair } from "../src/main/pair/pair";
 import { appHello, readAppToken } from "../src/main/pair/start";
 import { daemonEndpoint, dial } from "../src/main/protocol/client";
@@ -101,6 +102,21 @@ describe("a plugin that no longer shows UI", () => {
     const links = new LayerLinks({ appClient: () => undefined, dial: () => dial(daemonEndpoint(home)), appToken: () => undefined, pid: process.pid, appVersion: "0.0.0-test", onEvent: () => {}, log: () => {} });
     cleanup.push(() => fake.close(), () => rmSync(home, { recursive: true, force: true }));
     await expect(links.call("vn", "bot.list", {})).rejects.toThrow("vn shows no UI now");
+  });
+
+  test("a connection that fails to open leaves one line naming the plugin and the error's message, at most one a minute per plugin", async () => {
+    const lines: string[] = [];
+    let at = 0;
+    const links = new LayerLinks({ appClient: () => undefined, dial: async () => undefined, appToken: () => undefined, pid: process.pid, appVersion: "0.0.0-test", onEvent: () => {}, log: (l) => lines.push(l), now: () => at });
+    links.closeGone(new Set(["vn", "other"]));
+    await expect(links.call("vn", "bot.list", {})).rejects.toThrow("MOSS Code isn't running");
+    await expect(links.call("vn", "bot.list", {})).rejects.toThrow();
+    await expect(links.call("other", "bot.list", {})).rejects.toThrow();
+    expect(lines).toEqual(["layers: vn's layer couldn't connect (MOSS Code isn't running)", "layers: other's layer couldn't connect (MOSS Code isn't running)"]);
+    at = 61_000;
+    await expect(links.call("vn", "bot.list", {})).rejects.toThrow();
+    expect(lines.length).toBe(3);
+    expect(lines.every((l) => KEEP.some((k) => k.test(l)))).toBe(true);
   });
 });
 

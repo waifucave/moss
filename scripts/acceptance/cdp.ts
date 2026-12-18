@@ -73,12 +73,46 @@ export class Cdp {
 
   close(): void { try { this.ws.close(); } catch { /* gone */ } }
 
+  /** How long a command waits for its answer. */
+  answerMs = scaled(20_000);
+
+  /** Windows only. The acceptance run's MOSS Code window is never shown (a headless run shows none), and on a Windows runner (no graphics
+   *  card) such a window makes a compositor frame for a capture only every other time: a `Page.captureScreenshot` sent after an idle moment
+   *  waits, and is answered when the next request arrives or the page does something (run 49794636797: 8 of 8 stalls; the same window
+   *  shown at opacity 0 answered 12 of 12 captures in under 100 ms, run 49799022557, so a person's shown window does not stall). While a
+   *  capture is pending a small capture is sent every `nudgeEveryMs` to ask the window for a frame; the real capture keeps its own
+   *  `answerMs`, so a window that never makes a frame still fails the row. */
+  nudgeCaptures = process.platform === "win32";
+  nudgeEveryMs = 1_500;
+  /** Captures made through `send`, and how many of them needed at least one nudge. */
+  captures = 0;
+  nudged = 0;
+
   send<T = any>(method: string, params: object = {}, session?: string): Promise<T> {
+    const real = this.sendNow<T>(method, params, session);
+    if (method === "Page.captureScreenshot") {
+      this.captures++;
+      if (this.nudgeCaptures) this.nudgeWhilePending(real, session);
+    }
+    return real;
+  }
+
+  private nudgeWhilePending(real: Promise<unknown>, session: string | undefined): void {
+    let counted = false;
+    const timer = setInterval(() => {
+      if (!counted) { counted = true; this.nudged++; }
+      this.sendNow("Page.captureScreenshot", { format: "png" }, session).catch(() => undefined);
+    }, this.nudgeEveryMs);
+    const stop = (): void => clearInterval(timer);
+    real.then(stop, stop);
+  }
+
+  private sendNow<T = any>(method: string, params: object, session: string | undefined): Promise<T> {
     const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { method, resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params, ...(session !== undefined ? { sessionId: session } : {}) }));
-      setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, scaled(20_000));
+      setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, this.answerMs);
     });
   }
 
@@ -293,6 +327,11 @@ export class Cdp {
       return null;
     })()`).catch(() => undefined)) as { x: number; y: number } | null | undefined;
     return at ?? undefined;
+  }
+
+  /** The main window's own page (its top-level target), or undefined while it has none. */
+  mainPage(): string | undefined {
+    return [...this.frames.values()].find((f) => f.type === "page" && f.url === MAIN_PAGE_URL)?.session;
   }
 
   /** The main window's pixels (a top-level target only: a frame's session can't capture). */

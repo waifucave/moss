@@ -8,7 +8,7 @@ data class MessagePage(val session: String, val messages: List<ChatMessage>, val
 
 /**
  * What the phone's screens need from the engine: the same calls, names and labels as the iPhone's `EngineClient` protocol, so
- * the shared core's binding fits both. The screens run on [FakeEngineClient] until the core exists. Every call maps to a call
+ * the shared core's binding fits both. The real build's screens run on the shared phone core (`:engine`); the fake build's, the pictures' and the JVM tests' run on [FakeEngineClient]. Every call maps to a call
  * of the `remote` allowlist (`packages/protocol/generated/moss/allowlists.json`), except pairing, which is the core's own
  * ceremony.
  *
@@ -87,10 +87,70 @@ interface EngineClient {
     /** Skips a bot's open question (`session.answer` with `skipped`): nothing chosen; the bot is told it was skipped. */
     suspend fun skipQuestion(session: String, question: AskQuestion)
 
+    /**
+     * The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws when the
+     * computer's engine doesn't offer it (no Browser button then).
+     */
+    suspend fun watchableTabs(): List<ViewableTab>
+    /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
+    suspend fun watchTab(id: String): TabWatching
+
+    /**
+     * The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when it is.
+     * Throws [ScreenNotOffered] when the computer's engine doesn't offer it. A client that doesn't watch screens yet offers none.
+     */
+    suspend fun computerDisplays(): ComputerDisplays = throw ScreenNotOffered()
+    /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
+    suspend fun watchScreen(display: Long): ScreenWatching = throw ScreenNotOffered()
+
+    /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
+    suspend fun notices(): List<EngineNotice> = emptyList()
+    /** `notices.seen`: one notice, or every one when `id` is `null`. */
+    suspend fun noticesSeen(id: String? = null) {}
+    /** `notices.dismiss`: one notice, or every one when `id` is `null`. */
+    suspend fun noticesDismiss(id: String? = null) {}
+
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
     suspend fun unpair()
 
     /** `events.subscribe`: what happens next, until the collector stops. */
     fun events(): Flow<EngineEvent>
+
+    /**
+     * `session.setIcon`: the icon the person gives a session (an id of the icon set), or `null` for none. A change comes back to
+     * every device as that session's `SessionChanged`. Throws [IconsNotKept] on a client that cannot keep icons (the default).
+     */
+    suspend fun setSessionIcon(session: String, icon: String?) { throw IconsNotKept() }
+
+    /**
+     * `session.setLevel`: a coding session's own approval level, an id of [PermissionLevel]. `confirmed` is true only for fully
+     * automatic and only after the person confirmed it on the phone; the engine refuses it without. Throws [LevelNotOffered]
+     * when the computer's engine is older and doesn't have the call (the screen says to update the computer).
+     */
+    suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange { throw LevelNotOffered() }
+
+    /**
+     * The phone came back to the front (or the network changed): dial the computer again now. The client then follows every
+     * session it was following again from the last event it heard in each, in one pass. A client with no link does nothing.
+     */
+    suspend fun networkChanged() {}
+
+    /**
+     * The sessions the tab bar keeps live, in order: the client never lets one of them go to make room for another conversation,
+     * and each takes a newer place in the order the others are let go in. Nothing is read or attached again here.
+     */
+    fun keepFollowing(sessions: List<String>) {}
+
+    /** A conversation that is neither on the bar nor on screen any more: no longer followed live (never one the bar keeps). */
+    suspend fun stopFollowing(session: String) {}
 }
+
+/** What `session.setLevel` said: lowering applies at once, raising at the turn's end (`applies: "at-turn-end"`). */
+data class LevelChange(val appliesWhenTurnEnds: Boolean = false)
+
+/** A computer whose MOSS doesn't have `session.setLevel` yet (an older engine answers -32601). */
+class LevelNotOffered : Exception(com.waifucave.moss.phone.model.PermissionLevel.UPDATE_LINE)
+
+/** A client that cannot keep session icons. */
+class IconsNotKept : Exception("This computer's MOSS can't keep icons yet.")

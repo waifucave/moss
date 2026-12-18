@@ -12,19 +12,24 @@ Once your computers are [paired](/docs/pairing/), a bot works on all of them as 
 A bot sees `home/<Computer>/` for each of your computers that runs MOSS: `home/Studio/` is your home folder on the computer called Studio, and `home/Laptop/` the one on Laptop.
 
 - **Reading and changing files** works on any path in the tree. Each call runs on the computer that holds the files, and a search runs there too and sends back only what it found.
-- **A command runs on the computer that holds its folder.** `cd home/Studio/web-app && git status` runs git on Studio, at Studio's own speed. A command sees only its own computer's files, so to use a file from another computer, the bot copies it over first, or runs the command where the file is.
-- **Moving or copying a folder between computers**, with a plain `mv` or `cp -r`, sends the files straight from one computer to the other. The copy is made in full before anything is removed, so a move cut off half-way leaves the original where it was.
-- **A computer that is off** answers *computer offline* at once, so nothing waits on it.
+- **A bot is attached to one computer.** It starts attached to the computer it runs on. Its commands and file tools act on the computer it is attached to; `attach_environment` moves it to another (an offline computer can't be attached), and `list_environments` shows your computers and which one it is attached to. A command's own text moves nothing: `cd home/Studio/web-app && git status` runs on the attached computer, so to run git on Studio the bot attaches to Studio first. A path in a call means the attached computer's, whether it is written `/…`, `~`, `C:\…` or relative: the bot's `Read /etc/hosts` and `cat /etc/hosts` are the same file, the attached computer's. This computer's own files stay reachable as `home/<This computer>/…`, and what MOSS itself names to the bot here (its scratch folder, its memory, a long tool output it saved, what you sent it, a plugin's skills) still opens here. A file tool on another computer reaches that computer's home folder (`home/<Computer>/…`); a shell command there reaches the rest of its disk. If a read misses on the attached computer but the same path is on this one, the bot is told so and where. A bot can also name a computer for one call, which leaves the attachment as it was, and a coding agent a bot starts begins on the computer the bot is attached to.
+- **Moving or copying files between computers** is `transfer_files`, which sends the files straight from one computer to the other. The copy is made in full before anything is removed, so a move cut off half-way leaves the original where it was, and nothing that is already there is overwritten.
+- **A computer that is off** answers *computer offline* at once, so nothing waits on it. A bot attached to a computer that goes off stays attached to it: its calls say the computer is off, and none of them runs on another computer.
+- **Attached is kept.** The computer a bot is attached to survives a restart of MOSS and a move of the bot to another computer. If that computer is no longer paired, the bot starts on the computer it runs on and is told so.
+
+### By folder (Beta 1)
+
+New MOSS sessions start attached. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the computer that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two computers' folders sends the files straight from one computer to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
 
 ## Other computers' folders in a bot's commands (Linux)
 
-When the computer that runs your bots is a Linux computer, `home/<Computer>/` is also a real folder in each of a bot's commands there: `ls home/Studio/web-app`, a script, or a build tool reading or writing under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this computer. Each change is judged by Studio as any other: a command that writes there names the folder it writes (`echo hi > home/Studio/notes/today.md`), and Studio asks you on a card, or not, by its approval level. When Studio is off, the folder is empty and the bot is told Studio is offline; it fills again when Studio is back. This needs MOSS installed from its deb or rpm package: an AppImage can't have it, and MOSS tells you so once you pair another computer. On Windows, a bot's commands reach other computers by `cd home/<Computer>/…` and by copying, as above.
+When the computer that runs your bots is a Linux computer, `home/<Computer>/` is also a real folder in each of a bot's commands there: `ls home/Studio/web-app`, a script, or a build tool reading or writing under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this computer. Each change is judged by Studio as any other: a command that writes there names the folder it writes (`echo hi > home/Studio/notes/today.md`), and Studio asks you on a card, or not, by its approval level. When Studio is off, the folder is empty and the bot is told Studio is offline; it fills again when Studio is back. This needs MOSS installed from its deb or rpm package: an AppImage can't have it, and MOSS tells you so once you pair another computer. On Windows, the same folder appears through WinFsp: [On Windows: WinFsp](#on-windows-winfsp), below.
 
 ## Other computers' folders in a bot's commands (Mac)
 
 When the computer that runs your bots is a Mac, `home/<Computer>/` is a real folder in a bot's commands there too: `ls home/Studio/web-app`, a script, or a build tool reading under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this Mac. The folder appears at the bot's first command and goes away when its conversation ends. Nothing needs installing beyond MOSS itself, and after an update restarting MOSS is enough; the Mac itself doesn't need a restart.
 
-A command on this Mac writes through the folder only into the folders it names (`echo hi > home/Studio/notes/today.md` names `home/Studio/notes`), and Studio judges each such write as it would any other: it asks you on a card, or not, by its approval level. Anywhere else under `home/Studio/` the command can read but not change files. A command that starts with `cd home/Studio/…` isn't limited this way, because it runs on Studio itself. When Studio is off, the bot is told once that Studio is offline, and the folder is back at its next command once Studio is on again.
+A command on this Mac writes through the folder only into the folders it names (`echo hi > home/Studio/notes/today.md` names `home/Studio/notes`), and Studio judges each such write as it would any other: it asks you on a card, or not, by its approval level. Anywhere else under `home/Studio/` the command can read but not change files. A bot attached to Studio (or, by folder, a command that starts with `cd home/Studio/…`) isn't limited this way, because its commands run on Studio itself. The folder stays readable whichever computer a bot is attached to. When Studio is off, the bot is told once that Studio is offline, and the folder is back at its next command once Studio is on again.
 
 The first time a bot's command reads the folder, macOS may ask whether MOSS can use files on a network volume; it may show MOSS as moss-core. If you said no, or a bot reports `Operation not permitted` under `home/<Computer>/`, open System Settings, then Privacy & Security, then Files & Folders, and turn on Network Volumes for MOSS (or moss-core).
 
@@ -34,7 +39,15 @@ A computer's name is unique whatever its case, and uses only letters, digits and
 
 On Windows, the other computers' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
 
+On Windows, git and some build tools can't yet work inside another computer's folder from your own programs; run them there instead (MOSS does that for bots and agents).
+
 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence: [github.com/winfsp/winfsp](https://github.com/winfsp/winfsp).
+
+## When two computers can't connect directly
+
+Your computers connect to each other directly whenever they can. Some can't, for example behind strict routers or on some mobile networks. Then MOSS links them through n0's public relays, unless you chose another [relay](/docs/relays/). Everything stays end-to-end encrypted. The relay sees which of your devices are online, their IP addresses and how much they send, never what they say.
+
+A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. The Devices tab says *Through a relay* beside a computer linked that way.
 
 ## Whose rules apply
 
@@ -45,6 +58,8 @@ Every action is judged by the [approval level](/docs/approvals/) of the computer
 One computer runs your bots' conversations: the **main computer**. MOSS picks it for you: an always-on computer, a server first, then a desktop. You can choose another in Settings, under **Paired devices**, with **Make main**; that asks you on a card first.
 
 The other devices show everything live, and lend the bots their files and commands. When the main computer is off or can't be reached, another of your computers that runs MOSS takes over. When the main comes back, it takes each bot back between turns, never in the middle of one. A phone never runs your bots.
+
+Your bots run on one computer at a time. When you press **Make main** while a bot is busy on another computer, MOSS keeps your choice and moves your bots as soon as that computer lets them go. If both computers start at the same moment, the one you set up first keeps your bots. If the main computer can reach neither your other computers nor the MOSS service that says which computer runs them, your bots pause, and MOSS tells you why. They start again as soon as it reaches either.
 
 ## A computer with no app
 

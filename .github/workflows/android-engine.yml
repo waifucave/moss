@@ -8,11 +8,14 @@ name: Android engine
 # unpair. :shared's JVM tests and pictures (no native library) are android.yml's. Not gating: a separate workflow whose job may fail without holding a merge. No secret, no signing.
 on:
   push:
-    branches: ["lane/aw-**", "lane-int/**"]
+    branches: ["lane/aw-**", "lane/an-**"]
     paths:
       - apps/android/**
       - native/phone-core/**
       - .github/workflows/android-engine.yml
+  # In the merge queue and the twice-a-day run (nightly-lane-int.yml), not on a push to an integration branch (ci.yml's quick checks only).
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       write_verification_metadata:
@@ -68,7 +71,7 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
         with:
-          gradle-version: "8.13"
+          gradle-version: "9.8.2"
       - name: Build the core for Android (arm64-v8a, armeabi-v7a, x86_64)
         run: |
           cargo install cargo-ndk --version 3.5.4 --locked
@@ -91,22 +94,70 @@ jobs:
           retention-days: 7
       - name: Build both apps in both variants, the instrumented tests, and the engine client's JVM tests
         working-directory: apps/android
-        run: >
-          gradle --no-daemon --stacktrace --continue $VERIFY_ARGS
-          :engine:testDebugUnitTest
-          :moss:assembleFakeDebug :code:assembleFakeDebug
-          :moss:assembleRealDebug :code:assembleRealDebug
-          :moss:assembleRealDebugAndroidTest :code:assembleRealDebugAndroidTest
+        # When a build stops at a plugin lookup ("could not resolve plugin artifact") before any task ran, Gradle resolves the
+        # plugins once more (`help`, with --info and --refresh-dependencies, so nothing is built or tested twice), only to
+        # print why: the lines about the plugin, repositories and HTTP answers, and whether the refreshed lookup found it.
+        # The step still fails with the first attempt's code, whatever the second gives; a failed step never turns green.
+        run: |
+          set -uo pipefail
+          tasks=(:engine:testDebugUnitTest
+                 :moss:assembleFakeDebug :code:assembleFakeDebug
+                 :moss:assembleRealDebug :code:assembleRealDebug
+                 :moss:assembleRealDebugAndroidTest :code:assembleRealDebugAndroidTest)
+          log="$RUNNER_TEMP/gradle-build.log"
+          # The runner's shell is `bash -e`: the build's own failure must not end the script before the check below.
+          set +e
+          gradle --no-daemon --stacktrace --continue $VERIFY_ARGS "${tasks[@]}" 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "build: exit $status"
+          if [ "$status" -ne 0 ] && grep -Fq 'could not resolve plugin artifact' "$log" && ! grep -q '^> Task ' "$log"; then
+            echo "::group::Plugin lookup failed before any task: the plugins resolved once more, refreshed, with --info (diagnosis only)"
+            info="$RUNNER_TEMP/gradle-info.log"
+            set +e
+            gradle --no-daemon --info --refresh-dependencies $VERIFY_ARGS help > "$info" 2>&1
+            second=$?
+            set -e
+            grep -n -i -E -C 3 'roborazzi|plugin|HTTP|status code|Could not|verification' "$info" | head -n 400 || true
+            echo "::endgroup::"
+            if grep -Fq 'could not resolve plugin artifact' "$info"; then found=no; else found=yes; fi
+            echo "plugin lookup: first attempt (restored Gradle home) failed; second attempt (--refresh-dependencies, exit $second) found the plugins: $found"
+          fi
+          exit "$status"
+      # The real-flavour debug APKs of both apps, for installing on a phone. They are debug-signed with this runner's own
+      # debug key, which differs from run to run: an APK from one run cannot be installed over one from another run (or over
+      # an earlier install of either app); uninstall the older one first.
+      - name: Name the real APKs
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          n=0
+          for apk in moss/build/outputs/apk/real/debug/*.apk code/build/outputs/apk/real/debug/*.apk; do
+            echo "android-real-apk: $(basename "$apk") $(stat -c %s "$apk") bytes sha256 $(sha256sum "$apk" | cut -d' ' -f1)"
+            n=$((n+1))
+          done
+          [ $n = 2 ] || { echo "::error::expected 2 real APKs, found $n"; exit 1; }
+      - name: Upload the real APKs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-real-apks
+          path: |
+            apps/android/moss/build/outputs/apk/real/debug/*.apk
+            apps/android/code/build/outputs/apk/real/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
       # The real build must carry none of the fake build's test hooks: no fake client or sample data, no scenario, no sample
       # message, file or pairing code. Its classes and resources are searched as bytes (dex strings are plain for ASCII).
       - name: The real build holds no test hooks
         working-directory: apps/android
         run: |
           set -euo pipefail
-          hooks=(FakeEngineClient SampleData FakeLaunch FakeComposer sendFails cardStates tallQuestion botLimit providerConsent midTurn
+          # SampleData is searched by its full class path: a library's own class of that name is not ours.
+          hooks=(FakeEngineClient phone/client/SampleData FakeLaunch FakeComposer sendFails cardStates tallQuestion botLimit providerConsent midTurn
                  "Can you also look at the invoice?" "Quarterly report.pdf" "Site backup.zip" "moss-pair:sample"
                  Marlow Sorrel Tansy Briar Juniper
-                 "Fix the flaky pairing test" "Move the settings page to the new form" "Rebuild the landing page header" "Trim the install script")
+                 "Fix the flaky pairing test" "Move the settings page to the new form" "Rebuild the landing page header" "Trim the install script"
+                 visualReply "Three weekends in May" "Each of two pays" CoastMap)
           bad=0
           # Every hook is in every fake APK (so the search is known to find each one) and in no real APK.
           check() { # check <apk> <want: present|absent>
@@ -126,7 +177,8 @@ jobs:
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Start the engine
@@ -137,6 +189,19 @@ jobs:
           for i in $(seq 1 120); do grep -q "control ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/engine.log"
           grep -q "control ready" "$RUNNER_TEMP/engine.log"
+      # A second engine for the keep-alive timing through a relay (KeepAliveTimingTest): n0's public relays, and a link with no IP
+      # transport (the link's own test switch, MOSS_LINK_TEST_NO_IP, set by this wrapper since the engine passes the link no
+      # environment), so the relay is its only path. Control on 8790+1, link port 47124.
+      - name: Start the relay engine (keep-alive timing)
+        env:
+          LINK: ${{ github.workspace }}/native/link/target/release/moss-link
+        run: |
+          printf '#!/bin/sh\nMOSS_LINK_TEST_NO_IP=1 exec "%s" "$@"\n' "$LINK" > "$RUNNER_TEMP/moss-link-relay-only"
+          chmod +x "$RUNNER_TEMP/moss-link-relay-only"
+          MOSS_LINK_BIN="$RUNNER_TEMP/moss-link-relay-only" nohup bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts --relay default --control-port 8791 --link-port 47124 > "$RUNNER_TEMP/engine-relay.log" 2>&1 &
+          for i in $(seq 1 120); do grep -q "control ready" "$RUNNER_TEMP/engine-relay.log" && break; sleep 1; done
+          cat "$RUNNER_TEMP/engine-relay.log"
+          grep -q "control ready" "$RUNNER_TEMP/engine-relay.log"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -156,6 +221,8 @@ jobs:
         if: always()
         run: |
           echo "--- engine"; cat "$RUNNER_TEMP/engine.log" || true
+          echo "--- relay engine"; cat "$RUNNER_TEMP/engine-relay.log" || true
+          echo "--- keep-alive timing"; grep -h "KEEPALIVE" "$RUNNER_TEMP/logcat.txt" || true
           echo "--- logcat"; cat "$RUNNER_TEMP/logcat.txt" || true
           find apps/android -path '*androidTest-results*' -name '*.xml' -exec cat {} \; 2>/dev/null | head -400 || true
       # A by-hand run that writes the checksums: also resolve what android.yml's tests and pictures use (Robolectric and
@@ -168,6 +235,13 @@ jobs:
         # The test task resolves :shared's test classpaths (Robolectric, Roborazzi, Compose test); one plain JVM test class
         # is enough to run it. A failure here still leaves the file, which the next step uploads.
         run: gradle --no-daemon --continue $VERIFY_ARGS help :shared:testFakeDebugUnitTest --tests '*RulesTest'
+      # The checksums are also printed whole, so a person can read the change from this log instead of downloading the artifact.
+      - name: Print the dependency checksum changes
+        if: ${{ always() && inputs.write_verification_metadata }}
+        run: |
+          echo "BEGIN verification-metadata.xml diff"
+          git diff --no-color -- apps/android/gradle/verification-metadata.xml
+          echo "END verification-metadata.xml diff"
       - name: Upload the dependency checksums
         if: ${{ always() && inputs.write_verification_metadata }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

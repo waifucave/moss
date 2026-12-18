@@ -54,9 +54,11 @@ function run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
       clearTimeout(timer);
       reject(err);
     });
-    child.on("close", () => {
+    child.on("close", (code, signal) => {
       clearTimeout(timer);
-      resolve(out);
+      // A reader that died or exited non-zero gave a table of unknown length: it says nothing, and callers treat it as unreadable.
+      if (code !== 0) reject(new Error(`${cmd} ended with ${signal ?? `exit ${code}`}`));
+      else resolve(out);
     });
   });
 }
@@ -81,7 +83,10 @@ export const readProcessTable: ProcessTableReader = async () => {
     return rows;
   }
   const out = await run("/bin/ps", ["-A", "-o", "pid=,ppid=,etime="], 10_000);
-  return parsePs(out, Date.now());
+  const rows = parsePs(out, Date.now());
+  // A real machine always lists at least `ps` itself and this process: an empty answer is a failed read, not a table with nothing in it.
+  if (rows.length === 0) throw new Error("/bin/ps listed no process");
+  return rows;
 };
 
 /** Whether `pid` is `root` or descends from it. A loop in a stale table can't hang it. */

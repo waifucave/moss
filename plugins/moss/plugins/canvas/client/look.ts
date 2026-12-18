@@ -2,6 +2,7 @@
 // carries no protocol code; test/look.test.ts holds the two equal for every status), its agent's colour, a model's label
 // and the one status line. Pure.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { END_LABEL, turnRunning } from "@waifucave/moss-plugin-sdk/session-words";
 import { S } from "./strings";
 
 /** How a block moves (spec §9.5: running wins over waiting). */
@@ -87,11 +88,24 @@ export function metaLine(parts: readonly (string | undefined)[]): string {
   return parts.filter((p): p is string => p !== undefined && p !== "").join(" · ");
 }
 
+/** How a session that ended reads: the same words the conversation's agent report and the sidebar use. Only the engine's
+ *  own failure kinds name a cause; a stop is "Stopped"; anything else ended reads "Ended". */
+const END_WORDS = { stopped: END_LABEL.stopped, stalled: END_LABEL.stalled, "sign-in": END_LABEL["sign-in"], crashed: END_LABEL.crashed, failed: END_LABEL.failed } as const;
+function endLabel(view: Pick<SessionView, "status" | "failure">): string {
+  if (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled") return END_WORDS[view.failure];
+  if (view.failure === "error" || view.status === "failed") return END_WORDS.failed;
+  return view.status === "stopped" ? END_WORDS.stopped : S.ended;
+}
+
 /** The one status line a block shows: its motion, what it waits on, its running subagents, a card waiting. */
 export function statusLine(view: Pick<SessionView, "status" | "waiting" | "needsYou" | "failure" | "subagents">): string {
   if (view.needsYou !== undefined && view.needsYou.cards + view.needsYou.questions > 0) return S.needsYou;
+  // The engine keeps a coding or agent session `idle` after a failed turn, the cause in `failure`: the sidebar names it
+  // before anything else (`agentStatus`), so the canvas does too, unless a turn runs (the engine keeps the failure until one
+  // ends well, so it is no news while the next turn runs).
+  if (!turnRunning(view.status) && (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled")) return END_WORDS[view.failure];
   const motion = motionOf(view);
-  if (motion === "ended") return view.status === "failed" ? S.failed : S.ended;
+  if (motion === "ended") return endLabel(view);
   if (motion === "running") {
     const subs = (view.subagents ?? []).filter((s) => s.state === "running").length;
     return subs > 0 ? `${S.running} · ${S.subagents(subs)}` : view.status === "starting" ? S.starting : S.running;

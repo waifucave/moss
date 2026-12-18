@@ -16,6 +16,7 @@ import type {
   UserItem,
 } from "../client/types";
 import type { SealedCardData } from "./mock-runtime";
+import { STOPPED_BEFORE_RUN_WHY } from "../client/types";
 
 export const FORMAT: ConversationFormat = { locale: "en-US", timeZone: "UTC" };
 /** Thursday, November 5, 2026, 16:30 UTC. */
@@ -204,6 +205,28 @@ export const APPROVAL_PENDING: ConversationItem[] = [
   }),
 ];
 
+/** A second waiting card, the longest one the stock card draws (many words in every part): the gallery's worst case for a pinned card's height. */
+export const LONG_CARD = "card-long";
+
+/** A third waiting card, an ordinary one: the stack at three cards (the first keeps its words, the others fold when the room is short). */
+export const THIRD_CARD = "card-third";
+
+export const AGENT_CARD = "card-agent";
+
+/** A coding agent's edit (`agent-permission`): a tool card's shape, so the app says it in a line and a preview, the rest one press away. */
+export const AGENT_EDIT: ConversationItem[] = [
+  approval(at(0, 16, 3), {
+    cardId: AGENT_CARD,
+    cardKind: "agent-permission",
+    computer: "Studio",
+    options: [
+      { id: "allow_once", kind: "approve" },
+      { id: "allow_always", kind: "approve", remember: "always" },
+      { id: "deny", kind: "deny" },
+    ],
+  }),
+];
+
 export const CONFIRM_CARD = "card-confirm";
 export const ELICITATION_CARD = "card-elicitation";
 
@@ -245,6 +268,38 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     risk: "Rewrites a remote branch",
     reason: "The safety reviewer asks because a force push can drop other people's commits.",
     expires: "Waits for your answer",
+  },
+  [LONG_CARD]: {
+    title: "Run a command on Studio",
+    summary: "Alpha wants to run a long command on Studio that lists, moves and deletes files in several folders",
+    preview: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v && rsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/",
+    command: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v && rsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/ && git -C ~/projects/garden-planner gc --prune=now && du -sh ~/projects/garden-planner ~/backups/garden-planner",
+    always: "Always allow: find and rsync for Alpha on Studio only, inside ~/projects/garden-planner and ~/backups/garden-planner.",
+    computer: "Studio",
+    risk: "Deletes files in two folders and rewrites a backup folder: anything in the backup that is not in the build folder is removed",
+    reason: "The safety reviewer asks because the command removes files and a delete in the backup folder cannot be undone. It touches every folder under the project except node_modules, so it may remove files you keep there on purpose, such as notes, exports and a local copy of the data. Review the paths before you allow it.",
+    expires: "Waits for your answer",
+  },
+  [THIRD_CARD]: {
+    title: "Run a command on Studio",
+    summary: "Alpha wants to run a command on Studio",
+    preview: "rm -rf build/ .cache/old-builds/",
+    command: "rm -rf build/ .cache/old-builds/",
+    always: "Always allow: rm for Alpha on Studio only.",
+    computer: "Studio",
+    risk: "Deletes 4.2 GB in the project folder",
+    reason: "The safety reviewer asks because the command deletes files and cannot be undone.",
+    expires: "Waits for your answer",
+  },
+  [AGENT_CARD]: {
+    title: "An agent wants to edit files",
+    summary: "This coding session wants to edit ~/work/docs-site/story.md",
+    preview: "Changes one line",
+    source: "Agent moss-code · Started by You · Folder ~/work/docs-site",
+    what: "Edit",
+    paths: "~/work/docs-site/story.md",
+    always: "Always allow: edits to ~/work/docs-site/story.md, for your own sessions, on Studio only.",
+    computer: "Studio",
   },
   "card-approved": { title: "Delete 14 files in home/Studio/Downloads" },
   "card-denied": { title: "Buy a domain: moss-bots.app ($12)" },
@@ -458,6 +513,12 @@ export const INTERRUPT: ConversationItem[] = [
   thinking(at(0, 16, 2), { title: "Switching to staging", live: true }),
 ];
 
+export const DELIVERY: ConversationItem[] = [
+  user(at(0, 16, 4), "Also check the staging logs.", { delivery: { state: "queued" } }),
+  user(at(0, 16, 5), "Send the summary to Mira.", { delivery: { state: "not_delivered", why: "its turn failed" } }),
+  user(at(0, 16, 6), "Then clean up the old branches.", { delivery: { state: "not_delivered", why: STOPPED_BEFORE_RUN_WHY } }),
+];
+
 export const DEVICES: ConversationItem[] = [
   user(at(0, 12, 0), "Remind me what the fix for the login loop was.", { device: IPHONE }),
   bot(at(0, 12, 0), "The refresh token was rotated twice when two devices refreshed together. Now only the refresher refreshes."),
@@ -498,3 +559,102 @@ function swatch(a: string, b: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="180" height="120" fill="url(#g)"/><rect x="45" y="12" width="90" height="22" rx="11" fill="#111"/></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+
+// ─── Visual answers: a reply that carries OpenUI Lang (`openui-lang` blocks, client/openui/) ───
+
+/** A program as a fenced block of a reply. */
+export const openuiBlock = (program: string) => "```openui-lang\n" + program + "\n```";
+
+/** A reply with buttons, a table and a chart, then a form: what the gallery draws light and dark. */
+export const VISUAL_PROGRAM_TRIP = `root = Card([header, table, chart, choose])
+header = CardHeader("Three weekends in May", "Forecast and prices for two")
+table = Table(["Weekend", "Sun", "Rain", "Price"], [["May 3", "6 h", "10%", 420], ["May 10", "4 h", "35%", 380], ["May 17", "7 h", "5%", 455]])
+chart = BarChart(["May 3", "May 10", "May 17"], [Series("Sun (h)", [6, 4, 7]), Series("Rain (%)", [10, 35, 5])], "Sun and rain")
+choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Show more dates")])`;
+
+export const VISUAL_PROGRAM_FORM = `root = Card([title, form])
+title = CardHeader("Your booking")
+form = Form("booking", [name, guests, room, extras, nights], Buttons([Button("Book", null, "primary")]))
+name = FormControl("Name", Input("name", "Your name"))
+guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two"), Option("3", "Three")], "How many?"))
+room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+extras = FormControl("Extras", CheckBoxGroup("extras", [Option("bfast", "Breakfast"), Option("park", "Parking")]))
+nights = FormControl("Nights", Slider("nights", 1, 7, 1))`;
+
+export const VISUAL_PROGRAM_TIP = `$bill = 84
+$tip = 15
+root = Card([bill, tip, total, trend])
+bill = FormControl("Bill", Input("bill", "0", "number", $bill))
+tip = FormControl("Tip %", Slider("tip", 0, 30, 1, $tip))
+total = Stat("Each of two pays", @Round($bill * (1 + $tip / 100) / 2, 2))
+trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")`;
+
+/** A wide table (eight columns) over a line chart: what MOSS Code's reading column lets a card spread across. */
+export const VISUAL_PROGRAM_WIDE = `root = Card([header, table, chart])
+header = CardHeader("Coast weekends, spring and early summer", "Sun, rain, wind, water and price for two")
+table = Table(["Weekend", "Sun (h)", "Rain", "Wind (km/h)", "Sea (C)", "Hotel", "Train", "Total"], [["May 3", 6, "10%", 14, 13, 280, 140, 420], ["May 10", 4, "35%", 22, 13, 250, 130, 380], ["May 17", 7, "5%", 11, 14, 310, 145, 455], ["May 24", 5, "20%", 18, 15, 300, 140, 440], ["May 31", 8, "0%", 9, 16, 340, 150, 490], ["Jun 7", 7, "10%", 12, 17, 360, 150, 510]])
+chart = LineChart(["May 3", "May 10", "May 17", "May 24", "May 31", "Jun 7"], [Series("Sun (h)", [6, 4, 7, 5, 8, 7]), Series("Wind (km/h)", [14, 22, 11, 18, 9, 12])], "Sun and wind by weekend")`;
+
+/** The trip card alone, as one reply (the colours story draws it for three bots). */
+export const VISUAL_TRIP_ONLY: ConversationItem[] = [
+  user(at(0, 10, 2), "Which weekend in May is best for the coast?"),
+  bot(at(0, 10, 3), ["Here are the three May weekends side by side:", "", openuiBlock(VISUAL_PROGRAM_TRIP)].join("\n")),
+];
+
+/** A line chart of three series, left to the bot's own colours (the first is the bot's, the rest follow in a fixed order). */
+export const VISUAL_PROGRAM_LINES = `root = Card([header, chart])
+header = CardHeader("Steps this week", "Three people, one week")
+chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400]), Series("Ben", [3100, 3600, 4800, 4400, 5200]), Series("Caro", [2500, 2900, 3300, 3000, 3900])], "Steps")`;
+
+/** The same chart where the agent picked each series' colour (its names carry meaning here: who is who). */
+export const VISUAL_PROGRAM_LINES_PICKED = `root = Card([header, chart, total, pick])
+header = CardHeader("Steps this week", "Colours picked by the agent")
+chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400], "ember"), Series("Ben", [3100, 3600, 4800, 4400, 5200], "violet"), Series("Caro", [2500, 2900, 3300, 3000, 3900], "lagoon")], "Steps")
+total = Stat("Best day", 7000, "ember")
+pick = Buttons([Button("Show Ben", null, "primary", "violet"), Button("Show Caro", null, "secondary", "lagoon")])`;
+
+export const VISUAL_LINES_PICKED: ConversationItem[] = [
+  user(at(0, 10, 8), "How did the three of us walk this week? Give each of us a colour."),
+  bot(at(0, 10, 9), ["Ana is orange, Ben violet and Caro teal:", "", openuiBlock(VISUAL_PROGRAM_LINES_PICKED)].join("\n")),
+];
+
+export const VISUAL_LINES: ConversationItem[] = [
+  user(at(0, 10, 8), "How did the three of us walk this week?"),
+  bot(at(0, 10, 9), ["Ana walked the most, Caro the least:", "", openuiBlock(VISUAL_PROGRAM_LINES)].join("\n")),
+];
+
+/** A card with inline Markdown in its texts: bold, italic, code and a link. */
+export const VISUAL_PROGRAM_TEXT = `root = Card([header, text, note, rows])
+header = CardHeader("Release notes", "Version 2.4")
+text = TextContent("Fixed **three crashes**, made *search* faster and renamed the \`--fast\` flag. Read the [changelog](https://example.com/changelog) for the rest.")
+note = Callout("**Heads up**", "Run \`moss update\` once, then restart.", "warning")
+rows = List([ListItem("**Search** is faster", "now under *50 ms* on a cold start"), ListItem("A [new theme](https://example.com/themes)", "set in \`Settings\`")])`;
+
+export const VISUAL_TEXT: ConversationItem[] = [
+  user(at(0, 10, 11), "What changed in 2.4?"),
+  bot(at(0, 10, 12), ["Here is what changed:", "", openuiBlock(VISUAL_PROGRAM_TEXT)].join("\n")),
+];
+
+export const VISUAL: ConversationItem[] = [
+  user(at(0, 10, 2), "Which weekend in May is best for the coast? Then help me book it."),
+  bot(at(0, 10, 3), ["Here are the three May weekends side by side:", "", openuiBlock(VISUAL_PROGRAM_TRIP), "", "May 17 has the most sun and the least rain. When you've picked, fill this in:", "", openuiBlock(VISUAL_PROGRAM_FORM)].join("\n")),
+  user(at(0, 10, 5), "And split the dinner bill?"),
+  bot(at(0, 10, 6), ["Move the tip and it adds up as you go:", "", openuiBlock(VISUAL_PROGRAM_TIP)].join("\n")),
+];
+
+export const VISUAL_WIDE: ConversationItem[] = [
+  user(at(0, 10, 8), "Put every weekend side by side, with the wind and the sea."),
+  bot(at(0, 10, 9), ["All six weekends, with what each costs for two:", "", openuiBlock(VISUAL_PROGRAM_WIDE)].join("\n")),
+];
+
+/** The same reply caught mid-stream: the table done, the chart's statement cut off. */
+export const VISUAL_STREAMING: ConversationItem[] = [
+  user(at(0, 10, 2), "Which weekend in May is best for the coast?"),
+  bot(at(0, 10, 3), "Here are the three May weekends side by side:\n\n" + "```openui-lang\n" + VISUAL_PROGRAM_TRIP.slice(0, VISUAL_PROGRAM_TRIP.indexOf("[6, 4")), { streaming: true }),
+];
+
+/** A block that names a component the library hasn't: shown as the code it is, the reply intact. */
+export const VISUAL_FALLBACK: ConversationItem[] = [
+  user(at(0, 10, 2), "Show me a map of the coast."),
+  bot(at(0, 10, 3), ["I can't draw a map here, so here is the program as written:", "", openuiBlock(`root = Card([map])\nmap = CoastMap("Brittany", 12)`), "", "The towns, north to south: Saint-Malo, Dinard, Erquy."].join("\n")),
+];

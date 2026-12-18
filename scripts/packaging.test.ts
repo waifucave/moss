@@ -3,13 +3,15 @@
 // build-packages.ts's pure parts. The packages themselves are built and opened by CI's packages job.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
 import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
+import * as buildPackages from "./build-packages";
+import { screenBinaryName } from "../packages/core/src/screen/binary";
 import { caskFrom } from "./release-lib";
 import { windowsInstallFolder } from "./release/install-check";
 import { BUNDLED_PLUGIN_IDS, BUNDLED_PLUGINS_DIR, STAGED_PLUGINS } from "./release/bundled-plugins";
@@ -35,6 +37,60 @@ function renderLinux(rel: string): string {
   });
 }
 
+/** One part of a rendered Linux script: from the line that starts with `from` up to (not with) the line that starts with `to`, or the end. */
+function readLinux(rel: string, from: string, to: string | undefined): string {
+  const lines = renderLinux(rel).split("\n");
+  const a = lines.findIndex((l) => l.startsWith(from));
+  if (a < 0) throw new Error(`${rel}: no line starts with ${from}`);
+  const b = to === undefined ? lines.length : lines.findIndex((l, i) => i > a && l.startsWith(to));
+  if (b < 0) throw new Error(`${rel}: no line starts with ${to}`);
+  return lines.slice(a, b).join("\n");
+}
+
+/** The shell text of a cask's `script:` args: the single-quoted pieces after `"-c",`, joined as Ruby joins adjacent literals. */
+function shellScript(code: string): string | undefined {
+  const at = code.indexOf('"-c",');
+  if (at < 0) return undefined;
+  const pieces: string[] = [];
+  for (const line of code.slice(at + '"-c",'.length).split("\n").map((l) => l.trim()).filter((l) => l !== "")) {
+    const m = /^'(.*)'(?: \\|,)$/.exec(line);
+    if (m === null) break;
+    pieces.push(m[1]!);
+  }
+  return pieces.join("");
+}
+
+/** The arguments after the script (`"sh"`, the engine, the other app's two places), as the cask lists them. */
+function shellArgs(code: string): string[] {
+  const at = code.indexOf('"sh",');
+  return [...code.slice(at, code.indexOf("]", at)).matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+}
+
+/** The script a cask's `uninstall script:` runs through /bin/sh, run here against fake engines in a throwaway HOME and
+ *  throwaway app folders (the candidate paths are the cask's own arguments, rebuilt under the temp dir). `other` is the other app's name. */
+function caskGuardRows(code: string, other: string): void {
+  const script = shellScript(code);
+  expect(script).toBeDefined();
+  const root = mkdtempSync(join(tmpdir(), "moss-cask-guard-"));
+  const run = (where: "appdir" | "applications" | "home" | "none", binary = true): { status: number | null; stdout: string } => {
+    const base = mkdtempSync(join(root, "case-"));
+    const appdir = join(base, "appdir"), applications = join(base, "Applications"), home = join(base, "home");
+    mkdirSync(appdir, { recursive: true }); mkdirSync(applications, { recursive: true }); mkdirSync(join(home, "Applications"), { recursive: true });
+    const engine = join(base, "moss-core");
+    if (binary) writeFileSync(engine, `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
+    const dirs = { appdir: join(appdir, `${other}.app`), applications: join(applications, `${other}.app`), home: join(home, "Applications", `${other}.app`) };
+    if (where !== "none") mkdirSync(dirs[where]);
+    const r = spawnSync("/bin/sh", ["-c", script!, "sh", engine, dirs.appdir, dirs.applications], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
+    return { status: r.status, stdout: r.stdout };
+  };
+  // The other app is in the app folder, /Applications or ~/Applications: nothing is removed.
+  for (const where of ["appdir", "applications", "home"] as const) expect(run(where), where).toEqual({ status: 0, stdout: "" });
+  // No other app anywhere: login start goes, through the daemon's own command.
+  expect(run("none")).toEqual({ status: 0, stdout: "ran: autostart remove\n" });
+  // The app's own binary is gone: exit 0 and nothing runs.
+  expect(run("none", false)).toEqual({ status: 0, stdout: "" });
+}
+
 describe("the installers' hooks", () => {
   test("the one command they call is lane C's login start, and an uninstall removes it (stopping the daemon)", () => {
     expect(autostartArgs("remove")).toEqual([AUTOSTART_SUBCOMMAND, "remove"]);
@@ -50,46 +106,88 @@ describe("the installers' hooks", () => {
     }
   });
 
-  test("the Homebrew cask's uninstall removes it through the daemon, as the user, and goes on without the app", () => {
+  test("the Homebrew cask's uninstall removes it through the daemon, as the user, only when MOSS is not installed, and goes on without the app", () => {
     const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
     // Through /bin/sh, so a binary already gone (the app in the Trash) exits 0: Homebrew refuses a missing executable.
     expect(code).toContain('executable:   "/bin/sh"');
-    expect(code).toContain(`args:         ["-c", '[ -x "$1" ] || exit 0; exec "$1" ${autostartArgs("remove").join(" ")}', "sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core"]`);
+    // The wrapped lines join to the same shell text as before (Ruby joins adjacent string literals).
+    expect(shellScript(code)).toBe(`[ -x "$1" ] || exit 0; for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$1" ${autostartArgs("remove").join(" ")}`);
+    expect(shellArgs(code)).toEqual(["sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS.app", "/Applications/MOSS.app"]);
     expect(code).toContain("sudo:         false");
     // Homebrew fails an uninstall whose script fails unless told otherwise; the app may already be gone.
     expect(code).toContain("must_succeed: false");
-    // The fallback for a deleted app, MOSS's own label only.
-    expect(code).toContain(`uninstall launchctl: "${LAUNCHD_LABEL}"`);
-    // The guard itself: a missing binary exits 0 without running anything; a present one gets `autostart remove`.
-    if (process.platform !== "win32") {
-      const guard = '[ -x "$1" ] || exit 0; exec "$1" autostart remove';
-      const dir = mkdtempSync(join(tmpdir(), "moss-cask-guard-"));
-      const fake = join(dir, "moss-core");
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake], { encoding: "utf8" }).status).toBe(0);
-      writeFileSync(fake, `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake], { encoding: "utf8" }).stdout).toBe("ran: autostart remove\n");
-    }
+    // No launchctl stanza: it would remove the login item MOSS shares.
+    expect(code).not.toContain("launchctl");
+    expect(code).toContain('uninstall quit:   "com.waifucave.moss.code"');
+    if (process.platform !== "win32") caskGuardRows(code, "MOSS");
   });
 
-  test("the cask's zap takes exactly the caches, the preferences, the logs and the login item (the owner's rule)", () => {
+  test("the cask's zap takes the caches, the preferences and the logs, and the login item only through the shared guard", () => {
     const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
-    const zap = code.slice(code.indexOf("zap trash: ["), code.indexOf("]", code.indexOf("zap trash: [")));
+    const zapAt = code.indexOf("zap script: {"), trashAt = code.indexOf("trash:  [", zapAt);
+    expect(zapAt).toBeGreaterThan(code.indexOf("uninstall quit:"));
+    expect(shellScript(code.slice(zapAt, trashAt))).toBe(`for b in "$1" "$HOME/.moss/bin/daemon/moss-core"; do [ -x "$b" ] && { for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$b" ${autostartArgs("remove").join(" ")}; }; done; exit 0`);
+    const zap = code.slice(trashAt, code.indexOf("]", trashAt));
     const paths = [...zap.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     expect(paths).toEqual(["~/Library/Caches/@waifucavemoss-desktop-updater", "~/Library/Caches/com.waifucave.moss.code", "~/Library/Caches/com.waifucave.moss.code.ShipIt",
-      `~/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`, "~/Library/Logs/MOSS Code", "~/Library/Preferences/com.waifucave.moss.code.plist"]);
+      "~/Library/Logs/MOSS Code", "~/Library/Preferences/com.waifucave.moss.code.plist"]);
   });
 
-  test("the Windows uninstaller removes it through the daemon, without a console window, and not on an upgrade", () => {
+  test("zap with the app already removed uses the home copy, and leaves login start while MOSS is installed", () => {
+    if (process.platform === "win32") return;
+    const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
+    const zapAt = code.indexOf("zap script: {");
+    const script = shellScript(code.slice(zapAt));
+    expect(script).toBeDefined();
+    const run = (otherIn: "none" | "applications" | "home") => {
+      const base = mkdtempSync(join(tmpdir(), "moss-zap-guard-"));
+      const home = join(base, "home"), applications = join(base, "Applications");
+      mkdirSync(join(home, ".moss", "bin", "daemon"), { recursive: true }); mkdirSync(join(home, "Applications"), { recursive: true }); mkdirSync(applications);
+      writeFileSync(join(home, ".moss", "bin", "daemon", "moss-core"), `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
+      if (otherIn === "applications") mkdirSync(join(applications, "MOSS.app"));
+      if (otherIn === "home") mkdirSync(join(home, "Applications", "MOSS.app"));
+      // $1 (the app's engine) is gone, as after the uninstall.
+      const r = spawnSync("/bin/sh", ["-c", script!, "sh", join(base, "gone", "moss-core"), join(base, "appdir", "MOSS.app"), join(applications, "MOSS.app")], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
+      return { status: r.status, stdout: r.stdout };
+    };
+    expect(run("none")).toEqual({ status: 0, stdout: "ran: autostart remove\n" });
+    expect(run("applications")).toEqual({ status: 0, stdout: "" });
+    expect(run("home")).toEqual({ status: 0, stdout: "" });
+  });
+
+  test("the Windows installer and uninstaller stop the engine through the daemon before electron-builder's running-app check, without a console window", () => {
     const code = codeLines(read("packaging/windows/installer.nsh"), ";");
-    expect(code).toContain("!macro customUnInstall");
-    expect(code).toContain("${ifNot} ${isUpdated}");
-    expect(code).toContain(`nsExec::ExecToLog '"$INSTDIR\\resources\\daemon\\moss-core.exe" ${autostartArgs("remove").join(" ")}'`);
+    // The hook runs before the check that ends what runs from the install folder, and keeps that check.
+    expect(code).toContain("!macro customCheckAppRunning");
+    expect(code.slice(-3)).toEqual(["!insertmacro IS_POWERSHELL_AVAILABLE", "!insertmacro _CHECK_APP_RUNNING", "!macroend"]);
+    expect(code).toContain('!include "getProcessInfo.nsh"');
+    expect(code).toContain("Var pid");
+    // The home's engine (the login item's copy), else this install's own.
+    expect(code).toContain('StrCpy $mossCoreSelf "$PROFILE\\.moss\\bin\\daemon\\moss-core.exe"');
+    expect(code).toContain('StrCpy $mossCoreSelf "$INSTDIR\\resources\\daemon\\moss-core.exe"');
+    // The last app removes login start; an upgrade (installer or --updated uninstaller) only stops the engine, login start kept.
+    expect(code).toContain(`!insertmacro mossCli "$mossCoreSelf" "${autostartArgs("remove").join(" ")}" "autostart remove"`);
+    expect(code).toContain("${If} ${isUpdated}");
+    expect(code.filter((l) => l === '!insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"')).toHaveLength(3);
+    // With MOSS installed: stop, then the definitions handed to MOSS (nothing in this folder is a candidate).
+    expect(code).toContain('${ElseIf} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-moss\\MOSS.exe"');
+    expect(code).toContain('!insertmacro mossCli "$mossCoreOther" `autostart refresh --leaving "$INSTDIR"` "autostart refresh --leaving"');
+    // The command runs without a console window (nsExec), its exit and output in the home's log; an uninstall gives what still runs
+    // from the home's engine folder a bounded time, then ends it.
+    expect(code).toContain(`nsExec::ExecToStack '"\${CLI}" \${ARGS}'`);
+    expect(code.filter((l) => l === "!insertmacro mossEngineGone")).toHaveLength(2);
+    expect(code.join("\n")).toContain("$$t.Elapsed.TotalSeconds -lt 20");
     expect(code).not.toContain("ExecWait");
+    expect(code).not.toContain("customUnInstall");
+    // ${isUpdated} (electron-builder's flag test) writes $R9: the hook's paths are its own variables, and it uses no $R register at all.
+    expect(code).toContain("Var mossCoreSelf");
+    expect(code).toContain("Var mossCoreOther");
+    expect(code.join("\n")).not.toMatch(/\$R\d\b/);
   });
 
-  test("none reaches systemctl or Task Scheduler itself, launchctl only in the cask's fallback, and none turns it on", () => {
+  test("none reaches launchctl, systemctl or Task Scheduler itself, and none turns it on", () => {
     for (const [rel, comment] of [["packaging/moss-code.rb.tmpl", "#"], ["packaging/windows/installer.nsh", ";"], ["packaging/linux/after-install.sh", "#"], ["packaging/linux/after-remove.sh", "#"]] as const) {
-      const code = codeLines(read(rel), comment).filter((l) => !(rel.endsWith(".rb.tmpl") && l === `uninstall launchctl: "${LAUNCHD_LABEL}",`)).join("\n");
+      const code = codeLines(read(rel), comment).join("\n");
       expect(code, rel).not.toMatch(/\b(launchctl|systemctl|schtasks)\b/);
       expect(code, rel).not.toContain(`${AUTOSTART_SUBCOMMAND} enable`);
     }
@@ -303,7 +401,7 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
   });
 
   test("the daemon and its link sidecar go in every package's resources, side by side, from where build-packages.ts stages them", () => {
-    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount", "moss-mount.exe", "winfsp-2.2.26323.msi"];
+    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-win-launch.exe", "srt-win.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount", "moss-screen", "moss-screen-THIRD-PARTY-NOTICES.txt", "MOSS Screen.app/**/*", "moss-screen.exe", "moss-mount.exe", "winfsp-2.2.26323.msi"];
     expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: daemon });
     expect(mossBuilder.extraResources[0]).toEqual({ from: "../desktop/out/daemon", to: "daemon", filter: daemon });
     // Beside the daemon, where the core looks for it (packages/core/src/links/sidecar-binary.ts).
@@ -347,16 +445,37 @@ describe("winget", () => {
     for (const m of Object.values(parsed)) {
       expect(m.PackageIdentifier).toBe("waifucave.MOSSCode");
       expect(m.PackageVersion).toBe("1.111.1");
-      expect(m.ManifestVersion).toBe("1.10.0");
+      expect(m.ManifestVersion).toBe("1.28.0");
     }
     expect(parsed["waifucave.MOSSCode.yaml"]!.ManifestType).toBe("version");
     expect(parsed["waifucave.MOSSCode.locale.en-US.yaml"]!.ManifestType).toBe("defaultLocale");
     const installer = parsed["waifucave.MOSSCode.installer.yaml"]!;
     expect(installer.ManifestType).toBe("installer");
-    expect(installer.InstallerType).toBe("nsis");
+    expect(installer.InstallerType).toBe("nullsoft");
     expect(installer.Scope).toBe("user");
     expect(installer.ReleaseDate).toBe("2026-12-01");
     expect(installer.Installers).toEqual([{ Architecture: "x64", InstallerUrl: "https://github.com/waifucave/moss/releases/download/v1.111.1/MOSS-Code-Setup-1.111.1.exe", InstallerSha256: "AB".repeat(32) }]);
+  });
+
+  test("every manifest of both apps opens with its schema header, at the manifest version winget-pkgs asks for, and carries no internal comment", () => {
+    const kinds: Record<string, string> = { "yaml": "version", "installer.yaml": "installer", "locale.en-US.yaml": "defaultLocale" };
+    for (const app of ["code", "moss"] as const) {
+      for (const [name, text] of Object.entries(renderWinget(ROOT, { ...values, url: wingetInstallerUrl("1.111.1", app) }, app))) {
+        const kind = kinds[name.replace(/^waifucave\.MOSS(Code)?\./, "")]!;
+        expect(text.startsWith(`# yaml-language-server: $schema=https://aka.ms/winget-manifest.${kind}.1.28.0.schema.json\n`), name).toBe(true);
+        expect(text.split("\n").filter((l) => l.startsWith("#") && !l.startsWith("# yaml-language-server:")), name).toEqual([]);
+      }
+    }
+  });
+
+  test("MOSS's package: id, name, moniker and the same installer type; MOSS Code's has `moss-code`", () => {
+    const moss = renderWinget(ROOT, { ...values, url: wingetInstallerUrl("1.111.1", "moss") }, "moss");
+    expect(Object.keys(moss)).toEqual(["waifucave.MOSS.installer.yaml", "waifucave.MOSS.locale.en-US.yaml", "waifucave.MOSS.yaml"]);
+    const locale = Bun.YAML.parse(moss["waifucave.MOSS.locale.en-US.yaml"]!) as Record<string, any>;
+    expect(locale).toMatchObject({ PackageIdentifier: "waifucave.MOSS", PackageName: "MOSS", Publisher: "waifucave", Moniker: "moss" });
+    expect((Bun.YAML.parse(moss["waifucave.MOSS.installer.yaml"]!) as Record<string, any>).InstallerType).toBe("nullsoft");
+    const code = Bun.YAML.parse(renderWinget(ROOT, values)["waifucave.MOSSCode.locale.en-US.yaml"]!) as Record<string, any>;
+    expect(code).toMatchObject({ PackageName: "MOSS Code", Moniker: "moss-code" });
   });
 
   test("bad values are refused, never written", () => {
@@ -367,7 +486,23 @@ describe("winget", () => {
   });
 });
 
-describe("the Homebrew cask", () => {
+describe("the Homebrew casks", () => {
+  test("both need macOS 26 or later on Apple silicon, and carry no internal comment (lane names, spec sections, file names of the repo)", () => {
+    for (const rel of ["packaging/moss-code.rb.tmpl", "packaging/moss.rb.tmpl"]) {
+      const text = read(rel);
+      expect(text, rel).toContain('depends_on arch: :arm64');
+      expect(text, rel).toContain("depends_on macos: :tahoe");
+      expect(text.startsWith("cask "), rel).toBe(true);
+      // Homebrew's stanza order: auto_updates, then depends_on, then the app.
+      expect(text.indexOf("auto_updates true"), rel).toBeLessThan(text.indexOf("depends_on arch"));
+      expect(text.indexOf("depends_on macos"), rel).toBeLessThan(text.indexOf("\n  app \""));
+      // brew style's line length.
+      expect(text.split("\n").filter((l) => l.length > 118), rel).toEqual([]);
+      const comments = text.split("\n").filter((l) => l.trim().startsWith("#")).join("\n");
+      expect(comments, rel).not.toMatch(/\blane\b|spec §|§|\.tmpl|scripts\/|release-lib|caskFrom|electron-updater|owner's/i);
+    }
+  });
+
   test("renders with every slot filled, and keeps the user's ~/.moss out of zap", () => {
     const cask = caskFrom(read("packaging/moss-code.rb.tmpl"), { version: "1.111.1", sha256: "ab".repeat(32), url: "unused" });
     expect(cask).not.toMatch(/\{\{\w+\}\}/);
@@ -596,17 +731,122 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
   });
 });
 
+describe("the headless browser's AppArmor profile: one file for the machine, whichever MOSS packages are installed", () => {
+  const BODY_START = "<<'BROWSER_PROFILE'\n";
+  const profileText = (): string => {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    return install.slice(install.indexOf(BODY_START) + BODY_START.length, install.indexOf("\nBROWSER_PROFILE\n"));
+  };
+
+  test("the profile grants user namespaces to the headless shell's one path under the default home, and nothing else", () => {
+    const text = profileText();
+    expect(text).toContain("profile moss-browser @{HOME}.moss/browser/run/shared-*/chrome-headless-shell-linux{64,-arm64}/chrome-headless-shell flags=(unconfined) {");
+    expect(text).toContain("abi <abi/4.0>,");
+    expect(text).toContain("include <tunables/global>");
+    expect(text).toContain("include if exists <local/moss-browser>");
+    expect(text.match(/^\s*userns,/gm)?.length).toBe(1);
+    expect(text.match(/^profile /gm)?.length).toBe(1);
+  });
+
+  test("it is the same text and the same name from MOSS and MOSS Code (no app's macro in it), so the two packages never make two profiles for one path", () => {
+    expect(profileText()).not.toContain("${");
+    const raw = read("packaging/linux/after-install.sh");
+    const forMoss = raw.replaceAll("${executable}", "moss-app").replaceAll("${sanitizedProductName}", "moss");
+    const forCode = raw.replaceAll("${executable}", "moss-code").replaceAll("${sanitizedProductName}", "moss-code");
+    const body = (t: string): string => t.slice(t.indexOf(BODY_START), t.indexOf("\nBROWSER_PROFILE\n"));
+    expect(body(forMoss)).toBe(body(forCode));
+    expect(read("packaging/linux/apparmor-profile")).not.toContain("chrome-headless-shell");
+    expect(renderLinux("packaging/linux/after-install.sh")).toContain("BROWSER_PROFILE_TARGET=\"$APPARMOR_DIR/moss-browser\"");
+  });
+
+  /** The browser part of after-install.sh, run against a throwaway /etc/apparmor.d, a fake sysctl and fake apparmor tools. */
+  function browser(o: { sysctl: "1" | "0" | "none"; parse?: "ok" | "fails"; runs: number; ours?: boolean }) {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const block = install.slice(install.indexOf("# --- browser_profile begin"), install.indexOf("# --- browser_profile end"));
+    const dir = mkdtempSync(join(tmpdir(), "l1-browser-aa-"));
+    try {
+      const aa = join(dir, "aa"), bin = join(dir, "bin");
+      mkdirSync(aa); mkdirSync(bin);
+      const log = join(dir, "parser.log");
+      writeFileSync(log, "");
+      const tool = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); };
+      tool("apparmor_status", "exit 0");
+      tool("apparmor_parser", `echo "$*" >> '${log}'; ${o.parse === "fails" ? 'case "$*" in *--skip-kernel-load*) exit 1;; esac;' : ""} exit 0`);
+      const sysctl = join(dir, "sysctl");
+      if (o.sysctl !== "none") writeFileSync(sysctl, `${o.sysctl}\n`);
+      if (o.ours) writeFileSync(join(aa, "moss-browser"), "old\n");
+      const script = `APPARMOR_DIR='${aa}'\nUSERNS_SYSCTL_FILE='${sysctl}'\nBROWSER_PROFILE_TARGET='${aa}/moss-browser'\n${block}\n${"browser_profile_reconcile\n".repeat(o.runs)}`;
+      const r = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      const file = join(aa, "moss-browser");
+      return { status: r.status, body: existsSync(file) ? readFileSync(file, "utf8") : undefined, parser: readFileSync(log, "utf8"), left: readdirOf(aa) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const readdirOf = (d: string): string[] => (spawnSync("ls", [d], { encoding: "utf8" }).stdout ?? "").split("\n").filter((x) => x !== "").sort();
+
+  test("where the restriction reads 1: one file, whatever number of packages ran the script; loaded with --replace; no leftovers", () => {
+    if (process.platform === "win32") return;
+    const r = browser({ sysctl: "1", runs: 2, ours: true });
+    expect(r.status).toBe(0);
+    expect(r.left).toEqual(["moss-browser"]);
+    expect(r.body).toBe(`${profileText()}\n`);
+    expect(r.parser).toContain("--replace");
+  });
+
+  test("where the restriction reads 0 or is missing nothing is installed and ours is removed; a profile this AppArmor can't parse is skipped", () => {
+    if (process.platform === "win32") return;
+    for (const sysctl of ["0", "none"] as const) {
+      const r = browser({ sysctl, runs: 1, ours: true });
+      expect(r.left, sysctl).toEqual([]);
+      expect(r.parser, sysctl).toContain("--remove");
+      expect(browser({ sysctl, runs: 1 }).left, sysctl).toEqual([]);
+    }
+    const bad = browser({ sysctl: "1", parse: "fails", runs: 1 });
+    expect(bad.status).toBe(0);
+    expect(bad.left).toEqual([]);
+  });
+
+  test("after-remove takes the file with the LAST MOSS package only, and a removal of either app leaves it while the other's daemon is there", () => {
+    if (process.platform === "win32") return;
+    const remove = renderLinux("packaging/linux/after-remove.sh");
+    expect(remove).toContain("BROWSER_PROFILE_DEST='/etc/apparmor.d/moss-browser'");
+    const tail = remove.slice(remove.indexOf("BROWSER_PROFILE_DEST="));
+    const dir = mkdtempSync(join(tmpdir(), "l1-browser-rm-"));
+    try {
+      const bin = join(dir, "bin"), dest = join(dir, "moss-browser"), mine = join(dir, "mine-core"), other = join(dir, "other-core");
+      mkdirSync(bin);
+      for (const t of ["apparmor_status", "apparmor_parser"]) { writeFileSync(join(bin, t), "#!/bin/sh\nexit 0\n"); chmodSync(join(bin, t), 0o755); }
+      const run = (otherThere: boolean): boolean => {
+        writeFileSync(dest, "x\n");
+        rmSync(other, { force: true });
+        if (otherThere) { writeFileSync(other, "#!/bin/sh\n", { mode: 0o755 }); }
+        const text = tail.replace("'/etc/apparmor.d/moss-browser'", `'${dest}'`).replace("/opt/moss-code/resources/daemon/moss-core /opt/moss/resources/daemon/moss-core", `${mine} ${other}`);
+        const r = spawnSync("bash", ["-c", `CLI='${mine}'\n${text}`], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+        expect(r.status).toBe(0);
+        return existsSync(dest);
+      };
+      expect(run(true)).toBe(true);   // the other app is installed: the one file stays
+      expect(run(false)).toBe(false); // the last package: it goes
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("MOSS's Windows installer and Homebrew cask: removing one app leaves the other's engine and login start", () => {
-  test("the NSIS installer is per user and carries installer-moss.nsh, whose uninstall hook skips login start while MOSS Code is installed", () => {
+  test("the NSIS installer is per user and carries installer-moss.nsh, whose uninstaller hands login start to MOSS Code while it is installed", () => {
     expect(mossBuilder.nsis.perMachine).toBe(false);
     expect(resolve(ROOT, "apps", "moss", mossBuilder.nsis.include)).toBe(join(ROOT, "packaging", "windows", "installer-moss.nsh"));
     const code = codeLines(read("packaging/windows/installer-moss.nsh"), ";");
-    expect(code).toContain("!macro customUnInstall");
-    expect(code).toContain("${ifNot} ${isUpdated}");
-    expect(code).toContain('${ifNot} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\MOSS Code.exe"');
-    expect(code).toContain(`nsExec::ExecToLog '"$INSTDIR\\resources\\daemon\\moss-core.exe" ${autostartArgs("remove").join(" ")}'`);
-    // The other way: MOSS Code's hook leaves it to MOSS while MOSS is installed.
-    expect(codeLines(read("packaging/windows/installer.nsh"), ";")).toContain('${ifNot} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-moss\\MOSS.exe"');
+    expect(code).toContain("!macro customCheckAppRunning");
+    expect(code).toContain('${ElseIf} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\MOSS Code.exe"');
+    expect(code).toContain('StrCpy $mossCoreOther "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\resources\\daemon\\moss-core.exe"');
+    expect(code).toContain(`!insertmacro mossCli "$mossCoreSelf" "${autostartArgs("remove").join(" ")}" "autostart remove"`);
+    // The twins differ only in which app is the other one.
+    const twin = (f: string, other: RegExp) => codeLines(read(f), ";").map((l) => l.replace(other, "<other>"));
+    expect(twin("packaging/windows/installer-moss.nsh", /@waifucavemoss-desktop\\(MOSS Code\.exe|resources)/)).toEqual(
+      twin("packaging/windows/installer.nsh", /@waifucavemoss-moss\\(MOSS\.exe|resources)/));
     // The folder names are the package names, as the NSIS installer made them on the Windows runner (CI's install-check proves it).
     expect(windowsInstallFolder("code")).toBe("@waifucavemoss-desktop");
     expect(windowsInstallFolder("moss")).toBe("@waifucavemoss-moss");
@@ -621,20 +861,9 @@ describe("MOSS's Windows installer and Homebrew cask: removing one app leaves th
     expect(code).toContain("must_succeed: false");
     expect(code).toContain("sudo:         false");
     expect(code).toContain('quit:   "com.waifucave.moss"');
-    expect(code).toContain(`"#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS Code.app"]`);
-    if (process.platform !== "win32") {
-      const guard = '[ -x "$1" ] || exit 0; [ -d "$2" ] && exit 0; exec "$1" autostart remove';
-      const dir = mkdtempSync(join(tmpdir(), "moss-cask-guard-"));
-      const fake = join(dir, "moss-core"), other = join(dir, "MOSS Code.app");
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake, other], { encoding: "utf8" }).status).toBe(0);
-      writeFileSync(fake, `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
-      // MOSS Code is installed: nothing is removed.
-      spawnSync("mkdir", ["-p", other]);
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake, other], { encoding: "utf8" }).stdout).toBe("");
-      // It is not: login start goes, through the daemon's own command.
-      rmSync(other, { recursive: true });
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake, other], { encoding: "utf8" }).stdout).toBe("ran: autostart remove\n");
-    }
+    expect(shellArgs(code)).toEqual(["sh", "#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS Code.app", "/Applications/MOSS Code.app"]);
+    expect(shellScript(code)).toBe(`[ -x "$1" ] || exit 0; for d in "$2" "$3" "$HOME/Applications/MOSS Code.app"; do [ -d "$d" ] && exit 0; done; exec "$1" ${autostartArgs("remove").join(" ")}`);
+    if (process.platform !== "win32") caskGuardRows(code, "MOSS Code");
   });
 
   test("the cask's zap takes the caches, the preferences and the logs of MOSS, never ~/.moss or the shared login item", () => {
@@ -659,5 +888,196 @@ describe("the macOS mount helper's build (native/mount/macos)", () => {
   test("built as committed: go.sum read-only, the installed toolchain only, cgo on, no local paths", () => {
     expect([...MOUNT_MAC_BUILD]).toEqual(["go", "build", "-mod=readonly", "-trimpath", "-o", "moss-mount", "."]);
     expect(mountMacEnv({ PATH: "/p" })).toEqual({ PATH: "/p", CGO_ENABLED: "1", GOTOOLCHAIN: "local", GOFLAGS: "-mod=readonly" });
+  });
+});
+
+describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm64 follows)", () => {
+  const code = "/opt/moss-code";
+  const exe = (path: string, mode = "-rwxr-xr-x") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
+  const plain = (path: string, mode = "-rw-r--r--") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
+  const scripts = `CLI='${AFTER_INSTALL_MARK}'\napparmor_parser --replace x`;
+  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (executablesOf(app).includes(f) ? exe(f) : plain(f)));
+  const screen = (app: "code" | "moss") => { const root = app === "code" ? code : "/opt/moss"; return [exe(`${root}/resources/daemon/moss-screen`), plain(`${root}/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt`)]; };
+  const check = (listing: string[], app: "code" | "moss", arch?: "x64" | "arm64") => (buildPackages.checkPackage as (...a: unknown[]) => string[])("deb", listing.join("\n"), scripts.replace(code, app === "code" ? code : "/opt/moss"), app, arch);
+
+  test("a Linux x64 package must hold resources/daemon/moss-screen, rwxr-xr-x and root's, and its notices; an arm64 package is good without it", () => {
+    for (const app of ["code", "moss"] as const) {
+      const missing = [`deb: /opt/${app === "code" ? "moss-code" : "moss"}/resources/daemon/moss-screen is missing`, `deb: /opt/${app === "code" ? "moss-code" : "moss"}/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt is missing`];
+      expect(check([...base(app), ...screen(app)], app, "x64"), `${app} x64 with it`).toEqual([]);
+      expect(check(base(app), app, "x64"), `${app} x64 without it`).toEqual(missing);
+      expect(check(base(app), app, "arm64"), `${app} arm64 without it`).toEqual([]);
+      expect(check(base(app), app), `${app} no architecture named`).toEqual([]);
+    }
+  });
+
+  test("its mode is the daemon's rule: rwxr-xr-x and root's; the notices are a plain rw-r--r-- file", () => {
+    const [bin, notes] = screen("code");
+    const path = `${code}/resources/daemon/moss-screen`;
+    expect(check([...base("code"), bin!.replace("-rwxr-xr-x", "-rwxrwxr-x"), notes!], "code", "x64")).toEqual([`deb: ${path} is -rwxrwxr-x root/root, not -rwxr-xr-x root/root`]);
+    expect(check([...base("code"), bin!.replace("-rwxr-xr-x root/root", "-rwxr-xr-x builder/builder"), notes!], "code", "x64")).toEqual([`deb: ${path} is -rwxr-xr-x builder/builder, not -rwxr-xr-x root/root`]);
+    expect(check([...base("code"), bin!, notes!.replace("-rw-r--r-- root/root", "-rwxr-xr-x root/root")], "code", "x64")).toEqual([`deb: ${path}-THIRD-PARTY-NOTICES.txt is -rwxr-xr-x root/root, not -rw-r--r-- root/root`] );
+  });
+
+  test("no libopenh264 or libva file is in a package (the system's own are opened at run time)", () => {
+    const all = [...base("code"), ...screen("code")];
+    expect(check(all, "code", "x64")).toEqual([]);
+    for (const lib of ["libopenh264.so.7", "libopenh264.so", "libva.so.2", "libva-drm.so.2", "libva-x11.so.2"]) {
+      expect(check([...all, plain(`${code}/resources/daemon/${lib}`)], "code", "x64"), lib).toEqual([`deb: ${code}/resources/daemon/${lib} is a library the system provides (libopenh264, libva): a package never carries it`]);
+    }
+    // A name that only begins alike is not one of them.
+    expect(check([...all, plain(`${code}/libvulkan.so.1`), plain(`${code}/libvpx.so.9`)], "code", "x64")).toEqual([]);
+  });
+
+  test("the Linux build runs cargo for moss-screen with the path remaps and places it beside the daemon", async () => {
+    expect(buildPackages.SCREEN_LINUX_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/screen/linux/Cargo.toml --bin moss-screen");
+    expect(buildPackages.SCREEN_LINUX_OUTPUT).toBe("native/screen/linux/target/release/moss-screen");
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => { lines.push(a.join(" ")); };
+    try {
+      expect(await buildPackages.main(["--dry-run", "--arch", "x64"], ROOT)).toBe(0);
+      const x64 = lines.splice(0);
+      expect(x64.some((l) => l.includes("the screen helper") && l.includes(buildPackages.SCREEN_LINUX_BUILD.join(" ")))).toBe(true);
+      expect(await buildPackages.main(["--dry-run", "--arch", "arm64"], ROOT)).toBe(0);
+      // The dry run did print its steps (so an empty output cannot pass), the link build among them, and none names the helper.
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.some((l) => l.includes(LINK_BUILD.join(" ")))).toBe(true);
+      expect(lines.some((l) => l.includes("moss-screen"))).toBe(false);
+    } finally { console.log = log; }
+    // The same privacy scrub as the other Rust builds: the checkout, the home and the cargo home are remapped (the build sets it process-wide).
+    const env = buildPackages.linkBuildEnv({ HOME: "/home/runner" }, "/work/moss", "linux");
+    expect(env.CARGO_ENCODED_RUSTFLAGS).toContain("--remap-path-prefix=/work/moss=/moss");
+    expect(env.CARGO_ENCODED_RUSTFLAGS).toContain("--remap-path-prefix=/home/runner=/home");
+    // Beside the daemon: x64 stages the helper 0755 and its notices 0644 under their package names; arm64 stages neither.
+    expect(buildPackages.stagedScreenFiles("x64")).toEqual([
+      { from: "native/screen/linux/target/release/moss-screen", to: "moss-screen", mode: 0o755 },
+      { from: "native/screen/linux/THIRD-PARTY-NOTICES.txt", to: "moss-screen-THIRD-PARTY-NOTICES.txt", mode: 0o644 },
+    ]);
+    expect(buildPackages.stagedScreenFiles("arm64")).toEqual([]);
+  });
+
+  test("the unpacked tree both the AppImage and the packages are made from is checked the same way", () => {
+    const fs = (files: Record<string, number>) => ({ exists: (p: string) => p in files, modeOf: (p: string) => files[p]! });
+    const dir = "/out/linux-unpacked/resources/daemon";
+    const good = { [`${dir}/moss-screen`]: 0o755, [`${dir}/moss-screen-THIRD-PARTY-NOTICES.txt`]: 0o644 };
+    expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs(good))).toEqual([]);
+    expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs({}))).toEqual([`${dir}/moss-screen is missing`, `${dir}/moss-screen-THIRD-PARTY-NOTICES.txt is missing`]);
+    expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs({ ...good, [`${dir}/moss-screen`]: 0o644 }))).toEqual([`${dir}/moss-screen is 644, not 755`]);
+    expect(buildPackages.unpackedScreenProblems("/out/linux-arm64-unpacked/resources", "arm64", fs({}))).toEqual([]);
+  });
+
+  describe("its desktop entry, com.waifucave.moss.screen.desktop (the portal's dialog names MOSS Screen from it)", () => {
+    /** The entry's part of the two scripts, run against a throwaway tree standing in for /opt and /usr/share/applications. */
+    const world = (): { dir: string; entry: string; helper: (app: string) => string; install: (app: string) => number; remove: (app: string) => number } => {
+      const dir = mkdtempSync(join(tmpdir(), "moss-screen-entry-"));
+      mkdirSync(join(dir, "applications"), { recursive: true });
+      const place = (text: string): string => text.replaceAll("/usr/share/applications", join(dir, "applications")).replaceAll("/opt/", `${dir}/opt/`);
+      const installBlock = readLinux("packaging/linux/after-install.sh", "# The screen helper's desktop entry", "if hash update-desktop-database");
+      const removeBlock = readLinux("packaging/linux/after-remove.sh", "# The screen helper's desktop entry", undefined);
+      const helper = (app: string): string => join(dir, "opt", app, "resources", "daemon", "moss-screen");
+      return {
+        dir, entry: join(dir, "applications", "com.waifucave.moss.screen.desktop"), helper,
+        // An install writes it for the app named (the product name macro rendered as that app); an app without the helper (arm64) writes nothing.
+        install: (app) => spawnSync("bash", ["-c", place(installBlock.replaceAll("moss-code", app))], { encoding: "utf8" }).status ?? 1,
+        remove: (app) => spawnSync("bash", ["-c", `CLI='${dir}/opt/${app}/resources/daemon/moss-core'\n${place(removeBlock)}`], { encoding: "utf8" }).status ?? 1,
+      };
+    };
+    const put = (path: string): void => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, "#!/bin/sh\n", { mode: 0o755 }); };
+    const entryFor = (helper: string): string => `[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=${helper}\nNoDisplay=true\n`;
+
+    test("an install writes a hidden entry named MOSS Screen whose Exec is the installed helper; an install without the helper (arm64) writes none", () => {
+      if (process.platform === "win32") return;
+      const w = world();
+      try {
+        expect(w.install("moss-code")).toBe(0);
+        expect(existsSync(w.entry)).toBe(false);
+        put(w.helper("moss-code"));
+        expect(w.install("moss-code")).toBe(0);
+        expect(readFileSync(w.entry, "utf8")).toBe(entryFor(w.helper("moss-code")));
+        expect(readFileSync(w.entry, "utf8")).toContain("NoDisplay=true\n");
+        expect(statSync(w.entry).mode & 0o777).toBe(0o644);
+        expect(readdirSync(join(w.dir, "applications"))).toEqual(["com.waifucave.moss.screen.desktop"]);
+      } finally { rmSync(w.dir, { recursive: true, force: true }); }
+    });
+
+    test("with both apps installed one file serves both; removing one points it at the other's helper, removing the last removes it", () => {
+      if (process.platform === "win32") return;
+      const w = world();
+      try {
+        put(w.helper("moss-code")); put(w.helper("moss"));
+        put(join(w.dir, "opt", "moss-code", "resources", "daemon", "moss-core")); put(join(w.dir, "opt", "moss", "resources", "daemon", "moss-core"));
+        expect(w.install("moss-code")).toBe(0);
+        expect(w.install("moss")).toBe(0);
+        expect(readFileSync(w.entry, "utf8")).toBe(entryFor(w.helper("moss")));
+        // MOSS removed: its files are gone, the entry names MOSS Code's helper.
+        rmSync(join(w.dir, "opt", "moss"), { recursive: true });
+        expect(w.remove("moss")).toBe(0);
+        expect(readFileSync(w.entry, "utf8")).toBe(entryFor(w.helper("moss-code")));
+        // The last one removed: no entry is left.
+        rmSync(join(w.dir, "opt", "moss-code"), { recursive: true });
+        expect(w.remove("moss-code")).toBe(0);
+        expect(existsSync(w.entry)).toBe(false);
+      } finally { rmSync(w.dir, { recursive: true, force: true }); }
+    });
+
+    test("neither package lists the entry among its own files (a file in two debs would stop the second installing)", () => {
+      for (const b of [builder, mossBuilder]) expect(JSON.stringify(b)).not.toContain("com.waifucave.moss.screen");
+    });
+  });
+
+  test("both apps' daemon filters carry the helper and its notices by name (the pin above holds the whole list)", () => {
+    for (const b of [builder, Bun.YAML.parse(read("apps/moss/electron-builder.yml")) as Record<string, any>]) {
+      expect(b.extraResources[0].filter).toContain("moss-screen");
+      expect(b.extraResources[0].filter).toContain("moss-screen-THIRD-PARTY-NOTICES.txt");
+    }
+  });
+});
+
+describe("the Windows screen helper, moss-screen.exe, in the Windows release (x64)", () => {
+  const mossBuilder = Bun.YAML.parse(read("apps/moss/electron-builder.yml")) as Record<string, any>;
+  const release = read("scripts/release/build.ts");
+
+  test("it is built with cargo from native/screen/windows, locked, its own bin only, and staged with its notices under their package names", () => {
+    expect(buildPackages.SCREEN_WIN_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/screen/windows/Cargo.toml --bin moss-screen");
+    expect(buildPackages.SCREEN_WIN_OUTPUT).toBe("native/screen/windows/target/release/moss-screen.exe");
+    expect(buildPackages.stagedWinScreenFiles()).toEqual([
+      { from: "native/screen/windows/target/release/moss-screen.exe", to: "moss-screen.exe" },
+      { from: "native/screen/windows/THIRD-PARTY-NOTICES.txt", to: "moss-screen-THIRD-PARTY-NOTICES.txt" },
+    ]);
+    expect(existsSync(join(ROOT, "native/screen/windows/THIRD-PARTY-NOTICES.txt"))).toBe(true);
+    expect(existsSync(join(ROOT, "native/screen/windows/Cargo.lock"))).toBe(true);
+  });
+
+  test("its file name is the one the engine looks for beside itself", () => {
+    expect(buildPackages.SCREEN_WIN_FILE).toBe(screenBinaryName("win32"));
+  });
+
+  test("the release build runs the build under the path scrub and the static C runtime, and stages both files beside moss-core.exe", () => {
+    expect(release).toContain('must("the screen helper (moss-screen.exe)", SCREEN_WIN_BUILD, root, linkBuildEnv(process.env, root));');
+    expect(release).toContain("for (const f of stagedWinScreenFiles()) copyFileSync(join(root, ...f.from.split(\"/\")), join(staged, f.to));");
+    const env = buildPackages.linkBuildEnv({ HOME: "C:\\Users\\x" }, "C:\\repo", "win32").CARGO_ENCODED_RUSTFLAGS!.split("\x1f");
+    expect(env).toContain("-Ctarget-feature=+crt-static");
+  });
+
+  test("the publisher's signature is checked on it with the other Windows programs", () => {
+    expect(release).toContain('["moss-screen.exe", join(unpacked, "resources", "daemon", "moss-screen.exe")],');
+  });
+
+  test("both apps' daemon filters carry it (the notices' name is already there for Linux)", () => {
+    for (const b of [builder, mossBuilder]) {
+      expect(b.extraResources[0].filter).toContain("moss-screen.exe");
+      expect(b.extraResources[0].filter).toContain("moss-screen-THIRD-PARTY-NOTICES.txt");
+    }
+  });
+
+  test("ci.yml: the installers job builds with its crate cached, finds it beside the engine in both apps, and prints the line; no C++ runtime import", () => {
+    const ci = read(".github/workflows/ci.yml");
+    expect(ci).toContain("native/screen/windows -> target");
+    expect(ci).toContain('test -f "$d/moss-screen.exe" || { echo "::error::no moss-screen.exe in $d"; exit 1; }');
+    expect(ci).toContain('test -f "$d/moss-screen-THIRD-PARTY-NOTICES.txt"');
+    expect(ci).toContain("[screen] installed $d/moss-screen.exe");
+    for (const f of [".github/workflows/release.yml", ".github/workflows/ci.yml"]) {
+      expect(read(f).split("\n").find((l) => l.includes("scripts/release/win-imports.ts"))).toContain('"$d/moss-screen.exe"');
+    }
   });
 });

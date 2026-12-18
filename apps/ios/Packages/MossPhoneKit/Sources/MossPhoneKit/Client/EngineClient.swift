@@ -80,15 +80,71 @@ public protocol EngineClient: AnyObject, Sendable {
     /// Skips a bot's open question: no answer; the bot is told it was skipped. Only the person does this.
     func skipQuestion(session: String, question: AskQuestion) async throws
 
+    /// The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws
+    /// when the computer's engine doesn't offer it (no Browser button then).
+    func watchableTabs() async throws -> [ViewableTab]
+    /// Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
+    func watchTab(id: String) async throws -> TabWatching
+
+    /// The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when
+    /// it is. Throws `ScreenNotOffered` when the computer's engine doesn't offer it.
+    func computerDisplays() async throws -> ComputerDisplays
+    /// Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time.
+    func watchScreen(display: UInt32) async throws -> ScreenWatching
+
+    /// `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none.
+    func notices() async throws -> [EngineNotice]
+    /// `notices.seen` and `notices.dismiss`: one notice, or every one when `id` is nil.
+    func noticesSeen(id: String?) async throws
+    func noticesDismiss(id: String?) async throws
+
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
     func unpair() async
 
     /// `events.subscribe`: what happens next, until the stream is dropped.
     func events() async -> AsyncStream<EngineEvent>
+
+    /// `session.setIcon`: the icon the person gives a session (an id of the icon set), or `nil` for none. A change comes back
+    /// to every device as that session's `sessionChanged`.
+    func setSessionIcon(session: String, icon: String?) async throws
+    /// `session.setLevel`: the session's approval level, the same call the computer's own app makes. Throws `LevelNotOffered` when the
+    /// computer's engine is older and refuses it from a phone. `replacedAtIdle`: a running turn keeps the old level until it ends.
+    /// `confirmed`: the person confirmed fully automatic on the phone; the call carries `confirmed: true` for that level only, and the
+    /// engine refuses it from a phone without.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange
+    /// The phone came back to the front (or the network changed): dial the computer again now. The core then follows every
+    /// session it was following again from the last event it saw in each, in one pass. A client with no link does nothing.
+    func networkChanged() async
+    /// The sessions the tab bar keeps live: the client never drops one of them to make room for another conversation.
+    func keepFollowing(_ sessions: [String]) async
+    /// A conversation that is neither on the bar nor on screen any more: no longer followed live.
+    func stopFollowing(session: String) async
+}
+
+/// What `session.setLevel` said: the level is in force now, or (a running turn crossing the fully automatic boundary) at the turn's end.
+public struct LevelChange: Equatable, Sendable {
+    public var appliesWhenTurnEnds: Bool
+    public init(appliesWhenTurnEnds: Bool = false) { self.appliesWhenTurnEnds = appliesWhenTurnEnds }
+}
+/// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
+public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
+    public init() {}
+    public var errorDescription: String? { "Update MOSS on the computer to change this here." }
+}
+
+/// A computer whose MOSS does not keep session icons yet.
+public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
+    public init() {}
+    public var errorDescription: String? { "This computer's MOSS can't keep icons yet." }
 }
 
 public extension EngineClient {
+    func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
+    func networkChanged() async {}
+    func keepFollowing(_ sessions: [String]) async {}
+    func stopFollowing(session: String) async {}
     func send(session: String, text: String, clientMessageId: String) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: [], files: [])
     }
@@ -96,4 +152,11 @@ public extension EngineClient {
     func answer(card: Card, option: CardOption) async throws {
         try await answer(card: card, option: option, children: [])
     }
+    /// A client that doesn't watch screens yet offers none.
+    func computerDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// A client that doesn't know the engine's notices has none.
+    func notices() async throws -> [EngineNotice] { [] }
+    func noticesSeen(id: String?) async throws {}
+    func noticesDismiss(id: String?) async throws {}
 }

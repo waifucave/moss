@@ -2,14 +2,14 @@
 // plugin's files, the tray's menu, and the guard that keeps Bun out of the main process and Node out of pages.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLIENT_BARE_IMPORTS } from "@waifucave/moss-plugin-sdk";
 import { CORE_CSP, IMPORT_MAP, connectionAllowlist, layerCsp, layerDocument, layerHeaders } from "../src/main/ui/documents";
 import { appShortcut, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed } from "../src/main/shortcuts";
 import { builtClientFile, builtClientUrl, mediaType, pluginFile } from "../src/main/ui/files";
-import { trayMenu } from "../src/main/tray-menu";
+import { pairStatusLine, trayMenu } from "../src/main/tray-menu";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, webPreferences, windowsHasAcrylic } from "../src/main/window";
 
 describe("documents and headers (S9, decision 94)", () => {
@@ -21,6 +21,12 @@ describe("documents and headers (S9, decision 94)", () => {
     expect(layerCsp()).toContain(`script-src 'self' ${hash}`);
     expect(html).toContain('<link rel="stylesheet" href="/_p/x/a.css">');
     expect(html).toContain('<script type="module" src="/_moss/boot.js"></script>');
+  });
+
+  test("a layer document carries the thin scroll bars' mark only when its OS draws classic bars (never on macOS)", () => {
+    expect(layerDocument({ css: [], title: "x" })).toContain('\n<html lang="en">\n');
+    expect(layerDocument({ css: [], title: "x", bars: false })).toContain('\n<html lang="en">\n');
+    expect(layerDocument({ css: [], title: "x", bars: true })).toContain('\n<html lang="en" data-moss-bars="thin">\n');
   });
 
   test("a plugin can't add an import map of its own: the document carries exactly the core's, and CSP runs no other inline script", () => {
@@ -91,6 +97,25 @@ describe("a plugin's own files", () => {
     expect(mediaType("a.html")).toBeUndefined();
   });
 
+  test("a file of a placed folder (a bundled plugin's staged web build) is served from where the engine's copy keeps it, held inside that folder", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "moss-placed-files-")));
+    const plugin = join(dir, "run", "office");
+    mkdirSync(join(plugin, "client"), { recursive: true });
+    writeFileSync(join(plugin, "client", "index.js"), "export {}");
+    const at = join(dir, "bin", "office", "editors", "grid-web");
+    mkdirSync(join(at, "pkg"), { recursive: true });
+    writeFileSync(join(at, "pkg", "grid.wasm"), "wasm");
+    writeFileSync(join(dir, "bin", "office", "outside.txt"), "no");
+    const view = { assetBase: plugin, placed: [{ folder: "editors/grid-web", at }] };
+    expect(readFileSync(pluginFile(view, "editors/grid-web/pkg/grid.wasm"), "utf8")).toBe("wasm");
+    expect(readFileSync(pluginFile(view, "client/index.js"), "utf8")).toBe("export {}");
+    for (const bad of ["editors/grid-web/../outside.txt", "editors/grid-web/../../outside.txt", "editors/grid-web/missing.wasm", "editors/grid-webx/pkg/grid.wasm"]) {
+      expect(() => pluginFile(view, bad)).toThrow();
+    }
+    // Without the placed entry the same path is looked for in the plugin's own folder, where it isn't.
+    expect(() => pluginFile({ assetBase: plugin }, "editors/grid-web/pkg/grid.wasm")).toThrow();
+  });
+
   test("a client the core built at load: served at /_b/ by its hash, only while the file is the one built, never through a link", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-built-"));
     const text = "export const Page = () => null;\n";
@@ -156,6 +181,20 @@ describe("the windows (decision 86)", () => {
     expect(p.material).toBe("none");
     expect(p.options).toMatchObject({ backgroundColor: "#F5F5F5", titleBarStyle: "hidden" });
   });
+
+  test("Linux on Wayland (which ignores setPosition): the system frame, no overlay; X11, Windows and macOS are as they were", () => {
+    const base = { acrylic: false, title: "MOSS Code", dark: false, solid: "#F5F5F5", symbol: "#1F1F1F", webPreferences: prefs };
+    const w = mainWindowPlan({ ...base, platform: "linux", wayland: true });
+    expect(w.material).toBe("none");
+    expect(w.options).toMatchObject({ frame: true, backgroundColor: "#F5F5F5", show: false });
+    expect(w.options.titleBarStyle).toBeUndefined();
+    expect(w.options.titleBarOverlay).toBeUndefined();
+    expect(mainWindowPlan({ ...base, platform: "linux", wayland: false })).toEqual(mainWindowPlan({ ...base, platform: "linux" }));
+    expect(mainWindowPlan({ ...base, platform: "linux", wayland: false }).options).toMatchObject({ titleBarStyle: "hidden", titleBarOverlay: { height: 45 } });
+    // The flag means nothing off Linux.
+    expect(mainWindowPlan({ ...base, platform: "win32", wayland: true }).options).toMatchObject({ titleBarStyle: "hidden" });
+    expect(mainWindowPlan({ ...base, platform: "darwin", wayland: true }).options).toMatchObject({ titleBarStyle: "hiddenInset" });
+  });
 });
 
 describe("the tray", () => {
@@ -202,6 +241,15 @@ describe("the tray", () => {
     expect(safe.map((m) => m.label ?? m.type)).toEqual(["Open MOSS Code", "Manage Plugins…", "Restart Normally", "separator", "Quit MOSS Code"]);
     // In the app's language.
     expect(trayMenu({ safeMode: false }, actions, { lang: "fr", strings: { "moss.core.tray.quit": "Quitter MOSS" } }).at(-1)?.label).toBe("Quitter MOSS");
+  });
+
+  test("while the app is still dialing (a first hello that timed out, say) the tray says MOSS is starting, as the window does; only once the pair is stuck, that it isn't running", () => {
+    const failed = { kind: "unavailable", reason: "the daemon refused the app (timeout)" } as const;
+    expect(pairStatusLine(failed, false)).toBe("Starting MOSS…");
+    expect(pairStatusLine({ kind: "starting-daemon" }, false)).toBe("Starting MOSS…");
+    expect(pairStatusLine(failed, true)).toBe("MOSS Code isn't running");
+    expect(pairStatusLine({ kind: "reconnecting", since: 0 }, false)).toBe("Reconnecting to MOSS…");
+    expect(pairStatusLine({ kind: "connecting" }, false)).toBeUndefined();
   });
 });
 
@@ -262,9 +310,9 @@ describe("surface windows", () => {
     expect("offscreen" in webPreferences({ preload: "p", partition: "q", headless: false, offscreen: o({ headless: false, host: true }) })).toBe(false);
   });
   const prefs = webPreferences({ preload: "/p.cjs", partition: "persist:ui", headless: true, offscreen: false });
-  test("an overlay is frameless, unfocused and out of the task switcher; on Wayland every surface is a normal window", () => {
+  test("an overlay is frameless and out of the task switcher; on Wayland every surface is a normal window", () => {
     const overlay = surfaceWindowPlan({ surface: { type: "overlay", alwaysOnTop: true, transparent: true }, title: "MOSS island", webPreferences: prefs, platform: "win32" });
-    expect(overlay).toMatchObject({ show: false, frame: false, focusable: false, skipTaskbar: true, transparent: true, alwaysOnTop: true });
+    expect(overlay).toMatchObject({ show: false, frame: false, focusable: true, skipTaskbar: true, transparent: true, alwaysOnTop: true });
     // Nothing the OS draws behind it: fully clear, no shadow (computed from the opaque pixels, it reads as a dark halo),
     // no material of any kind.
     expect(overlay.backgroundColor).toBe("#00000000");
@@ -283,16 +331,32 @@ describe("surface windows", () => {
     expect(surfaceWindowPlan({ surface: { type: "window" }, title: "t", webPreferences: prefs, platform: "darwin" }).enableLargerThanScreen).toBeUndefined();
   });
 
+  test("on Windows and Linux an always-on-top overlay (the island, the pill) takes the keyboard when clicked; on a Mac it is the non-activating panel as before", () => {
+    const float = { type: "overlay" as const, alwaysOnTop: true, transparent: true };
+    for (const platform of ["win32", "linux"] as const) {
+      const plan = surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform });
+      expect(plan.focusable).toBe(true);
+      expect(plan.type).toBeUndefined();
+      expect(plan.alwaysOnTop).toBe(true);
+      expect(plan.show).toBe(false);
+      // An overlay that does not float stays one that never takes the keyboard.
+      expect(surfaceWindowPlan({ surface: { type: "overlay", transparent: true }, title: "t", webPreferences: prefs, platform }).focusable).toBe(false);
+    }
+    const mac = surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "darwin" });
+    expect(mac.type).toBe("panel");
+    expect(mac.focusable).toBe(true);
+    expect(surfaceWindowPlan({ surface: { type: "overlay", transparent: true }, title: "t", webPreferences: prefs, platform: "darwin" }).focusable).toBe(false);
+  });
+
   test("a floating overlay on macOS is a non-activating panel, so a press on the island or the pill never activates MOSS; the main window and every other kind is not", () => {
     const float = { type: "overlay" as const, alwaysOnTop: true, transparent: true };
     const plan = surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "darwin" });
     expect(plan.type).toBe("panel");
-    // It can become the key window for typing (a non-activating panel does that without activating the app); other overlays never can.
+    // It can become the key window for typing (a non-activating panel does that without activating the app); a Mac overlay that is not always on top never can.
     expect(plan.focusable).toBe(true);
     // The first click on a panel that is not key yet is the press on a card's button, not swallowed.
     expect((plan as Record<string, unknown>).acceptFirstMouse).toBe(true);
     expect((surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "linux" }) as Record<string, unknown>).acceptFirstMouse).toBeUndefined();
-    expect(surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "linux" }).focusable).toBe(false);
     expect(surfaceWindowPlan({ surface: { type: "overlay", transparent: true }, title: "t", webPreferences: prefs, platform: "darwin" }).focusable).toBe(false);
     expect(surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "linux" }).type).toBeUndefined();
     expect(surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "darwin", wayland: true }).type).toBeUndefined();

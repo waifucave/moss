@@ -38,14 +38,16 @@ import { ContractError, Listeners, type Unsubscribe } from "../../contracts/comm
 import type { McpChannel, PluginHost } from "../../contracts/plugin-host";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
-import { mcpToolName, parseMcpToolName, placementFields, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
+import { handedFile, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
 import { isBundledMoss } from "../model-plugins/load";
 import { toolDisplayTitle } from "../tool-display";
 import { toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
 import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
-import type { ToolAvailability } from "@waifucave/moss-protocol";
+import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
+import { LEVEL_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
+import { blocking, point } from "../../loop-watch";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -323,6 +325,12 @@ export const MCP_FIRST_LISTING_WAIT_MS = 5_000;
 /** How long a listing that failed with "closed" waits for the host to say why (a stop, a crash) before it reads the state. */
 const HOST_STATE_WAIT_MS = 250;
 
+/** How long the listing that follows a worker's loss waits for the host to say the plugin runs again, before it lists anyway. */
+const HOST_RUNNING_WAIT_MS = 3_000;
+
+/** How many times a listing is made, in all, after a worker went: a worker that keeps going fails the listing (and says why). */
+const RELIST_TRIES = 3;
+
 /** How long a turn waits, at its start, for a plugin the host reports as still STARTING to list its tools, when nothing
  *  of it is being listed yet (its last listing failed on the way up, or its servers came with it): a couple of seconds,
  *  then the turn goes ahead without them (logged once per plugin) and the session is opened again with the tools when
@@ -335,6 +343,11 @@ export const MCP_STARTING_PLUGIN_WAIT_MS = 2_000;
  *  listing came a few seconds later. Then the turn goes ahead without them (one log line) and the session opens again with
  *  the tools once they are listed. Only the first turn after a start: later turns never wait on this. */
 export const MCP_FIRST_TURN_BUNDLED_WAIT_MS = 3_000;
+
+/** The one line a first turn that went ahead without some bundled plugins' tools carries: which are still loading. */
+export function toolsLoadingNote(names: readonly string[]): string {
+  return `Tools still loading: ${names.join(", ")}. They will be available from your next turn.`;
+}
 
 /** The plugins' `host` MCP servers for bots: listed, placed and called through the plugin host. */
 /** The most characters of resource body `readUi` passes on (twice the page and result bound, for a base64 blob). */
@@ -373,6 +386,8 @@ export class PluginMcp {
   readonly #startingGaveUp = new Set<string>();
   /** The first turn after this start has been held (or not needed holding) for the bundled plugins' listings. */
   #firstTurnHeld = false;
+  /** The bundled plugins' ids the first turn's hold ended without, until a session's turn takes them (`takeFirstTurnLeft`). */
+  #firstTurnLeft: string[] = [];
   readonly #off: Unsubscribe;
   /** Told when what the servers list changed (a listing published, a server dropped or stopped): `watchListing`. */
   readonly #listingWatchers = new Listeners<void>();
@@ -478,19 +493,32 @@ export class PluginMcp {
   /** The manifest's instructions file, read inside the plugin's folder, capped. */
   #instructions(c: Contribution): string | undefined {
     const path = (c.value as HostServerEntry).instructions;
-    const folder = this.#o.registry.get(c.pluginId)?.folder;
+    const record = this.#o.registry.get(c.pluginId);
+    const folder = record?.folder;
     if (path === undefined || folder === undefined) return undefined;
+    // Read once per installed tree (a slow folder held the listing on it): the tree hash names the files, so an update
+    // reads again. A development folder (no tree hash) is read every time.
+    const key = record?.treeHash !== undefined ? `${c.pluginId}\0${record.treeHash}\0${folder}\0${path}` : undefined;
+    if (key !== undefined && this.#instructionsRead.has(key)) return this.#instructionsRead.get(key);
+    let out: string | undefined;
     try {
       const root = realpathSync(folder);
       const file = realpathSync(join(root, path));
       const rel = relative(root, file);
-      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
-      const text = readFileSync(file, "utf8").trim();
-      return text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) out = undefined;
+      else {
+        const text = readFileSync(file, "utf8").trim();
+        out = text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      }
     } catch {
-      return undefined;
+      out = undefined;
     }
+    if (key !== undefined) this.#instructionsRead.set(key, out);
+    return out;
   }
+
+  /** Each server's instructions as read, by its plugin's tree (`#instructions`). */
+  readonly #instructionsRead = new Map<string, string | undefined>();
 
   /** The key each active `host` server is served under, and the ones refused (with why). */
   #keys(): { served: { key: string; c: Contribution }[]; refused: { c: Contribution; why: string }[] } {
@@ -545,6 +573,18 @@ export class PluginMcp {
     return { served, refused };
   }
 
+  /** The tools whose by-level texts were refused, as told already (a relist or a retry lists the same server again). */
+  readonly #levelTextsSaid = new Set<string>();
+
+  #sayLevelTexts(c: Contribution, tool: string, why: string): void {
+    const said = `${c.pluginId}\u0000${this.#nameOf(c)}\u0000${tool}\u0000${why}`;
+    if (this.#levelTextsSaid.has(said)) return;
+    this.#levelTextsSaid.add(said);
+    const line = `MCP server ${this.#nameOf(c)}: the tool ${tool.slice(0, 80)} is served with its plain description: ${why}`;
+    this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: ${line}`);
+    try { this.#o.pluginLog?.(c.pluginId, line); } catch { /* its log is best effort */ }
+  }
+
   async #list(key: string, c: Contribution): Promise<Listed> {
     const name = this.#nameOf(c);
     const timeoutMs = this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS;
@@ -559,11 +599,13 @@ export class PluginMcp {
     });
     try {
       const r = await Promise.race([client.request("tools/list", {}, { timeoutMs }), timeout]);
+      point("plugin MCP: a server answered its listing");
       // A tool offered only while its plugin holds a capability (its server's `needs`, any plugin's): one that could only
       // refuse without it isn't listed (the web plugin's WebFetch reads any public page through `network:public`).
       const needs = (c.value as { needs?: Readonly<Record<string, string>> }).needs;
       const granted = needs === undefined ? [] : (this.#o.registry.get(c.pluginId)?.granted ?? []);
-      const tools = (isObject(r) && Array.isArray(r.tools) ? r.tools : []).filter((t): t is Record<string, unknown> => isObject(t) && typeof t.name === "string").filter((t) => {
+      // The listing's tools read (the loop watch names each step of a listing, so a block in one says which).
+      const tools = blocking("plugin MCP: a listing's tools read", () => (isObject(r) && Array.isArray(r.tools) ? r.tools : []).filter((t): t is Record<string, unknown> => isObject(t) && typeof t.name === "string").filter((t) => {
         const need = needs?.[t.name as string];
         return need === undefined || granted.includes(need);
       }).map((t) => {
@@ -573,15 +615,20 @@ export class PluginMcp {
         const resourceUri = uiResourceUriOf(t);
         const visibility = toolVisibilityOf(t);
         const ui = resourceUri === undefined && visibility.length === 2 ? undefined : { ...(resourceUri === undefined ? {} : { resourceUri }), visibility };
+        // The texts a session at each level is offered (`_meta["moss/descriptionByLevel"]`): a field the engine refuses is
+        // ignored for this tool (its plain description is served) and said once in the plugin's log.
+        const byLevel = readDescriptionByLevel(t._meta);
+        if (byLevel.refused !== undefined) this.#sayLevelTexts(c, t.name as string, byLevel.refused);
         return {
           name: t.name as string,
           ...(typeof t.description === "string" ? { description: t.description } : {}),
           inputSchema: (isObject(t.inputSchema) ? { ...t.inputSchema, type: "object" } : { type: "object" }) as McpToolDef["inputSchema"],
           ...(title === undefined ? {} : { title }),
           ...(ui === undefined ? {} : { ui }),
+          ...(byLevel.texts === undefined ? {} : { descriptionByLevel: byLevel.texts }),
         };
-      });
-      const instructions = this.#instructions(c);
+      }));
+      const instructions = blocking("plugin MCP: a server's instructions read", () => this.#instructions(c));
       const record = this.#o.registry.get(c.pluginId);
       return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(instructions === undefined ? {} : { instructions }) };
     } finally {
@@ -594,6 +641,11 @@ export class PluginMcp {
    *  Servers that went away or were refused are dropped at once, their channels closed; one that didn't answer is
    *  dropped when it fails. Resolves when every listing this call started (or joined) has ended. */
   refresh(): Promise<void> {
+    // The part before the first await (the listings start here, each bundled host with them) is named in the loop watch.
+    return blocking("plugin MCP: refresh", () => this.#refreshNow());
+  }
+
+  #refreshNow(): Promise<void> {
     if (this.#closed) return Promise.resolve();
     const { served, refused } = this.#keys();
     for (const { c, why } of refused) this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: refused, ${why}`);
@@ -603,7 +655,7 @@ export class PluginMcp {
     this.#want = want;
     let dropped = false;
     for (const key of [...this.#listed.keys()]) if (!want.has(key)) { this.#listed.delete(key); dropped = true; }
-    if (dropped) this.#listingWatchers.emit();
+    if (dropped) this.#emitListing();
     for (const [key, c] of this.#clients) {
       if (!want.has(key)) {
         c.client.close();
@@ -713,6 +765,52 @@ export class PluginMcp {
     }
   }
 
+  /** `#list` for the try after a worker went, kept on the plugin's host state. A stop, a restart or a reload closes the plugin's channels
+   *  FIRST and changes its state only after its worker has answered the stop, which on a busy computer is later than `HOST_STATE_WAIT_MS`:
+   *  a channel opened in between is never closed by it and would wait out the whole listing limit for a worker that is not coming back.
+   *  So the try is given up the moment the host says the plugin left `running` (or was stopped); stopped on purpose ends it (the caller
+   *  reads that), anything else waits (at most `HOST_RUNNING_WAIT_MS`) for the plugin to run again and lists once more, up to
+   *  `RELIST_TRIES` times. */
+  async #listWhileHosted(key: string, c: Contribution): Promise<Listed> {
+    const watch = this.#o.host.watch;
+    const state = (): string | undefined => { try { return this.#o.host.status?.(c.pluginId)?.state; } catch { return undefined; } };
+    if (watch === undefined) return this.#list(key, c);
+    for (let tries = 1; ; tries++) {
+      const wasRunning = state() === "running";
+      const sub: { off?: Unsubscribe } = {};
+      const left = new Promise<string>((resolve) => {
+        sub.off = watch.call(this.#o.host, (s) => { if (s.pluginId === c.pluginId && (s.state === "stopped" || (wasRunning && s.state !== "running"))) resolve(s.state); });
+      });
+      const listing = this.#list(key, c);
+      listing.catch(() => {});
+      let outcome: string | undefined;
+      try {
+        outcome = await Promise.race([listing.then(() => undefined), left]);
+        if (outcome === undefined) return await listing;
+      } finally {
+        sub.off?.();
+      }
+      // The plugin left `running` under this try: its channel (if one opened) is let go.
+      this.#clients.get(key)?.client.close();
+      this.#clients.delete(key);
+      if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${this.#o.host.status?.(c.pluginId)?.reason ?? "stopped"}`);
+      if (tries >= RELIST_TRIES || this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin's worker went again during the listing");
+      await this.#hostRunning(c.pluginId);
+    }
+  }
+
+  /** Until the host says the plugin runs, or it is stopped, or `HOST_RUNNING_WAIT_MS` passes. */
+  async #hostRunning(pluginId: string): Promise<void> {
+    const state = (): string | undefined => { try { return this.#o.host.status?.(pluginId)?.state; } catch { return undefined; } };
+    if (state() === "running" || state() === "stopped" || this.#o.host.watch === undefined) return;
+    await new Promise<void>((resolve) => {
+      let off: Unsubscribe | undefined;
+      const timer = setTimeout(done, HOST_RUNNING_WAIT_MS);
+      function done() { clearTimeout(timer); off?.(); resolve(); }
+      off = this.#o.host.watch!((s) => { if (s.pluginId === pluginId && (s.state === "running" || s.state === "stopped")) done(); });
+    });
+  }
+
   /** One server's listing task: lists it, again while it was asked to, and publishes each result. */
   #listOne(key: string): Promise<void> {
     // A listing any trigger but the retry timer starts counts the tries from the beginning.
@@ -729,6 +827,7 @@ export class PluginMcp {
         if (c === undefined || this.#closed) return;
         try {
           let listed: Listed;
+          let relisted = false;
           try {
             listed = await this.#list(key, c);
           } catch (err) {
@@ -741,28 +840,33 @@ export class PluginMcp {
             // see the plugin still "running" for an instant: the host's state is given that instant before it is read.
             await this.#hostStateSettled(c.pluginId);
             if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
-            this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`);
+            // What the host said when the worker went, as it is now: the line is written once the second listing has an outcome (below).
+            const went = `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`;
             try {
-              listed = await this.#list(key, c);
+              listed = await this.#listWhileHosted(key, c);
             } catch (again) {
-              // Removed or switched off while the second listing ran: not a failure either.
-              if (this.#stoppedOnPurpose(c.pluginId)) return;
+              // Removed or switched off while the second listing ran: not a failure either, and no line (the worker did not go
+              // under a server that was still wanted; its plugin was being stopped, slower than the host's state wait).
+              if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
+              this.#o.log?.(went);
               throw again;
             }
+            this.#o.log?.(went);
+            relisted = true;
           }
           if (this.#closed || this.#want.get(key) === undefined) return;
           const tries = this.#retries.get(key)?.n ?? 0;
           this.#clearRetry(key);
           const names = listed.tools.map((t) => t.name).join(", ");
           const before = this.#listed.get(key);
-          if (before === undefined || before.stopped !== undefined || before.tools.map((t) => t.name).join(", ") !== names) {
+          if (relisted || before === undefined || before.stopped !== undefined || before.tools.map((t) => t.name).join(", ") !== names) {
             this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: listed ${listed.tools.length} tool(s)${names === "" ? "" : `: ${names}`}${tries > 0 ? ` (after ${tries} ${tries === 1 ? "try" : "tries"})` : ""}`);
           }
           this.#listed.set(key, listed);
           this.#failed.delete(key);
-          this.#listingWatchers.emit();
-          this.#sayClashes();
-          try { this.#o.onListed?.(); } catch { /* a listener never fails a listing */ }
+          this.#emitListing();
+          blocking("plugin MCP: tool clashes checked", () => this.#sayClashes());
+          try { blocking("plugin MCP: onListed", () => this.#o.onListed?.()); } catch { /* a listener never fails a listing */ }
         } catch (err) {
           if (this.#closed) return;
           // Its plugin went while the listing was on (removed, switched off; the host closes its channels then): the server
@@ -786,10 +890,10 @@ export class PluginMcp {
           const before = this.#listed.get(key);
           if ((err as { code?: unknown } | null)?.code === "plugin_stopped" && before !== undefined) {
             this.#listed.set(key, { ...before, stopped: err instanceof Error ? err.message : "plugin stopped" });
-            this.#listingWatchers.emit();
+            this.#emitListing();
           } else {
             this.#listed.delete(key);
-            this.#listingWatchers.emit();
+            this.#emitListing();
             this.#clients.get(key)?.client.close();
             this.#clients.delete(key);
           }
@@ -798,6 +902,11 @@ export class PluginMcp {
     })().finally(() => { this.#inflight.delete(key); });
     this.#inflight.set(key, task);
     return task;
+  }
+
+  /** Tells the listing's watchers (each running session's tool list follows it), as a named step. */
+  #emitListing(): void {
+    blocking("plugin MCP: listing watchers told", () => this.#listingWatchers.emit());
   }
 
   /** Forgets a server's retries: its timer stopped and its count back to none. */
@@ -845,6 +954,18 @@ export class PluginMcp {
     }
   }
 
+  /** The display names of the bundled plugins the first turn went ahead without that are still unlisted now, handed out once:
+   *  a session's turn takes them, and a second call (or a turn after they are all listed) gets none. */
+  takeFirstTurnLeft(): string[] {
+    const ids = this.#firstTurnLeft;
+    this.#firstTurnLeft = [];
+    const unlisted = new Set(this.#bundledLeft());
+    return ids.filter((id) => unlisted.has(id)).map((id) => {
+      const name = this.#o.registry.get(id)?.manifest?.name;
+      return typeof name === "string" ? name : name?.en ?? id;
+    });
+  }
+
   async #settledListings(timeoutMs: number, signal?: AbortSignal): Promise<void> {
     // A server that failed is not waited for (one that never answers would hold every turn), except while the user's own setting or
     // key is starting it: it failed because that was not set (`waits for the user to set …`), they have just set it, and a turn
@@ -874,25 +995,47 @@ export class PluginMcp {
     return out;
   }
 
-  /** The first turn after a start: waits, at most `boundMs`, until every bundled server is listed, then goes ahead and says so once. */
+  /** The first turn after a start: waits, at most `boundMs`, until every bundled server is listed, then goes ahead and says so once.
+   *  The plugins still unlisted when it goes ahead are kept for `takeFirstTurnLeft`. */
   async #bundledFirstTurn(boundMs: number, signal?: AbortSignal): Promise<void> {
-    if (this.#closed || boundMs <= 0 || this.#bundledUnlisted().length === 0) return;
+    if (this.#closed) return;
     // A server not wanted yet (the first refresh has not run) starts listing now; one already listing is joined.
     if (this.#bundledUnlisted().some(({ key }) => !this.#want.has(key))) this.refresh().catch((err: unknown) => this.#o.log?.(`plugin MCP: the first turn's listing failed: ${err instanceof Error ? err.message : String(err)}`));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let offs: Unsubscribe[] = [];
-    await new Promise<void>((resolve) => {
-      const check = () => { if (this.#closed || this.#bundledUnlisted().length === 0) resolve(); };
-      offs = [this.#listingWatchers.add(check)];
-      if (signal?.aborted) return resolve();
-      signal?.addEventListener("abort", () => resolve(), { once: true });
-      timer = setTimeout(resolve, boundMs);
-    });
-    clearTimeout(timer);
-    for (const off of offs) off();
+    // The hold, with what is left of the bound: none when the waits before it used the bound up (a slow start), and none when no bundled
+    // server is still listing (one still starting had its own wait, `#startingSettled`).
+    if (boundMs > 0 && this.#bundledUnlisted().length > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let offs: Unsubscribe[] = [];
+      await new Promise<void>((resolve) => {
+        const check = () => { if (this.#closed || this.#bundledUnlisted().length === 0) resolve(); };
+        offs = [this.#listingWatchers.add(check)];
+        if (signal?.aborted) return resolve();
+        signal?.addEventListener("abort", () => resolve(), { once: true });
+        timer = setTimeout(resolve, boundMs);
+      });
+      clearTimeout(timer);
+      for (const off of offs) off();
+    }
     if (signal?.aborted || this.#closed) return;
-    const left = [...new Set(this.#bundledUnlisted().map((x) => x.pluginId))];
-    if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed after ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms); the session opens again with them once they are listed`);
+    // Whatever cut the hold short, the turn goes ahead without these tools, and is told so (the line here, the note for its session).
+    const left = this.#bundledLeft();
+    if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed within the first turn's ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms hold); the session opens again with them once they are listed`);
+    this.#firstTurnLeft = left;
+  }
+
+  /** The bundled plugins a first turn goes without: those with a server here that holds no listing, still listing or not yet asked
+   *  (`#bundledUnlisted`), or refused while the host still reports the plugin as starting. */
+  #bundledLeft(): string[] {
+    const ids = new Set(this.#bundledUnlisted().map((x) => x.pluginId));
+    for (const [key, c] of this.#want) {
+      if (this.#listed.has(key) || !this.#failed.has(key) || ids.has(c.pluginId)) continue;
+      const record = this.#o.registry.get(c.pluginId);
+      if (record === undefined || !isBundledMoss(record) || record.enabled === false) continue;
+      let state: string | undefined;
+      try { state = this.#o.host.status?.(c.pluginId)?.state; } catch { state = undefined; }
+      if (state === "starting") ids.add(c.pluginId);
+    }
+    return [...ids];
   }
 
   /** Servers this computer serves that hold no listing, whose plugin the host says is starting (`HostedState`). */
@@ -1069,7 +1212,7 @@ export class PluginMcp {
 
   /** The servers a session of `kind` gets, as the driver lists them (`BotDriverDeps.mcp.servers`); an agent's or a
    *  coding session's only from plugins whose `onlyBackends` name its `backend` (default MOSS's own). */
-  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean }): BotMcpServer[] {
+  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
     for (const [key, l] of this.#listed) {
@@ -1083,14 +1226,18 @@ export class PluginMcp {
       const modelTools = l.tools.filter((t) => t.ui === undefined || t.ui.visibility.includes("model"));
       const offered = shared ? modelTools.filter((t) => !clashes.has(t.name)) : modelTools;
       if (shared && offered.length === 0) continue;
-      const tools: BotMcpTool[] = this.#withSetting(server, placementFields(p, offered).tools.map((t) => ({
-        name: t.name,
-        ...(t.description === undefined ? {} : { description: t.description }),
-        inputSchema: t.inputSchema,
-        load: loads[t.name] ?? loads["*"] ?? "on-demand",
-        ...(t.title === undefined ? {} : { title: t.title }),
-        ...(t.ui === undefined ? {} : { ui: t.ui }),
-      })), opts?.keepOff === true);
+      const tools: BotMcpTool[] = this.#withSetting(server, placementFields(p, offered).tools.map((t) => {
+        // The text for the session's level (`_meta["moss/descriptionByLevel"]`), else `*`, else its own description.
+        const description = descriptionAt(t.description, t.descriptionByLevel, opts?.level);
+        return {
+          name: t.name,
+          ...(description === undefined ? {} : { description }),
+          inputSchema: t.inputSchema,
+          load: loads[t.name] ?? loads["*"] ?? "on-demand",
+          ...(t.title === undefined ? {} : { title: t.title }),
+          ...(t.ui === undefined ? {} : { ui: t.ui }),
+        };
+      }), opts?.keepOff === true);
       // Every tool of it turned off: the server is not offered at all (no empty block, no instructions about nothing).
       if (tools.length === 0 && offered.length > 0) continue;
       out.push({ server, plugin: l.plugin, tools, ...(l.instructions === undefined ? {} : { instructions: l.instructions }), ...(p.kind === "local" ? { computers: p.computers } : {}), reachable: true });
@@ -1223,7 +1370,8 @@ export class PluginMcp {
       const loads = l.entry.tools ?? {};
       out.push({
         server, plugin: l.plugin, name: l.name, exposed: this.#exposed(server, l.bundled),
-        tools: l.tools.map((t) => ({ ...t, load: loads[t.name] ?? loads["*"] ?? "on-demand" })),
+        // The by-level texts are this computer's own: the wire carries the plain description alone.
+        tools: l.tools.map(({ descriptionByLevel: _texts, ...t }) => ({ ...t, load: loads[t.name] ?? loads["*"] ?? "on-demand" })),
         ...(l.instructions === undefined ? {} : { instructions: l.instructions }),
         // Always stated: a remote listing with no scope serves no one (lane J's node).
         scope,
@@ -1233,7 +1381,7 @@ export class PluginMcp {
   }
 
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
-  readonly call: McpCaller = async ({ server: named, tool, input, as, signal }) => {
+  readonly call: McpCaller = async ({ server: named, tool, input, as, signal, sessionLevel }) => {
     const server = this.#resolve(named, tool);
     if (server === undefined && named === this.#o.bundledServer) throw new ContractError("not_found", `no tool ${mcpToolName(named, tool)}`);
     const l = server === undefined ? undefined : this.#listed.get(server);
@@ -1249,9 +1397,13 @@ export class PluginMcp {
     // A tool the user turned off is refused whoever calls it and however the caller learned its name (a running session's
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
-    const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+    const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(sessionLevel === undefined ? {} : { _meta: { [LEVEL_META]: sessionLevel } }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
-    return capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
+    const capped = capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
+    // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
+    // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
+    const tmp = l.entry.type === "host" ? (this.#o.host as { tempFolderOf?(pluginId: string): string | undefined }).tempFolderOf?.(l.plugin) : undefined;
+    return { ...capped, content: capped.content.map((c) => handedFile(c, tmp)) };
   };
 
   /** Tells `fn` whenever what the servers list changed: a server's tools published, a server dropped, a plugin stopped. A
@@ -1279,13 +1431,23 @@ export class PluginMcp {
   }
 }
 
+/** The longest a link to a file may be and stay in a capped result. */
+const LINK_MAX_CHARS = 8192;
+
 /** A result held to `RESULT_MAX_CHARS` of JSON: items past the cap are dropped, a text item is cut where it crosses it,
- *  and a note says so. */
+ *  and a note says so. A `resource_link` (a file handed back by path) is kept whatever else was cut. */
 function capResult(r: McpResult): McpResult {
   if (JSON.stringify(r.content).length <= RESULT_MAX_CHARS) return r;
   const content: McpResult["content"] = [];
   let left = RESULT_MAX_CHARS - TRUNCATED_NOTE.length - 64;
+  let full = false;
   for (const item of r.content) {
+    // A link to a file is small and is the result's point: it stays whatever the cap cut (a very long one doesn't).
+    if (item.type === "resource_link") {
+      if (JSON.stringify(item).length <= LINK_MAX_CHARS) content.push(item);
+      continue;
+    }
+    if (full) continue;
     const size = JSON.stringify(item).length;
     if (size <= left) {
       content.push(item);
@@ -1302,22 +1464,25 @@ function capResult(r: McpResult): McpResult {
       }
       content.push(cut);
     }
-    break;
+    full = true;
   }
   content.push({ type: "text", text: TRUNCATED_NOTE });
   return { ...r, content };
 }
 
 /** Runs the plugins' host servers on this computer when there is no computer node (no links): lane J's `McpRunner`
- *  without the router, so no `computer` choice and no files saved elsewhere; a remote server's `saveTo` is dropped. */
-export function localMcpRunner(mcp: PluginMcp, self: () => string): McpRunner {
+ *  without the router, so no `computer` choice and no files saved elsewhere; a remote server's `saveTo` is dropped. A file a host half
+ *  hands back by path is moved into `files.scratch`'s folder (its real path, and the tree path the result names it by). */
+export function localMcpRunner(mcp: PluginMcp, self: () => string, files?: { scratch(session: string): { real: string; tree?: string } }): McpRunner {
   return {
     async run(server, tool, input, ctx) {
       const args = { ...input };
       const saveTo = mcp.fields(server, tool).saveTo;
       if (saveTo !== undefined) delete args[saveTo];
-      const result = await mcp.call({ server, tool, input: args, as: ctx.as, session: ctx.session, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }) });
-      return { result, computer: self() };
+      const result = await mcp.call({ server, tool, input: args, as: ctx.as, session: ctx.session, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.sessionLevel === undefined ? {} : { sessionLevel: ctx.sessionLevel }) });
+      // A file handed back by path goes into the session's scratch folder (`files.scratch`, a real folder on this disk), or
+      // is said not to be saved; a `file:` link never reaches the model.
+      return { result: await saveHandedFiles(result, files === undefined ? undefined : () => files.scratch(ctx.session), ctx.callId), computer: self() };
     },
   };
 }

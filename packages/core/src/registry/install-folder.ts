@@ -19,6 +19,7 @@ import { MANIFEST_FILE, parseJsonc } from "@waifucave/moss-plugin-sdk";
 import { manifestPathIn } from "../old-names";
 import { TopPluginId, type PluginProvenance } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { markExecutable } from "./exec-mark";
 import { treeEntries, TreeProblem } from "./tree";
 import { validatePluginFolder } from "./validate";
 
@@ -154,6 +155,7 @@ export function copyTreeInto(root: string, dest: string, budget = INSTALL_MAX_BY
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, data, { flag: "wx" });
     chmodSync(to, e.executable ? 0o755 : 0o644);
+    if (e.executable) markExecutable(to);
   }
   return bytes;
 }

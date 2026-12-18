@@ -1,0 +1,77 @@
+import XCTest
+
+/// The top of a bot's conversation: the bot's live face large and centred, its name on a glass capsule under it, a round
+/// Back button at the left. The conversation passes under it. Each test prints `BOTTOP …` lines.
+@MainActor
+final class BotTopUITests: XCTestCase {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-stillMotion"] + extra
+        app.launch()
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// The top's face and name read as one element named for the bot: the face is drawn above the capsule, so the element
+    /// is taller than the face alone (64 pt) and reaches down to the capsule's bottom edge.
+    func testTheTopShowsTheBotsFaceAndItsName() {
+        let app = launch()
+        let name = element(app, "bot-top-name")
+        XCTAssertTrue(name.waitForExistence(timeout: 20), "the top has the bot's name element (face and name)")
+        XCTAssertEqual(name.label, "Alpha", "it reads as the bot's name")
+        let f = name.frame
+        print("BOTTOP name element frame \(f)")
+        XCTAssertGreaterThanOrEqual(f.height, 76, "the face (64 pt) is above the name's capsule, in the same element")
+        XCTAssertGreaterThanOrEqual(f.width, 64, "wide enough for the face")
+        let centre = f.midX
+        XCTAssertEqual(centre, app.windows.firstMatch.frame.midX, accuracy: 2, "centred at the top")
+    }
+
+    /// Back is the round button in the top; it returns to the list of bots.
+    func testBackReturnsToTheList() {
+        let app = launch()
+        let top = element(app, "bot-top")
+        XCTAssertTrue(top.waitForExistence(timeout: 20), "the bot's top is drawn")
+        let back = top.buttons["Back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "a Back button in the top")
+        back.tap()
+        XCTAssertTrue(top.waitForNonExistence(timeout: 10), "the conversation is gone")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Alpha")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list of bots shows Alpha")
+        print("BOTTOP back: the list shows Alpha, the top is gone")
+    }
+
+    /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the
+    /// name's capsule.
+    func testAtRestTheFirstMessageIsWhollyBelowTheName() {
+        let app = launch(["-scrollTop"])
+        let name = element(app, "bot-top-name")
+        XCTAssertTrue(name.waitForExistence(timeout: 20), "the bot's name element is drawn")
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: Can you ship the docs fix tonight?")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "the first message is drawn")
+        sleep(1)
+        let divider = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}:[0-9]{2}.*"))
+        let dividerTop = divider.allElementsBoundByIndex.filter { $0.exists }.map { $0.frame.minY }.min()
+        print("BOTTOP rest: name bottom \(name.frame.maxY), divider top \(dividerTop.map { "\($0)" } ?? "none"), first message top \(first.frame.minY)")
+        XCTAssertNotNil(dividerTop, "the first row, the time divider, is drawn")
+        XCTAssertGreaterThanOrEqual(dividerTop ?? 0, name.frame.maxY - 1, "the first row starts below the name capsule")
+        XCTAssertGreaterThanOrEqual(first.frame.minY, name.frame.maxY - 1, "the first message starts below the name capsule")
+    }
+
+    /// With Reduce Motion (the Debug build's `-stillMotion`, the same switch the face reads) the face does not move: two
+    /// pictures of the top, a while apart, are the same.
+    func testUnderReduceMotionTheFaceDoesNotAnimate() {
+        let app = launch(["-scrollTop"])
+        let name = element(app, "bot-top-name")
+        XCTAssertTrue(name.waitForExistence(timeout: 20), "the bot's name element is drawn")
+        sleep(3)
+        let a = name.screenshot().pngRepresentation
+        sleep(2)
+        let b = name.screenshot().pngRepresentation
+        print("BOTTOP still: two pictures of the top \(a.count) and \(b.count) bytes, equal \(a == b)")
+        XCTAssertEqual(a, b, "the face holds still under Reduce Motion")
+    }
+}

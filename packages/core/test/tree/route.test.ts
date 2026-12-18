@@ -27,7 +27,7 @@ async function two(join_ = true): Promise<{ a: TestComputer; b: TestComputer }> 
 }
 
 function routerOn(c: TestComputer, as: Caller = LUNA): TreeRouter {
-  return new TreeRouter({ directory: c.node.peers.directory(), resolve: (p, who) => c.node.tree.resolve(p, who), names: () => c.node.registry.list().map((x) => x.name) }, as);
+  return new TreeRouter({ directory: c.node.peers.directory(), resolve: (p, who) => c.node.tree.resolve(p, who), names: () => c.node.registry.list().map((x) => x.name) }, as, { shell: "by-folder" });
 }
 
 describe("tree routes: local calls are untouched", () => {
@@ -92,7 +92,7 @@ describe("tree routes: this computer's part of the tree", () => {
     const { a } = await two();
     const r = routerOn(a).route("Write", { file_path: "home/Studoi/x.md", content: "x" });
     expect(r.kind).toBe("refused");
-    expect((r as { reason: string }).reason).toContain("no computer is called Studoi");
+    expect((r as { reason: string }).reason).toContain("no environment is called Studoi");
     expect((r as { reason: string }).reason).toContain("Alpha");
     expect((r as { reason: string }).reason).toContain("Beta");
   });
@@ -168,7 +168,7 @@ describe("tree routes: this computer's part of the tree", () => {
         if (p.startsWith("bots/sol")) throw offline;
         throw new ContractError("not_found", `no bot ${p.split("/")[1]}`);
       },
-    }, LUNA);
+    }, LUNA, { shell: "by-folder" });
     expect(r.route("Write", { file_path: "bots/sol/x.md", content: "x" })).toEqual({ kind: "other", computer: "Beta", online: false });
     expect(r.route("Write", { file_path: "bots/helper/x.md", content: "x" })).toEqual({ kind: "local" });
   });

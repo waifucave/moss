@@ -26,9 +26,11 @@ import { callBindingInput, cardHashInput, UNATTENDED_CARD_TIMEOUT_MS, type MossW
 import type { AnswerLedger, CardRecord } from "./approval-broker";
 import type { Unsubscribe } from "./common";
 
-/** What a raise takes: this computer's approved card record, a paired device's signed answer, or the user's own
- *  terminal, which only the IPC layer may claim, after its caller check (§3.1), and never for a peer. */
-export type LevelRaiseProof = { via: "card"; record: CardRecord } | { via: "signed"; answer: SignedCardAnswer } | { via: "terminal" };
+/** What a raise takes: this computer's approved card record, a paired device's signed answer, the user's own
+ *  terminal, which only the IPC layer may claim, after its caller check (§3.1), and never for a peer, or the settings
+ *  list's word (G1, `settings-list/who.ts`) that the person's own press, on one of their places, carried their one plain
+ *  confirmation (`confirmed: true`), which only the list's `settings.set` claims, after its own caller check. */
+export type LevelRaiseProof = { via: "card"; record: CardRecord } | { via: "signed"; answer: SignedCardAnswer } | { via: "terminal" } | { via: "confirmed" };
 
 /** How long after the person's answer a card still raises a level: the unattended card timeout (10 minutes). A raise
  *  is asked for and done at once, so an older approval (a card answered and kept for later) never counts. */

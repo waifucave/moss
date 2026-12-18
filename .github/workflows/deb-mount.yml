@@ -11,9 +11,12 @@ name: deb mount
 on:
   schedule:
     - cron: "41 5 * * 2"
+  # In the merge queue and the twice-a-day run (nightly-lane-int.yml), not on a push to an integration branch (ci.yml's quick checks only).
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
   push:
-    branches: ["main", "lane-int/moss", "lane/fs2-mount-distros"]
+    branches: ["main", "lane/fs2-mount-distros"]
     paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/deb-mount.yml", "scripts/release/headless-keyring-check.sh", "packages/core/src/secrets/**", "packages/core/src/contracts/secret-store.ts", "scripts/release/local-ports-label.sh", "packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "bun.lock", "pnpm-lock.yaml"]
 
 permissions:
@@ -48,12 +51,13 @@ jobs:
           workspaces: |
             native/link -> target
             native/mount -> target
+            native/screen/linux -> target
       - name: Dependencies and the debs
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          bun install --frozen-lockfile
+          bash scripts/ci/bun-install-retry.sh --frozen-lockfile
           bun scripts/build-packages.ts --arch x64 --formats deb
           ls -la apps/desktop/out/dist/*.deb
           # The newest glibc symbol version the launcher asks of the system it runs on (an older system than this runner's
@@ -94,7 +98,7 @@ jobs:
       - name: The deb, as apt installs it (the restriction stays on)
         run: |
           set -o pipefail
-          sudo apt-get update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           deb="$(ls "$RUNNER_TEMP"/deb/moss-code_*_amd64.deb)"
           sudo env CI=true GITHUB_ACTIONS=true bash native/mount/ci/deb-install-check.sh "$deb" "${{ matrix.runner }}" "$(ls "$RUNNER_TEMP"/deb/moss_*_amd64.deb)" | tee "$RUNNER_TEMP/deb.txt"
           grep -q 'result=ok$' "$RUNNER_TEMP/deb.txt"
@@ -114,7 +118,8 @@ jobs:
           bun-version-file: .bun-version
       - name: Dependencies for the local-ports row
         if: matrix.runner == 'ubuntu-24.04'
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: The row, as the engine's unit would run it

@@ -289,6 +289,8 @@ export function selfUpdateFiles(mossHome: string, os: Os): string[] {
     p.join(mossHome, "bin", "engine.json"),
     p.join(mossHome, "bin", ".install.lock"),
     p.join(mossHome, "bin", ".restarted-into.json"),
+    // The record of the placed copy's code checks that passed (update/code-check-cache.ts): a check is skipped on its word.
+    p.join(mossHome, "bin", ".code-checks.json"),
     // The earlier layout's files (`<home>/bin/moss-core`), which a dev or test server still runs and a migration copies from.
     p.join(mossHome, "bin", "moss-core"),
     p.join(mossHome, "bin", "moss-core.new"),

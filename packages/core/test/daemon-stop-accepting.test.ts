@@ -58,7 +58,9 @@ describe("stopWithin cut off at its bound", () => {
     } finally {
       console.error = error;
     }
-    expect(lines).toEqual([
+    // Only the stop's own lines: another test's daemon may still be logging (its plugin start) while console.error is replaced here.
+    const stops = lines.filter((l) => l.startsWith("[stop] "));
+    expect(stops).toEqual([
       "[stop] not done after 0.03 s (still waiting on the bot conversations' drivers; runtime-state.db's close): the process ends anyway",
       "[stop] not done after 0.03 s: the process ends anyway",
     ]);

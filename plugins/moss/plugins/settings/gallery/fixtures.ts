@@ -24,9 +24,9 @@ export const VALUES: SettingsValues = {
   ],
   levelOptions: [
     { id: "read-only", label: "Read only" },
-    { id: "ask", label: "Ask first" },
-    { id: "ask-risky", label: "Ask when risky" },
-    { id: "accept-edits", label: "Accept edits" },
+    { id: "ask", label: "Ask before every action" },
+    { id: "ask-risky", label: "Ask before risky actions" },
+    { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
     { id: "automatic", label: "Fully automatic" },
   ],
   devices: [

@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeDevAppPlan, DEV_APP_BUNDLE, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing } from "./dev-app";
+import { describeDevAppPlan, DEV_APP_BUNDLE, devAppPaths, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing } from "./dev-app";
+import { appPeerRequirement } from "../packages/core/src/platform/peer-signature";
 import { hostRequirement } from "../packages/core/src/host/world";
 import { appRequirement } from "../packages/core/src/bundled-identities";
 
@@ -67,20 +68,23 @@ describe("macOS: the dev app's signed copy (the daemon's app check takes only a 
       ["plutil", "-replace", "CFBundleName", "-string", "MOSS Code Dev", `${T}/Contents/Info.plist`],
       ["plutil", "-replace", "CFBundleDisplayName", "-string", "MOSS Code Dev", `${T}/Contents/Info.plist`],
     ]);
-    // Frameworks first, then the helper apps (with the entitlements), never a stray file.
-    expect(steps.slice(6, 10).map((s) => s.at(-1))).toEqual(["Electron Framework.framework", "Squirrel.framework", "Electron Helper (GPU).app", "Electron Helper.app"].map((n) => `${T}/Contents/Frameworks/${n}`));
-    expect(steps[6]).not.toContain("--entitlements");
-    expect(steps[8]).toContain("--entitlements");
-    for (const s of steps.slice(6, 10)) expect(s.slice(0, 5)).toEqual(["codesign", "--force", "--deep", "--sign", hash]);
+    // The loose libraries first (Electron Framework's Libraries/*.dylib: --deep leaves them ad hoc, and the hardened runtime
+    // then refuses them), each signed and hardened.
+    expect(steps[6]).toEqual(["find", `${T}/Contents/Frameworks`, "-name", "*.dylib", "-type", "f", "-exec", "codesign", "--force", "--sign", hash, "--options", "runtime", "--timestamp=none", "{}", "+"]);
+    // Then the frameworks, then the helper apps (with the entitlements), never a stray file.
+    expect(steps.slice(7, 11).map((s) => s.at(-1))).toEqual(["Electron Framework.framework", "Squirrel.framework", "Electron Helper (GPU).app", "Electron Helper.app"].map((n) => `${T}/Contents/Frameworks/${n}`));
+    expect(steps[7]).not.toContain("--entitlements");
+    expect(steps[9]).toContain("--entitlements");
+    for (const s of steps.slice(7, 11)) expect(s.slice(0, 5)).toEqual(["codesign", "--force", "--deep", "--sign", hash]);
     // Every signature is hardened (the daemon's app check requires it), the app's with the packaging entitlements.
-    for (const s of steps.slice(6, 11)) expect(s.join(" ")).toContain("--options runtime");
-    expect(steps[10]![steps[10]!.indexOf("--entitlements") + 1]).toBe("/r/e.plist");
-    expect(steps[10]).toContain("--identifier");
-    expect(steps[10]![steps[10]!.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.code.dev");
-    expect(steps[10]).toContain(`-r=designated => ${appRequirement("dev")}`);
-    expect(steps[10]!.at(-1)).toBe(T);
-    expect(steps[11]).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${appRequirement("dev")}`, T]);
-    expect(steps).toHaveLength(12);
+    for (const s of steps.slice(7, 12)) expect(s.join(" ")).toContain("--options runtime");
+    expect(steps[11]![steps[11]!.indexOf("--entitlements") + 1]).toBe("/r/e.plist");
+    expect(steps[11]).toContain("--identifier");
+    expect(steps[11]![steps[11]!.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.code.dev");
+    expect(steps[11]).toContain(`-r=designated => ${appRequirement("dev")}`);
+    expect(steps[11]!.at(-1)).toBe(T);
+    expect(steps[12]).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${appRequirement("dev")}`, T]);
+    expect(steps).toHaveLength(13);
     expect(devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: hash, teamId: "37N77U9RSZ", entitlements: "/e", nested: [], keychain: "/k.keychain" })[6]).toContain("/k.keychain");
     expect(() => devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: "Apple Development: x", teamId: "37N77U9RSZ", entitlements: "/e", nested: [] })).toThrow("SHA-1");
   });
@@ -115,10 +119,32 @@ test("the dev app carries the host's dev helper: made inside the copy, signed in
   const steps = devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: hash, teamId: "37N77U9RSZ", entitlements: "/e", nested: ["Electron Framework.framework", "Electron Helper (GPU).app"], host: { script: "/r/h.mjs", desktop: "/r/apps/desktop" } });
   const at = steps.findIndex((s) => s[1] === "/r/h.mjs");
   expect(steps[at]).toEqual(["bun", "/r/h.mjs", "make-dev", T, "/r/apps/desktop"]);
-  expect(steps.slice(at + 1, at + 3).map((s) => s.at(-1))).toEqual([`${H}/Contents/Frameworks/Electron Framework.framework`, `${H}/Contents/Frameworks/MOSS Host Dev Helper (GPU).app`]);
-  expect(steps[at + 3]![steps[at + 3]!.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.host.dev");
-  expect(steps[at + 4]).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${hostRequirement("dev", "37N77U9RSZ")}`, H]);
+  expect(steps[at + 1]!.slice(0, 2)).toEqual(["find", `${H}/Contents/Frameworks`]);
+  expect(steps.slice(at + 2, at + 4).map((s) => s.at(-1))).toEqual([`${H}/Contents/Frameworks/Electron Framework.framework`, `${H}/Contents/Frameworks/MOSS Host Dev Helper (GPU).app`]);
+  expect(steps[at + 4]![steps[at + 4]!.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.host.dev");
+  expect(steps[at + 5]).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${hostRequirement("dev", "37N77U9RSZ")}`, H]);
   // The app itself is signed after (it seals the helper), then checked.
   expect(steps.at(-2)!.at(-1)).toBe(T);
   expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash }), { electron: "45.2.3", identity: hash, host: 1 })).toBe(true);
+});
+
+test("MOSS Dev's signed copy: com.waifucave.moss.dev named MOSS Dev, checked against the engine's requirement for the moss program", () => {
+  const hash = "A".repeat(40);
+  const T = "/r/dist/dev/app/MOSS Dev.app";
+  expect(devAppPaths("moss")).toEqual({ bundle: "dist/dev/app/MOSS Dev.app", stamp: "dist/dev/app/signed-moss.json" });
+  expect(devAppPaths("code")).toEqual({ bundle: DEV_APP_BUNDLE, stamp: "dist/dev/app/signed.json" });
+  const steps = devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: hash, teamId: "37N77U9RSZ", entitlements: "/e", nested: ["Electron Framework.framework"], program: "moss" });
+  expect(steps.slice(3, 6)).toEqual([
+    ["plutil", "-replace", "CFBundleIdentifier", "-string", "com.waifucave.moss.dev", `${T}/Contents/Info.plist`],
+    ["plutil", "-replace", "CFBundleName", "-string", "MOSS Dev", `${T}/Contents/Info.plist`],
+    ["plutil", "-replace", "CFBundleDisplayName", "-string", "MOSS Dev", `${T}/Contents/Info.plist`],
+  ]);
+  const app = steps.at(-2)!;
+  expect(app[app.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.dev");
+  expect(steps.at(-1)).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${appPeerRequirement("dev", () => false, "moss")}`, T]);
+  // No host helper unless asked; a copy made with the host's layout is made again without it, and the other way round.
+  expect(steps.some((s) => s.includes("make-dev"))).toBe(false);
+  expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash, host: 1 }), { electron: "45.2.3", identity: hash })).toBe(true);
+  // A copy signed before the loose libraries were (no `libs` in its stamp) is made again.
+  expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash }), { electron: "45.2.3", identity: hash, libs: 1 })).toBe(true);
 });

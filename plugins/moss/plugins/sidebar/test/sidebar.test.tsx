@@ -98,13 +98,14 @@ describe("banners and the rail", () => {
     expect(onOpenPluginManager).toHaveBeenCalledTimes(1);
   });
 
-  test("collapsed, every row and banner keeps an accessible name, and the projects stay", () => {
-    const onResume = mock(() => undefined);
-    setup({ collapsed: true, paused: true, onResume, link: { state: "offline" } });
-    fireEvent.click(screen.getByRole("button", { name: "Every bot and routine is paused." }));
-    expect(onResume).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Offline: other devices can't be reached." })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "moss: 3" })).toBeTruthy();
+  test("it has one form: the whole list, with a button that asks the window to hide it, and no rail", () => {
+    const onToggle = mock(() => undefined);
+    const { container } = setup({ onToggleCollapsed: onToggle, paused: true, link: { state: "offline" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hide the sidebar" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-collapsed], .cl-sidebar__marks, .cl-sidebar__rail-toggle")).toBeNull();
+    expect(screen.getByText("Every bot and routine is paused.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Fold moss/ })).toBeTruthy();
   });
 });
 
@@ -124,6 +125,26 @@ describe("the room for the window's controls, and ids", () => {
     const controls = toggle.getAttribute("aria-controls")!;
     expect(controls).not.toContain(" ");
     expect(document.getElementById(controls)?.textContent).toContain("One");
+  });
+
+  test("a finished row has a close button, a stalled one too, a running one none; without onCloseAgent none at all", () => {
+    const projects = [{ id: "p", name: "p", path: "home/Studio/p", sessions: [
+      { id: "st", title: "Stuck", status: "stalled" as const },
+      { id: "dn", title: "Done", status: "completed" as const },
+      { id: "rn", title: "Busy", status: "running" as const },
+    ] }];
+    const h = setup({ projects });
+    expect(screen.queryByRole("button", { name: /^Close Busy/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Done/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Close Stuck/ }));
+    expect(h.onCloseAgent).toHaveBeenCalledWith("st");
+    cleanup();
+    setup({ projects, canCloseAgent: (id) => id === "dn" });
+    expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Done/ })).toBeTruthy();
+    cleanup();
+    setup({ projects, onCloseAgent: undefined });
+    expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
   });
 
   test("running never shares a mark with needs-you or stalled", () => {

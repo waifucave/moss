@@ -144,6 +144,9 @@ interface Pending {
   timer?: TimerHandle;
   done: boolean;
   channel?: string;
+  /** A card raised without waiting (`raiseHeld`): it outlives its turn (no turn end, interrupt or failure withdraws it, and
+   *  it never expires); `withdrawHeld` or the engine's stop ends it. */
+  held?: boolean;
 }
 
 const DEFAULT_OPTIONS: CardOption[] = [
@@ -301,6 +304,39 @@ export class MossApprovalBroker implements ApprovalBroker {
 
   withdrawSession(sessionId: string): number { return this.#endSession(sessionId, "withdrawn"); }
 
+  /** Rules 1-5 alone (lane M4): the decision a request gets with no card, or undefined where it would raise one. Never
+   *  raises a card; the reviewer is asked as `request` asks it. A closed broker answers `cancelled`. */
+  async decideOnly(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
+    if (this.#closed) return { allowed: false, by: "cancelled" };
+    return this.#decide(req);
+  }
+
+  /** Raises the card for a request `decideOnly` left to a card, without waiting for it (lane M4: a bot's command that
+   *  waits for the person while the bot carries on). The card outlives its turn: no turn's end, interrupt or failure
+   *  withdraws it and it never expires; `withdrawHeld` ends it (the bot removed, its conversation deleted), and the
+   *  engine's stop cancels it in memory, where its requester raises it again at the next start. `settled` hears how it
+   *  ended. Returns the card's id, or undefined once the broker is closed. */
+  raiseHeld(req: ApprovalRequest, settled: (d: ApprovalDecision) => void): string | undefined {
+    if (this.#closed) return undefined;
+    let id: string | undefined;
+    void this.#showCard(req, undefined, (cardId) => { id = cardId; }, true).then(settled);
+    return id;
+  }
+
+  /** Withdraws the held cards (`raiseHeld`) of a session, a bot, or one card. Returns how many. */
+  withdrawHeld(of: { session?: string; bot?: string; cardId?: string }): number {
+    let n = 0;
+    for (const p of [...this.#pending.values()]) {
+      if (p.held !== true) continue;
+      if (of.session !== undefined && p.card.session !== of.session) continue;
+      if (of.bot !== undefined && p.card.bot !== of.bot) continue;
+      if (of.cardId !== undefined && p.card.id !== of.cardId) continue;
+      this.#settle(p, "withdrawn", { allowed: false, by: "withdrawn", cardId: p.card.id });
+      n++;
+    }
+    return n;
+  }
+
   cancelSession(sessionId: string): number { return this.#endSession(sessionId, "cancelled"); }
 
   /** The daemon is stopping (INT, #292 review): every open card is cancelled, and a request from then on is refused
@@ -413,10 +449,11 @@ export class MossApprovalBroker implements ApprovalBroker {
     return undefined;
   }
 
-  #showCard(req: ApprovalRequest, signal: AbortSignal | undefined, onCard?: (cardId: string) => void): Promise<ApprovalDecision> {
+  #showCard(req: ApprovalRequest, signal: AbortSignal | undefined, onCard?: (cardId: string) => void, held = false): Promise<ApprovalDecision> {
     const issuedAt = this.#clock.now();
     // rule 6; `waitsForUser` holds only for a sensitive change (the cloud cards): a plugin's `confirm` always expires.
-    const expires = req.kind === "change" && (req as MossApprovalRequest).waitsForUser === true ? false : cardExpires(req.kind, req.origin);
+    // A held card (`raiseHeld`) never does: nothing waits on it, and the person answers whenever they like.
+    const expires = held ? false : req.kind === "change" && (req as MossApprovalRequest).waitsForUser === true ? false : cardExpires(req.kind, req.origin);
     const once = ALWAYS_CARD_KINDS.includes(req.kind) || req.binds !== undefined || req.boundCard !== undefined; // rules 1 and 9
     const folderOffer = this.#outsideRoots(req) ? (req as MossApprovalRequest).folderOffer : undefined;
     const options = folderOffer !== undefined
@@ -479,7 +516,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     }
     const card: Card = { ...unhashed, hash: createHash("sha256").update(cardHashInput(unhashed)).digest("hex") };
     return new Promise<ApprovalDecision>((resolve) => {
-      const p: Pending = { card, req, resolve, done: false };
+      const p: Pending = { card, req, resolve, done: false, ...(held ? { held: true } : {}) };
       this.#pending.set(card.id, p);
       this.#log(`[approvals] card ${card.id} (${card.kind}${card.session === undefined ? "" : `, session ${card.session}`}) raised`);
       if (card.expiresAt !== null) {
@@ -557,7 +594,8 @@ export class MossApprovalBroker implements ApprovalBroker {
   #endSession(sessionId: string, how: "withdrawn" | "cancelled"): number { // rule 7
     let n = 0;
     for (const p of [...this.#pending.values()]) {
-      if (p.card.session !== sessionId) continue;
+      // A held card outlives its turn (`raiseHeld`): only `withdrawHeld` or the engine's stop ends it.
+      if (p.card.session !== sessionId || p.held === true) continue;
       this.#settle(p, how, { allowed: false, by: how, cardId: p.card.id });
       n++;
     }

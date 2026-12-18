@@ -31,7 +31,9 @@
       "citation": "https://docs.x.ai/docs/overview — xAI's own developer overview, retrieved 2026-09-06: `\"base_url\": \"https://api.x.ai/v1\"` with `Authorization: Bearer $XAI_API_KEY`, driven through the OpenAI client. Audit §2.1/§2.5 records the same base and that this key path is token-priced, distinct from the subscription OAuth flow.",
       "tier": "fetched-document"
     },
-    "scope": "llm"
+    "scope": "llm",
+    "websocket": "responses",
+    "continuity": "previous-response"
   },
   "rows": [
     {

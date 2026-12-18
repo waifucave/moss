@@ -1,0 +1,251 @@
+// The panel's DesktopApi on the plugin API's files: the person's folder opened and saved in place, only project file names
+// written, exports into a folder inside the project, big files through the channel, and the copies kept in the plugin's data.
+import { beforeEach, describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
+import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
+
+let files: FakeFiles;
+let hub: Hub;
+let desktop: MossDesktop;
+let requests: { method: string; size: number }[];
+
+function make(limit = Infinity): void {
+  const link = channelFor(hub, limit);
+  requests = link.requests;
+  desktop = new MossDesktop({ files, channel: link.channel });
+}
+
+beforeEach(() => {
+  files = fakeFiles();
+  hub = startHost(files);
+  files.tree.set("grant:g1/mochi-project.json", bytes('{"v":1}'));
+  files.tree.set("grant:g1/meshes/a.json", bytes("old mesh"));
+  files.tree.set("grant:g1/notes.txt", bytes("mine"));
+  files.tree.set(`grant:g1/${assetName("a")}`, bytes("png-a"));
+  files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+  make();
+});
+
+describe("opening a project", () => {
+  test("a picked project folder is read whole, by paths inside it", async () => {
+    const opened = await desktop.openProject();
+    expect(opened?.dir).toBe("Hana");
+    expect(opened?.name).toBe("Hana");
+    expect(Object.fromEntries((opened?.files ?? []).map(([p, b]) => [p, text(b)]))).toEqual({
+      "mochi-project.json": '{"v":1}', "meshes/a.json": "old mesh", "notes.txt": "mine", [assetName("a")]: "png-a",
+    });
+    expect(files.pickedFolderWriting).toEqual([false]);
+  });
+
+  test("a cancelled pick opens nothing", async () => {
+    files.picks.folder.length = 0;
+    expect(await desktop.openProject()).toBeNull();
+  });
+
+  test("a file past one call's size is read in parts", async () => {
+    const big = new Uint8Array(WHOLE_READ + READ_PART + 10).map((_, i) => i % 251);
+    files.tree.set("grant:g1/assets/sha256-" + "b".repeat(64) + ".png", big);
+    const opened = await desktop.openProject();
+    const got = opened?.files.find(([p]) => p.includes("bbbb"))?.[1];
+    expect(got?.length).toBe(big.length);
+    expect(got?.every((v, i) => v === big[i])).toBe(true);
+    const parts = files.readCalls.filter((c) => c.path.includes("bbbb"));
+    expect(parts.length).toBe(3);
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(READ_PART);
+  });
+
+  test("the cap's refusal says too large", async () => {
+    await expect(desktop.readFolder("grant:g1", { maxEntries: 2, maxEntryBytes: 1000, maxTotalBytes: 1000 })).rejects.toThrow(/too large/);
+    expect(files.readCalls).toEqual([]);
+  });
+});
+
+describe("saving a project", () => {
+  test("the panel's DesktopApi opens a picked project folder and saves it back in place", async () => {
+    const opened = await desktop.openProject();
+    expect(opened).not.toBeNull();
+    const next: [string, Uint8Array][] = [["mochi-project.json", bytes('{"v":2}')], ["parameters.json", bytes("[]")], ["meshes/b.json", bytes("new mesh")], [assetName("a"), bytes("png-a")]];
+    const saved = await desktop.saveProject("Hana", "Hana", next, "k1");
+    expect(saved).toEqual({ dir: "Hana", name: "Hana" });
+    // Written in place, in the folder that was picked.
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe('{"v":2}');
+    expect(text(files.tree.get("grant:g1/meshes/b.json"))).toBe("new mesh");
+    expect(files.writes.every((p) => p.startsWith("grant:g1/"))).toBe(true);
+    // The project file the new save no longer has is gone; the person's other file is left alone.
+    expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
+    expect(text(files.tree.get("grant:g1/notes.txt"))).toBe("mine");
+    // An asset the folder already has (its name is its content's hash) is not written again.
+    expect(files.writes.some((p) => p.includes("assets/"))).toBe(false);
+    expect(files.pickedFolderWriting).toEqual([false]);
+  });
+
+  test("a save into a folder holding package.json leaves it alone; a mesh the project dropped is removed", async () => {
+    files.tree.set("grant:g1/package.json", bytes("{}"));
+    files.tree.set("grant:g1/tsconfig.json", bytes("{}"));
+    files.tree.set("grant:g1/meshes/b.json", bytes("old b"));
+    await desktop.openProject();
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/b.json", bytes("new b")], [assetName("a"), bytes("png-a")]], "k");
+    expect(files.tree.has("grant:g1/package.json")).toBe(true);
+    expect(files.tree.has("grant:g1/tsconfig.json")).toBe(true);
+    expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
+    expect(files.removes).toEqual(["grant:g1/meshes/a.json"]);
+    // A top-level file this panel saved earlier is the project's: dropped by a later save, it goes.
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["parameters.json", bytes("[]")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
+    expect(files.tree.has("grant:g1/parameters.json")).toBe(false);
+    expect(files.tree.has("grant:g1/package.json")).toBe(true);
+  });
+
+  test("a folder only just picked for a save has nothing removed from it", async () => {
+    files.picks.folder.length = 0;
+    files.picks.folder.push({ token: "grant:g7", name: "Fresh" });
+    files.tree.set("grant:g7/meshes/x.json", bytes("x"));
+    await desktop.saveProject(null, "n", [["mochi-project.json", bytes("{}")]], "k");
+    expect(files.removes).toEqual([]);
+  });
+
+  test("a save writes only project file names", async () => {
+    for (const bad of ["../x.json", "notes.txt", "/abs.json", "meshes/../x.json", "assets/evil.png", "meshes/deep/a.json", "run.sh"]) {
+      await expect(desktop.saveProject(null, "x", [["mochi-project.json", bytes("{}")], [bad, bytes("x")]], "k")).rejects.toThrow(/is not a file of a Mochi Maker project/);
+    }
+    expect(files.writes).toEqual([]);
+    expect(files.removes).toEqual([]);
+    expect(files.pickedFolderWriting).toEqual([]);
+  });
+
+  test("a project with no folder yet asks for one to write in, and a cancel saves nothing", async () => {
+    files.picks.folder.length = 0;
+    expect(await desktop.saveProject(null, "New", [["mochi-project.json", bytes("{}")]], "k")).toBeNull();
+    files.picks.folder.push({ token: "grant:g9", name: "Fresh" });
+    const saved = await desktop.saveProject(null, "New", [["mochi-project.json", bytes("{}")]], "k");
+    expect(saved).toEqual({ dir: "Fresh", name: "Fresh" });
+    expect(files.pickedFolderWriting).toEqual([true, true]);
+    expect(files.writes).toEqual(["grant:g9/mochi-project.json"]);
+  });
+
+  test("a 5 MB project file is saved through the channel, whole, by the host half, inside the grant", async () => {
+    const big = new Uint8Array(5 * 1024 * 1024).map((_, i) => i % 253);
+    await desktop.openProject();
+    const name = `assets/sha256-${"c".repeat(64)}.png`;
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], [name, big]], "k");
+    const sent = requests.find((r) => r.method === "writeFile")!;
+    expect(sent.size).toBeGreaterThanOrEqual(big.length);
+    const written = files.tree.get(`grant:g1/${name}`)!;
+    expect(written.length).toBe(big.length);
+    expect(written.every((v, i) => v === big[i])).toBe(true);
+  });
+
+  test("a file the host half is asked to write must be inside a folder the person picked", async () => {
+    await expect(desktop["o"].channel.request("writeFile", { path: "/etc/x" }, { bytes: bytes("x") })).rejects.toThrow(/inside a folder the person picked/);
+    await expect(desktop["o"].channel.request("writeFile", { path: "grant:g1/../x" }, { bytes: bytes("x") })).rejects.toThrow(/inside a folder the person picked/);
+  });
+});
+
+describe("exports", () => {
+  test("an export goes into a folder inside the open project's folder, with relative names only", async () => {
+    await desktop.openProject();
+    desktop.exportInto = "export";
+    const out = await desktop.exportToFolder([["Hana.moc3", bytes("moc")], ["motions/idle.motion3.json", bytes("{}")]]);
+    expect(out).toEqual({ dir: "Hana/export" });
+    expect(files.writes).toEqual(["grant:g1/export/Hana.moc3", "grant:g1/export/motions/idle.motion3.json"]);
+    expect(desktop.lastExport).toEqual({ dir: "Hana/export", files: 2 });
+    await expect(desktop.exportToFolder([["../out.moc3", bytes("x")]])).rejects.toThrow(/not a relative path/);
+    // An export of several MB: a large file goes to the host half through the channel, the small ones directly.
+    const moc = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 241);
+    const big = await desktop.exportToFolder([["Hana.moc3", moc], ["Hana.model3.json", bytes("{}")], ["Hana.4096/texture_00.png", new Uint8Array(1_200_000)]]);
+    expect(big).toEqual({ dir: "Hana/export" });
+    expect(requests.filter((r) => r.method === "writeFile").length).toBe(2);
+    expect(files.tree.get("grant:g1/export/Hana.moc3")?.length).toBe(moc.length);
+    expect(text(files.tree.get("grant:g1/export/Hana.model3.json"))).toBe("{}");
+    desktop.exportInto = "../elsewhere";
+    await expect(desktop.exportToFolder([["a.moc3", bytes("x")]])).rejects.toThrow(/not a relative folder/);
+  });
+
+  test("with no project folder an agent's export says to save the project first; the person's own export asks for a folder", async () => {
+    desktop.exportInto = "export";
+    await expect(desktop.exportToFolder([["a", bytes("x")]])).rejects.toThrow(/Save the project to a folder first/);
+    desktop.exportInto = undefined;
+    files.picks.folder.length = 0;
+    files.picks.folder.push({ token: "grant:g5", name: "Out" });
+    expect(await desktop.exportToFolder([["a.moc3", bytes("x")]])).toEqual({ dir: "Out" });
+    expect(files.pickedFolderWriting.at(-1)).toBe(true);
+  });
+});
+
+describe("recent projects, autosave and recovery", () => {
+  test("a project opened or saved is in the recent list, which reaches the grant again", async () => {
+    await desktop.openProject();
+    make();
+    expect(await desktop.recent()).toEqual(["Hana"]);
+    const again = await desktop.openRecent("Hana");
+    expect(again.files.length).toBe(4);
+  });
+
+  test("autosave and recovery keep copies in the plugin's data", async () => {
+    await desktop.autosave("p1", "Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/a.json", bytes("m")]]);
+    const listed = await desktop.recovery();
+    expect(listed.map((m) => [m.key, m.name, m.dir])).toEqual([["p1", "Hana", "Hana"]]);
+    expect(readdirSync(join(hub.dataFolder, "autosave", "p1")).length).toBe(1);
+    const back = await desktop.readAutosave("p1", listed[0]!.time);
+    expect(Object.fromEntries(back.map(([p, b]) => [p, text(b)]))).toEqual({ "mochi-project.json": "{}", "meshes/a.json": "m" });
+    await desktop.clearAutosave("p1");
+    expect(await desktop.recovery()).toEqual([]);
+  });
+
+  test("only the newest five copies of a project are kept, and a save clears them", async () => {
+    for (let i = 0; i < 7; i++) await desktop.autosave("p2", "Hana", null, [["mochi-project.json", bytes(String(i))]]);
+    expect(readdirSync(join(hub.dataFolder, "autosave", "p2")).length).toBe(5);
+    const [latest] = await desktop.recovery();
+    expect(text((await desktop.readAutosave("p2", latest!.time))[0]![1])).toBe("6");
+    await desktop.openProject();
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")]], "p2");
+    expect(await desktop.recovery()).toEqual([]);
+  });
+
+  test("an autosave key that is not a plain key is refused", async () => {
+    await expect(desktop.autosave("../escape", "x", null, [["mochi-project.json", bytes("{}")]])).rejects.toThrow(/auto-save key/);
+  });
+
+  test("an autosave of several MB goes through the channel and comes back whole", async () => {
+    const big = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 249);
+    await desktop.autosave("p3", "Big", null, [["mochi-project.json", bytes("{}")], [assetName("e"), big]]);
+    const [m] = await desktop.recovery();
+    const back = await desktop.readAutosave("p3", m!.time);
+    expect(back.find(([p]) => p === assetName("e"))?.[1].every((v, i) => v === big[i])).toBe(true);
+  });
+});
+
+describe("the rest of the file layer", () => {
+  test("a physics file past Mochi Maker's cap for a file from others is refused unread", async () => {
+    files.tree.set("grant:p1", bytes("{}"));
+    files.picks.open.push({ token: "grant:p1", name: "hana.physics3.json" });
+    files.stat = async (path) => ({ path, type: "file", size: 70 * 2 ** 20, modifiedAt: 1, executable: false });
+    await expect(desktop.pickPhysics()).rejects.toThrow(/too large/);
+  });
+
+  test("the bridge answers an error: MOSS drives the editor through window.mochi, with no port, pairing or token", async () => {
+    const b = await desktop.bridge();
+    expect("error" in b).toBe(true);
+    expect(JSON.stringify(b)).not.toMatch(/port|token|pairing|url/i);
+  });
+
+  test("art is picked and read through the grant, and a change reaches the editor's listener", async () => {
+    files.tree.set("grant:a1", bytes("psd-bytes"));
+    files.picks.open.push({ token: "grant:a1", name: "hana.psd" });
+    const art = await desktop.pickArt();
+    expect(art?.name).toBe("hana.psd");
+    expect(text(art?.bytes)).toBe("psd-bytes");
+    expect(art?.mtime).toBe(4242);
+    expect(await desktop.watchArt("grant:a1")).toBe(true);
+    expect(await desktop.unwatchArt()).toBe(true);
+  });
+
+  test("the unsaved-work flag reaches the panel", async () => {
+    const seen: unknown[] = [];
+    const d = new MossDesktop({ files, channel: channelFor(hub).channel, onDirty: (s) => seen.push(s) });
+    await d.setDirty(true, "Hana", "k");
+    expect(seen).toEqual([{ dirty: true, name: "Hana", key: "k" }]);
+  });
+});

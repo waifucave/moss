@@ -49,6 +49,7 @@ import { assertDaemonPathAccess, readDaemonTextFile } from "./daemon-path-fence"
 // matchers). With the official `claude` leg retired the return value carries `moss` alone; the
 // `{ moss }` shape is kept so `session-driver.ts`'s `hooksFor(session).moss` wiring does not move.
 import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { realHome } from "../real-home";
 import { inLiveFolder } from "../fence/live-folder";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -311,7 +312,8 @@ function pluginPreToolUseHook(deps: SessionHooksDeps): HookCallback {
  *  ordering makes that bookkeeping unnecessary here). Fires only for a call that COMPLETED — a
  *  failed call routes to `PostToolUseFailure` instead (below), which is why `isError` is always
  *  `false` here (mirrors the retired engine's `firePostTool`, which only ever saw one branch or the
- *  other per call, never both). Review r1 MAJOR 1: a throwing facade is caught, never propagated. */
+ *  other per call, never both). Since agent runtime 0.0.115 a Bash command that exits nonzero is such a failed call:
+ *  it reaches the plugins from the failure hook below, with `isError: true`. Review r1 MAJOR 1: a throwing facade is caught, never propagated. */
 function pluginPostToolUseHook(deps: SessionHooksDeps): HookCallback {
   return async (input, _toolUseID, { signal }) => {
     if (!deps.hookFacade) return allow();
@@ -410,7 +412,7 @@ export function normaliseEscapeCommand(command: string): string {
  */
 function homePrefixes(home: string, opts: { basename?: boolean } = {}): string[] {
   const homes = new Set<string>([home]);
-  try { homes.add(realpathSync(home).replace(/\/+$/, "")); } catch { /* not created yet: the literal spelling is the one a command could name */ }
+  try { homes.add(realHome(home).replace(/\/+$/, "")); } catch { /* not created yet: the literal spelling is the one a command could name */ }
   const prefixes = new Set<string>(["$moss_home", "${moss_home}"]);
   const userHome = homedir().replace(/\/+$/, "");
   for (const h of homes) {

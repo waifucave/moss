@@ -1,4 +1,5 @@
 // Every string the sidebar shows, in one place, for the move to `moss.` keys (plan, F-M3).
+import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import type { AgentStatus } from "./types";
 
 const n = (count: number, one: string, many: string) => (count === 1 ? one : many.replace("#", String(count)));
@@ -20,7 +21,6 @@ export const S = {
   settings: "Settings",
   account: (name: string) => `Account: ${name}`,
   collapse: "Hide the sidebar",
-  expand: "Show the sidebar",
   fold: (name: string) => `Fold ${name}`,
   unfold: (name: string) => `Unfold ${name}`,
   close: (title: string) => `Close ${title}`,
@@ -31,20 +31,19 @@ export const S = {
   agentStatus: {
     running: "Running",
     "needs-you": "Needs you",
-    completed: "Done",
-    failed: "Failed",
-    stopped: "Stopped",
-    stalled: "Stalled",
+    completed: END_LABEL.finished,
+    failed: END_LABEL.failed,
+    crashed: END_LABEL.crashed,
+    "sign-in": END_LABEL["sign-in"],
+    stopped: END_LABEL.stopped,
+    stalled: END_LABEL.stalled,
     idle: "",
   } satisfies Record<AgentStatus | "idle", string>,
   safeMode: "Safe mode: only MOSS's own plugins are running.",
-  safeModeShort: "Safe mode",
   pluginManager: "Open the plugin manager",
   paused: "Every bot and routine is paused.",
-  pausedShort: "Paused",
   resume: "Resume",
   unreachable: (main: string) => `Can't reach your main computer, ${main}. Your bots wait for it.`,
   takeover: (main: string, here: string) => `${main} is offline, so ${here} runs your bots until it's back.`,
   offline: "Offline: other devices can't be reached.",
-  linkShort: "Link to your computers",
 };

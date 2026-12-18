@@ -4,8 +4,8 @@ import type { OutsideApi } from "../api/plugin-api";
 // access; its output comes back as text once it ends. This turns the door's answer into the few outcomes a source
 // judges.
 
-/** What a source runs programs through: `api.outside` (a test hands its own). */
-export type Outside = OutsideApi;
+/** What a source runs programs through: `api.outside`'s `run` (a test hands its own). */
+export type Outside = Pick<OutsideApi, "run">;
 
 export type OutsideOutcome =
   | { kind: "exited"; code: number | null; stdout: string }

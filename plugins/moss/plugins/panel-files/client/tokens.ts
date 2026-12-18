@@ -7,7 +7,6 @@
 export const CATALOG_TOKENS = [
   "color.attention",
   "color.attention.text",
-  "color.focus",
   "color.hairline",
   "color.hairline.raised",
   "color.hover",
@@ -24,6 +23,7 @@ export const CATALOG_TOKENS = [
   "font.size.caption",
   "font.size.control",
   "font.size.label",
+  "line.width",
   "radius.medium",
   "radius.round",
   "space.m",

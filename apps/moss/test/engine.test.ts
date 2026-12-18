@@ -368,6 +368,17 @@ describe("a bot's record: an event always wins over an answer taken before it", 
     expect(engine.view().bots).toEqual([]);
   });
 
+  test("a bot's visual answers switch comes through as the engine's record has it, and is left out when the record has none", async () => {
+    const { client, nova } = heldRecords();
+    const engine = new MossEngine(new SealedFrames("moss"));
+    await engine.attach(client);
+    expect(await engine.botRecord("nova")).not.toHaveProperty("visualAnswers");
+    const off = { request: async <T,>(method: string): Promise<T> => (method === "bot.records" ? ({ bots: [{ ...nova, visualAnswers: false }] } as T) : client.request<T>(method)) };
+    const engine2 = new MossEngine(new SealedFrames("moss"));
+    await engine2.attach(off);
+    expect(await engine2.botRecord("nova")).toMatchObject({ id: "nova", visualAnswers: false });
+  });
+
   test("a read that fails (an engine too busy to answer in time) shows the record the events keep (the editor row's flake)", async () => {
     const { client, nova } = heldRecords();
     const engine = new MossEngine(new SealedFrames("moss"));
@@ -427,6 +438,40 @@ describe("MOSS with the background host (lane HS)", () => {
     expect(told).toHaveLength(2);
     // An unknown or answered card is never told.
     engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere" } });
+    expect(told).toHaveLength(2);
+  });
+});
+
+describe("a change the person made themselves (a device added)", () => {
+  const addCard = async () => {
+    const { ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD } = await import("@waifucave/moss-protocol");
+    const { sealedCard } = await import("./fake-engine/fixtures");
+    return sealedCard({
+      id: "card_pair_x", kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
+      fields: {
+        title: { type: "text", text: "Add this device?" },
+        what: { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` },
+        detail: { type: "rows", rows: [{ label: ADD_CARD_ROW_LABELS.name, value: "Pixel", name: true }, { label: ADD_CARD_ROW_LABELS.kind, value: "phone" }] },
+      },
+      options: [{ id: "deny", kind: "deny", label: "Don't add" }, { id: "approve", kind: "approve", label: "Add" }],
+    } as never);
+  };
+
+  test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
+    const { engine } = await setup();
+    const told: { id: string; notice?: { title: string; body: string } }[] = [];
+    const elsewhere: string[] = [];
+    engine.onOwnChange((id, notice) => told.push({ id, ...(notice !== undefined ? { notice } : {}) }));
+    engine.onElsewhere((c) => elsewhere.push(c.id));
+    engine.notification("core.event", { type: "card_requested", card: await addCard() });
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "moss", window: "main" } });
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "elsewhere" } });
+    expect(told.map((t) => t.id)).toEqual(["card_pair_x", "card_pair_x"]);
+    expect(told[0]!.notice?.title).toBe("Pixel wants to join");
+    expect(JSON.stringify(told)).not.toMatch(/apple|river|lantern|cobalt/);
+    expect(elsewhere).toEqual([]);
+    // A strip in the other program's window is that program's to handle.
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "code", window: "main" } });
     expect(told).toHaveLength(2);
   });
 });
@@ -557,7 +602,9 @@ describe("a bot's question (AskUserQuestion)", () => {
     e.say("kite", { type: "user_message", answersQuestion: "h2", text: `I skipped your question "${ask}". Carry on without an answer.`, clientName: "d", threadId: "t" });
     const page = await engine.conversation("kite");
     const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
-    expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Answered: ${evil}`, ask], ["Skipped the question", ask]]);
+    expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Q: ${ask}\nA: ${evil}`, ask], [`Q: ${ask}\nA: Skipped`, ask]]);
+    // The bubble says which call it answers, so only that call's settled card is left out.
+    expect(users.map((m) => m.answers)).toEqual(["h1", "h2"]);
     // A card whose record isn't the engine's own open-card answer (no `toBot`) never turns a message into an answer bubble: the typed words stay.
     e.say("kite", { type: "question_asked", callId: "h3", questions: [{ question: ask, header: "Pick", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] });
     e.say("kite", { type: "question_resolved", callId: "h3", answers: { [ask]: "a" }, by: "user" });
@@ -568,6 +615,22 @@ describe("a bot's question (AskUserQuestion)", () => {
     expect(typed?.quoted).toBeUndefined();
     // Without the mark, a message is drawn as typed.
     expect(messageOf({ type: "user_message", seq: 3, sessionId: "s", ts: 1, text: "I skipped your question" }, () => ({ text: "x" }))).toMatchObject({ text: "I skipped your question" });
+  });
+
+  test("a card with several questions is one bubble with a Q line and an A line for each; a skip says Skipped for each; what the bot reads is not changed", async () => {
+    const { e, engine } = await setup();
+    const q1 = "Which one?";
+    const q2 = "Which folder?";
+    const opts = [{ label: "a" }, { label: "b" }];
+    e.say("kite", { type: "question_asked", callId: "m1", questions: [{ question: q1, header: "One", options: opts, multiSelect: false }, { question: q2, header: "Two", options: opts, multiSelect: false }] });
+    e.say("kite", { type: "question_resolved", callId: "m1", answers: { [q1]: "a", [q2]: "b" }, by: "user", toBot: true });
+    e.say("kite", { type: "user_message", answersQuestion: "m1", text: "My answer to your questions", clientName: "d", threadId: "t" });
+    e.say("kite", { type: "question_asked", callId: "m2", questions: [{ question: q1, header: "One", options: opts, multiSelect: false }, { question: q2, header: "Two", options: opts, multiSelect: false }] });
+    e.say("kite", { type: "question_resolved", callId: "m2", answers: {}, by: "user", skipped: true, toBot: true });
+    e.say("kite", { type: "user_message", answersQuestion: "m2", text: "I skipped your questions", clientName: "d", threadId: "t" });
+    const page = await engine.conversation("kite");
+    const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
+    expect(users.map((m) => m.text)).toEqual([`Q: ${q1}\nA: a\nQ: ${q2}\nA: b`, `Q: ${q1}\nA: Skipped\nQ: ${q2}\nA: Skipped`]);
   });
 
   test("Stop interrupts the bot's one conversation", async () => {

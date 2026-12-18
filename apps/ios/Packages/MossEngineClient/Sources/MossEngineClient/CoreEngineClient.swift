@@ -28,7 +28,9 @@ public actor CoreEngineClient: EngineClient {
     /// Sessions followed live (`session.attach`) and the last event seen in each, re-attached after a reconnect.
     private var attached: [String: UInt64] = [:]
     private var attachOrder: [String] = []
-    private static let attachMax = 16
+    /// Twice the tab bar's 16: the bar's sessions (pinned, never dropped for another) and the conversations opened beside them.
+    private static let attachMax = 32
+    private var pinned: Set<String> = []
     /// The oldest event of each session's pages read so far: where "earlier" starts (the screens page by time).
     private var oldestSeq: [String: Int64] = [:]
     /// What the status line and the message roles need: which sessions are bots' and their bots' names.
@@ -40,8 +42,15 @@ public actor CoreEngineClient: EngineClient {
     /// goes only where it is offered, within the limits it names.
     private var offers: [String: ComposerOffers] = [:]
 
+    /// The phone's own browser tabs, when this app serves them to the computer (`browser.phone`).
+    private let phoneBrowser: PhoneBrowserBackend?
+    private let phoneName: String
+
     public init(factory: CoreFactory, app: MossPhoneKit.PhoneApp, clientName: String? = nil,
+                phoneBrowser: PhoneBrowserBackend? = nil, phoneName: String = "iPhone",
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
+        self.phoneBrowser = phoneBrowser
+        self.phoneName = phoneName
         self.factory = factory
         self.app = app
         self.clientName = clientName ?? (app == .moss ? "MOSS on iPhone" : "MOSS Code on iPhone")
@@ -77,7 +86,7 @@ public actor CoreEngineClient: EngineClient {
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
         do {
-            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents"])
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "screen"])
             generation += 1
             conn = link
             let gen = generation
@@ -85,6 +94,22 @@ public actor CoreEngineClient: EngineClient {
                 while let e = await link.nextEvent() {
                     guard let self else { return }
                     await self.handle(e, gen: gen)
+                }
+            }
+            // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
+            if let backend = phoneBrowser {
+                let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
+                Task {
+                    await server.start()
+                    while let item = await link.nextPhoneItem() {
+                        switch item {
+                        case .request(let r): await server.receive(r)
+                        // The computer's stream is over (or a newer one replaced it): the tabs its bot opened go.
+                        case .streamEnded: await server.streamEnded()
+                        }
+                    }
+                    await server.streamEnded()
+                    await server.stop()
                 }
             }
         } catch {}
@@ -144,23 +169,41 @@ public actor CoreEngineClient: EngineClient {
             botOfSession[id] = nil
             unfollow(id)
             emit(.sessionRemoved(id: id))
-        case .notification, .tamperedCard, .messageDropped, .lagged, .closed:
+        case .noticeChanged(let notices, let gone):
+            emit(.noticesChanged(notices, gone: gone))
+        case .lagged:
+            // Events went past before they were read (the core's queue overflowed): what was missed is read again. An open
+            // conversation reads its page again (a gap between the last record it heard and the next is filled), the lists
+            // and the followed conversations as after a connect, and the cards from the engine's list.
+            emit(.eventsMissed)
+            await afterReconnect()
+            await cardsAgain()
+        case .notification, .tamperedCard, .messageDropped, .closed:
             break
         }
     }
 
     private func sessionItem(_ item: LinkItem, seq: UInt64, session: String) {
-        if attached[session] != nil { attached[session] = max(attached[session] ?? 0, seq) }
+        // A record the computer shows as set aside (`EarlierShown`) has no place in the log: a follow goes on from the log's own.
+        if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
         switch item {
         case .message(let m):
             var out = role(m, botSession: bot != nil)
             if let q = out.question { noteQuestionText(q.callId, q.text) }
             if let id = out.answersQuestion { out.answersQuestionText = questionTexts[id] }
+            out = withMark(out, seq: seq, session: session)
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted: emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
+        case .turnStarted(let seqs):
+            emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
+            emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnEnded: emit(.statusLine(subject: session, line: nil))
+        case .turnAborted(let note):
+            emit(.statusLine(subject: session, line: nil))
+            emit(.message(subject: session, note))
+        case .delivery(let seqs, let change, let why):
+            emitDelivered(session) { $0.delivery(seqs, change, why: why, at: seq) }
         case .questionResolved(let callId, let state):
             noteQuestion(callId, state)
             emit(.questionResolved(subject: session, callId: callId, state: state))
@@ -169,12 +212,49 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    /// The marks of each followed conversation's own messages (`DeliveryTracker`).
+    private var trackers: [String: DeliveryTracker] = [:]
+
+    /// A person's own message with its mark now: noted as it arrived (queued or not), and read back from the tracker (a
+    /// change read before it may already have settled it).
+    private func withMark(_ m: ChatMessage, seq: UInt64, session: String) -> ChatMessage {
+        guard m.role == .user else { return m }
+        var out = m
+        out.delivery = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: m.delivery != nil)
+        return out
+    }
+
+    /// Applies a delivery event to the session's marks and tells the screens each message whose mark changed.
+    private func emitDelivered(_ session: String, _ apply: (inout DeliveryTracker) -> [MarkChange]) {
+        var t = trackers[session] ?? DeliveryTracker()
+        let changes = apply(&t)
+        trackers[session] = t
+        for c in changes { emit(.delivered(subject: session, id: "\(session)#\(c.seq)", mark: c.mark)) }
+    }
+
     /// A page's messages, each question with how it ended (from this page, or a newer one or a live event read before).
     private func messages(of p: LinkPage, botSession: Bool) -> [ChatMessage] {
         for i in p.items { if case .questionResolved(let id, let state) = i.item { noteQuestion(id, state) } }
+        // The page's delivery events first, oldest first, so each message shows its mark as of the page's end (a change a
+        // newer page already read waits in the tracker for its message).
+        var marks = trackers[p.session] ?? DeliveryTracker()
+        for i in p.items {
+            switch i.item {
+            case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery != nil)
+            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
+            case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
+            default: break
+            }
+        }
+        trackers[p.session] = marks
         return p.items.compactMap { item -> ChatMessage? in
-            guard case .message(let m) = item.item else { return nil }
-            var out = role(m, botSession: botSession)
+            let note: ChatMessage
+            switch item.item {
+            case .message(let m), .turnAborted(let m): note = m
+            default: return nil
+            }
+            var out = role(note, botSession: botSession)
+            if out.role == .user { out.delivery = marks.mark(item.seq) }
             if let q = out.question { noteQuestionText(q.callId, q.text) }
             if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
             return out
@@ -197,7 +277,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// After every connect nothing is carried across the gap (some events may have been missed, and the typed bot and
     /// session events carry no order): the bots, their summaries and the sessions are listed again, and each followed
-    /// conversation is followed again from now and its newest page read again (a message already shown has the same id).
+    /// conversation is followed again from the last event seen (the core replays what was missed).
     /// The core lists the cards again itself (`PendingCards`).
     private func afterReconnect() async {
         guard let c = conn else { return }
@@ -206,11 +286,17 @@ public actor CoreEngineClient: EngineClient {
         let rows = (try? await c.sessions()) ?? []
         for r in rows { emit(.sessionChanged(r)) }
         for s in attachOrder {
-            guard let last = try? await c.attach(session: s, since: nil) else { continue }
-            attached[s] = last
+            // Followed again from the last event seen: the core replays what was missed as live events, in order, each with
+            // its own id (nothing is read again as a page, so nothing shows twice and nothing past the newest page is lost).
+            let since = attached[s]
+            guard let last = try? await c.attach(session: s, since: since) else { continue }
+            attached[s] = max(EarlierShown.isShown(last) ? 0 : last, since ?? 0)
             let bot = botOfSession[s]
-            guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
-            for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            if since == nil {
+                // Never read before: the newest page.
+                guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
+                for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            }
             let running = rows.first { $0.id == s }.map { $0.motion == .running } ?? false
             emit(.statusLine(subject: s, line: running ? (bot.map { "\($0.name) is thinking" } ?? "Working") : nil))
         }
@@ -229,15 +315,30 @@ public actor CoreEngineClient: EngineClient {
     }
 
     private func follow(_ c: ConnectionLink, _ session: String) async {
-        guard attached[session] == nil else { return }
+        if attached[session] != nil {
+            // Used again: to the back of the line, so the most recently used stay followed.
+            attachOrder.removeAll { $0 == session }
+            attachOrder.append(session)
+            return
+        }
         guard let last = try? await c.attach(session: session, since: nil) else { return }
-        attached[session] = last
+        attached[session] = EarlierShown.isShown(last) ? 0 : last
         attachOrder.append(session)
-        if attachOrder.count > Self.attachMax {
-            let old = attachOrder.removeFirst()
+        // Room is made from the oldest that is not pinned by the bar (never the one just followed).
+        while attachOrder.count > Self.attachMax, let old = attachOrder.first(where: { !pinned.contains($0) && $0 != session }) {
+            attachOrder.removeAll { $0 == old }
             attached[old] = nil
             try? await c.detach(session: old)
         }
+    }
+
+    /// The tab bar's sessions: followed whatever else is opened.
+    public func keepFollowing(_ sessions: [String]) async { pinned = Set(sessions) }
+    /// A conversation the bar let go of: no longer followed (never one the bar keeps).
+    public func stopFollowing(session: String) async {
+        guard attached[session] != nil, !pinned.contains(session), let c = conn else { return }
+        unfollow(session)
+        try? await c.detach(session: session)
     }
 
     public func events() async -> AsyncStream<EngineEvent> {
@@ -328,8 +429,9 @@ public actor CoreEngineClient: EngineClient {
         try? factory.wipeStore()
         // Nothing of that computer stays in this app's own settings either (the pinned bots were its bots).
         DefaultsPinStore.clear()
+        DefaultsBarStore.clearAll()   // the tab bar named that computer's sessions
         shelf.clear()
-        attached = [:]; attachOrder = []; oldestSeq = [:]; pairings = [:]
+        attached = [:]; attachOrder = []; pinned = []; oldestSeq = [:]; pairings = [:]
     }
 
     public func connectionState() async -> ConnectionState {
@@ -369,12 +471,14 @@ public actor CoreEngineClient: EngineClient {
         if let bot { p = try await c.conversation(bot: bot, beforeSeq: beforeSeq, limit: n) } else { p = try await c.history(session: session, beforeSeq: beforeSeq, limit: n) }
         let sid = p.session
         if bot != nil, sid != session { await follow(c, sid) }
-        if let low = p.items.map(\.seq).min() { oldestSeq[sid] = min(oldestSeq[sid] ?? Int64(low), Int64(low)) }
+        // The page goes on before the oldest place in the log (a record shown as set aside has none).
+        let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
+        if let low = placed.min() { oldestSeq[sid] = min(oldestSeq[sid] ?? Int64(low), Int64(low)) }
         var messages = messages(of: p, botSession: botSession)
         // An answer whose question is in a page not read yet: the log is read back a little (at most two pages, once per
         // call) for the question's words, so the answer's caption can name it.
         let missing = Set(messages.compactMap { m in m.answersQuestion.flatMap { questionTexts[$0] == nil ? $0 : nil } })
-        if !missing.isEmpty, let low = p.items.map(\.seq).min(), p.hasMore {
+        if !missing.isEmpty, let low = placed.min(), p.hasMore {
             await findQuestions(missing, c, bot: bot, session: session, before: Int64(low))
         }
         for i in messages.indices { if let id = messages[i].answersQuestion { messages[i].answersQuestionText = questionTexts[id] } }
@@ -405,6 +509,10 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
+
+    public func notices() async throws -> [EngineNotice] { try await link().notices() }
+    public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
+    public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
@@ -437,6 +545,16 @@ public actor CoreEngineClient: EngineClient {
             if let s = try? await c.fetchCard(id) { shelf.issue(s) }
         }
         return shelf.cards
+    }
+
+    /// The cards read again from the engine's list (after events were missed): each one no longer pending is resolved on the
+    /// screens, and each new one is drawn.
+    private func cardsAgain() async {
+        let before = Set(shelf.order)
+        guard let now = try? await cards() else { return }
+        let listed = Set(now.map(\.id))
+        for id in before.subtracting(listed).sorted() { emit(.cardResolved(id: id)) }
+        for card in now where !before.contains(card.id) { emit(.cardRequested(card)) }
     }
 
     public func answer(card: Card, option: CardOption, children: [String]) async throws {
@@ -543,6 +661,19 @@ public actor CoreEngineClient: EngineClient {
             return ComposerOffers(efforts: models.first { $0.id == row?.model }?.efforts ?? [], models: models, model: row?.model)
         }
     }
+    /// `session.setIcon`: the person's icon for a session, `nil` to clear it. The change comes back to every device as the
+    /// session's own `sessionChanged`. A computer whose engine doesn't offer it (an older one) can't keep icons.
+    public func setSessionIcon(session: String, icon: String?) async throws {
+        let c = try await link()
+        do { try await c.setSessionIcon(session: session, icon: icon) } catch let e as LinkError where e.isNotOffered { throw IconsNotKept() }
+    }
+    /// `session.setLevel`: the session's approval level. An engine that does not let a phone call it (an older one) is refused, which
+    /// reads as `LevelNotOffered`: the screen says so plainly.
+    public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
+        let c = try await link()
+        do { return LevelChange(appliesWhenTurnEnds: try await c.setSessionLevel(session: session, level: level, confirmed: confirmed)) }
+        catch let e as LinkError where e.isNotOffered { throw LevelNotOffered() }
+    }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()
         // `session.setModel` always names the model: an effort alone keeps the session's model now.
@@ -610,6 +741,27 @@ public actor CoreEngineClient: EngineClient {
         bots.first { !before.contains($0.id) && $0.name == name && (model == nil || $0.model == model) }
     }
     public func runCommand(session: String, command: String) async throws { try await link().runCommand(name: command) }
+
+    public func watchableTabs() async throws -> [ViewableTab] {
+        try await notOfferedMapped("browser.watchable") { try await link().watchable() }
+    }
+    public func watchTab(id: String) async throws -> TabWatching {
+        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil) }
+    }
+    public func computerDisplays() async throws -> ComputerDisplays {
+        try await screenMapped { try await link().screenDisplays() }
+    }
+    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil) }
+    }
+    /// A screen call an older engine doesn't offer reads as `ScreenNotOffered` (the screens say to update the computer).
+    private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let e as LinkError where e.isNotOffered { throw ScreenNotOffered() }
+        // The computer's own sentence for a refusal (a missing grant, for one), already cleaned by the core. An internal or
+        // parse error (-32603, -32700) is not a sentence for a person: it keeps the screens' own words.
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw ScreenRefused(words: words) }
+    }
 
     public func pendingQuestion(session: String) async throws -> AskQuestion? { try await link().pendingQuestion(session: session) }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {

@@ -1,0 +1,59 @@
+import SwiftUI
+
+/// A name on one line that is drawn whole and, when it does not fit, fades out at its trailing end (as the Mac's does) instead
+/// of ending in "…". Only an overflowing name is faded: a name that fits is drawn as it was. At the accessibility text sizes a
+/// name keeps its wrap (`wrapLines` lines) and is not faded. VoiceOver still reads the whole name (the text is not cut, only clipped).
+struct FadingName: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// How many lines the name may take at the accessibility sizes.
+    var wrapLines = 3
+    /// Fade at every size, the accessibility sizes too (a name in a one-line control that must not grow, like the model chip).
+    var alwaysFade = false
+
+    /// The width of the fade at the trailing end.
+    static let fadeWidth: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        if typeSize.isAccessibilitySize && !alwaysFade {
+            content.lineLimit(wrapLines)
+        } else {
+            FadeFit {
+                content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                // Erases what is under it (this strip only has any width when the name overflows).
+                LinearGradient(colors: [.black.opacity(0), .black], startPoint: .leading, endPoint: .trailing)
+                    .blendMode(.destinationOut)
+                    .accessibilityHidden(true)
+            }
+            .compositingGroup()
+            .clipped()
+        }
+    }
+}
+
+/// The name at the width it has (never wider than it is offered), and, only when it is longer than that, a strip over its last
+/// `FadingName.fadeWidth` points. Decided in layout: nothing is measured after the fact.
+struct FadeFit: Layout {
+    /// The width of the fading strip: none when the name fits (a half point of slack), else the fade's width (never more than the room).
+    static func stripWidth(ideal: CGFloat, width: CGFloat) -> CGFloat {
+        ideal > width + 0.5 ? min(FadingName.fadeWidth, max(width, 0)) : 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let name = subviews.first else { return .zero }
+        let ideal = name.sizeThatFits(.unspecified)
+        return CGSize(width: min(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let ideal = subviews[0].sizeThatFits(.unspecified)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: ideal.width, height: ideal.height))
+        let strip = Self.stripWidth(ideal: ideal.width, width: bounds.width)
+        subviews[1].place(at: CGPoint(x: bounds.maxX - strip, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: strip, height: bounds.height))
+    }
+}
+
+extension View {
+    /// A session's or bot's name: whole when it fits, faded at its end when it does not.
+    func fadesWhenLong(wrapLines: Int = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }
+}

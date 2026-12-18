@@ -11,6 +11,7 @@
 //     wake-up every five minutes in the end and none once the tokens were read. No secret, key or key path is ever in a line.
 import { ContractError } from "../contracts/common";
 import type { TokenAuthority } from "../auth/tokens";
+import { asRecheck } from "./keyring-ask";
 
 export type BootTokens = { harness: string; admin: string; remote: string };
 
@@ -35,6 +36,9 @@ export interface TokenWaitOptions {
   /** First and longest wait between two asks (tests shorten them). */
   firstMs?: number;
   maxMs?: number;
+  /** Linux: the longest the first read may hold the boot up. A read still waiting then (a keyring that never answers) is left to finish on its own,
+   *  and the engine starts as it does for a locked one. Unset: the boot waits for the read, as before. */
+  startLimitMs?: number;
 }
 
 export async function ensureTokensOrWait(authority: TokenAuthority, o: TokenWaitOptions): Promise<TokenWait> {
@@ -47,17 +51,39 @@ export async function ensureTokensOrWait(authority: TokenAuthority, o: TokenWait
   const first = o.firstMs ?? 15_000, max = o.maxMs ?? 300_000;
   const take = (r: { tokens: BootTokens; minted: string[] }) => { Object.assign(tokens, r.tokens); minted.push(...r.minted); };
   const locked = (e: unknown): e is ContractError => e instanceof ContractError && e.code === "locked";
+  const LATE = Symbol("late");
+  // The boot read and the later asks are re-checks: they read the keyring's state and never ask it to unlock (`keyring-ask.ts`). The first USE that needs
+  // a key (a saved login, a pairing) is what asks, off the boot.
+  const firstRead = asRecheck(() => authority.ensureTokensReporting());
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
-    take(await authority.ensureTokensReporting());
+    take(o.startLimitMs === undefined ? await firstRead : await Promise.race([
+      firstRead,
+      new Promise<never>((_, reject) => { limit = setTimeout(() => reject(LATE), o.startLimitMs); limit.unref?.(); }),
+    ]));
   } catch (e) {
-    if (!locked(e)) throw e;
-    waiting = true;
-    o.log(`[secrets] the engine starts without its tokens: ${e.message}. ${TOKENS_WAITING_SENTENCE}`);
-  }
+    if (e === LATE) {
+      waiting = true;
+      o.log(`[secrets] the engine starts without its tokens: the keyring did not answer in time. ${TOKENS_WAITING_SENTENCE}`);
+      // The read is not abandoned: if it ends well after all, its tokens are taken as a later ask's would be.
+      firstRead.then((r) => {
+        if (!waiting || stopped) return;
+        take(r);
+        waiting = false;
+        o.log("[secrets] the keyring answered: the engine's tokens are read");
+        attached?.ended?.();
+      }, () => undefined);
+    } else {
+      if (!locked(e)) throw e;
+      waiting = true;
+      o.log(`[secrets] the engine starts without its tokens: ${e.message}. ${TOKENS_WAITING_SENTENCE}`);
+    }
+  } finally { if (limit !== undefined) clearTimeout(limit); }
   const ask = (delay: number): void => {
     if (stopped || !waiting) return;
     timer = setTimeout(() => {
-      void authority.ensureTokensReporting().then((r) => {
+      void asRecheck(() => authority.ensureTokensReporting()).then((r) => {
+        if (!waiting) return;
         take(r);
         waiting = false;
         o.log("[secrets] the keyring answered: the engine's tokens are read");

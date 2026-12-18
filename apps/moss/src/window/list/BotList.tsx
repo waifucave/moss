@@ -2,7 +2,7 @@
 // up (so its first turn has a credential), one row per bot (its living face, its
 // name, the last line of its activity, the time and an unread dot), and at the bottom the Plugins page and the person's
 // account (MOSS's Settings). Every word a bot wrote is drawn as text, never as markup.
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Face, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { Notices } from "./Notices";
@@ -10,7 +10,9 @@ import type { BotRow, ModelRow, MossView } from "../../shared/view";
 
 export type Page = { bot: string } | { page: "plugins" | "settings" };
 
-export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void }) {
+export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void }) {
+  /** A bot's menu: a secondary click on its row, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
+  const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -75,8 +77,16 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         </div>
       ) : null}
       <ul className="rows">
-        {bots.map((b) => <BotItem key={b.id} bot={b} selected={b.id === selected} onOpen={() => props.onPage({ bot: b.id })} />)}
+        {bots.map((b) => <BotItem key={b.id} bot={b} selected={b.id === selected} onOpen={() => props.onPage({ bot: b.id })} onMenu={(x, y) => setMenu({ bot: b.id, x, y })} />)}
       </ul>
+      {menu !== undefined ? (
+        <BotMenu
+          bot={props.view.bots.find((b) => b.id === menu.bot)} x={menu.x} y={menu.y}
+          onClose={() => { const id = menu.bot; setMenu(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }}
+          onSettings={() => { const id = menu.bot; setMenu(undefined); props.onBotSettings?.(id); }}
+          onOpen={() => { const id = menu.bot; setMenu(undefined); props.onPage({ bot: id }); }}
+        />
+      ) : null}
       {bots.length > 0 && props.view.botsLoading === true ? <p className="list__empty" data-bots-loading>Loading your other bots…</p> : null}
       {bots.length === 0 ? <p className="list__empty">{waiting ? "Waiting for the engine's bots." : props.view.botsLoading === true ? "Loading your bots…" : q !== "" ? "No bot matches." : "No bots yet. Make one with +."}</p> : null}
       <div className="list__bottom">
@@ -95,12 +105,45 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   );
 }
 
-function BotItem(props: { bot: BotRow; selected: boolean; onOpen: () => void }) {
+/** A bot's small menu: its settings first, then its conversation. The arrow keys move between the items; Escape or a press outside closes it. */
+function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onSettings: () => void; onOpen: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }, []);
+  useEffect(() => {
+    const away = (e: Event): void => { if (box.current !== null && !box.current.contains(e.target as Node)) props.onClose(); };
+    document.addEventListener("mousedown", away, true);
+    window.addEventListener("blur", props.onClose);
+    return () => { document.removeEventListener("mousedown", away, true); window.removeEventListener("blur", props.onClose); };
+  }, []);
+  if (props.bot === undefined) return null;
+  const onKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const items = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); props.onClose(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); }
+  };
+  return (
+    <div className="bot-menu" role="menu" aria-label={`${props.bot.name}'s menu`} ref={box} style={{ left: props.x, top: props.y }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-settings onClick={props.onSettings}>{`${props.bot.name}'s settings`}</button>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-open onClick={props.onOpen}>Open conversation</button>
+    </div>
+  );
+}
+
+function BotItem(props: { bot: BotRow; selected: boolean; onOpen: () => void; onMenu: (x: number, y: number) => void }) {
   const b = props.bot;
   const line = b.last === undefined ? undefined : `${b.last.from === "user" ? "You: " : ""}${b.last.text}`;
   return (
     <li>
-      <button type="button" className={`row${props.selected ? " is-on" : ""}${b.unread ? " is-unread" : ""}`} data-bot-row={b.id} onClick={props.onOpen} aria-current={props.selected ? "true" : undefined}>
+      <button type="button" className={`row${props.selected ? " is-on" : ""}${b.unread ? " is-unread" : ""}`} data-bot-row={b.id} onClick={props.onOpen} aria-current={props.selected ? "true" : undefined} aria-haspopup="menu"
+        onContextMenu={(e: MouseEvent<HTMLButtonElement>) => { e.preventDefault(); props.onMenu(e.clientX, e.clientY); }}
+        onKeyDown={(e) => {
+          if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            props.onMenu(r.left + 24, r.bottom - 8);
+          }
+        }}>
         <Face name={b.name} {...(b.face !== undefined ? { face: b.face } : {})} mood={b.mood} size={44} />
         <span className="row__text">
           <span className="row__head">

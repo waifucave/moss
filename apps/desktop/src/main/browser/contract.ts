@@ -31,6 +31,16 @@ export const MAX_VIEWPORT_PIXELS = 7680 * 4320;
 /** The agent's own size, which a tab returns to when it leaves the view (§12.1). */
 export const AGENT_VIEWPORT: Viewport = Object.freeze({ width: 1280, height: 800 });
 
+/** The most UTF-16 code units a tab's site icon may take (the protocol's `TAB_ICON_MAX`): a `data:` URL of at most 16 KB. */
+export const TAB_ICON_MAX = 16 * 1024;
+/** The image types a tab's site icon may be (the protocol's `TAB_ICON_TYPES`). */
+export const TAB_ICON_TYPES = ["png", "x-icon", "vnd.microsoft.icon", "svg+xml", "gif", "webp", "jpeg"] as const;
+const TAB_ICON_RE = new RegExp(`^data:image/(?:${TAB_ICON_TYPES.map((t) => t.replace(/[.+]/g, "\\$&")).join("|")});base64,[A-Za-z0-9+/]+={0,2}$`);
+/** Whether a value may be a tab's `icon` (the protocol's `isTabIcon`): the core refuses a whole report with any other. */
+export function isTabIcon(value: unknown): value is string {
+  return typeof value === "string" && value.length <= TAB_ICON_MAX && TAB_ICON_RE.test(value);
+}
+
 export interface TabView {
   id: string;
   computer: string;
@@ -45,6 +55,8 @@ export interface TabView {
   heldByUser: boolean;
   /** The view showing it live, while it is `shown` (lane B's B-M1 field, ruling R8). */
   view?: string;
+  /** The site's own icon as a `data:` URL (the protocol's `TabIcon`): the one the page declares, once it loaded. */
+  icon?: string;
 }
 
 export type ScreenshotFormat = "png" | "jpeg" | "webp";
@@ -69,7 +81,7 @@ export type AppTabCommand =
   | { kind: "cdp"; method: string; params?: Record<string, unknown> }
   /** Starts or stops streaming the tab as video to another device (`browser.stream`, spec §12.1): the chunks come back
    *  through the host's `streamData`, tagged with `stream`. */
-  | { kind: "stream"; stream: string; on: boolean; maxKbps?: number; codecs?: StreamCodec[] }
+  | { kind: "stream"; stream: string; on: boolean; maxKbps?: number; codecs?: StreamCodec[]; /** A JPEG stream's pictures are scaled to at most this wide (stills for a relayed link). */ maxWidth?: number }
   /** While a stream runs: a keyframe next, and/or a new target bitrate (the sender fell behind, or caught up). */
   | { kind: "stream-control"; stream: string; keyframe?: boolean; kbps?: number };
 

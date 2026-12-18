@@ -8,16 +8,22 @@
 //   - its links run on an in-memory wire with a stand-in for public time (below), where a packaged daemon has its link
 //     sidecar and SNTP.
 // Never run it by hand: run.ts starts it on a temp home with a throwaway keychain file.
-import { slowFileDelay } from "../../packages/core/src/computers/node";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { startDaemon, stopWithin } from "../../packages/core/src/daemon";
+//
+// The sync-call clock first (packages/core/src/sync-clock.ts), as a compiled core's preload installs it: Bun binds a named
+// import of node:fs when a module graph is linked, so everything else here is imported after it, by `await import`, and
+// every sync call of the engine is timed (its watch says "(complete)"; the acceptance verdict fails a "(late)" one).
+import { preloadSyncClock } from "../../packages/core/src/sync-clock";
 import type { PeerFacts } from "../../packages/core/src/platform/caller-probe";
-import { MemoryNetwork } from "../../packages/core/src/links/memory-wire";
-import { USAGE_INERT } from "../../packages/core/src/usage/wiring";
-import { fakeExa, searchOnlySeam } from "./fake-exa";
-import { hostLockPid } from "./host-step";
-import { scaled } from "./time-scale";
+preloadSyncClock();
+const { slowFileDelay } = await import("../../packages/core/src/computers/node");
+const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
+const { join } = await import("node:path");
+const { startDaemon, stopWithin } = await import("../../packages/core/src/daemon");
+const { MemoryNetwork } = await import("../../packages/core/src/links/memory-wire");
+const { USAGE_INERT } = await import("../../packages/core/src/usage/wiring");
+const { fakeExa, searchOnlySeam } = await import("./fake-exa");
+const { hostLockPid } = await import("./host-step");
+const { scaled } = await import("./time-scale");
 
 const runPid = Number(process.env.MOSS_ACCEPTANCE_RUN_PID);
 const userHome = process.env.MOSS_ACCEPTANCE_USER_HOME;

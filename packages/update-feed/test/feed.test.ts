@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { coreBinaryFile, coreFeedFile, CORE_TARGETS, FEED_NAME, MOSS_APP_FEED_PREFIX, formatCoreFeed, generateFeedKey, parseCoreFeed, publicKeyFromRaw, publicKeyOf, rawPublicKey, signedMessage, signFeed, UPDATE_FEED_PUBLIC_KEY, verifyFeed } from "../src/index";
+import { coreBinaryFile, coreFeedFile, CORE_TARGETS, FEED_NAME, MOSS_APP_FEED_PREFIX, formatCoreFeed, generateFeedKey, parseCoreFeed, publicKeyFromRaw, publicKeyOf, rawPublicKey, signedMessage, signedMessageOfDigest, signFeed, signFeedDigest, UPDATE_FEED_PUBLIC_KEY, verifyFeed, verifyFeedDigest } from "../src/index";
 
 const feed = new TextEncoder().encode("version: 1.2.3\nfiles:\n  - url: MOSS-Code-1.2.3-mac.zip\n    sha512: abc\n");
 
@@ -124,14 +124,14 @@ test("the bundled plugins' names: a per-target tarball and its update file, whic
 });
 
 test("the tarball: packed the same way every time, read back strictly", async () => {
-  const { packTarball, unpackTarball } = await import("../src/index");
+  const { packTarball, tarballFiles } = await import("../src/index");
   const { gzipSync } = await import("node:zlib");
   const enc = (s: string) => new TextEncoder().encode(s);
   const long = `a/${"x".repeat(120)}/b.js`;
   const files = [{ path: "z/moss.json", bytes: enc("{}"), executable: false }, { path: long, bytes: new Uint8Array(1000).fill(7), executable: true }];
   const gz = packTarball(files);
   expect(Buffer.from(packTarball([...files].reverse())).equals(Buffer.from(gz))).toBe(true);
-  expect(unpackTarball(gz).map((f) => [f.path, f.bytes.length, f.executable])).toEqual([[long, 1000, true], ["z/moss.json", 2, false]]);
+  expect((await tarballFiles(gz)).map((f) => [f.path, f.bytes.length, f.executable])).toEqual([[long, 1000, true], ["z/moss.json", 2, false]]);
   for (const bad of ["../x", "/etc/passwd", "a//b", "a\\b"]) expect(() => packTarball([{ path: bad, bytes: enc(""), executable: false }])).toThrow("plain relative path");
   expect(() => packTarball([files[0]!, files[0]!])).toThrow("twice");
   // A hand-made archive: a symlink entry, a traversal path, a bad checksum, a truncated body: each refused.
@@ -146,11 +146,87 @@ test("the tarball: packed the same way every time, read back strictly", async ()
     return h;
   };
   const tar = (...parts: Uint8Array[]) => new Uint8Array(gzipSync(Buffer.concat([...parts.map((p) => Buffer.from(p)), Buffer.alloc(1024)])));
-  expect(() => unpackTarball(tar(header("a/link", "2", 0)))).toThrow("only regular files");
-  expect(() => unpackTarball(tar(header("../evil", "0", 0)))).toThrow("plain relative path");
-  expect(() => unpackTarball(tar(header("a/x", "0", 0, false)))).toThrow("checksum");
-  expect(() => unpackTarball(new Uint8Array(gzipSync(Buffer.concat([Buffer.from(header("a/x", "0", 4096)), Buffer.alloc(512)]))))).toThrow();
-  expect(() => unpackTarball(enc("not gzip"))).toThrow("not a gzip stream");
+  await expect(tarballFiles(tar(header("a/link", "2", 0)))).rejects.toThrow("only regular files");
+  await expect(tarballFiles(tar(header("../evil", "0", 0)))).rejects.toThrow("plain relative path");
+  await expect(tarballFiles(tar(header("a/x", "0", 0, false)))).rejects.toThrow("checksum");
+  await expect(tarballFiles(new Uint8Array(gzipSync(Buffer.concat([Buffer.from(header("a/x", "0", 4096)), Buffer.alloc(512)]))))).rejects.toThrow("a/x runs past the end of the tarball");
+  await expect(tarballFiles(new Uint8Array(gzipSync(Buffer.from(header("a/x", "0", 0)))))).rejects.toThrow("ends without its end blocks");
+  await expect(tarballFiles(tar(header("a/x", "0", 0), header("a/x", "0", 0)))).rejects.toThrow("a/x is in the tarball twice");
+  await expect(tarballFiles(enc("not gzip"))).rejects.toThrow("not a gzip stream");
+  // A damaged byte in the gzip stream is the gzip's own check failing, not a quiet short read.
+  const spoiled = new Uint8Array(gz);
+  spoiled[spoiled.length - 6]! ^= 1;
+  await expect(tarballFiles(spoiled)).rejects.toThrow("not a gzip stream");
+});
+
+test("the tarball streams: any piece sizes give the same files, each in order, and nothing is held whole", async () => {
+  const { packTarball, readTarball } = await import("../src/index");
+  // Sizes on each side of a block, an empty file and a path that needs the ustar prefix.
+  const files = [0, 1, 511, 512, 513, 70_000].map((n, i) => ({ path: `p/${i}-${n}.bin`, bytes: new Uint8Array(n).map((_, j) => (j * 31 + i) & 0xff), executable: i % 2 === 0 }));
+  files.push({ path: `deep/${"d".repeat(90)}/${"e".repeat(90)}/f.js`, bytes: new TextEncoder().encode("x"), executable: false });
+  const gz = packTarball(files);
+  const want = [...files].sort((a, b) => (a.path < b.path ? -1 : 1)).map((f) => [f.path, createHash("sha256").update(f.bytes).digest("hex"), f.executable]);
+  for (const piece of [1, 7, 513, gz.length]) {
+    async function* pieces() { for (let i = 0; i < gz.length; i += piece) yield gz.subarray(i, i + piece); }
+    const got: Array<[string, string, boolean]> = [];
+    let open: { path: string; executable: boolean; size: number } | undefined;
+    let hash = createHash("sha256"), size = 0;
+    const r = await readTarball(pieces(), {
+      file: (e) => { expect(open).toBeUndefined(); open = e; hash = createHash("sha256"); size = 0; },
+      data: (b) => { hash.update(b); size += b.length; },
+      end: () => { expect(size).toBe(open!.size); got.push([open!.path, hash.digest("hex"), open!.executable]); open = undefined; },
+    });
+    expect(`${piece}: ${JSON.stringify(got)}`).toBe(`${piece}: ${JSON.stringify(want)}`);
+    expect(r.files).toBe(files.length);
+  }
+});
+
+test("a refused entry is reached in order: the files before it are handed on first, then the read throws", async () => {
+  const { readTarball } = await import("../src/index");
+  const { gzipSync } = await import("node:zlib");
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const header = (name: string, size: number) => {
+    const h = new Uint8Array(512);
+    const put = (at: number, t: string) => h.set(enc(t), at);
+    put(0, name); put(100, "0000644\0"); put(108, "0000000\0"); put(116, "0000000\0"); put(124, `${size.toString(8).padStart(11, "0")}\0`); put(136, "00000000000\0");
+    put(148, "        "); put(156, "0"); put(257, "ustar\0"); put(263, "00");
+    let sum = 0;
+    for (const b of h) sum += b;
+    put(148, `${sum.toString(8).padStart(6, "0")}\0 `);
+    return Buffer.from(h);
+  };
+  const body = (t: string) => { const b = Buffer.alloc(512); b.write(t); return b; };
+  // One small gzip stream: all three headers arrive in the same piece.
+  const gz = gzipSync(Buffer.concat([header("a/one", 2), body("{}"), header("a/two", 2), body("{}"), header("../evil", 4), body("evil"), Buffer.alloc(1024)]));
+  const ended: string[] = [];
+  let open = "";
+  await expect(readTarball([gz], { file: (e) => { open = e.path; }, data: () => {}, end: () => { ended.push(open); } })).rejects.toThrow(`"../evil" is not a plain relative path`);
+  expect(ended).toEqual(["a/one", "a/two"]);
+});
+
+test("a sink's own error stops the read and is the one thrown", async () => {
+  const { packTarball, readTarball } = await import("../src/index");
+  const gz = packTarball([{ path: "a/b", bytes: new Uint8Array(10), executable: false }, { path: "a/c", bytes: new Uint8Array(10), executable: false }]);
+  let files = 0;
+  await expect(readTarball([gz], { file: () => { if (++files === 2) throw new Error("the disk is full"); }, data: () => {}, end: () => {} })).rejects.toThrow("the disk is full");
+});
+
+test("the tarball's bound is a disk sanity bound of 8 GiB: nothing is held in memory", async () => {
+  const { MAX_TARBALL_BYTES } = await import("../src/index");
+  expect(MAX_TARBALL_BYTES).toBe(8 * 1024 * 1024 * 1024);
+});
+
+test("a signature checks from the file's SHA-512 as it streamed past, the same as from its bytes", () => {
+  const key = generateFeedKey();
+  const name = "moss-plugins-1.2.3-linux-x64.tar.gz";
+  const bytes = new TextEncoder().encode("a tarball's bytes");
+  const digest = createHash("sha512").update(bytes).digest();
+  const sig = signFeed(name, bytes, key.privateKey);
+  expect(signFeedDigest(name, digest, key.privateKey)).toBe(sig);
+  expect(verifyFeedDigest(name, digest, sig, key.publicKey)).toEqual({ ok: true });
+  expect(verifyFeedDigest(name, createHash("sha512").update("other").digest(), sig, key.publicKey)).toEqual({ ok: false, reason: "bad signature" });
+  expect(verifyFeedDigest("moss-plugins-1.2.4-linux-x64.tar.gz", digest, sig, key.publicKey)).toEqual({ ok: false, reason: "bad signature" });
+  expect(signedMessageOfDigest(name, digest).equals(signedMessage(name, bytes))).toBe(true);
 });
 
 test("a tarball path every OS can hold: no Windows device name, no trailing dot or space", async () => {

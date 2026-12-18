@@ -20,13 +20,6 @@
   font: inherit;
 }
 
-.cl-diff :focus-visible,
-.cl-diff-switch :focus-visible,
-.cl-diff-title :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 .cl-diff__notice {
   flex: none;
   padding: 6px 11px;
@@ -98,7 +91,9 @@
   margin-left: 4px;
   overflow: hidden;
   color: var(--moss-color-text-muted);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -234,7 +229,7 @@
 }
 
 .cl-diff-split > .cl-diff-line + .cl-diff-line {
-  border-left: 1px solid var(--moss-color-hairline);
+  border-left: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 /* The header's parts. */
@@ -293,5 +288,16 @@
 @media (prefers-reduced-motion: reduce) {
   .cl-diff * {
     transition: none;
+  }
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }

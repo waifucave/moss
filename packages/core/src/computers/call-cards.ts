@@ -142,6 +142,15 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
       } };
     }
     case "tree.grant": {
+      // Tree 1.4: one file's write in pieces, a plugin's on another computer (`files-pieced/tree-backend.ts`): the file
+      // replaced whole once its pieces are in; nothing else here.
+      if (p.file !== undefined) {
+        return { kind: "tool", fields: {
+          title: text("Let a plugin on another computer write a file here"),
+          what: text(`A plugin on another computer may write this file on ${named(computer, "this computer")}, replacing it whole${p.createDirs === true ? ", and make the folders on the way" : ""}. Allow it?`),
+          computer: on, paths: pathsField([str(p.file)]),
+        } };
+      }
       // A mount's write grants (lane XC's slice b; tree 1.3): the command runs on the other computer, and through the live
       // folder it may change files here (create, change, rename, delete) until it ends, in each folder below, WHOLE (a
       // path it names opens its containing folder). ONE card per command and computer (the coordinator's ruling: never a

@@ -1,0 +1,164 @@
+name: screen-long
+
+# One measurement, run by hand: does screen viewing get slower the longer it runs? Each helper (macOS, Windows, Linux X11) is started as the child
+# of its harness, which streams one changing picture for 30 minutes with a click every 2 s and a key every 10 s, and prints per minute (1, 10, 20, 30)
+# `[screen] <runner> long_<metric>_m<N>=<value>`: frames per second, click latency p50 and p95, the helper's memory and CPU, the bytes queued. At the end:
+# the one-second slots with no frame, and the rows long_latency_m30_within_1_5x_of_m1, long_memory_m30_within_1_5x_of_m10 and long_no_second_with_0_frames.
+# The rows are information: a false one is a result, printed, and the job goes on. A job is red only when its harness could not run. Nothing is uploaded.
+# The timeouts allow up to 150 minutes of stream.
+# The harnesses and their numbers: native/screen/long, native/screen/macos/Sources/ScreenHarness/LongRun.swift.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'Minutes of stream (30 is the measurement; a short value only to see that the harnesses run)'
+        required: false
+        default: '30'
+      only_macos:
+        description: 'Run the macOS job only (the Windows and Linux jobs are skipped)'
+        type: boolean
+        required: false
+        default: false
+      memory_ratio:
+        description: 'The ratio the memory row (m<last> against m10) is held to; 1.5 is the general row, a tighter one (1.2) names itself in the row'
+        required: false
+        default: '1.5'
+      idle_minutes:
+        description: 'Minutes of the idle row (macOS, no stream): the helper at the base commit and at this head, each left alone and its memory slope printed; empty or 0 skips it'
+        required: false
+        default: ''
+      idle_base:
+        description: 'The base commit whose helper the idle row compares against'
+        required: false
+        default: 'cb43982560'
+
+concurrency:
+  group: screen-long-${{ github.ref }}-${{ inputs.minutes }}-${{ inputs.idle_minutes }}-${{ inputs.memory_ratio }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: long stream · macos-15
+    if: ${{ inputs.minutes != '0' }}
+    runs-on: macos-15
+    timeout-minutes: 190
+    env:
+      SCREEN_RUNNER: macos-15
+      SCREEN_LONG_MINUTES: ${{ inputs.minutes || '30' }}
+      SCREEN_LONG_MEM_RATIO: ${{ inputs.memory_ratio || '1.5' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: head
+        run: echo "[screen] $SCREEN_RUNNER head=$(git rev-parse HEAD)"
+      - name: build
+        timeout-minutes: 10
+        run: swift build -c release --package-path native/screen/macos
+      - name: the long stream through the helper as a child (the rows are informational)
+        timeout-minutes: 170
+        run: native/screen/macos/.build/release/screen-harness long
+
+  idle:
+    name: idle helper · macos-15
+    if: ${{ inputs.idle_minutes != '' && inputs.idle_minutes != '0' }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      SCREEN_RUNNER: macos-15
+      SCREEN_IDLE_MINUTES: ${{ inputs.idle_minutes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: head
+        run: echo "[screen] $SCREEN_RUNNER head=$(git rev-parse HEAD) base=${{ inputs.idle_base || 'cb43982560' }}"
+      - name: build this head
+        timeout-minutes: 10
+        run: swift build -c release --package-path native/screen/macos
+      - name: build the base commit's helper (a second checkout)
+        timeout-minutes: 10
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "${{ inputs.idle_base || 'cb43982560' }}"
+          swift build -c release --package-path "$RUNNER_TEMP/base/native/screen/macos" --product moss-screen
+      - name: the helper at the base commit, no stream
+        timeout-minutes: 25
+        run: |
+          SCREEN_IDLE_LABEL=base SCREEN_IDLE_HELPER="$RUNNER_TEMP/base/native/screen/macos/.build/release/moss-screen" \
+            native/screen/macos/.build/release/screen-harness idle
+      - name: the helper at this head, no stream
+        timeout-minutes: 25
+        run: |
+          SCREEN_IDLE_LABEL=fix native/screen/macos/.build/release/screen-harness idle
+
+  windows:
+    name: long stream · windows-2025
+    if: ${{ !inputs.only_macos && inputs.minutes != '0' }}
+    runs-on: windows-2025
+    timeout-minutes: 190
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCREEN_RUNNER: windows-2025
+      SCREEN_LONG_MINUTES: ${{ inputs.minutes || '30' }}
+      WIN_HELPER: native/screen/windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: head
+        run: echo "[screen] $SCREEN_RUNNER head=$(git rev-parse HEAD)"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+      - name: build
+        timeout-minutes: 20
+        run: cargo build --locked --release --manifest-path "$WIN_HELPER/Cargo.toml" --bins
+      - name: the long stream through moss-screen.exe as a child (the rows are informational)
+        timeout-minutes: 170
+        run: |
+          "$WIN_HELPER/target/release/screen-harness.exe" long
+
+  linux:
+    name: long stream · ubuntu-24.04
+    if: ${{ !inputs.only_macos && inputs.minutes != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 190
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/screen/linux
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+      SCREEN_LONG_MINUTES: ${{ inputs.minutes || '30' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: head
+        run: echo "[screen] $SCREEN_RUNNER head=$(git rev-parse HEAD)"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+      - name: system packages (this job only)
+        timeout-minutes: 6
+        run: |
+          # through the repo's apt helper (apt's own retries, the image's third-party sources set aside; scripts/ci/apt-retry.sh)
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq xvfb ffmpeg libopenh264-7 libopenh264-dev >/dev/null
+          echo "[screen] $SCREEN_RUNNER libopenh264_package=$(dpkg-query -W -f='${Package} ${Version}' libopenh264-7)"
+      - name: build
+        timeout-minutes: 20
+        run: cargo build --locked --release --bins
+      - name: the long stream on an Xvfb, the helper as a child (the rows are informational)
+        timeout-minutes: 170
+        run: |
+          bin="$PWD/target/release"
+          Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 &
+          xvfb=$!
+          sleep 2
+          if ! kill -0 "$xvfb" 2>/dev/null; then echo "[screen] $SCREEN_RUNNER xvfb=false (did not start)"; exit 1; fi
+          export DISPLAY=:99
+          rc=0
+          "$bin/screen-harness" "$bin/moss-screen" long || rc=$?
+          kill "$xvfb" 2>/dev/null
+          exit $rc

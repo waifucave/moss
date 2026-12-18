@@ -45,7 +45,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 - Changing files in your own folders: Documents, Downloads, Desktop, a project folder.
 - Searching the web, and reading a page whose address already came up in the conversation, in your own message or as a search result: up to 5 pages from one site, and 20 in all, in one turn.
 - Commands, inside the sandbox.
-- Messaging its own side threads and the agents it started, starting a coding agent MOSS has tested, and stopping one it started.
+- Messaging its own side threads and the agents it started, starting MOSS's own coding agent, and stopping an agent it started.
 
 **Goes to the safety reviewer, and asks you if it isn't sure:**
 
@@ -61,7 +61,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 
 **Always a card, with no reviewer and no *Always allow*:**
 
-- Changing anything in a `.git` folder, whose hooks and settings run later, outside any sandbox.
+- Changing the hooks or the settings of a repository that was already there (its `.git/hooks` and `.git/config`), which run later, outside any sandbox. This is about a bot's shell commands: at fully automatic git works freely there, and below it ordinary git (commit, branch, a new repository) needs no card. The bot's file tools (Write and Edit) are unchanged: they still never write inside a `.git`.
 - Changing a folder on your `PATH`, where a program runs the next time you type its name.
 
 **At every level, fully automatic included,** changes to MOSS's own settings, levels, permissions, plugins and trusted folders come to you on a card.
@@ -78,8 +78,22 @@ At the default level, a command can write only to the bot's own folders and the 
 
 **Some places are fenced off from bots at every level,** inside the sandbox or out: MOSS's settings and levels, its keys, its plugins folder, and the places your system starts programs from when you log in. A bot that wants one of them changed asks you.
 
+## A bot starting a coding agent
+
+**MOSS's own coding agent** starts with no card, at every level. Starting it does nothing by itself: each thing the agent then does asks at the bot's level, as the bot's own actions do.
+
+**Any other coding agent**, such as Claude Code, Codex, Cursor, Grok or one a plugin adds, runs outside MOSS's sandbox, so a bot's start of one follows the level:
+
+- At **Fully automatic**, it starts with no card.
+- At the levels between, one card, *Start an agent*, names the agent and shows the whole task as the agent will get it. **Always allow** on it keeps the answer for that bot and that agent: that bot's later starts of that agent raise no card.
+- At **Read only**, it is refused.
+
+A bot starts one of these agents only in a turn your own message started, never from a routine, another bot's message or an agent's report. Where a card would show, a task longer than its card can show whole (60,000 characters) is refused, and the bot is told to shorten it.
+
+The first time Claude Code or Codex needs the adapter MOSS downloads for it from npm, the card that asks to download it still shows, at every level.
+
 ## Coding agents in MOSS Code
 
 Each coding agent runs as its own program, with its own sign-in and its own sandbox, which MOSS starts with its fenced places denied. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, otherwise shown to you as a card. A model never answers them.
 
-An agent that has no sandbox on a computer starts there only after you OK it, on a card that says what that means.
+An agent that has no sandbox on a computer starts there, when you start it yourself, only after you OK it, on a card that says what that means. A bot's start of it follows the level instead, as above.

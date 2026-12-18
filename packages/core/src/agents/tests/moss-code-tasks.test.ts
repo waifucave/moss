@@ -148,11 +148,18 @@ test("reportingTasks logs each task frame's kind and id, never anything else", a
   expect(lines.join("\n")).not.toContain("SECRET");
 });
 
-test("noteToolFrames logs a shell call's name and background flag and whether its result says background, never the input or output", () => {
+test("noteToolFrames logs a shell call's name and background flag and whether its result says background and was an error, never the input or output", () => {
   const lines: string[] = [];
   const names = new Map<string, string>();
-  noteToolFrames({ type: "assistant", message: { content: [{ type: "tool_use", id: "u1", name: "Bash", input: { command: "echo SECRET-CMD", run_in_background: true } }, { type: "tool_use", id: "u2", name: "Read", input: {} }] } }, names, (l) => lines.push(l));
+  noteToolFrames({ type: "assistant", message: { content: [{ type: "tool_use", id: "u1", name: "Bash", input: { command: "echo SECRET-CMD", run_in_background: true } }, { type: "tool_use", id: "u2", name: "Read", input: {} }, { type: "tool_use", id: "u3", name: "PowerShell", input: { command: "x", run_in_background: true } }] } }, names, (l) => lines.push(l));
   noteToolFrames({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u1", content: "Command running in background SECRET-OUT" }, { type: "tool_result", tool_use_id: "u2", content: "x" }] } }, names, (l) => lines.push(l));
-  expect(lines).toEqual(["moss-code: tool call Bash run_in_background=true", "moss-code: tool result of Bash says background=true"]);
+  // An error whose text says "background" (a refusal): the line says so, so it is not read as a started task.
+  noteToolFrames({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u3", is_error: true, content: "a background command's log can't be kept SECRET-ERR" }] } }, names, (l) => lines.push(l));
+  expect(lines).toEqual([
+    "moss-code: tool call Bash run_in_background=true",
+    "moss-code: tool call PowerShell run_in_background=true",
+    "moss-code: tool result of Bash says background=true error=false",
+    "moss-code: tool result of PowerShell says background=true error=true",
+  ]);
   expect(lines.join("\n")).not.toContain("SECRET");
 });

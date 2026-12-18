@@ -58,7 +58,8 @@ export class FenceGuard {
     this.#own = own;
   }
 
-  /** Judges an act's token. Its view moves only from `observe`, never from a token (#187's check 2). */
+  /** Judges an act's token. Its view moves only from `observe`, never from a token (#187's check 2). Past its own
+   *  record's end the view names no holder (`lapsed`); `takesOutlasting` says when such an act is still taken. */
   check(token: FencingToken | undefined): FenceVerdict {
     const held = this.#own !== undefined && this.#own.holder !== null;
     const v = fenceVerdict(this.#own, token, this.#seen || held);
@@ -67,10 +68,27 @@ export class FenceGuard {
   }
 }
 
+/** Past the receiver's own record's end (its view says `lapsed`), whether it still takes an act: while the spec's
+ *  exception lets that record's holder act on, as the receiver judges it (`outlasting`, the lease's own rule, lease.ts),
+ *  it takes that holder's acts, and only that holder's: the act comes from the holder its own record names (`from`), and
+ *  its token names that record's scope, epoch and holder. The one other act taken is, at the holder itself
+ *  (`returnLegTo`, this device when the act is the return leg of one it started: its agent reporting back, its copy's
+ *  stream), that leg from the computer it asked, carrying the same token. A token never moves the receiver's view; an
+ *  act without one, or any other act from any other computer, stays `lapsed`. */
+export function takesOutlasting(outlasting: FencingToken | undefined, token: FencingToken | undefined, from: string | undefined, returnLegTo?: string): boolean {
+  if (outlasting === undefined || token === undefined || from === undefined) return false;
+  if (token.holder !== outlasting.holder || token.epoch !== outlasting.epoch || token.scope !== outlasting.scope) return false;
+  return from === outlasting.holder || (returnLegTo !== undefined && returnLegTo === outlasting.holder && from !== returnLegTo);
+}
+
 export interface Lease {
   /** This device's id. */
   readonly self: string;
   state(): LeaseState;
+  /** Past the end of this device's last record, that record's token while its holder may act on through the spec's
+   *  exception, as this device judges it (`takesOutlasting`); undefined otherwise. Absent on a lease without the
+   *  exception. */
+  outlasting?(): FencingToken | undefined;
   /** Whether this device may start turns, tool calls and memory writes now. */
   canAct(): boolean;
   /** Takes the lease after it lapsed or was released; rejects with `not_main` while another holder's lease runs, or

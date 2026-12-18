@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "acceptance-media",
   "name": "Acceptance media",
-  "description": "The acceptance run's media plugin: a page (opened from its sidebar app button, with a small host half that reads the picked file's size through `files.stat` on the token) that asks the app's file picker for a video, plays it from the media URL, runs a small WebAssembly module from its own folder, asks the save picker for a file and the folder picker for a folder, takes a dropped file, and is cross-origin isolated (`client.isolated`). It never holds a path: the picker hands it tokens. Generated test media only.",
+  "description": "The acceptance run's media plugin: a page (opened from its sidebar app button, with a small host half that reads the picked file's size through `files.stat` on the token) that asks the app's file picker for a video, plays it from the media URL, runs a small WebAssembly module from its own folder, asks the save picker for a file and the folder picker for a folder, takes a dropped file, and is cross-origin isolated (`client.isolated`), its page and its panel beside a session (the panel runs a worker on a shared buffer). It never holds a path: the picker hands it tokens. Generated test media only.",
   "version": "0.0.1",
   "capabilities": ["files"],
   "engines": {
@@ -31,6 +31,14 @@
         "icon": "assets/icon.svg",
         "opens": "acceptance-media",
         "order": 951
+      },
+      {
+        "spot": "panel",
+        "id": "acceptance-media-panel",
+        "key": "acceptance-media-panel",
+        "title": "Acceptance media panel",
+        "icon": "assets/icon.svg",
+        "component": "AcceptanceMediaPanel"
       }
     ]
   }

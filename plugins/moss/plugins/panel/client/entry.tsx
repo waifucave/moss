@@ -6,6 +6,7 @@
 // have no plugin-API call yet: the `moss` layer reads them from the core (provisional methods, `session.changes`
 // and the rest, for lanes A and D to settle).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
+import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { type CoreClient, useBackendNames, useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { SessionView } from "./SessionView";
@@ -13,19 +14,23 @@ import type { SessionAgentStatus, SessionKind, SessionViewProps } from "./types"
 
 const LEVEL_LABELS: Record<string, string> = {
   "read-only": "Read only",
-  ask: "Ask first",
-  "ask-risky": "Ask when risky",
-  "accept-edits": "Accept edits",
+  ask: "Ask before every action",
+  "ask-risky": "Ask before risky actions",
+  "accept-edits": "Ask before risky actions, edits allowed",
   automatic: "Fully automatic",
 };
 
 function agentState(s: Session): SessionAgentStatus {
   if (s.needsYou && s.needsYou.cards + s.needsYou.questions > 0) return "needs-you";
-  if (s.failure === "stalled") return "stalled";
-  if (s.status === "failed") return "failed";
-  if (s.status === "stopped") return "stopped";
-  if (s.status === "idle") return "completed";
-  return "running";
+  switch (endOfSession(s)) {
+    case undefined: return "running";
+    case "finished": return "completed";
+    case "stopped": return "stopped";
+    case "stalled": return "stalled";
+    case "crashed": return "crashed";
+    case "sign-in": return "sign-in";
+    default: return "failed";
+  }
 }
 
 /** The folder a tree path names (`home/Studio/projects/moss` → `moss`), with where it sits. */

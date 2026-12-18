@@ -54,10 +54,33 @@ describe.skipIf(!harnessReady())("against lane M's sign-in stub", () => {
     service = await startAccountService({ authUrl: stub.url, anonKey: stub.anonKey });
   }, 90_000);
 
+  // A row that throws, or that is still running when the suite ends (it timed out), has the Worker's last lines printed.
+  let rowsOpen = 0;
+  let rowFailed = false;
+  function row(name: string, body: () => Promise<void>, timeoutMs?: number): void {
+    test(
+      name,
+      async () => {
+        rowsOpen++;
+        try {
+          await body();
+        } catch (err) {
+          rowFailed = true;
+          throw err;
+        } finally {
+          rowsOpen--;
+        }
+      },
+      timeoutMs,
+    );
+  }
+
   afterAll(async () => {
+    if (service && (rowFailed || rowsOpen > 0)) service.report("a row did not pass");
     await service?.stop();
     stub?.stop();
-  });
+    // The harness's stop waits up to 10 s for the Worker's process to exit.
+  }, 30_000);
 
   async function signedIn(): Promise<{ access: string; account: string }> {
     const email = `e2e-${crypto.randomUUID()}@example.test`;
@@ -79,7 +102,8 @@ describe.skipIf(!harnessReady())("against lane M's sign-in stub", () => {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
-  test("signs in, registers, lists, mints a token the services accept, and revokes", async () => {
+  // Eight requests through a Worker that has only just started: 30 s, not Bun's default 5 s.
+  row("signs in, registers, lists, mints a token the services accept, and revokes", async () => {
     const { access, account } = await signedIn();
     const d = device();
     const id = await laneB.deviceIdFor(d.raw);
@@ -106,9 +130,9 @@ describe.skipIf(!harnessReady())("against lane M's sign-in stub", () => {
     expect((await api("DELETE", `/v1/devices/${id}`, access)).status).toBe(204);
     const again = Date.now();
     expect((await api("POST", "/v1/tokens", access, { aud: audience, dev: id, t: again, sig: d.sign(mintStatement(account, audience, id, again)) })).status).toBe(403);
-  });
+  }, 30_000);
 
-  test("refuses what the stub refuses", async () => {
+  row("refuses what the stub refuses", async () => {
     expect((await api("GET", "/v1/devices", "not-a-session")).status).toBe(401);
     const { access } = await signedIn();
     // The same token with its signature broken. The FIRST signature character carries six real signature bits and is

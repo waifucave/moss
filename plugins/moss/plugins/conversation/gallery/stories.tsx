@@ -4,7 +4,10 @@ import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
+import { MarkdownText } from "../client/Markdown";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
+import { openUIFence } from "../client/openui/Block";
+import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
 import type { BotItem, ConversationItem, ToolCall } from "../client/types";
 import {
@@ -21,6 +24,7 @@ import {
   FORMAT,
   GREETING,
   INTERRUPT,
+  DELIVERY,
   NOTES,
   NOW,
   QUESTION_ANSWERED,
@@ -35,8 +39,17 @@ import {
   THINKING,
   TOOLS,
   TOOLS_OPEN,
+  VISUAL,
+  VISUAL_FALLBACK,
+  VISUAL_PROGRAM_LINES,
+  VISUAL_PROGRAM_LINES_PICKED,
+  VISUAL_PROGRAM_TRIP,
+  VISUAL_STREAMING,
+  VISUAL_WIDE,
+  VISUAL_TEXT,
   at,
   longConversation,
+  openuiBlock,
   thinking,
 } from "./fixtures";
 import { mockRuntime } from "./mock-runtime";
@@ -114,7 +127,7 @@ export const stories: Story[] = [
     id: "conversation/basic",
     title: "An exchange, across two days",
     notes: "Markdown: headings, lists, quotes, a table, a code block with copy, links. The last message came from the phone.",
-    render: () => <View items={BASIC} />,
+    render: () => <View items={BASIC.map((it, i) => (it.kind === "bot" ? { ...it, seq: i + 1 } : it))} messageActions={[{ ref: "moss/voice#speak", title: "Speak", icon: "/_t/moss-voice/assets/speak.svg", on: "assistant" }]} onMessageAction={async () => undefined} />,
   },
   {
     id: "conversation/streaming",
@@ -199,6 +212,12 @@ export const stories: Story[] = [
     render: () => <View items={INTERRUPT} turn={{ running: true, phase: "thinking" }} />,
   },
   {
+    id: "conversation/delivery",
+    title: "Queued, not delivered and not run",
+    notes: "The person's three messages: one waits for the next turn, one was dropped with its reason, one was stopped before it ran (muted, not a fault).",
+    render: () => <View items={DELIVERY} />,
+  },
+  {
     id: "conversation/devices",
     title: "Messages from other devices",
     notes: "From the phone and the web page; a message that arrived late keeps its send time.",
@@ -233,6 +252,79 @@ export const stories: Story[] = [
     notes: "Older messages load on demand; new output below offers the way back without moving the reader.",
     height: 420,
     render: () => <View items={longConversation()} hasEarlier onLoadEarlier={noop} initialFollow={false} />,
+  },
+  {
+    id: "conversation/visual-answer",
+    title: "A reply that carries interface",
+    notes: "OpenUI Lang blocks drawn live: a card with a table, a bar chart and buttons, a booking form, and a tip calculator whose total follows the field and the slider, over a line chart. A press sends the button's label, or the form's 'Label: value' lines, as the person's next message.",
+    render: () => <View items={VISUAL} onVisualPress={noop} />,
+  },
+  {
+    id: "conversation/visual-answer-wide",
+    title: "A wide table and a chart",
+    height: 1100,
+    notes: "An eight-column table over a line chart. In MOSS Code's reading column the card takes the column's width; in a MOSS bubble it keeps the bubble's 560 px and the table scrolls.",
+    render: () => <View items={VISUAL_WIDE} onVisualPress={noop} />,
+  },
+  {
+    id: "conversation/visual-answer-streaming",
+    title: "Interface arriving mid-stream",
+    notes: "The block draws as it comes: the header and the table are there, the chart is still being written; the buttons wait for the reply to finish.",
+    render: () => <View items={VISUAL_STREAMING} turn={{ running: true, phase: "working" }} onVisualPress={noop} />,
+  },
+  {
+    id: "conversation/visual-answer-fallback",
+    title: "A block that can't be drawn",
+    notes: "It names a component the library hasn't, so it shows as the code it is and the rest of the reply reads on.",
+    render: () => <View items={VISUAL_FALLBACK} onVisualPress={noop} />,
+  },
+  {
+    id: "conversation/visual-colours-trip",
+    title: "A card in a bot's colours",
+    notes: "The trip card (table, bar chart, buttons) as the reply of three bots, each in its own face colour: the first bar series wears it (the second takes the next palette colour); the text, the table, the buttons and the card stay neutral.",
+    render: () => (
+      <Parts>
+        {(["coral", "mint", "violet"] as const).map((accent, i) => (
+          <div key={accent} style={{ marginBottom: 24 }}>
+            <div className="cl-conv-md" style={{ marginBottom: 8 }}>
+              <strong>{["Juniper", "Basil", "Mauve"][i]}</strong> ({accent})
+            </div>
+            <AccentContext.Provider value={accent}>
+              <div className="cl-conv-md">
+                <MarkdownText text={openuiBlock(VISUAL_PROGRAM_TRIP)} renderFence={openUIFence} onAction={noop} />
+              </div>
+            </AccentContext.Provider>
+          </div>
+        ))}
+      </Parts>
+    ),
+  },
+  {
+    id: "conversation/visual-colours-lines",
+    title: "A line chart of three series",
+    notes: "Above, a bot's own colours: the first series is the bot's colour and the others take the next palette colours in a fixed order. Below, the agent picked each series' colour, a figure's and the buttons'. Each line also has its own dash and marker, so the series stay apart without hue.",
+    render: () => (
+      <Parts>
+        {([["A bot's own colours (Basil, mint)", VISUAL_PROGRAM_LINES], ["Colours the agent picked", VISUAL_PROGRAM_LINES_PICKED]] as const).map(([label, program]) => (
+          <div key={label} style={{ marginBottom: 24 }}>
+            <div className="cl-conv-md" style={{ marginBottom: 8 }}>
+              <strong>{label}</strong>
+            </div>
+            <AccentContext.Provider value="mint">
+              <div className="cl-conv-md">
+                <MarkdownText text={openuiBlock(program)} renderFence={openUIFence} onAction={noop} />
+              </div>
+            </AccentContext.Provider>
+          </div>
+        ))}
+      </Parts>
+    ),
+  },
+  {
+    id: "conversation/visual-colours-text",
+    title: "Formatted text inside a card",
+    notes: "Bold, italic, code and a link in a paragraph, a note's title and text and a list's rows: inline Markdown only.",
+    render: () => <View items={VISUAL_TEXT} accent="coral" onVisualPress={noop} />,
   },
   {
     id: "conversation/replaced-parts",

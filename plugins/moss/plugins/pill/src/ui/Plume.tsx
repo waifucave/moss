@@ -49,7 +49,7 @@ const TILE_DISC = "#FFFFFF";
 const SITE_GLYPH = "#737373";
 
 /** Draws one frame of `plume` into `ctx`, laid out in a `width` × `height` box (CSS pixels, scaled by `ratio`). */
-export function drawPlume(ctx: PlumeCanvas, plume: PropulsionPlume, layout: PlumeLayout, palette: PlumePalette = PALETTES.blue, ratio = 1): void {
+export function drawPlume(ctx: PlumeCanvas, plume: PropulsionPlume, layout: PlumeLayout, palette: PlumePalette = PALETTES.neutral, ratio = 1): void {
   const { width, height } = layout;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -125,7 +125,7 @@ export interface PlumeProps {
   className?: string;
 }
 
-export function Plume({ width, height, emitterInset = PILL_EMITTER_INSET, palette = PALETTES.blue, thrown = [], repeating = [], animates = true, seed, still, timers = BROWSER_FRAMES, className }: PlumeProps): ReactElement {
+export function Plume({ width, height, emitterInset = PILL_EMITTER_INSET, palette = PALETTES.neutral, thrown = [], repeating = [], animates = true, seed, still, timers = BROWSER_FRAMES, className }: PlumeProps): ReactElement {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const animation = useRef<WorkingAnimation | null>(null);
   const latest = useRef({ thrown, repeating, palette, width, height, emitterInset });

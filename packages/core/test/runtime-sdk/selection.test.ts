@@ -57,6 +57,22 @@ describe("familyListingFromCatalog + the router's own selectRuntime", () => {
     }
   });
 
+  test("a faster mode is a model of its own: its tag runs its own row, the base's tag the base row, never the other", () => {
+    for (const [model, provider] of [["anthropic/claude-opus-5-5-fast", "anthropic"], ["anthropic/claude-opus-5-5", "anthropic"], ["openai/gpt-6.2-sol-ultrafast", "openai"], ["openai/gpt-6.2-sol", "openai"]] as const) {
+      const result = selectRuntime({
+        mode: "code",
+        requested: { model, provider },
+        families: familyListingFromCatalog(),
+        credentials: { byProvider: { [provider]: "keychain" } },
+        hasClaudePeer: false,
+        claudeOauthApproved: false,
+      });
+      if (isSelectionRefusal(result)) throw new Error(`unexpected refusal for ${model}: ${result.detail}`);
+      expect([model, JSON.stringify(result)]).toEqual([model, expect.stringContaining(`"${model}"`)]);
+      expect(JSON.stringify(result)).not.toContain(model.endsWith("fast") ? `"${model.replace(/-(ultra)?fast$/, "")}"` : `"${model}-fast"`);
+    }
+  });
+
   test("dispatch and chat modes run on the MOSS runtime even for a Claude model (D13-3-mode)", () => {
     for (const mode of ["dispatch", "chat"] as const) {
       const result = selectRuntime({

@@ -23,17 +23,21 @@
 // keyed fetch (`plugin-api.ts`), which reads it through `tokens`.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFile as readFileAsync } from "node:fs/promises";
+import { errorCode, queuedText, queueFileWrite } from "../../file-writes";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { HostServedAdapter, ModelProvidersOption } from "@waifucave/clover-agent-sdk";
 import { createHostModelAdapterServer, createShippedAdapters, hostServedProviderAdapter, MODEL_ADAPTER_INTERFACE_VERSION, ProviderRequestError, type HostModelAdapter, type ModelAdapterDescription, type ProviderAdapter } from "@waifucave/clover-provider-runtime";
 import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { blocking, during } from "../../loop-watch";
 import type { Clock, TimerHandle } from "../../contracts/clock";
 import { isContractError, type Unsubscribe } from "../../contracts/common";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
-import { buildModelPluginSet, readModelPlugins, type ModelPluginSet } from "./load";
+import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, SliceAborted, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
+import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, sdkCatalogIdentityMade, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
@@ -55,6 +59,13 @@ export interface ModelPluginRefusalView {
 }
 
 class IdentityMismatch extends Error {}
+
+/** What a `refresh` that was waiting on a build rejects with when the service is stopped before the build is done. */
+export class ModelPluginsStopped extends Error {
+  constructor() {
+    super("the model plugins were stopped before the catalog was built");
+  }
+}
 
 export interface ModelPluginsOptions {
   registry: PluginRegistry;
@@ -78,6 +89,33 @@ export interface ModelPluginsOptions {
    *  serving is turned off: no code adapter is served, so every code provider stays on the compiled path
    *  (`mergeWithCompiled`). */
   serveCodeAdapters?: boolean;
+  /** The key the catalog build kept across starts is signed with (`kept-catalog.ts`; the registry's, from the secret
+   *  store). Absent: nothing is kept across starts, and a refresh with no change still reuses the build in memory. */
+  keptCatalogKey?: Uint8Array;
+  /** Read the catalog files of a build that has to read them in full off the event loop (asynchronous reads, the loop
+   *  given a turn between a few parsed files), the engine's way. The same catalog, key and refusals as the synchronous
+   *  read; a refresh that comes while one build is being read is folded into one more run after it. Absent: the build
+   *  reads them in one synchronous step (the tests that look at a build as it happens). */
+  readOffLoop?: boolean;
+  /** Work between two turns of the loop when the set is built off it, in ms. Default 50; a test's, to make many slices. */
+  setSliceMs?: number;
+  /** True once the engine this serves is stopping or gone (the daemon's own flag, which `stop()` of this service may not
+   *  have been reached yet for, a start still being made): from then on nothing is read, published, remembered, kept or
+   *  written under the home, and the callers are told. */
+  stopping?: () => boolean;
+  /** Test seams for the kept build's key: this engine's version (default `CORE_VERSION`) and the SDK catalog's identity. */
+  engineVersion?: string;
+  sdkCatalogIdentity?: string;
+}
+
+/** How each build was made, for the tests: from the memory of the last one, from the kept build, or read in full; and
+ *  the catalog files and kept builds written. */
+export interface ModelPluginsBuildStats {
+  memo: number;
+  kept: number;
+  read: number;
+  keptWrites: number;
+  catalogWrites: number;
 }
 
 type HostModelAdapterContextConnection = Parameters<HostModelAdapter["validateCredential"]>[0]["connection"];
@@ -131,8 +169,33 @@ interface Prepared {
   known: Map<string, ServedModelAdapter>;
 }
 
+/** A build that has to read its catalog files in full, when it is to be done off the event loop (`readOffLoop`): what the
+ *  read needs, all taken in the step that found the build was not in memory or kept. */
+class PendingRead {
+  constructor(
+    readonly inputs: BuildInputs,
+    readonly why: string,
+    readonly plan: PlannedModelEntry[],
+    readonly readFile: (path: string) => Promise<string>,
+  ) {}
+}
+
+/** A build whose key needs files read (a development folder's catalog, or an entry with no tree hash), when it is to be done
+ *  off the event loop: the plan of the key and of the read, both taken in the same step. */
+class PendingInputs {
+  constructor(
+    readonly plan: InputsPlan,
+    readonly readPlan: PlannedModelEntry[],
+    readonly options: { engineVersion?: string; sdkIdentity?: string },
+    readonly readFile: (path: string) => Promise<string>,
+  ) {}
+}
+
 /** This build's own adapter ids: a provider whose code adapter isn't served stays on one of these (the agent SDK
  *  registers it for a host-catalog provider, 0.0.75). */
+/** The event loop's turn: what waits on it (a hello, a socket's bytes, a timer) runs before the build's next piece. */
+const loopTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 const COMPILED_ADAPTER_IDS: ReadonlySet<string> = new Set(createShippedAdapters(loadCatalog()).map((a) => a.id));
 
 /**
@@ -196,6 +259,15 @@ export const REFRESH_FOLD_MS = 25;
 /** A left-out adapter is asked again after these waits (each build that still leaves one out arms the next). */
 export const DESCRIBE_RETRY_MS: readonly number[] = [15_000, 60_000, 180_000, 600_000];
 
+/** A file's size; undefined when it isn't there. */
+function sizeOf(path: string): number | undefined {
+  try {
+    return statSync(path).size;
+  } catch {
+    return undefined;
+  }
+}
+
 /** How many catalog files are kept: the current one and the two before it (a rebuild writes one at once and one when
  *  its code adapters have answered), which a session starting during a rebuild may still be reading. */
 const KEPT_CATALOG_FILES = 3;
@@ -219,12 +291,43 @@ export class ModelPlugins {
   #unanswered = new Set<string>();
   #retryTimer: TimerHandle | ReturnType<typeof setTimeout> | undefined;
   #retries = 0;
+  /** The last build and its key: a refresh whose inputs didn't move reuses it (no catalog read, no digest). */
+  #memo: { key: string; set: ModelPluginSet } | undefined;
+  /** The key the kept build on disk holds, once read or written: another key doesn't read it again. */
+  #keptOnDisk: string | undefined;
+  /** A build to keep, written after its publish (a miss's only). */
+  #keep: { key: string; set: ModelPluginSet } | undefined;
+  #keeping: Promise<void> = Promise.resolve();
+  /** The armed keep's timer and the end of its promise: a stop cancels the one and settles the other. */
+  #keepTimer: { handle: ReturnType<typeof setTimeout>; done: () => void } | undefined;
+  /** Set by `stop`, cleared by `start`: a stopped service keeps nothing, whenever a build of it is published. */
+  #stopped = false;
+  /** Bumped by `stop`: a build that was being read when it ran belongs to nobody. */
+  #epoch = 0;
+  /** The build whose files are being read off the loop (`readOffLoop`); a refresh meanwhile sets `#again`. */
+  #preparing: Promise<Prepared | undefined> | undefined;
+  #again = false;
+  /** The answers of a build that came while another was being read: applied if that one fails, dropped once it publishes. */
+  #late: { gen: number; r: { snap: ModelPluginsSnapshot } | { err: unknown } } | undefined;
+  /** The last merge and its file: a snapshot of the same set, served adapters and switches reuses them. */
+  #merged: { set: ModelPluginSet; key: string; merged: WinterCatalog; path: string; sha256: string; size: number } | undefined;
+  readonly #stats: ModelPluginsBuildStats = { memo: 0, kept: 0, read: 0, keptWrites: 0, catalogWrites: 0 };
 
   constructor(opts: ModelPluginsOptions) {
     this.#o = opts;
     let resolve!: (s: ModelPluginsSnapshot) => void;
     const promise = new Promise<ModelPluginsSnapshot>((r) => { resolve = r; });
     this.#published = { promise, resolve };
+  }
+
+  /** How the builds so far were made (tests). */
+  get buildStats(): Readonly<ModelPluginsBuildStats> {
+    return { ...this.#stats };
+  }
+
+  /** Settles when the last build to keep has been written (tests). */
+  keptWritten(): Promise<void> {
+    return this.#keeping;
   }
 
   /** The first catalog published: at the start, before any code adapter has answered (`refresh` waits for them). */
@@ -247,7 +350,7 @@ export class ModelPlugins {
   /** Whether a rebuild is running (a plugin just installed, turned on or off, or a code adapter still being asked who it
    *  is): what the sessions are given may still move. */
   get rebuilding(): boolean {
-    return this.#foldTimer !== undefined || this.#gen !== this.#settledGen;
+    return this.#foldTimer !== undefined || this.#gen !== this.#settledGen || this.#preparing !== undefined;
   }
 
   /** The catalog the sessions resolve against; undefined (the SDK's own) while no model plugin is active. */
@@ -257,6 +360,7 @@ export class ModelPlugins {
 
   /** Loads now, then follows the registry: each change rebuilds (one rebuild at a time, the last change always seen). */
   async start(): Promise<ModelPluginsSnapshot> {
+    this.#stopped = false;
     this.#off ??= this.#o.registry.watch((change) => {
       if (change.type === "entries" && change.point !== "models") return;
       this.#retries = 0;
@@ -266,7 +370,7 @@ export class ModelPlugins {
       this.#foldTimer = setTimeout(() => {
         this.#foldTimer = undefined;
         if (this.#off === undefined) return; // stopped
-        void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`));
+        void this.refresh().catch((err: unknown) => { if (!(err instanceof ModelPluginsStopped)) this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`); });
       }, REFRESH_FOLD_MS);
       (this.#foldTimer as { unref?: () => void }).unref?.();
     });
@@ -279,6 +383,25 @@ export class ModelPlugins {
     this.#cancelRetry();
     if (this.#foldTimer !== undefined) clearTimeout(this.#foldTimer);
     this.#foldTimer = undefined;
+    // A build published as the engine stops is not kept: the next start reads the catalog in full, as after a failed keep.
+    this.#stopped = true;
+    this.#epoch++;
+    if (this.#preparing !== undefined) {
+      // A build still reading its files: nothing of it is built, published or kept; its callers are told.
+      this.#preparing = undefined;
+      this.#again = false;
+      this.#late = undefined;
+    }
+    // Every caller still waiting is told now (a build reading its files, or one whose code adapters are still asked): a stop
+    // never waits on an answer, and the build's late answers are dropped (`#settle` keeps the latest generation only).
+    this.#gen++;
+    this.#settledGen = this.#gen;
+    for (const w of this.#waiters.splice(0)) w.reject(new ModelPluginsStopped());
+    if (this.#keepTimer !== undefined) {
+      clearTimeout(this.#keepTimer.handle);
+      this.#keepTimer.done();
+      this.#keepTimer = undefined;
+    }
   }
 
   #cancelRetry(): void {
@@ -304,7 +427,7 @@ export class ModelPlugins {
     const fire = () => {
       this.#retryTimer = undefined;
       this.#o.log?.(`model plugins: asking the adapters left out again (attempt ${this.#retries} of ${waits.length})`);
-      void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: retry failed (${err instanceof Error ? err.message : String(err)})`));
+      void this.refresh().catch((err: unknown) => { if (!(err instanceof ModelPluginsStopped)) this.#o.log?.(`model plugins: retry failed (${err instanceof Error ? err.message : String(err)})`); });
     };
     if (this.#o.clock !== undefined) this.#retryTimer = this.#o.clock.setTimeout(fire, wait);
     else {
@@ -319,33 +442,230 @@ export class ModelPlugins {
     // The catalog is published at once with what is known (a remembered or current answer); the code adapters are asked
     // in the background, and the build's answers publish it again. A later build supersedes an earlier one: the earlier
     // one's answers are dropped, and every caller gets the latest build's settled snapshot.
-    let prepared: Prepared;
+    if (this.#gone()) return Promise.reject(new ModelPluginsStopped());
+    if (this.#preparing !== undefined) {
+      // A build is reading its files off the loop: what moved since is one more run after it, and this caller waits for it.
+      this.#again = true;
+      return this.#wait();
+    }
+    if (this.#stopped && this.#o.readOffLoop === true) return Promise.reject(new ModelPluginsStopped());
+    if (this.#o.readOffLoop === true) {
+      // Built in pieces with the loop given a turn between each: no piece of a start's build holds the loop for long.
+      const settled = this.#wait();
+      this.#readThenBegin();
+      return settled;
+    }
+    let step: Prepared | PendingRead | PendingInputs;
     try {
-      prepared = this.#prepare();
+      step = blocking("model plugins: build the catalog", () => this.#prepare());
     } catch (err) {
       return Promise.reject(err);
     }
+    const settled = this.#wait();
+    this.#proceed(step);
+    return settled;
+  }
+
+  /** `#prepare` in pieces, the loop given a turn before each: the SDK catalog's identity (once per process), what the key
+   *  and the read are made of, the key, the set (the last build's, the kept one, or a read to make off the loop), and what
+   *  is known of its code adapters. Undefined once the build is given up (a stop, an engine going). */
+  async #prepareInTurns(live: () => boolean): Promise<Prepared | PendingRead | PendingInputs | undefined> {
+    await loopTurn();
+    if (!live()) return undefined;
+    if (this.#o.sdkCatalogIdentity === undefined) {
+      // Made once per process (free after), and named on its own piece every build.
+      blocking("model plugins: sdk catalog identity", () => sdkCatalogIdentity());
+      await loopTurn();
+      if (!live()) return undefined;
+    }
+    const options = {
+      ...(this.#o.engineVersion !== undefined ? { engineVersion: this.#o.engineVersion } : {}),
+      ...(this.#o.sdkCatalogIdentity !== undefined ? { sdkIdentity: this.#o.sdkCatalogIdentity } : {}),
+    };
+    // What the key and the read are made of is taken together, in one step: the same moment of the registry.
+    const { plan, readPlan } = blocking("model plugins: build the catalog", () => ({
+      plan: this.#keyOf(() => planBuildInputs(this.#o.registry)),
+      readPlan: planModelPluginReads(this.#o.registry),
+    }));
+    if (plan.items.some((item) => item.path !== undefined)) return new PendingInputs(plan, readPlan, options, this.#readLater());
+    await loopTurn();
+    if (!live()) return undefined;
+    const inputs = blocking("model plugins: build the catalog", () => this.#keyOf(() => finishBuildInputs(plan, [], options)));
+    return this.#fromInputs(inputs, readPlan, live);
+  }
+
+  /** The set of `inputs` (the last build's, the kept one, or a read to make off the loop), then what is known of its code
+   *  adapters, the loop given a turn before each. */
+  async #fromInputs(inputs: BuildInputs, readPlan: PlannedModelEntry[], live: () => boolean): Promise<Prepared | PendingRead | undefined> {
+    await loopTurn();
+    if (!live()) return undefined;
+    const set = blocking("model plugins: build the catalog", () => this.#buildSetFrom(inputs, readPlan));
+    if (set instanceof PendingRead) return set;
+    await loopTurn();
+    if (!live()) return undefined;
+    const prepared = blocking("model plugins: build the catalog", () => this.#preparedOf(set));
+    await loopTurn();
+    return live() ? prepared : undefined;
+  }
+
+  /** This service was stopped, or the engine it serves is going: nothing more of a build is made or written. */
+  #gone(): boolean {
+    return this.#stopped || this.#o.stopping?.() === true;
+  }
+
+  #wait(): Promise<ModelPluginsSnapshot> {
+    return new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
+  }
+
+  #proceed(step: Prepared | PendingRead | PendingInputs): void {
+    if (step instanceof PendingRead || step instanceof PendingInputs) this.#readThenBegin(step);
+    else this.#begin(step);
+  }
+
+  /** The run that was asked for while a build was being read. */
+  #runAgain(): void {
+    if (this.#gone()) {
+      this.#failWaiters(new ModelPluginsStopped());
+      return;
+    }
+    if (this.#o.readOffLoop === true) {
+      this.#readThenBegin();
+      return;
+    }
+    let step: Prepared | PendingRead | PendingInputs;
+    try {
+      step = blocking("model plugins: build the catalog", () => this.#prepare());
+    } catch (err) {
+      this.#failWaiters(err);
+      return;
+    }
+    this.#proceed(step);
+  }
+
+  /** Reads the files of a build off the loop, then builds the set from them on the loop (the part that is still one
+   *  step) and goes on as a build whose set was at hand. */
+  #readThenBegin(start?: PendingRead | PendingInputs): void {
+    const epoch = this.#epoch;
+    const live = (): boolean => epoch === this.#epoch && !this.#gone();
+    const mine: Promise<Prepared | undefined> = (async () => {
+      let first: Prepared | PendingRead | PendingInputs | undefined = start;
+      if (first === undefined) {
+        first = await this.#prepareInTurns(live);
+        if (first === undefined) return undefined;
+        if (!(first instanceof PendingRead || first instanceof PendingInputs)) return first;
+      }
+      let pending: PendingRead;
+      if (first instanceof PendingInputs) {
+        // The files the key needs, read off the loop; the key, and what is kept or in memory, are then made from them.
+        const texts = await during("model plugins: catalog inputs", () => readPlannedInputsAsync(first.plan, first.readFile));
+        if (epoch !== this.#epoch || this.#gone()) return undefined;
+        const plan = first;
+        const inputs = blocking("model plugins: build the catalog", () => this.#keyOf(() => finishBuildInputs(plan.plan, texts, plan.options)));
+        const next = await this.#fromInputs(inputs, plan.readPlan, live);
+        if (next === undefined) return undefined;
+        if (!(next instanceof PendingRead)) return next;
+        pending = next;
+      } else {
+        pending = first;
+      }
+      await loopTurn();
+      if (!live()) return undefined;
+      const read = await during("model plugins: catalog read", () => readModelPluginsAsync(pending.plan, pending.readFile));
+      if (epoch !== this.#epoch || this.#gone()) return undefined;
+      // The set is built in slices of about 50 ms with the loop given a turn between (the same set, byte for byte, as the
+      // one-step build): the whole is a step with awaits in it, each slice one without.
+      let set: ModelPluginSet;
+      try {
+        set = await during("model plugins: set build", () => buildModelPluginSetSliced(read, {
+          ...(this.#o.setSliceMs !== undefined ? { sliceMs: this.#o.setSliceMs } : {}),
+          // A stop, or an engine that is going, gives the build up between two slices: nothing more is computed.
+          aborted: () => epoch !== this.#epoch || this.#gone(),
+          step: (name, fn) => blocking(`model plugins: set build ${name}`, fn),
+        }));
+      } catch (err) {
+        if (err instanceof SliceAborted) return undefined;
+        throw err;
+      }
+      if (epoch !== this.#epoch || this.#gone()) return undefined;
+      const adopted = blocking("model plugins: build the catalog", () => this.#adopt(set, pending.inputs, pending.why));
+      await loopTurn();
+      if (!live()) return undefined;
+      const prepared = blocking("model plugins: build the catalog", () => this.#preparedOf(adopted));
+      await loopTurn();
+      return live() ? prepared : undefined;
+    })();
+    this.#preparing = mine;
+    void mine.then(
+      (prepared) => {
+        if (this.#preparing !== mine) return; // stopped (and maybe started again) meanwhile
+        this.#preparing = undefined;
+        if (prepared === undefined) {
+          // The engine is going: nothing of this build is made, and its callers are told.
+          this.#again = false;
+          this.#failWaiters(new ModelPluginsStopped());
+          return;
+        }
+        if (this.#again) {
+          // The registry moved while this build was read: it is not published (its set stays in memory for the rerun to
+          // reuse if nothing else moved), and the callers wait for the rerun's catalog.
+          this.#again = false;
+          this.#runAgain();
+          return;
+        }
+        try {
+          this.#begin(prepared);
+        } catch (err) {
+          // Off the call that asked for it now, a throw (a listener of `changed`) settles the callers instead.
+          this.#settle(this.#gen, { err });
+        }
+      },
+      (err: unknown) => {
+        if (this.#preparing !== mine) return;
+        this.#preparing = undefined;
+        this.#again = false;
+        this.#failWaiters(err);
+      },
+    );
+  }
+
+  /** A build that couldn't be made: its callers are rejected; the answers of the build before it, which came while this
+   *  one was being read, are applied, so the service never stays "rebuilding" for good. */
+  #failWaiters(err: unknown): void {
+    const waiters = this.#waiters.splice(0);
+    const late = this.#late;
+    this.#late = undefined;
+    if (late !== undefined) this.#settle(late.gen, late.r);
+    for (const w of waiters) w.reject(err);
+  }
+
+  /** A prepared build is the latest: its interim publish, its keep, its code adapters asked. */
+  #begin(prepared: Prepared): void {
     const gen = ++this.#gen;
-    const settled = new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
+    this.#late = undefined;
     let interim: ModelPluginsSnapshot;
     try {
-      interim = this.#snapshotOf(prepared.set, new Map(prepared.known), [...this.#baseRefusals(prepared.set)], prepared.asked.filter(([, a]) => !prepared.known.has(a.adapterId)).map(([, a]) => a.pluginId));
+      interim = blocking("model plugins: snapshot", () => this.#snapshotOf(prepared.set, new Map(prepared.known), [...this.#baseRefusals(prepared.set)], prepared.asked.filter(([, a]) => !prepared.known.has(a.adapterId)).map(([, a]) => a.pluginId)));
     } catch (err) {
       this.#settle(gen, { err });
-      return settled;
+      return;
     }
     this.#publish(interim);
-    void this.#answers(prepared).then(
-      (snap) => this.#settle(gen, { snap }),
+    this.#keepLater();
+    void this.#answers(prepared, gen).then(
+      (snap) => { if (snap !== undefined) this.#settle(gen, { snap }); },
       (err: unknown) => this.#settle(gen, { err }),
     );
-    return settled;
   }
 
   /** A build's answers are in: the latest build's publish, are remembered, and wake the callers; an earlier build's are
    *  dropped. */
   #settle(gen: number, r: { snap: ModelPluginsSnapshot } | { err: unknown }): void {
     if (gen !== this.#gen) return;
+    if (this.#preparing !== undefined) {
+      // Another build is being read: it will supersede this one (or fail, and this is applied then).
+      this.#late = { gen, r };
+      return;
+    }
     this.#settledGen = gen;
     const waiters = this.#waiters.splice(0);
     if ("err" in r) {
@@ -373,8 +693,41 @@ export class ModelPlugins {
   /** Reads the set, and what is known of its code adapters before any answers: a remembered describe of the same
    *  installed tree, or, for a plugin that can't be remembered (no tree hash, a development folder), the answer the
    *  sessions are on now. */
-  #prepare(): Prepared {
-    const set = buildModelPluginSet(readModelPlugins(this.#o.registry, this.#o.readFile));
+  #prepare(): Prepared | PendingRead | PendingInputs {
+    const options = {
+      ...(this.#o.engineVersion !== undefined ? { engineVersion: this.#o.engineVersion } : {}),
+      ...(this.#o.sdkCatalogIdentity !== undefined ? { sdkIdentity: this.#o.sdkCatalogIdentity } : {}),
+    };
+    let set: ModelPluginSet | PendingRead;
+    if (this.#o.readOffLoop === true) {
+      // What the key and the read are made of is taken now, together; the files they need are read after, off the loop.
+      const plan = this.#keyOf(() => planBuildInputs(this.#o.registry));
+      const readPlan = planModelPluginReads(this.#o.registry);
+      if (plan.items.some((item) => item.path !== undefined)) return new PendingInputs(plan, readPlan, options, this.#readLater());
+      set = this.#buildSetFrom(this.#keyOf(() => finishBuildInputs(plan, [], options)), readPlan);
+    } else {
+      set = this.#buildSetFrom(this.#keyOf(() => buildInputsOf(this.#o.registry, this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8")), options)));
+    }
+    return set instanceof PendingRead ? set : this.#preparedOf(set);
+  }
+
+  /** A step of the key of a build, named for the loop watch; the SDK catalog's identity, which the key holds and which is
+   *  made once per process, is named apart before it. */
+  #keyOf<T>(fn: () => T): T {
+    if (this.#o.sdkCatalogIdentity === undefined && !sdkCatalogIdentityMade()) blocking("model plugins: sdk catalog identity", () => sdkCatalogIdentity());
+    return blocking("model plugins: inputs key", fn);
+  }
+
+  /** A file read asynchronously: the bytes read for the key when there are such, else from disk (or the test's seam). */
+  #readLater(inputs?: BuildInputs): (path: string) => Promise<string> {
+    return (path) => {
+      const have = inputs?.reads.get(path);
+      if (have !== undefined) return Promise.resolve(have);
+      return this.#o.readFile !== undefined ? Promise.resolve().then(() => this.#o.readFile!(path)) : readFileAsync(path, "utf8");
+    };
+  }
+
+  #preparedOf(set: ModelPluginSet): Prepared {
     const asked = [...set.adapters].filter(([, a]) => a.handler !== undefined && this.#o.serveCodeAdapters !== false)
       .map(([provider, a]) => [provider, { adapterId: a.adapterId, pluginId: a.pluginId, handler: a.handler! }] as [string, { adapterId: string; pluginId: string; handler: string }]);
     const remembered = this.#rememberedNow();
@@ -385,7 +738,11 @@ export class ModelPlugins {
       if (key !== undefined) {
         const r = remembered.get(a.pluginId);
         if (r !== undefined && r.key === key && !this.#unanswered.has(key) && validDescription(r.description, a.adapterId)) description = r.description;
-      } else {
+      }
+      // Nothing valid is remembered for this tree (no tree hash, or the files changed since the last answered describe):
+      // the answer the sessions are on now keeps the provider listed until the new describe lands, so an update never
+      // takes its models out for the length of a cold start. Not for a tree whose describe has failed: that one is out.
+      if (description === undefined && (key === undefined || !this.#unanswered.has(key))) {
         const now = this.#snapshot?.served.get(a.adapterId);
         if (now !== undefined && now.pluginId === a.pluginId && now.handler === a.handler) description = now.description;
       }
@@ -394,9 +751,103 @@ export class ModelPlugins {
     return { set, asked, known };
   }
 
+  /** The set of the enabled entries: the last build's when nothing it read moved, else the kept build's when it was made
+   *  of the same inputs, else read in full (and kept, after its publish). */
+  #buildSetFrom(inputs: BuildInputs, readPlan?: PlannedModelEntry[]): ModelPluginSet | PendingRead {
+    const readFile = this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+    if (this.#memo?.key === inputs.key) {
+      this.#stats.memo++;
+      return this.#memo.set;
+    }
+    const macKey = this.#o.keptCatalogKey;
+    const dir = join(this.#o.home, "run", "models");
+    let why: string;
+    if (!inputs.keepable) why = inputs.why ?? "not keepable";
+    else if (macKey === undefined) why = "nothing is kept without the registry's key";
+    else if (this.#keptOnDisk !== undefined && this.#keptOnDisk !== inputs.key) why = "the inputs changed since the kept build";
+    else {
+      const kept = blocking("model plugins: catalog kept", () => {
+        const r = readKeptCatalog(dir, macKey, inputs.key);
+        if (!r.ok) return r;
+        try {
+          return { set: setFromKept(r.body, this.#o.registry, readFile) };
+        } catch {
+          return { ok: false as const, why: "the kept build failed its check" };
+        }
+      });
+      if ("set" in kept) {
+        this.#keptOnDisk = inputs.key;
+        this.#memo = { key: inputs.key, set: kept.set };
+        this.#stats.kept++;
+        this.#o.log?.(`[model-plugins] catalog from the kept build (${inputs.count} plugins, key ${inputs.key.slice(0, 12)})`);
+        return kept.set;
+      }
+      if (kept.onDisk !== undefined) this.#keptOnDisk = kept.onDisk;
+      why = kept.why;
+    }
+    // The fresh entries' files were read for the key: the build takes the same bytes.
+    const read = (path: string): string => inputs.reads.get(path) ?? readFile(path);
+    if (this.#o.readOffLoop === true) {
+      // The entries are taken now, the files are read after (`readOffLoop`): the same set of this moment's registry.
+      return new PendingRead(inputs, why, readPlan ?? planModelPluginReads(this.#o.registry), this.#readLater(inputs));
+    }
+    const set = blocking("model plugins: catalog read", () => {
+      const entries = readModelPlugins(this.#o.registry, read);
+      return blocking("model plugins: set build", () => buildModelPluginSet(entries));
+    });
+    return this.#adopt(set, inputs, why);
+  }
+
+  /** A build read in full: counted, said, and remembered (and kept, after its publish). */
+  #adopt(set: ModelPluginSet, inputs: BuildInputs, why: string): ModelPluginSet {
+    this.#stats.read++;
+    this.#o.log?.(`[model-plugins] catalog read in full (${inputs.count} plugins): ${why}`);
+    this.#memo = { key: inputs.key, set };
+    if (inputs.keepable && this.#o.keptCatalogKey !== undefined) this.#keep = { key: inputs.key, set };
+    return set;
+  }
+
+  /** Writes the build to keep, off the start's path: after its publish, on a later turn of the loop. */
+  #keepLater(): void {
+    const keep = this.#keep;
+    const macKey = this.#o.keptCatalogKey;
+    this.#keep = undefined;
+    if (keep === undefined || macKey === undefined || this.#stopped) return;
+    this.#keeping = new Promise<void>((resolve) => {
+      const t = setTimeout(() => {
+        this.#keepTimer = undefined;
+        if (this.#stopped || this.#gone()) return resolve();
+        // A later build that moved on since: only the latest is worth keeping.
+        if (this.#memo?.set === keep.set) {
+          // Queued off the main thread (`file-writes.ts`): read from its text until it lands, and a failed write is kept and
+          // tried again. `kept()` resolves once it is on disk or its try failed.
+          let written: Promise<void>;
+          try {
+            written = blocking("model plugins: keep the catalog", () => writeKeptCatalog(join(this.#o.home, "run", "models"), macKey, keep.key, keep.set));
+          } catch (err) {
+            this.#o.log?.(`[model-plugins] the catalog build couldn't be kept (${errorCode(err)}); the next start reads it in full`);
+            return resolve();
+          }
+          this.#keptOnDisk = keep.key;
+          written.then(
+            () => { this.#stats.keptWrites++; resolve(); },
+            (err: unknown) => { this.#o.log?.(`[model-plugins] the catalog build couldn't be kept yet (${errorCode(err)}); it is tried again`); resolve(); },
+          );
+          return;
+        }
+        resolve();
+      }, 0);
+      (t as { unref?: () => void }).unref?.();
+      this.#keepTimer = { handle: t, done: resolve };
+    });
+  }
+
   /** Asks every code adapter who it is, and builds the snapshot of the answers. */
-  async #answers(prepared: Prepared): Promise<ModelPluginsSnapshot> {
+  async #answers(prepared: Prepared, gen: number): Promise<ModelPluginsSnapshot | undefined> {
     const { set, asked } = prepared;
+    // The remembered key is the tree this build asked about, taken before the await: a plugin updated meanwhile is
+    // another build's to remember.
+    const keys = new Map(asked.map(([, a]) => [a.pluginId, describedKey(this.#o.registry.get(a.pluginId), a)] as const));
     const refused = this.#baseRefusals(set);
     const served = new Map<string, ServedModelAdapter>();
     // All at once: each is its own plugin's worker, and the start of one never waits for another's (a cold start of
@@ -417,11 +868,14 @@ export class ModelPlugins {
         return { provider, a, err, took: Math.round(now() - began) } as const;
       }
     }));
+    // A later build supersedes this one: its answers are dropped, with no memory and no catalog file written.
+    if (gen !== this.#gen) return undefined;
+    if (this.#gone()) throw new ModelPluginsStopped();
     const remembered = new Map(this.#rememberedNow());
     const askedIds = new Set(asked.map(([, a]) => a.pluginId));
     for (const id of [...remembered.keys()]) if (!askedIds.has(id)) remembered.delete(id);
     for (const r of answers) {
-      const key = describedKey(this.#o.registry.get(r.a.pluginId), r.a);
+      const key = keys.get(r.a.pluginId);
       if (!("err" in r)) {
         served.set(r.a.adapterId, { adapterId: r.a.adapterId, pluginId: r.a.pluginId, provider: r.provider, handler: r.a.handler, description: r.description });
         if (key !== undefined) {
@@ -440,7 +894,13 @@ export class ModelPlugins {
     }
     this.#remember(remembered);
     for (const r of refused) this.#o.log?.(`model plugins: ${r.pluginId} (${r.provider}) left out: ${r.code}: ${r.message}`);
-    return this.#snapshotOf(set, served, refused, []);
+    // The snapshot of the answers is its own piece: the loop has a turn after the interim one's.
+    if (this.#o.readOffLoop === true) {
+      await loopTurn();
+      if (gen !== this.#gen) return undefined;
+      if (this.#gone()) throw new ModelPluginsStopped();
+    }
+    return blocking("model plugins: snapshot", () => this.#snapshotOf(set, served, refused, []));
   }
 
   #snapshotOf(set: ModelPluginSet, served: Map<string, ServedModelAdapter>, refused: ModelPluginRefusalView[], describing: string[]): ModelPluginsSnapshot {
@@ -448,10 +908,20 @@ export class ModelPlugins {
       const r = this.#o.registry.get(modelPluginId(provider));
       return r !== undefined && r.source === "bundled" && !r.enabled;
     };
-    const merged = mergeWithCompiled(set, served, turnedOff);
+    // What the merge reads besides the set: which of its code adapters aren't served, and which bundled providers the
+    // user turned off. The same set with the same of both is the same file.
+    const off = loadCatalog().providers.filter((p) => turnedOff(p.id)).map((p) => p.id);
+    const unserved = [...set.adapters].filter(([, a]) => a.handler !== undefined && !served.has(a.adapterId)).map(([provider]) => provider);
+    const key = JSON.stringify([unserved, off]);
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
-    const override = set.byProvider.size > 0 || loadCatalog().providers.some((p) => turnedOff(p.id));
-    const { path, sha256 } = this.#writeCatalog(merged);
+    const override = set.byProvider.size > 0 || off.length > 0;
+    const m = this.#merged;
+    if (m !== undefined && m.set === set && m.key === key && sizeOf(m.path) === m.size) {
+      return { set: { ...set, catalog: m.merged }, catalogPath: m.path, catalogSha256: m.sha256, served, refused, override, describing };
+    }
+    const merged = mergeWithCompiled(set, served, turnedOff);
+    const { path, sha256, size } = blocking("model plugins: write the catalog", () => this.#writeCatalog(merged));
+    this.#merged = { set, key, merged, path, sha256, size };
     return { set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
   }
 
@@ -460,20 +930,27 @@ export class ModelPlugins {
   #rememberedNow(): Map<string, RememberedDescription> {
     if (this.#remembered !== undefined) return this.#remembered;
     const out = new Map<string, RememberedDescription>();
-    try {
-      const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
-      if (statSync(path).size <= DESCRIBED_FILE_MAX) {
-        const parsed = JSON.parse(readFileSync(path, "utf8")) as { v?: unknown; adapters?: unknown };
-        if (parsed.v === 1 && parsed.adapters !== null && typeof parsed.adapters === "object") {
-          for (const [id, r] of Object.entries(parsed.adapters as Record<string, unknown>)) {
-            const x = r as { key?: unknown; description?: unknown } | null;
-            if (x !== null && typeof x === "object" && typeof x.key === "string" && x.description !== null && typeof x.description === "object") out.set(id, { key: x.key, description: x.description as ModelAdapterDescription });
+    blocking("model plugins: described read", () => {
+      try {
+        const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
+        // Answers remembered in this run and not yet on disk are read from their queued text.
+        const queued = queuedText(path);
+        const text = queued !== undefined
+          ? (queued.text === undefined ? undefined : typeof queued.text === "string" ? queued.text : Buffer.from(queued.text).toString("utf8"))
+          : statSync(path).size <= DESCRIBED_FILE_MAX ? readFileSync(path, "utf8") : undefined;
+        if (text !== undefined && Buffer.byteLength(text) <= DESCRIBED_FILE_MAX) {
+          const parsed = JSON.parse(text) as { v?: unknown; adapters?: unknown };
+          if (parsed.v === 1 && parsed.adapters !== null && typeof parsed.adapters === "object") {
+            for (const [id, r] of Object.entries(parsed.adapters as Record<string, unknown>)) {
+              const x = r as { key?: unknown; description?: unknown } | null;
+              if (x !== null && typeof x === "object" && typeof x.key === "string" && x.description !== null && typeof x.description === "object") out.set(id, { key: x.key, description: x.description as ModelAdapterDescription });
+            }
           }
         }
+      } catch {
+        // none yet, or unreadable: every code adapter is asked before it is served
       }
-    } catch {
-      // none yet, or unreadable: every code adapter is asked before it is served
-    }
+    });
     this.#remembered = out;
     return out;
   }
@@ -482,33 +959,43 @@ export class ModelPlugins {
     const before = JSON.stringify([...(this.#remembered ?? new Map()).entries()].sort(([a], [b]) => a.localeCompare(b)));
     const after = JSON.stringify([...next.entries()].sort(([a], [b]) => a.localeCompare(b)));
     this.#remembered = next;
-    if (before === after) return;
-    try {
-      const dir = join(this.#o.home, "run", "models");
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const path = join(dir, DESCRIBED_FILE);
-      const tmp = `${path}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ v: 1, adapters: Object.fromEntries(next) }), { mode: 0o600 });
-      renameSync(tmp, path);
-    } catch (err) {
-      this.#o.log?.(`model plugins: the code adapters' answers couldn't be remembered (${err instanceof Error ? err.name : typeof err}); the next start asks them first`);
-    }
+    if (before === after || this.#gone()) return;
+    // Queued off the main thread (`file-writes.ts`): a failed write is kept and tried again, and its log line names the file.
+    const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
+    void queueFileWrite(path, JSON.stringify({ v: 1, adapters: Object.fromEntries(next) }), {
+      tmp: (p) => `${p}.${process.pid}.tmp`, mode: 0o600, dirMode: 0o700, what: "model plugins: the remembered answers",
+    });
   }
 
-  #writeCatalog(catalog: WinterCatalog): { path: string; sha256: string } {
+  #writeCatalog(catalog: WinterCatalog): { path: string; sha256: string; size: number } {
+    // Never after a stop: the engine's home is not written once it has gone (nor its folder made again).
+    if (this.#gone()) throw new ModelPluginsStopped();
     const dir = join(this.#o.home, "run", "models");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const bytes = JSON.stringify(catalog);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const size = Buffer.byteLength(bytes);
     const path = join(dir, `catalog-${sha256}.json`);
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, bytes, { mode: 0o600 });
-    renameSync(tmp, path);
+    // The file is named by its content: one already there at the same size (an earlier build's, this run's or the
+    // last start's) is these bytes.
+    if (sizeOf(path) !== size) {
+      const tmp = `${path}.${process.pid}.tmp`;
+      writeFileSync(tmp, bytes, { mode: 0o600 });
+      renameSync(tmp, path);
+      this.#stats.catalogWrites++;
+    }
     // Keep the newest few: the file names carry no time, so order by when this process wrote them.
     this.#written = [path, ...this.#written.filter((p) => p !== path)];
-    for (const old of this.#written.splice(KEPT_CATALOG_FILES)) rmSync(old, { force: true });
-    for (const name of readdirSync(dir)) if (name.endsWith(".tmp")) rmSync(join(dir, name), { force: true });
-    return { path, sha256 };
+    // Never the file the sessions are on now.
+    const live = this.#snapshot?.catalogPath;
+    for (const old of this.#written.splice(KEPT_CATALOG_FILES)) {
+      if (old === live) this.#written.push(old);
+      else rmSync(old, { force: true });
+    }
+    // A temporary file an earlier run left. Never this process's own: a queued write (the kept build, the remembered
+    // answers) may be writing one now.
+    for (const name of readdirSync(dir)) if (name.endsWith(".tmp") && !name.endsWith(`.${process.pid}.tmp`)) rmSync(join(dir, name), { force: true });
+    return { path, sha256, size };
   }
 
   #written: string[] = [];

@@ -440,7 +440,9 @@ export interface SelfUpdaterDeps {
    *  how a version's tree is checked and staged as `<dir>.new` against the manifest a binary carries. */
   plugins?: {
     dir: string;
-    stage(version: string, manifestSha256: string): Promise<{ files: number } | { why: string }>;
+    /** `final`: the release's own files were refused (a signature, a hash, a size, a path, the tree), so the same
+     *  version is refused again whenever it is tried; without it the refusal may pass (the network, the disk). */
+    stage(version: string, manifestSha256: string): Promise<{ files: number } | { why: string; final?: boolean }>;
     /** The daemon's one lock on the plugins folder (plugins-install.ts): staging and the swap run in it. */
     lock?: PluginsLock;
   };
@@ -477,6 +479,9 @@ export class SelfUpdater {
   readonly #stop = new AbortController();
   /** Versions whose swap failed: not tried again before `until`. */
   readonly #failed = new Map<string, { until: number; wait: number }>();
+  /** Versions whose bundled plugins were refused for what the release itself holds (`final`), with why: while the feed
+   *  offers one of them, a check downloads nothing. A newer version is tried as usual. */
+  readonly #pluginsRefused = new Map<string, string>();
 
   constructor(private readonly d: SelfUpdaterDeps) {}
 
@@ -596,6 +601,8 @@ export class SelfUpdater {
     if (rolledBack(this.d.home).includes(feed.version)) return { kind: "refused", why: `${feed.version} was rolled back here` };
     const failed = this.#failed.get(feed.version);
     if (failed !== undefined && (this.d.now ?? Date.now)() < failed.until) return { kind: "refused", why: `${feed.version}'s swap failed; it is tried again later` };
+    const pluginsRefused = this.#pluginsRefused.get(feed.version);
+    if (pluginsRefused !== undefined) return { kind: "refused", why: `${feed.version} is not downloaded again while this daemon runs: its bundled plugins were refused (${pluginsRefused}); a newer version is taken when the feed offers one` };
     if (feed.file !== coreBinaryFile(feed.version, this.d.target)) return { kind: "refused", why: `${feedName} names ${feed.file}, not this target's binary` };
     this.#found = feed;
     const binUrl = asset(feed.file);
@@ -633,6 +640,7 @@ export class SelfUpdater {
       const plugins = await (this.d.plugins.lock ?? new PluginsLock()).run(() => stage(feed.version, sha));
       if ("why" in plugins) {
         rmSync(staged, { force: true });
+        if (plugins.final === true) this.#pluginsRefused.set(feed.version, plugins.why);
         return { kind: "refused", why: `the bundled plugins for ${feed.version}: ${plugins.why}` };
       }
       this.#pluginsSha = sha;

@@ -30,6 +30,12 @@ import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
 /** The bundled tree whose notices are the app's own: never muted. */
 const MOSS_TREE = "moss";
+/** The bundled MOSS Settings part: the one part the settings list's calls are served to (below). The one bundled id this
+ *  door names: `app.settings` is a capability any plugin may hold behind its OK card, and the list reaches every setting
+ *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
+export const SETTINGS_PART = "moss/settings";
+/** The one settings list's calls (G1): served to the settings part only. */
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.set"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -48,6 +54,7 @@ export const SESSIONS_START = "sessions.start";
 export const SESSIONS_READ = "sessions.read";
 export const SESSIONS_DELETE = "sessions.delete";
 export const DATA_DELETE = "data.delete";
+export const SCREEN_REMOTE = "screen.remote";
 
 export interface TreeCall {
   disposition: Disposition;
@@ -179,8 +186,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The devices page: showing or entering a pairing code, cancelling and removing a device are the user's own
   // press in the page's frame (`devices.manage`). Adding a device is the engine's sealed card, raised by the engine itself the moment a
   // pairing reaches its four words (it draws them; a page never has them), and removing one is the card `device.revoke` raises: nothing
-  // here applies either. `device.pair.confirm` is not this door's at all (`NEVER`): there is nothing for a page to confirm. The window
-  // closes Settings while a card waits (the shell's `cardPending`).
+  // here applies either. `device.pair.confirm` is not this door's at all (`NEVER`): there is nothing for a page to confirm. Settings stays
+  // open while a card raised from it waits (the shell's `cardPending` only keeps one from opening over a waiting card).
   "device.pair.begin": press(DEVICES_MANAGE),
   "device.pair.join": press(DEVICES_MANAGE),
   "device.pair.cancel": press(DEVICES_MANAGE),
@@ -207,6 +214,28 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "account.signOut": press(DATA_DELETE),
   "home.erase": press(DATA_DELETE),
   "bot.delete": press(BOTS_EDIT),
+  // Another of the person's own computers' screen (the Screen panel): role app and userOnly (protocol/src/screen.ts), so the core carries
+  // them only to the person's own paired computer over the link; the watched computer's own consent is unchanged. The list of displays and
+  // the stop are reads; starting to watch is the person's own press on a display's Watch (the panel starts one nowhere else).
+  "screen.remote.displays": read(SCREEN_REMOTE),
+  "screen.remote.watch": press(SCREEN_REMOTE),
+  "screen.remote.stop": read(SCREEN_REMOTE),
+  // The Settings row for the two macOS grants of MOSS Screen, the program that shares this computer's screen (role app and userOnly,
+  // protocol/src/screen.ts): the state is a read that never raises a macOS prompt, and `screen.ask` is the person's own press on Allow…,
+  // the one call that does. The settings part holds `app.settings`; no other capability opens either.
+  "screen.permissions": read(APP_SETTINGS),
+  "screen.ask": press(APP_SETTINGS),
+  // The one settings list (G1, protocol/src/settings-list.ts; role app and userOnly): the settings part reads every environment's
+  // entries and a long choice list, and changes one entry on the person's own press. The engine holds each entry to its owner's
+  // rule. Served to the bundled settings part alone (`SETTINGS_PART`, routeCall), never to another holder of `app.settings`;
+  // a page's `confirmed` is never taken: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
+  "settings.list": read(APP_SETTINGS),
+  "settings.choices": read(APP_SETTINGS),
+  "settings.set": press(APP_SETTINGS),
+  // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
+  // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
+  "cli.path.get": read(APP_SETTINGS),
+  "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },
   "session.changes": { disposition: "unserved" },
@@ -478,6 +507,9 @@ export interface TreeRoute {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide (the core page "welcome") over the window: `app.openSetup`, the person's press in Settings. */
   openGuide?(): Promise<void>;
+  /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
+   *  or answer. True on the person's yes. Absent: such a raise is refused. */
+  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
   /** Opens an address in the person's own browser (the app's link opener, the same the part's links go through): the page the
    *  engine answers to `account.signIn`, on the press that made the call. */
   openLink?(url: string): void;
@@ -580,6 +612,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${verdict.why})`);
     throw r.refuse(verdict.why);
   }
+  // The settings list is the app's own Settings page's: another holder of `app.settings` is refused, as before the list.
+  if (SETTINGS_LIST_CALLS.has(r.method) && part !== SETTINGS_PART) {
+    const why = `${r.method} is MOSS's own Settings page's`;
+    r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${why})`);
+    throw r.refuse(why);
+  }
   const has = (cap: string) => holds(c.capabilities, cap);
   if (verdict.call.byKind === true) {
     const why = await byKindWhy(r, has);
@@ -636,6 +674,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     return { opened: true };
   }
   if (r.method === "account.signIn") return accountSignIn(r, part);
+  if (r.method === "settings.set") return settingsSet(r, part, c);
   if (r.method === "conversation.messageAction") return messageAction(r, part);
   if (r.method === "ui.secret") return secret(r, part, has(PLUGINS_MANAGE));
   if (PAGE_METHODS.has(r.method)) {
@@ -673,6 +712,32 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     return rest;
   }
   return got;
+}
+
+/** `settings.set` from the settings part: its environment, entry and value only (a page's `confirmed` is dropped). A raise to
+ *  Fully automatic (the entry's choice marked `confirm`, not its value now, as the engine lists it) goes only after main's own
+ *  question and the person's yes, which alone sends `confirmed: true`; a no sends nothing. */
+async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<unknown> {
+  const p = obj(r.params);
+  const value = p.value;
+  if (typeof p.computer !== "string" || typeof p.id !== "string" || !(value === null || ["string", "number", "boolean"].includes(typeof value))) {
+    throw r.refuse("settings.set takes an environment, a setting and a value");
+  }
+  const params = { computer: p.computer, id: p.id, value };
+  const listed = obj(await r.request("settings.list", { computer: p.computer }));
+  const env = (Array.isArray(listed.computers) ? listed.computers : []).map(obj)[0];
+  const entry = (env !== undefined && Array.isArray(env.entries) ? env.entries : []).map(obj).find((e) => e.id === p.id);
+  const choice = (entry !== undefined && Array.isArray(entry.choices) ? entry.choices : []).map(obj).find((x) => x.value === value);
+  if (entry !== undefined && choice?.confirm === true && entry.value !== value) {
+    const ask = r.confirmFullyAutomatic;
+    const yes = ask === undefined ? false : await ask(c.windowId, { environment: typeof env?.computer === "string" ? env.computer : p.computer, self: env?.self === true, choice: typeof choice.title === "string" ? choice.title : String(value) });
+    if (!yes) {
+      r.log(`tree: ${part}: settings.set ${p.id.slice(0, 80)}: not confirmed, nothing sent`);
+      throw r.refuse(`${typeof choice.title === "string" ? choice.title : "That level"} wasn't confirmed: nothing changed`);
+    }
+    return r.request("settings.set", { ...params, confirmed: true });
+  }
+  return r.request("settings.set", params);
 }
 
 /** `account.signIn`: Discord or Google only (the email door is not offered here). The engine answers the page to open; main opens

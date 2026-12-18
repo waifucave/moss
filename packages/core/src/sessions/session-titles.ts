@@ -14,9 +14,9 @@ import { Listeners, type Unsubscribe } from "../contracts/common";
 import { listedBackendOf, MOSS_BACKEND } from "../runtime-sdk/turn-loop/only-backends";
 import { titleLine, type SessionTitles, type TitleSource } from "../contracts/session-titles";
 
-/** The longest title the engine's titler gives (the inherited `SessionTitler`'s 60); the person's and a spawn's may be as
- *  long as the contract's `titleLine` (200). */
-export const ENGINE_TITLE_MAX = 60;
+/** The longest title the engine's titler gives (a tab's and a sidebar row's width: 2-4 words); the person's and a spawn's may
+ *  be as long as the contract's `titleLine` (200). Only new titles: a title already given is never retitled. */
+export const ENGINE_TITLE_MAX = 32;
 
 /** A title as every list shows it (it is a model's words, or a client's): its first line, made plain (control
  *  characters with ESC, bidirectional overrides and isolates, zero-width and the like dropped, `displayText`'s rules),

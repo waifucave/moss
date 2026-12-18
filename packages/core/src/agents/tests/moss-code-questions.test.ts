@@ -1,0 +1,114 @@
+// MOSS's own coding agent asks the person with the blocking question (the owner's ruling of 2026-11-25: a coding agent's question
+// waits for the answer). Its `AskUserQuestion` goes through the question bridge whose broker `session.answer` resolves: the card is in
+// the session's log, the call waits for the answer, and the answer goes back to the model as the tool's input. While it waits the
+// session waits on the person, never a stall.
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CanUseTool, Options } from "@waifucave/clover-agent-sdk";
+import { botQuestions } from "../../bots/questions";
+import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeFence } from "../../contracts/fakes/fence";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { ASK_USER_QUESTION_TOOL } from "../../runtime-sdk/question-bridge";
+import { DurableSessionHost } from "../../sessions/durable-host";
+import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
+import { waitFor } from "./world";
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-code-questions-")));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const MODEL = "winter-test/calls";
+
+/** A runtime that answers nothing and keeps the options it was opened with (its tools and its `canUseTool`). */
+function keptQuery(kept: { options?: Options }): MossCodeDeps["query"] {
+  return ((args: { prompt: AsyncIterable<string>; options: Options }) => {
+    kept.options = args.options;
+    async function* run() {
+      yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+      for await (const _ of args.prompt) { /* idle */ }
+    }
+    return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+  }) as unknown as MossCodeDeps["query"];
+}
+
+function backendWith(kept: { options?: Options }, questions?: MossCodeDeps["questions"]): MossCodeBackend {
+  return new MossCodeBackend({
+    clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
+    baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+    query: keptQuery(kept),
+    ...(questions === undefined ? {} : { questions }),
+  });
+}
+
+const spec = (sessionId: string) => {
+  const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
+  return { sessionId, root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(), inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: {} } as never };
+};
+
+const QUESTION = { questions: [{ question: "Which database?", header: "Database", options: [{ label: "Postgres", description: "" }, { label: "SQLite", description: "" }] }] };
+
+describe("MOSS Code's coding agent asks the person", () => {
+  test("a MOSS Code session's question shows a card and its answer reaches the model", async () => {
+    const home = mkdtempSync(join(root, "home-"));
+    const host = new DurableSessionHost({ home, clock: new FakeClock() });
+    host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "moss-code" }, new FakeSessionDriver());
+    const questions = botQuestions({ host });
+    const kept: { options?: Options } = {};
+    const s = await backendWith(kept, (id, inner) => questions.canUseTool(id, inner)).start(spec("s_code"));
+    try {
+      await waitFor(() => kept.options, "the runtime's options");
+      expect(kept.options!.tools).toContain(ASK_USER_QUESTION_TOOL);
+      const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
+      let settled = false;
+      const asking = canUseTool(ASK_USER_QUESTION_TOOL, QUESTION, { signal: new AbortController().signal, toolUseID: "toolu_q1" } as never).then((r) => {
+        settled = true;
+        return r;
+      });
+      // The card is in the session's log, and the call waits for the person (the session waits on them: no stall).
+      await waitFor(() => host.openQuestions("s_code").find((q) => q.callId === "toolu_q1"), "the question's card");
+      await Bun.sleep(50);
+      expect(settled).toBe(false);
+      expect(s.waitingOnUser()).toBe(true);
+      expect(questions.answer("s_code", "toolu_q1", { "Which database?": "SQLite" }, "user")).toEqual({ ok: true });
+      const answer = await asking;
+      expect(answer).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Which database?": "SQLite" } } });
+      expect(s.waitingOnUser()).toBe(false);
+      expect(host.openQuestions("s_code")).toEqual([]);
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+
+  test("a question asked before the question bridge is up is refused with a plain reason, never asked as a permission", async () => {
+    const kept: { options?: Options } = {};
+    let asked = 0;
+    const s = await backendWith(kept, () => undefined).start(spec("s_early"));
+    try {
+      await waitFor(() => kept.options, "the runtime's options");
+      expect(kept.options!.tools).toContain(ASK_USER_QUESTION_TOOL);
+      const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
+      s.onPermission(async () => { asked++; return { outcome: "cancelled" } as never; });
+      const answer = await canUseTool(ASK_USER_QUESTION_TOOL, QUESTION, { signal: new AbortController().signal, toolUseID: "toolu_q3" } as never);
+      expect(answer).toMatchObject({ behavior: "deny" });
+      expect((answer as { message: string }).message).toContain("can't be asked");
+      expect(asked).toBe(0);
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+
+  test("without the question bridge the tool isn't offered, and a call to it is refused without a card", async () => {
+    const kept: { options?: Options } = {};
+    const s = await backendWith(kept).start(spec("s_plain"));
+    try {
+      await waitFor(() => kept.options, "the runtime's options");
+      expect(kept.options!.tools).not.toContain(ASK_USER_QUESTION_TOOL);
+      const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
+      expect(await canUseTool(ASK_USER_QUESTION_TOOL, QUESTION, { signal: new AbortController().signal, toolUseID: "toolu_q2" } as never)).toMatchObject({ behavior: "deny" });
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+});

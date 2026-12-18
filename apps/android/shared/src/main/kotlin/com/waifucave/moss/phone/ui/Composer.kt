@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Extension
@@ -65,6 +67,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.AskQuestion
 import com.waifucave.moss.phone.model.ComposerOffers
+import com.waifucave.moss.phone.model.ConversationKind
+import com.waifucave.moss.phone.model.ModelGroup
+import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.model.QuestionDraft
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.SAME_TEXT
@@ -102,14 +107,17 @@ private fun hasCamera(context: android.content.Context): Boolean =
  * send was accepted. The microphone and the orb are visual only and hidden from TalkBack until there is voice.
  */
 @Composable
-fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit) {
+fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, onControls: (String) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val expanded = focused || preset.focus
+    // A coding session's composer always carries its second row (the model with its effort, the approval level): seen without the plus.
+    val twoRow = model.kind == ConversationKind.codingSession
+    val expanded = focused || preset.focus || twoRow
+    val modelName = ModelGroup.summary((model.offers ?: ComposerOffers()).model, (model.offers ?: ComposerOffers()).models)
     val offers = model.offers ?: ComposerOffers()
     val hasRows = ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
@@ -119,13 +127,13 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val plus: @Composable () -> Unit = {
         Box(
             Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { onPicker(!pickerOpen) }
-                .semantics { contentDescription = "Add to message" },
+                .semantics { contentDescription = "Add to message" }.testTag("composer-plus"),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
     val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
-            if (model.draft.isEmpty()) Text(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 1)
+            if (model.draft.isEmpty()) Text(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("composer-hint"))
             BasicTextField(
                 model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
@@ -135,7 +143,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         }
     }
     val trailing: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
             if (ComposerRules.showsMic(model.isRunning, model.draft)) {
                 Box(Modifier.size(40.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Mic, null, tint = c.text, modifier = Modifier.size(24.dp))
@@ -165,18 +173,25 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
                 .background(c.softButton, shape)
                 .border(0.5.dp, c.stroke, shape)
-                .animateContentSize(),
+                .animateContentSize()
+                .testTag("composer-row"),
         ) {
             if (expanded) {
                 field(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (hasRows) plus()
-                    Spacer(Modifier.weight(1f))
+                    if (twoRow) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            if (modelName != null) ModelEffortChip(modelName, offers.effort, onClick = { onControls(Controls.SLIDER) }, modifier = Modifier.weight(1f, fill = false))
+                            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
+                        }
+                    } else Spacer(Modifier.weight(1f))
                     trailing()
                 }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().height(48.dp).padding(start = if (hasRows) 2.dp else 16.dp, end = 4.dp),
+                    // At least 48 dp, and as tall as the field needs (a hint that wraps at a large text size).
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (hasRows) 2.dp else 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (hasRows) plus()
@@ -268,6 +283,13 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
         if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)
     }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
+    // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
+    // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) takePicture.launch(null) }
+    fun takePhoto() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
+        else askCamera.launch(android.Manifest.permission.CAMERA)
+    }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val resolver = context.contentResolver
@@ -292,14 +314,14 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
     ) {
         when (page) {
             Page.rows -> {
-                if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePicture.launch(null) }
+                if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePhoto() }
                 if (offers.pictures) PickerRow("Photos", Icons.Outlined.Image) {
                     onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 if (offers.files) PickerRow("Files", Icons.Outlined.AttachFile) { onClose(); pickFile.launch(arrayOf("*/*")) }
                 if (offers.commands.isNotEmpty()) PickerRow("Plugins", Icons.Outlined.Extension, chevron = true) { page = Page.plugins }
                 if (offers.efforts.isNotEmpty()) PickerRow("Effort", Icons.Outlined.Speed, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
-                if (offers.models.isNotEmpty()) PickerRow("Model", Icons.Outlined.Memory, value = offers.models.firstOrNull { it.id == offers.model }?.name, chevron = true) { page = Page.model }
+                if (offers.models.isNotEmpty()) PickerRow("Model", Icons.Outlined.Memory, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
             }
             Page.effort -> {
                 PickerBack("Effort") { page = Page.rows }
@@ -309,8 +331,20 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
             }
             Page.model -> {
                 PickerBack("Model") { page = Page.rows }
-                offers.models.forEach { choice ->
-                    PickerRow(choice.name, Icons.Outlined.Memory, selected = choice.id == offers.model) { scope.launch { model.setModel(choice) }; onClose() }
+                // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
+                ModelGroup.groups(offers.models).forEach { group ->
+                    val here = group.contains(offers.model)
+                    PickerRow(group.title, Icons.Outlined.Memory, selected = here) {
+                        if (group.hasModes) { if (!here) scope.launch { model.setModel(group.base) } }
+                        else { scope.launch { model.setModel(group.base) }; onClose() }
+                    }
+                    if (here && group.hasModes) {
+                        group.speeds.forEach { speed ->
+                            Box(Modifier.padding(start = 28.dp)) {
+                                PickerRow(speed.label, Icons.Outlined.Bolt, selected = speed.choice.id == offers.model) { scope.launch { model.setModel(speed.choice) }; onClose() }
+                            }
+                        }
+                    }
                 }
             }
             Page.plugins -> {

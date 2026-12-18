@@ -20,6 +20,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PairedComputer
 import com.waifucave.moss.phone.model.PairingProposal
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,7 +80,7 @@ private fun ValueRow(label: String, value: String) {
 
 /** Settings: the paired computer, Unpair behind a confirmation, and the app's version. */
 @Composable
-fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit, onBack: () -> Unit, onScreen: (() -> Unit)? = null) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()
@@ -94,6 +97,19 @@ fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit
                     HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
                     ValueRow("Status", model.lastSeenText(now))
                 } else Text("Not paired", style = MossType.body, color = c.secondary, modifier = Modifier.padding(16.dp))
+            }
+            val computerName = model.computer?.name
+            if (onScreen != null && computerName != null) {
+                Spacer(Modifier.height(22.dp))
+                Group {
+                    Text(
+                        "Screen", style = MossType.body, color = c.text,
+                        modifier = Modifier.fillMaxWidth().testTag("settings-screen-watch").clickable(role = Role.Button, onClick = onScreen)
+                            .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp),
+                    )
+                }
+                Text("Watch and control $computerName's screen from this phone.", style = MossType.footnote, color = c.secondary,
+                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
             }
             Spacer(Modifier.height(22.dp))
             Group {
@@ -124,9 +140,9 @@ fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit
 }
 
 /**
- * First run: scan the code shown on the computer, check the four words, confirm. The same screen in both apps. Until the
- * camera scanner exists the pairing code is pasted into a field; the fake build's pictures pass a `sampleCode` and show
- * the sample code's button instead.
+ * First run: scan the code shown on the computer, check the four words, confirm. The same screen in both apps. The real build
+ * reads the code with the camera ([PairingCamera]) and always keeps a field to paste it into; the fake build's pictures pass
+ * a `sampleCode` and show the sample code's button instead, and never open the camera.
  */
 @Composable
 fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = null, onPaired: (PairedComputer) -> Unit) {
@@ -142,6 +158,10 @@ fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = nu
                 is PairingModel.Step.Confirming -> BottomButtons {
                     PrimaryButton("They match") { scope.launch { model.confirm() } }
                     OutlinedButton(onClick = { scope.launch { model.cancel() } }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("They don't match", color = c.text) }
+                }
+                PairingModel.Step.AskingLink -> BottomButtons {
+                    PrimaryButton("Go on") { scope.launch { model.goOn() } }
+                    OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel", color = c.text) }
                 }
                 is PairingModel.Step.Paired -> BottomButtons { PrimaryButton("Done") { onPaired(step.computer) } }
                 is PairingModel.Step.Failed -> BottomButtons { PrimaryButton("Try again") { model.retry() } }
@@ -159,17 +179,23 @@ fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = nu
                         style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     Spacer(Modifier.height(20.dp))
                     Box(
-                        Modifier.padding(horizontal = 32.dp).fillMaxWidth().aspectRatio(1f).background(c.softButton, RoundedCornerShape(28.dp))
+                        Modifier.padding(horizontal = 32.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp))
+                            .background(c.softButton, RoundedCornerShape(28.dp))
                             .semantics { contentDescription = "Camera for the pairing code" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        // The camera that reads the code arrives with the shared core; until then a sample code stands in, as on the iPhone.
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Outlined.QrCodeScanner, null, tint = c.secondary, modifier = Modifier.size(64.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text("No camera here.", style = MossType.footnote, color = c.secondary)
-                            Spacer(Modifier.height(10.dp))
-                            sampleCode?.let { code -> FilledTonalButton(onClick = { scope.launch { model.scanned(code) } }) { Text("Use a sample code") } }
+                        if (codeEntry) {
+                            // The real build: the live camera (asked for only now, after a line saying why); the field below stays.
+                            PairingCamera(active = step == PairingModel.Step.Scanning) { code -> scope.launch { model.scanned(code.trim()) } }
+                        } else {
+                            // The fake build's pictures never open a camera: a sample code stands in, as on the iPhone.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Outlined.QrCodeScanner, null, tint = c.secondary, modifier = Modifier.size(64.dp))
+                                Spacer(Modifier.height(10.dp))
+                                Text("No camera here.", style = MossType.footnote, color = c.secondary)
+                                Spacer(Modifier.height(10.dp))
+                                FilledTonalButton(onClick = { scope.launch { model.scanned(sampleCode!!) } }) { Text("Use a sample code") }
+                            }
                         }
                         if (step == PairingModel.Step.Checking) CircularProgressIndicator(color = c.text)
                     }
@@ -186,6 +212,7 @@ fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = nu
                     }
                 }
                 is PairingModel.Step.Confirming -> Words(step.proposal)
+                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with a computer?", "Go on only if this code is on your own computer's screen.")
                 is PairingModel.Step.Paired -> Done(Icons.Outlined.CheckCircle, "Paired with ${step.computer.name}", "This phone can now see $appName and answer cards from it.")
                 is PairingModel.Step.Failed -> Done(Icons.Outlined.ErrorOutline, null, step.error.message)
             }
@@ -278,9 +305,19 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                     if (model.modelChoices.isNotEmpty()) {
                         SectionTitle("Model")
                         Group {
-                            model.modelChoices.forEachIndexed { i, m ->
+                            val groups = model.modelGroups
+                            groups.forEachIndexed { i, g ->
                                 if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
-                                ChoiceRow(m.name, model.model == m.id, { model.chooseModel(m.id) })
+                                ChoiceRow(g.title, g.contains(model.model), { if (!g.contains(model.model)) model.chooseModel(g.base.id) })
+                            }
+                        }
+                        val group = ModelGroup.groupOf(model.model, model.modelGroups)
+                        if (group != null && group.hasModes) {
+                            SectionTitle("Speed")
+                            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                group.speeds.forEach { sp ->
+                                    FilterChip(selected = sp.choice.id == model.model, onClick = { model.chooseModel(sp.choice.id) }, label = { Text(sp.label) })
+                                }
                             }
                         }
                         if (model.efforts.isNotEmpty()) {
@@ -364,15 +401,26 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
             val o = model.options
             if (model.loading) Loading()
             else if (o != null && o.models.isNotEmpty()) {
+                // Each model once; a model with faster modes offers them as a Speed choice under it.
+                val groups = ModelGroup.groups(o.models)
+                val group = ModelGroup.groupOf(model.model, groups)
                 ExposedDropdownMenuBox(menu, { menu = it }) {
                     OutlinedTextField(
-                        o.models.firstOrNull { it.id == model.model }?.name ?: "", {}, readOnly = true, label = { Text("Model") },
+                        group?.title ?: "", {}, readOnly = true, label = { Text("Model") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(menu) },
                         modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, focusedLabelColor = c.text),
                     )
                     ExposedDropdownMenu(menu, { menu = false }) {
-                        o.models.forEach { m -> DropdownMenuItem({ Text(m.name) }, onClick = { model.model = m.id; menu = false }) }
+                        groups.forEach { g -> DropdownMenuItem({ Text(g.title) }, onClick = { model.model = g.base.id; menu = false }) }
+                    }
+                }
+                if (group != null && group.hasModes) {
+                    Text("Speed", style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        group.speeds.forEach { sp ->
+                            FilterChip(selected = sp.choice.id == model.model, onClick = { model.model = sp.choice.id }, label = { Text(sp.label) })
+                        }
                     }
                 }
             }

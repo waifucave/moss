@@ -11,6 +11,7 @@ import type { Level } from "@waifucave/moss-protocol";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
+import { DurableSessionHost } from "../../sessions/durable-host";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { FakeTree } from "../../contracts/fakes/tree";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
@@ -57,6 +58,15 @@ export interface WorldOptions {
   readRulesGap?: AgentManagerOptions["readRulesGap"];
   /** The manager's log lines. */
   log?: (line: string) => void;
+  /** `AgentManagerOptions.shellMode` and `attachedOf`: how a MOSS coding session made now picks its computer, and where it starts. */
+  shellMode?: AgentManagerOptions["shellMode"];
+  attachedOf?: AgentManagerOptions["attachedOf"];
+  /** `AgentManagerOptions.group`: the tool group the coding harnesses are fed (`bridge/group.ts`). */
+  group?: AgentManagerOptions["group"];
+  /** `AgentManagerOptions.judgeHere`: this computer's judgement of a harness transfer's reads and writes on this disk. */
+  judgeHere?: AgentManagerOptions["judgeHere"];
+  /** `AgentManagerOptions.attachedElsewhere`: the computer a harness session is attached to when it is not this one. */
+  attachedElsewhere?: AgentManagerOptions["attachedElsewhere"];
   /** `AgentManagerOptions.bundledPlugin`: which plugin ids are of the bundled tree (default none, so every card title is the fixed one). */
   bundledPlugin?: (pluginId: string) => boolean;
   /** The manager's `warmStart` (default on). */
@@ -109,6 +119,10 @@ export interface WorldOptions {
   /** More backends beside the scripted one (MOSS's coding agent), given the manager's wire. */
   /** Whether the bot holds its agent's root (a grant covering it): the manager's `childCommandsHeld`. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** The manager's `pathFolders`: the PATH folders a bot's agent's exec sandbox holds by name. */
+  pathFolders?: () => readonly string[];
+  /** The real session host (on disk) in place of the fake one, for rows about stopping and resuming. */
+  durableHost?: boolean;
   extraBackends?: (wire: (sessionId: string) => ReturnType<AgentManager["wire"]>, world: World) => AgentBackend[];
   /** A fixed bridge server name, for an agent whose script names the bridge's tools. */
   bridgeServerName?: string;
@@ -180,7 +194,7 @@ export class World {
     const others = Object.fromEntries(Object.entries(o.otherComputers ?? {}).map(([name, home]) => [name, { home }]));
     this.tree = new FakeTree({ clock: this.clock, computers: { ...others, [this.computer]: { home: this.userHome } }, botComputer: () => "Studio" });
     this.approvals = new FakeApprovalBroker({ clock: this.clock, levels: () => this.level, fence: () => this.fence, ...(o.verify ? { verify: o.verify } : {}) });
-    this.host = new FakeSessionHost({ clock: this.clock, approvals: this.approvals });
+    this.host = (o.durableHost ? new DurableSessionHost({ home: this.mossHome, clock: this.clock, approvals: this.approvals }) : new FakeSessionHost({ clock: this.clock, approvals: this.approvals })) as unknown as FakeSessionHost;
     this.host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, this.parentDriver);
     this.tokens = new BridgeTokens({ ...(o.table ? { table: o.table } : {}), ...(o.tokenTtlMs ? { ttlMs: o.tokenTtlMs, now: () => this.clock.now() } : {}) });
     this.watchdog = new StallWatchdog({ clock: this.clock, ...(o.wallNow ? { wallNow: o.wallNow } : {}), ...(o.table ? { table: o.table } : {}) });
@@ -207,6 +221,11 @@ export class World {
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
+      ...(o.shellMode ? { shellMode: o.shellMode } : {}),
+      ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
+      ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),
+      ...(o.group ? { group: o.group } : {}),
+      ...(o.judgeHere ? { judgeHere: o.judgeHere } : {}),
       ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
@@ -219,6 +238,7 @@ export class World {
       ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
+      ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,
       watchLevels: (fn) => {
         this.#levelWatchers.add(fn);

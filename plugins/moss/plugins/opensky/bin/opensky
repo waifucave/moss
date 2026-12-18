@@ -1,0 +1,12 @@
+#!/bin/sh
+# OpenSky's MCP server in MOSS mode, from this plugin's runtime folder (scripts/fetch-runtime.ts). MOSS starts this
+# under its plugin fence with its own Bun first on the PATH and its load guard in BUN_OPTIONS, so the `bun` below is
+# MOSS's guarded plugin Bun; `exec` lets it replace this shell.
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cli="$dir/../runtime/src/cli.mjs"
+if [ ! -f "$cli" ]; then
+  echo "OpenSky's runtime is not installed in this build" >&2
+  exit 1
+fi
+exec bun "$cli" repl --host moss

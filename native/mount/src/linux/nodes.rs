@@ -1,6 +1,6 @@
 //! What the kernel knows the mount's files by: a FUSE node id per path it has looked up, counted as the kernel counts
 //! them (FORGET), and the helper's mirror of what the engine answered (attributes, listings, small files' data).
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -183,7 +183,21 @@ pub struct Mirror {
     dirs: Mutex<HashMap<String, (Arc<Vec<(String, Attr)>>, Instant)>>,
     data: Mutex<(HashMap<String, (Stamp, Arc<Vec<u8>>, Instant)>, usize)>,
     covers: Mutex<HashMap<String, Cover>>,
+    /// Every drop, numbered: an answer asked for before a drop that covers its path is never kept (`*_since`). The
+    /// engine may send `mount.invalidate` while an answer computed before the change is still on its way (it answers
+    /// asynchronously, `packages/core/src/mount/link.ts`), and the link hands that answer out after the note.
+    log: Mutex<DropLog>,
 }
+
+/// The drops since the oldest kept: (number, path); `floor`: every number at or below it is forgotten.
+struct DropLog {
+    next: u64,
+    recs: VecDeque<(u64, String)>,
+    floor: u64,
+}
+
+/// The most drops remembered; an answer older than all of them is never kept.
+const DROPS_KEPT: usize = 4096;
 
 /// The most small files' data the mirror keeps in memory.
 const DATA_MAX: usize = 256 * 1024 * 1024;
@@ -199,7 +213,53 @@ impl Mirror {
             dirs: Mutex::new(HashMap::new()),
             data: Mutex::new((HashMap::new(), 0)),
             covers: Mutex::new(HashMap::new()),
+            log: Mutex::new(DropLog { next: 0, recs: VecDeque::new(), floor: 0 }),
         }
+    }
+
+    /// Where the drops stand now: taken before a request, handed to `*_since` with its answer.
+    pub fn epoch(&self) -> u64 {
+        self.log.lock().unwrap().next
+    }
+
+    fn note_drop(&self, path: &str) {
+        let mut g = self.log.lock().unwrap();
+        g.next += 1;
+        let n = g.next;
+        g.recs.push_back((n, path.to_string()));
+        while g.recs.len() > DROPS_KEPT {
+            if let Some((e, _)) = g.recs.pop_front() {
+                g.floor = e;
+            }
+        }
+    }
+
+    /// Runs `keep` (a put) only if no drop since `since` covers `path` (the path, anything above it, or a name in it),
+    /// holding the log so no drop slips between the check and the put.
+    fn keep_since(&self, path: &str, since: u64, keep: impl FnOnce()) -> bool {
+        let g = self.log.lock().unwrap();
+        let stale = since < g.floor || g.recs.iter().rev().take_while(|(e, _)| *e > since).any(|(_, p)| under(path, p) || path == split(p).0);
+        if !stale {
+            keep();
+        }
+        !stale
+    }
+
+    pub fn put_attr_since(&self, path: &str, a: Attr, since: u64) -> bool {
+        self.keep_since(path, since, || self.put_attr(path, a))
+    }
+
+    pub fn put_listing_since(&self, path: &str, entries: Vec<(String, Attr)>, since: u64) -> bool {
+        self.keep_since(path, since, || self.put_listing(path, entries))
+    }
+
+    /// A small file's data, kept only if nothing since `since` dropped it or its folder.
+    pub fn put_data_since(&self, path: &str, stamp: Stamp, d: Vec<u8>, since: u64) -> bool {
+        self.keep_since(path, since, || self.put_data(path, stamp, d))
+    }
+
+    pub fn put_cover_since(&self, root: &str, partial: bool, since: u64) -> bool {
+        self.keep_since(root, since, || self.put_cover(root, partial))
     }
 
     /// The longest anything kept here is good for (the contract's `watchedMaxMs`): kept file data, and the kernel's pages across opens.
@@ -258,7 +318,10 @@ impl Mirror {
         dropped
     }
 
+    /// The whole mount is watched again: the long lifetimes apply to what is asked for from now. What was kept while
+    /// unwatched may already be stale (a change no note reported), and a lifetime is checked when read, so it goes.
     pub fn watching(&self) {
+        self.clear();
         self.watch_all.store(true, Ordering::SeqCst);
     }
 
@@ -349,6 +412,7 @@ impl Mirror {
 
     /// A path changed: its own attributes, data and listing, and its folder's listing.
     pub fn drop_path(&self, path: &str) {
+        self.note_drop(path);
         self.attrs.lock().unwrap().remove(path);
         {
             let mut d = self.dirs.lock().unwrap();
@@ -360,6 +424,7 @@ impl Mirror {
 
     /// Everything at or under `path`, its folder's listing, and the fetched-whole marks over it.
     pub fn drop_tree(&self, path: &str) {
+        self.note_drop(path);
         self.attrs.lock().unwrap().retain(|p, _| !under(p, path));
         {
             let mut d = self.dirs.lock().unwrap();
@@ -371,6 +436,7 @@ impl Mirror {
     }
 
     pub fn clear(&self) {
+        self.note_drop("");
         self.attrs.lock().unwrap().clear();
         self.dirs.lock().unwrap().clear();
         *self.data.lock().unwrap() = (HashMap::new(), 0);
@@ -427,6 +493,41 @@ mod tests {
         assert!(m.data("x", a(3).stamp()).is_some());
         std::thread::sleep(Duration::from_millis(60));
         assert!(m.data("x", a(3).stamp()).is_none(), "data older than the longest lifetime is asked for again");
+    }
+
+    #[test]
+    fn an_answer_asked_before_a_drop_is_not_kept() {
+        let m = Mirror::new(Duration::from_secs(5), Duration::from_secs(300), true);
+        let since = m.epoch();
+        // The engine's note for d/f arrives before the answer it asked for earlier.
+        m.drop_path("d/f");
+        assert!(!m.put_listing_since("d", vec![("f".into(), a(2))], since), "d's listing from before the note");
+        assert!(m.listing("d").is_none());
+        assert!(!m.put_attr_since("d/f", a(2), since));
+        assert!(!m.put_data_since("d/f", a(2).stamp(), vec![1], since));
+        assert!(m.data("d/f", a(2).stamp()).is_none());
+        // Elsewhere, and anything asked after the note, is kept.
+        assert!(m.put_attr_since("e/g", a(3), since));
+        assert!(m.put_listing_since("d", vec![("f".into(), a(2))], m.epoch()));
+        // A note for everything covers every path.
+        let since = m.epoch();
+        m.clear();
+        assert!(!m.put_attr_since("x/y", a(4), since));
+    }
+
+    #[test]
+    fn what_was_kept_unwatched_is_not_served_under_the_long_lifetime() {
+        let m = Mirror::new(Duration::from_secs(5), Duration::from_secs(300), false);
+        m.put_attr("d/f", a(2));
+        m.put_listing("d", vec![("f".into(), a(2))]);
+        m.put_data("d/f", a(2).stamp(), vec![1]);
+        m.watching();
+        assert!(m.attr("d/f").is_none(), "an attribute kept while unwatched, after mount.watching");
+        assert!(m.listing("d").is_none());
+        assert!(!m.known_missing("d", "g"), "no miss from a listing kept while unwatched");
+        assert!(m.data("d/f", a(2).stamp()).is_none());
+        m.put_attr("d/f", a(2));
+        assert!(m.attr("d/f").is_some(), "kept again from now");
     }
 
     #[test]

@@ -12,7 +12,7 @@ import type { BrowserProxySetting } from "./proxy";
 
 export {
   AGENT_VIEWPORT, BROWSER_REFUSED_SCHEMES, MAX_VIEWPORT_PIXELS, CDP_ALLOWED_DOMAINS, CDP_DENIED_DOMAINS, MOSS_SCHEME_PREFIX, cdpDomainOf,
-  isBrowserUrlAllowed, isCdpMethodAllowed,
+  isBrowserUrlAllowed, isCdpMethodAllowed, TAB_ICON_MAX, TAB_ICON_TYPES, isTabIcon,
 } from "@waifucave/moss-protocol";
 export type { TabPlace, Viewport } from "@waifucave/moss-protocol";
 
@@ -40,6 +40,8 @@ export interface TabView {
   heldByUser: boolean;
   /** The view showing it live, while it is `shown` (lane B's B-M1 field, ruling R8). */
   view?: string;
+  /** The site's own icon as a `data:` URL (the protocol's `TabIcon`): the one the page declares, once it loaded. */
+  icon?: string;
 }
 
 export type Screenshot = ProtocolScreenshot;
@@ -54,7 +56,7 @@ export type AppTabCommand =
   | { kind: "cdp"; method: string; params?: Record<string, unknown> }
   /** Starts or stops streaming the tab as video to another device (`browser.stream`, spec §12.1): the chunks come back
    *  through the host's `streamData`, tagged with `stream`. */
-  | { kind: "stream"; stream: string; on: boolean; maxKbps?: number; codecs?: StreamCodec[] }
+  | { kind: "stream"; stream: string; on: boolean; maxKbps?: number; codecs?: StreamCodec[]; /** A JPEG stream's pictures are scaled to at most this wide (stills for a relayed link). */ maxWidth?: number }
   /** While a stream runs: a keyframe next, and/or a new target bitrate (the sender fell behind, or caught up). */
   | { kind: "stream-control"; stream: string; keyframe?: boolean; kbps?: number };
 

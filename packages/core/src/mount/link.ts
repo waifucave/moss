@@ -20,6 +20,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { encodeLine, LineDecoder, MOUNT_CACHE, MOUNT_DEADLINE, MOUNT_INFLIGHT, MOUNT_IO_MAX, MOUNT_METHODS, MOUNT_NOTIFICATIONS, MOUNT_PROTOCOL, mountErrnoOf, type MountErrno, type MountMethod } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { mountTrace, mountTraceOn } from "./trace";
+import { point as passed } from "../loop-watch";
 
 /** A refusal in the contract's shape, thrown by a request's handler. */
 export class MountError extends Error {
@@ -77,10 +78,19 @@ export class MountLink {
   /** Bytes from the connection. */
   receive(chunk: Uint8Array): void {
     if (this.#closedWhy !== undefined) return;
+    // A loop-watch point when bytes come after a quiet quarter second (not one per chunk: the ring keeps the command's own).
+    const now = Date.now();
+    if (now - this.#lastReceiptPoint >= 250) passed("live folder link: bytes from the helper");
+    this.#lastReceiptPoint = now;
+    // Measured only (the trace seam): when the first chunk of the line now coming arrived, and how many chunks it took.
+    const r0 = mountTraceOn ? performance.now() : 0;
+    if (mountTraceOn && this.#lineFrom === undefined) { this.#lineFrom = r0; this.#lineChunks = 0; }
+    if (mountTraceOn) this.#lineChunks++;
     let lines: string[];
     try { lines = this.#decoder.push(chunk); } catch { this.lost("the helper sent a line too long"); return; }
     for (const line of lines) {
       if (this.#closedWhy !== undefined) return;
+      const p0 = mountTraceOn ? performance.now() : 0;
       let msg: { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown };
       try { msg = JSON.parse(line); } catch { this.lost("the helper sent what isn't JSON"); return; }
       const id = msg?.id;
@@ -88,9 +98,22 @@ export class MountLink {
         // A notification or a reply: the helper sends neither. Ignored, never answered.
         continue;
       }
+      if (mountTraceOn && (msg.method === "mount.write" || msg.method === "mount.read")) {
+        this.#got = { assemble: r0 - (this.#lineFrom ?? r0), chunks: this.#lineChunks, push: p0 - r0, parse: performance.now() - p0 };
+      }
       this.#request(id, msg.method, msg.params);
     }
+    // A line ended in this chunk: the next line's first chunk is the next one (a chunk that ends one line and starts the
+    // next counts the next from here, close enough for a measurement).
+    if (mountTraceOn && lines.length > 0) this.#lineFrom = undefined;
   }
+
+  /** When bytes last came (the loop-watch point above). */
+  #lastReceiptPoint = 0;
+  /** Measured only (the trace seam): the line now coming, and what the last `mount.write` read cost before its request. */
+  #lineFrom: number | undefined;
+  #lineChunks = 0;
+  #got: { assemble: number; chunks: number; push: number; parse: number } | undefined;
 
   /** A notification to the helper (`mount.invalidate`, `mount.writable`, …). */
   notify<K extends keyof typeof MOUNT_NOTIFICATIONS>(method: K, params: unknown): void {
@@ -138,8 +161,11 @@ export class MountLink {
     }
     const spec = (MOUNT_METHODS as Record<string, { params: { safeParse(v: unknown): { success: boolean; data?: unknown } } } | undefined>)[method];
     if (spec === undefined) return this.#refuse(id, "ENOTSUP", `no such request: ${method.slice(0, 64)}`);
+    const s0 = mountTraceOn ? performance.now() : 0;
     const parsed = spec.params.safeParse(params);
     if (!parsed.success) return this.#refuse(id, "EINVAL", `${method}: params don't fit the contract`);
+    const got = mountTraceOn && (method === "mount.write" || method === "mount.read") ? { ...(this.#got ?? { assemble: 0, chunks: 0, push: 0, parse: 0 }), schema: performance.now() - s0 } : undefined;
+    this.#got = undefined;
     // The hello announced `inflight`: past it a request is refused at once (a helper that keeps under it never sees this).
     if (this.#inflight.size >= MOUNT_INFLIGHT) return this.#refuse(id, "EAGAIN", `${method}: more than ${MOUNT_INFLIGHT} requests in flight`);
     const abort = new AbortController();
@@ -159,6 +185,7 @@ export class MountLink {
     void (async () => {
       let ok = true;
       let out: unknown;
+      const h0 = mountTraceOn ? performance.now() : 0;
       try { out = await this.#o.handle(method as Exclude<MountMethod, "mount.hello">, parsed.data as Record<string, unknown>, abort.signal); }
       catch (e) { ok = false; out = e; }
       if (done) return;
@@ -166,6 +193,16 @@ export class MountLink {
       clearTimeout(timer);
       this.#inflight.delete(abort);
       if (mountTraceOn) mountTrace(`engine #${id} ${method} answered after ${Date.now() - t0} ms: ${ok ? "ok" : out instanceof MountError ? out.errno : out instanceof ContractError ? out.code : "EIO"}`);
+      if (got !== undefined && ok) {
+        // Measured only: one mount.write (or mount.read) split on this side (ms): its line's chunks arriving, the decoder,
+        // JSON.parse, the contract's schema, the handler whole, and the answer's line made and handed to the pipe (a read's
+        // megabyte rides in that answer).
+        const handled = performance.now() - h0;
+        const a0 = performance.now();
+        this.#reply(id, out);
+        mountTrace(`split ${method === "mount.read" ? "engineRead" : "engineWrite"}: assemble ${got.assemble.toFixed(3)}, chunks ${got.chunks}, push ${got.push.toFixed(3)}, parse ${got.parse.toFixed(3)}, schema ${got.schema.toFixed(3)}, handle ${handled.toFixed(3)}, reply ${(performance.now() - a0).toFixed(3)}`);
+        return;
+      }
       if (ok) return this.#reply(id, out);
       if (out instanceof MountError) return this.#refuse(id, out.errno, out.message);
       if (out instanceof ContractError) return this.#refuse(id, mountErrnoOf(out.code, out.detail as { errno?: unknown } | undefined), out.message);

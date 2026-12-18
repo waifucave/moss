@@ -15,6 +15,7 @@ import { DEVICES_EVENTS, DEVICES_METHODS } from "./devices";
 import { HOST_EVENTS, HOST_METHODS } from "./host";
 import { PLUGINS_EVENTS, PLUGINS_METHODS } from "./plugins";
 import { RELEASE_EVENTS, RELEASE_METHODS } from "./release";
+import { SCREEN_EVENTS, SCREEN_METHODS } from "./screen";
 import { MOSS_ROLES, MossHelloParams, MossHelloResult, type MossRole } from "./roles";
 import { defineMethod, type EventSpec, type MethodSpec } from "./rpc";
 import { SESSIONS_EVENTS, SESSIONS_METHODS } from "./sessions";
@@ -22,13 +23,13 @@ import { SURFACES_EVENTS, SURFACES_METHODS } from "./surfaces";
 import { USAGE_EVENTS, USAGE_METHODS } from "./usage";
 
 /** The areas, in the order of plan §3, then the split's (spec revision 19, §13). Each is one file with one owning lane. */
-export const MOSS_AREAS = ["plugins", "approvals", "sessions", "devices", "computers", "agents", "app", "browser", "usage", "surfaces", "host", "release", "activity", "bots"] as const;
+export const MOSS_AREAS = ["plugins", "approvals", "sessions", "devices", "computers", "agents", "app", "browser", "usage", "surfaces", "host", "release", "activity", "bots", "screen"] as const;
 export type MossArea = (typeof MOSS_AREAS)[number];
 
 export const AREA_OWNERS: Record<MossArea, string> = {
   plugins: "B", approvals: "C", sessions: "D (with A)", devices: "H", computers: "J", agents: "K",
   app: "E (with C, D, G, M)", browser: "L", usage: "D",
-  surfaces: "RT", host: "HS", release: "RL", activity: "AF", bots: "BT",
+  surfaces: "RT", host: "HS", release: "RL", activity: "AF", bots: "BT", screen: "L",
 };
 
 const AllRoles = MOSS_ROLES;
@@ -87,6 +88,7 @@ export const AREA_METHODS = {
   release: RELEASE_METHODS,
   activity: ACTIVITY_METHODS,
   bots: BOTS_METHODS,
+  screen: SCREEN_METHODS,
 } as const satisfies Record<MossArea, Record<string, MethodSpec>>;
 
 export const AREA_EVENTS = {
@@ -104,6 +106,7 @@ export const AREA_EVENTS = {
   release: RELEASE_EVENTS,
   activity: ACTIVITY_EVENTS,
   bots: BOTS_EVENTS,
+  screen: SCREEN_EVENTS,
 } as const satisfies Record<MossArea, Record<string, EventSpec>>;
 
 /** Every MOSS method, by wire name. */

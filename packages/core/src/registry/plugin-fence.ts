@@ -23,13 +23,18 @@
 //   other programs' files it has no business reading (S2, and #345's second review);
 // * the clipboard and the window server (their services), and any signal but to itself and its children;
 // * the network and every Unix socket but its own proxy's loopback port and the sockets it's named (a supervised
-//   host's daemon socket): no ssh-agent, no other program's socket, and no DNS of its own (S1; 2g);
+//   host's daemon socket, its own plugin's helper's socket): no ssh-agent, no other program's socket, and no DNS of its
+//   own (S1; 2g);
 // * in the `moss` process, which holds many plugins, any native code but Bun's and the system's (B3; since #345's
 //   review, `file-map-executable` is denied everywhere else, not only in what it reads and writes).
 //
 // What it can: read its plugin's tree (and, for the `moss` process, the verified copy of the bundled plugins), read
 // MOSS's run files and shared packages that the guard loads, read and write its own data and temp folders, reach
 // the hosts it's granted through its proxy, and read everything else outside the homes and those folders that the system leaves readable.
+// A process of a plugin that brings a helper (§5.2, `plugin-helper.ts`) also connects to that helper's socket and reads
+// the helper's data folder; no other plugin's process is given either. The helper itself runs outside the fence: it is
+// an app of its own, started through Launch Services, and holds the OS grants; what the fence denies a plugin's own
+// processes (the window server, screen capture, the pasteboard) stays denied to them.
 //
 // Hooks and MCP servers (`tools: true`): a server started with `npx`, `uvx` or `bunx` needs its package manager's
 // installs, so those folders are readable, and any program may run (fenced the same way; measured: denying exec
@@ -583,7 +588,7 @@ export function toolCacheEnv(tmp: string): Record<string, string> {
 /** The fence for a plugin's hook command or stdio MCP server: its plugin's tree, MOSS's run files and shared
  *  packages and its Bun to read; its data and temp folders to write; the package managers' installs to read (`tools`);
  *  any program, fenced the same; its proxy's port (2g). Returns its temp folder and the env it runs with (`toolCacheEnv`). */
-export function toolFence(o: { files: Pick<PluginRunFiles, "guard" | "bin" | "mossHome">; shared?: readonly string[]; pluginRoot: string; pluginId?: string; userHome?: string; name: string; project?: ProjectAccess; proxyPort?: number; openNetwork?: boolean; reads?: readonly string[]; picked?: { read: readonly string[]; write: readonly string[] } }): { fence: PluginFenceInput; tmp: string; env: Record<string, string> } {
+export function toolFence(o: { files: Pick<PluginRunFiles, "guard" | "bin" | "mossHome">; shared?: readonly string[]; pluginRoot: string; pluginId?: string; userHome?: string; name: string; project?: ProjectAccess; proxyPort?: number; openNetwork?: boolean; reads?: readonly string[]; picked?: { read: readonly string[]; write: readonly string[] }; helper?: HelperReach }): { fence: PluginFenceInput; tmp: string; env: Record<string, string> } {
   const { data, tmp } = fenceFolders(o.files.mossHome, o.pluginId, o.name);
   const userHome = o.userHome ?? homedir();
   const projects = o.project !== undefined ? projectFolders(o.project.dirs, { userHome, mossHome: o.files.mossHome }) : [];
@@ -594,7 +599,7 @@ export function toolFence(o: { files: Pick<PluginRunFiles, "guard" | "bin" | "mo
       mossHome: o.files.mossHome, userHome,
       ...(projects.length > 0 ? { projects, projectWrite: o.project?.write === true } : {}),
       // Its own plugin's secret files (`${secretFile:…}`, `secret-files.ts`): read, never written, and no other plugin's.
-      read: [o.pluginRoot, dirname(o.files.guard), ...(o.shared ?? []), realOrResolved(join(o.files.bin, process.platform === "win32" ? "bun.exe" : "bun")), ...(data !== undefined && o.pluginId !== undefined ? [secretFilesFolder(o.files.mossHome, o.pluginId)] : []), ...(o.reads ?? [])],
+      read: [o.pluginRoot, dirname(o.files.guard), ...(o.shared ?? []), realOrResolved(join(o.files.bin, process.platform === "win32" ? "bun.exe" : "bun")), ...(data !== undefined && o.pluginId !== undefined ? [secretFilesFolder(o.files.mossHome, o.pluginId)] : []), ...(o.reads ?? []), ...(o.helper !== undefined ? [o.helper.data] : [])],
       ...((o.reads ?? []).length > 0 ? { readDenies: o.reads } : {}),
       // The files and folders the user picked for this plugin (`fence/plugin-grants.ts`): an open pick read, a save pick
       // or an export folder read and written. Every deny that comes last (the persistence places, the Keychain, the
@@ -602,8 +607,17 @@ export function toolFence(o: { files: Pick<PluginRunFiles, "guard" | "bin" | "mo
       ...((o.picked?.read ?? []).length > 0 ? { picked: o.picked!.read } : {}),
       write: [...(data !== undefined ? [data] : []), tmp, ...(o.picked?.write ?? [])], exec: "any", tools: true,
       network: o.openNetwork === true ? "open" : o.proxyPort !== undefined ? { proxyPort: o.proxyPort } : "none",
+      // Its own plugin's helper (§5.2): its socket to connect to (its data folder is read, above).
+      ...(o.helper !== undefined ? { sockets: [o.helper.socket] } : {}),
     },
   };
+}
+
+/** What a fenced process of a plugin that brings a helper is given of it (§5.2): the helper's socket, which it may
+ *  connect to, and the helper's data folder, which it may read. */
+export interface HelperReach {
+  socket: string;
+  data: string;
 }
 
 /** The spawn trampoline's file in the run folder (`ensurePluginRunFiles` writes it). */

@@ -59,7 +59,11 @@ const WORDS = {
   noModels: "None of your providers has a model MOSS can use yet. Go back and add another provider.",
   modelLabel: "Default model",
   doneTitle: "You're set up",
-  doneIntro: (model: string, bot: string) => `${model} answers ${bot}'s first message. You can change it, or add providers, in Settings at any time.`,
+  doneIntro: (model: string, effort: string | undefined, provider: string | undefined) =>
+    `MOSS will answer with ${model}${effort === undefined || effort === "" ? "" : ` (${effort} effort)`}${provider === undefined || provider === "" ? "" : ` through ${provider}`}. You can change this, or add providers, in Settings at any time.`,
+  methodSignIn: "Sign in",
+  methodKey: "API key",
+  methodNone: "No key needed",
   talk: (bot: string) => `Talk to ${bot}`,
   failed: "That didn't work. Try again.",
   signedOut: (model: string, provider: string) => `Your default model, ${model}, needs you signed in to ${provider}.`,
@@ -75,7 +79,6 @@ const WORDS = {
   relayCustom: "A server of your own",
   relayCustomDetail: "Your own relay server's address.",
   relayCustomLabel: "Relay server's address",
-  relayPluginDetail: "A relay plugin: not offered yet, the links don't take one in this build.",
   relayOff: "No relay",
   relayOffDetail: "Devices that can't reach each other directly won't connect at all. A small share of pairs are like that.",
   relaySave: "Save",
@@ -105,7 +108,11 @@ export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSign
   );
 }
 
-export function SetupGuide(props: { setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: () => void }) {
+/** How long the provider list waits before it is asked again, after `tries` asks that came back unserved: 1, 2, 4 s, then every
+ *  5 s for as long as the guide is open (an engine on a slow computer can take a minute to serve its plugins). */
+export const reaskDelayMs = (tries: number): number => Math.min(1000 * 2 ** tries, 5000);
+
+export function SetupGuide(props: { setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: () => void; /** A test's own schedule of the provider list's re-asks. */ reaskMs?: (tries: number) => number }) {
   const [step, setStep] = useState<SetupStep>(props.initialStep ?? "providers");
   const [model, setModel] = useState<{ row: ModelRow; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -130,10 +137,10 @@ export function SetupGuide(props: { setup: SetupRow | undefined; botName: string
       <section className="setup__card">
         {step === "relay" ? null : <p className="setup__step muted small">{WORDS.step(n, total)}</p>}
         {step === "relay" ? <Relay onBack={() => setStep("done")} />
-          : step === "providers" ? <Providers setup={props.setup} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
+          : step === "providers" ? <Providers setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
           : step === "model" ? <Model setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort) => { setModel({ row: m, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); setStep(sandboxStep ? "sandbox" : "done"); }} />
           : step === "sandbox" ? <SandboxStep onBack={() => setStep("model")} onSkip={() => void skip()} onNext={() => setStep("done")} />
-          : <Done onRelay={() => setStep("relay")} model={named(model?.row.title ?? props.setup?.default?.model ?? "", model !== undefined ? model.effort : props.setup?.default?.effort, model?.row.provider ?? providerOf(props.setup?.default?.model))} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
+          : <Done onRelay={() => setStep("relay")} name={model?.row.title ?? props.setup?.default?.model ?? ""} effort={model !== undefined ? model.effort : props.setup?.default?.effort} provider={model?.row.provider ?? providerOf(props.setup?.default?.model)} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
         {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       </section>
     </div>
@@ -159,20 +166,34 @@ const added = (p: ProviderRow, setup?: SetupRow) => p.auth.some((a) => a.state =
 const localEmpty = (p: ProviderRow, setup?: SetupRow) => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
 
 /** Step 1: the model providers the installed model plugins offer, each opened to its own way in. */
-function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onSkip: () => void }) {
+function Providers(props: { setup: SetupRow | undefined; reaskMs: (tries: number) => number; onNext: () => void; onSkip: () => void }) {
   const [rows, setRows] = useState<ProviderRow[] | "waiting" | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | undefined>(undefined);
   // The engine's setup state read with the rows: it asks the local servers (on demand), so one that answers is added.
   const [setup, setSetup] = useState<SetupRow | undefined>(props.setup);
   useEffect(() => setSetup(props.setup), [props.setup]);
+  // The newest `load` wins: an answer of an older call (one that started before a sign-in finished) never writes over the
+  // rows and setup of a newer one, and a guide that is gone writes nothing (its cleanup counts as the newest call).
+  const newest = useRef(0);
+  useEffect(() => () => { newest.current++; }, []);
   const load = (): void => {
-    void bridge().setupProviders().then((r) => setRows("waiting" in r ? "waiting" : r));
-    void bridge().setup().then((s) => { if (!("waiting" in s)) setSetup(s); });
+    const mine = ++newest.current;
+    void bridge().setupProviders().then((r) => { if (mine === newest.current) setRows("waiting" in r ? "waiting" : r); });
+    void bridge().setup().then((s) => { if (mine === newest.current && !("waiting" in s)) setSetup(s); });
   };
   useEffect(load, []);
   // A key or a sign-in finished elsewhere (the browser, MOSS Code): read the rows again.
   useEffect(load, [props.setup?.providers.join(",")]);
+  // The engine may not serve the plugins yet when the guide opens (its start still going: `waiting`), or lists none for a moment:
+  // ask again, slower each time (`reaskDelayMs`), for as long as the guide is open and until the rows come. A computer with no
+  // model plugin at all is asked about every 5 s.
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!(rows === "waiting" || (Array.isArray(rows) && rows.length === 0))) return;
+    const t = setTimeout(() => { setTries((n) => n + 1); load(); }, props.reaskMs(tries));
+    return () => clearTimeout(t);
+  }, [rows, tries]);
   // The order both apps' guides share (added, sign-ins, the big API-key providers, then by name); search over all.
   const shown = useMemo(() => (rows === undefined || rows === "waiting" ? [] : orderProviders(rows.map((r) => ({ ...r, id: r.pluginId })), query)), [rows, query]);
   const count = rows === undefined || rows === "waiting" ? 0 : rows.filter((r) => added(r, setup)).length;
@@ -182,7 +203,7 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
       <p>{WORDS.intro}</p>
       {props.setup?.signedOut !== undefined ? <SignedOutLine tag={props.setup.signedOut} notRunning={props.setup.signedOutWhy === "not-running"} /> : null}
       <p className="muted small">{WORDS.noClaude}</p>
-      {rows === undefined ? <p className="muted">{WORDS.loading}</p> : rows === "waiting" || rows.length === 0 ? <p className="muted">{WORDS.none}</p> : (
+      {rows === undefined || rows === "waiting" ? <p className="muted">{WORDS.loading}</p> : rows.length === 0 ? <p className="muted">{WORDS.none}</p> : (
         <>
           {rows.length >= SEARCH_FROM ? (
             <label className="search setup__search">
@@ -197,10 +218,19 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
           </ul>
         </>
       )}
-      <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : WORDS.needOne}</p>
+      {rows === undefined || rows === "waiting" ? null : <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : WORDS.needOne}</p>}
       <Actions onSkip={props.onSkip} next={{ label: WORDS.next, disabled: count === 0, run: props.onNext, data: "next" }} />
     </>
   );
+}
+
+/** How a provider is added, from the methods it has: "Sign in", "API key", both, or "No key needed" for a local server with neither. */
+function waysOf(p: ProviderRow): string {
+  const ways: string[] = [];
+  if (p.auth.some((a) => a.method === "oauth-pkce" || a.method === "custom")) ways.push(WORDS.methodSignIn);
+  if (p.auth.some((a) => a.method === "api-key")) ways.push(WORDS.methodKey);
+  if (ways.length === 0 && p.local !== undefined) return WORDS.methodNone;
+  return ways.join(" or ");
 }
 
 function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => void; open: boolean; onToggle: () => void; onChanged: () => void }) {
@@ -209,7 +239,7 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
   return (
     <li className={`setup__provider${props.open ? " is-open" : ""}`} data-setup-provider={p.pluginId}>
       <button type="button" className="setup__provider-head" onClick={props.onToggle} aria-expanded={props.open}>
-        <span>{p.name}</span>
+        <span className="setup__provider-name"><span>{p.name}</span>{waysOf(p) !== "" ? <span className="muted small" data-setup-ways={p.pluginId}>{waysOf(p)}</span> : null}</span>
         {added(p, props.setup) ? <span className="chip chip--on">{WORDS.added}</span> : null}
       </button>
       {localEmpty(p, props.setup) ? <p className="muted small" data-setup-local-empty={p.pluginId}>{WORDS.localEmpty(p.name)}</p> : null}
@@ -330,11 +360,11 @@ function SandboxStep(props: { onBack: () => void; onSkip: () => void; onNext: ()
 }
 
 /** The last step: done: the default bot's conversation, ready to type. */
-function Done(props: { model: string; bot: string; onBack: () => void; onDone: () => void; onRelay: () => void }) {
+function Done(props: { name: string; effort: string | undefined; provider: string | undefined; bot: string; onBack: () => void; onDone: () => void; onRelay: () => void }) {
   return (
     <>
       <h1 id="setup-title">{WORDS.doneTitle}</h1>
-      <p data-setup-done-model={props.model}>{WORDS.doneIntro(props.model, props.bot)}</p>
+      <p data-setup-done-model={named(props.name, props.effort, props.provider)}>{WORDS.doneIntro(props.name, props.effort, props.provider)}</p>
       <p><button type="button" className="setup__link" onClick={props.onRelay} data-setup="relay">{WORDS.devices}</button></p>
       <Actions onBack={props.onBack} next={{ label: WORDS.talk(props.bot), run: props.onDone, data: "start" }} />
     </>
@@ -349,10 +379,9 @@ function Relay(props: { onBack: () => void }) {
   const [url, setUrl] = useState("");
   const [note, setNote] = useState<string | undefined>(undefined);
   const touched = useRef(false);
-  const [plugins, setPlugins] = useState<NonNullable<RelayRow["plugins"]>>([]);
   useEffect(() => {
     // What the engine has kept, unless the person has already started choosing.
-    void bridge().relay().then((r) => { if ("waiting" in r) { setNote(WORDS.failed); return; } setSaved(r); setPlugins(r.plugins ?? []); if (!touched.current) { setMode(r.mode); setUrl(r.url ?? ""); } });
+    void bridge().relay().then((r) => { if ("waiting" in r) { setNote(WORDS.failed); return; } setSaved(r); if (!touched.current) { setMode(r.mode); setUrl(r.url ?? ""); } });
   }, []);
   const save = async (): Promise<void> => {
     const r = await bridge().setRelay({ mode, ...(mode === "custom" ? { url: url.trim() } : {}) });
@@ -374,7 +403,6 @@ function Relay(props: { onBack: () => void }) {
         {choice("n0", WORDS.relayN0, WORDS.relayN0Detail)}
         {choice("custom", WORDS.relayCustom, WORDS.relayCustomDetail)}
         {mode === "custom" ? <input className="ma2-field" type="url" placeholder="https://relay.example.com" aria-label={WORDS.relayCustomLabel} value={url} onChange={(e) => { touched.current = true; setNote(undefined); setUrl(e.target.value); }} data-setup-relay-url /> : null}
-        {plugins.map((r) => choice(`plugin:${r.id}`, r.name, `${WORDS.relayPluginDetail}${r.why !== undefined ? ` (${r.why})` : ""}`, true))}
         {choice("off", WORDS.relayOff, WORDS.relayOffDetail)}
       </fieldset>
       {note !== undefined ? <p className="muted small" role="status" data-setup-relay-note>{note}</p> : null}

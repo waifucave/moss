@@ -3,10 +3,13 @@
 
 /* ---- Shared bits ---- */
 .ma2-body { max-width: 820px; }
+/* A page whose scroll container spans the window to its right edge, the content keeping its own max width. */
+.ma2-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.ma2-scroll > .page__body { overflow: visible; }
 .ma2-lede { margin: 0; padding: 12px 14px; border-radius: var(--radius); background: var(--notice-bg); font-size: 13px; line-height: 1.5; }
 .ma2-note { margin: -2px 0 10px !important; }
 .ma2-field { padding: 6px 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--bg); min-width: 0; outline: none; }
-.ma2-field:focus { border-color: var(--text); box-shadow: 0 0 0 3px var(--ring); }
+.ma2-field:focus { border-color: var(--faint); }
 .ma2-field[aria-invalid="true"] { border-color: var(--danger); }
 .ma2-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ma2-inline .ma2-field { flex: 1; min-width: 140px; }
@@ -33,7 +36,7 @@
 .ma2-tools__head { padding: 0 0 6px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .ma2-tools__head span:nth-child(2), .ma2-tools__head span:nth-child(3) { padding-left: 2px; }
 .ma2-tool { padding: 8px 0; border-top: 1px solid var(--line); }
-.ma2-tool__name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma2-tool__name { font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .ma2-seg button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .ma2-seg--permission button.is-on.ma2-seg__deny { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
 .ma2-seg--permission button.is-on[data-value="allow"] { color: var(--chip-on-text); }
@@ -44,7 +47,7 @@
 .ma2-settings { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr); }
 .ma2-settings__nav { display: flex; flex-direction: column; gap: 2px; padding: calc(var(--under) + 14px) 10px 14px; border-right: 1px solid var(--line); overflow-y: auto; }
 .ma2-settings__nav .nav-item { font-weight: 500; }
-.ma2-settings__nav .nav-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma2-settings__nav .nav-item span { overflow: hidden; white-space: nowrap; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .ma2-settings__group { margin: 12px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
 .ma2-settings .page__body { overflow-y: auto; }
 .ma2-settings .settings-section select { margin-bottom: 0; max-width: 100%; }
@@ -61,7 +64,9 @@
 .ma2-key__do .ma2-field { width: 220px; }
 .ma2-key__note { flex-basis: 100%; margin: 0 !important; }
 
-.ma2-bot { display: grid; gap: 14px; }
+/* One column that can shrink: a plain grid's auto column grows to its widest item (a long model name in a menu) and pushes the
+   rows' controls past the panel's edge. */
+.ma2-bot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .ma2-bot__head { display: flex; align-items: center; gap: 16px; padding: 4px 2px; }
 .ma2-bot__who { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .ma2-bot__head p { margin: 0; }
@@ -114,6 +119,7 @@
 .ma2-publisher-id { color: var(--faint); }
 .ma2-pick { flex-wrap: nowrap; justify-content: flex-end; }
 .ma2-pick select { min-width: 0; max-width: 100%; }
+/* A bot's Speed and Effort: the word and its choice on one row (the choice's own row is a block-level flex). */
 
 /* A bot's memory, read only. */
 .ma2-memory { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; min-width: 0; }
@@ -138,6 +144,7 @@
 .setup__ways { border: 0; margin: 0; padding: 0; min-width: 0; }
 .setup__ways:disabled { opacity: 0.5; }
 .setup__link { align-self: flex-start; border: 0; padding: 0; background: none; color: var(--link); text-decoration: underline; }
+.setup__provider-name { display: flex; flex-direction: column; gap: 1px; align-items: flex-start; }
 .setup__terms { margin: 0; padding: 8px 10px; max-height: 120px; overflow: auto; font-size: 12px; border-left: 3px solid var(--line-strong); white-space: pre-wrap; color: var(--muted); }
 .setup__check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .setup__chosen { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--bot-bg); color: var(--bot-text); }
@@ -148,7 +155,27 @@
 .setup__skip { border-color: transparent; color: var(--muted); }
 
 /* The picture of a pairing's text for a phone to scan (white whatever the theme: a camera needs the contrast), and the Relay choice. */
-.ma2-pair__qr { display: block; width: 11rem; height: 11rem; max-width: 100%; margin: 4px 0 10px; border-radius: 6px; }
+.ma2-pair__qr { display: block; width: 14rem; height: 14rem; max-width: 100%; margin: 4px 0 10px; border-radius: 6px; }
 .ma2-pair__text { margin-bottom: 10px; }
+.ma2-pair__app[aria-checked="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .ma2-relay { display: flex; flex-direction: column; gap: 8px; }
 .ma2-relay__option { display: flex; align-items: flex-start; gap: 8px; }
+
+/* ---- Settings and a bot's panel (2026-12-16): MOSS Code's settings dialog, over the window on a scrim ---- */
+.settings-layer { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 24px; background: var(--scrim); -webkit-app-region: no-drag; }
+.settings-layer[hidden] { display: none; }
+/* Settings' own sheet (settings.css, linked after this file) sizes .cl-settings: the panel's two classes outrank it. */
+.cl-settings.ma2-bot-panel { width: min(100%, 720px); height: min(100%, 800px); }
+.ma2-bot-panel__body.page__body { flex: 1 1 auto; min-height: 0; max-width: none; overflow-y: auto; padding: var(--moss-space-l) var(--moss-space-xl); }
+.cl-settings .settings-section { margin-bottom: var(--moss-space-l); }
+.cl-settings .settings-section h2 { font-size: var(--moss-font-size-body); font-weight: var(--moss-font-weight-medium); margin: 0 0 var(--moss-space-s); }
+/* A bot's menu: a small list at the pointer, its settings first. */
+.bot-menu { position: fixed; z-index: 45; display: flex; flex-direction: column; min-width: 200px; padding: var(--moss-space-xs); border: 1px solid var(--line-strong); border-radius: var(--moss-radius-medium); background: var(--float); box-shadow: var(--float-shadow); font-family: var(--moss-font-sans); }
+.bot-menu__item { display: block; width: 100%; padding: var(--moss-space-s) var(--moss-space-m); border: 0; border-radius: var(--moss-radius-small); background: transparent; color: var(--text); font-size: var(--moss-font-size-control); line-height: var(--moss-font-line-tight); text-align: start; cursor: default; }
+.bot-menu__item:hover { background: var(--hover); }
+/* A bot panel's rows: one label style (the control size, the text colour) on the left, the control (a menu, a switch) on the right. */
+.ma2-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.ma2-row + .ma2-row { margin-top: var(--moss-space-s); }
+.ma2-row__label { flex: none; font-size: var(--moss-font-size-control); font-weight: var(--moss-font-weight-regular); line-height: var(--moss-font-line-tight); color: var(--text); }
+.ma2-row .ma2-pick { flex: 0 1 auto; min-width: 0; }
+.ma2-swatch--name { font-size: var(--moss-font-size-caption); font-weight: var(--moss-font-weight-medium); }

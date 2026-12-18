@@ -3,11 +3,12 @@
 // sandbox needs on Ubuntu, and the AppImage, the fallback (spec §4). MOSS Code's are `moss-code`, MOSS's `moss` (the file names
 // are the artifact table's, scripts/release/artifacts.ts); MOSS's are built from the same stage right after MOSS Code's, and carry
 // MOSS Code's app as the background host in resources/host (apps/moss/scripts/host-helper.mjs). Each holds the app, and the daemon,
-// moss-core, with its link sidecar, moss-link (native/link, lane H), beside it in its resources/daemon/, where
+// moss-core, with its link sidecar, moss-link (native/link, lane H), beside it in its resources/daemon/ (on x64 also the screen
+// helper, moss-screen, and its notices: native/screen/linux), where
 // E-M1's app starts the daemon and the daemon its sidecar. The dmg and the Windows installer come with E-M1's app;
 // signing and updates are M2.
 //
-//   bun scripts/build-packages.ts [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--dry-run] [--require-keyring]
+//   bun scripts/build-packages.ts [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--allow-ci-artifacts] [--dry-run] [--require-keyring]
 //
 // Linux only: electron-builder makes the deb and the rpm with fpm, and the rpm needs rpmbuild (`apt-get install rpm`).
 // An architecture builds on its own machine (CI runs one job per architecture): moss-link is Rust with ring's C,
@@ -15,11 +16,13 @@
 //   1. stages the bundled plugins (the committed files under plugins/) and measures them, then builds the daemon for
 //      linux-<arch> (scripts/build-daemon.ts) with that manifest compiled in, and moss-link (`cargo build --release
 //      --locked`)
+//      (on x64 also the X11 screen helper, `cargo build --release --locked --bin moss-screen` in native/screen/linux: pure Rust,
+//      nothing linked; the system's libopenh264 and libva are only opened at run time and no package carries them)
 //   2. stages both in apps/desktop/out/daemon/, where electron-builder.yml's extraResources picks them up
 //   3. builds the app (apps/desktop's `build`) once, and packages it: electron-builder --linux <formats> --<arch>
 //   4. with --check, opens each package and checks it holds the daemon, the sidecar, the AppArmor profile and
 //      packaging/linux's scripts, with sound file modes: the app, the daemon and the sidecar root's and 0755, nothing
-//      world-writable, nothing set-user-ID (`checkPackage`)
+//      world-writable, nothing set-user-ID (`checkPackage`); on x64 also moss-screen (0755) and its notices (0644)
 // Output: apps/desktop/out/dist/. Nothing is signed, published or installed.
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -47,6 +50,8 @@ export interface BuildPackagesArgs {
   formats: LinuxFormat[];
   channel: Channel;
   check: boolean;
+  /** `--allow-ci-artifacts`: the bundled plugins may stage a CI-artifact declaration (default: refused, as in a release). */
+  allowCiArtifacts?: boolean;
   dryRun: boolean;
 }
 
@@ -65,15 +70,17 @@ export function parseBuildPackagesArgs(argv: readonly string[], hostArch: string
   let channel: Channel = "latest";
   let check = false;
   let dryRun = false;
+  let allowCiArtifacts = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = (name: string): string | undefined => (a === name ? argv[++i] : a.slice(name.length + 1));
     if (a === "--check") check = true;
+    else if (a === "--allow-ci-artifacts") allowCiArtifacts = true;
     else if (a === "--dry-run") dryRun = true;
     else if (a === "--arch" || a.startsWith("--arch=")) arches = listOf("--arch", value("--arch"), LINUX_ARCHES);
     else if (a === "--formats" || a.startsWith("--formats=")) formats = listOf("--formats", value("--formats"), LINUX_FORMATS);
     else if (a === "--channel" || a.startsWith("--channel=")) channel = parseChannel(value("--channel"));
-    else throw new Error(`unknown argument ${a} (usage: build-packages [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--dry-run])`);
+    else throw new Error(`unknown argument ${a} (usage: build-packages [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--allow-ci-artifacts] [--dry-run])`);
   }
   if (arches === undefined) {
     if (!LINUX_ARCHES.includes(hostArch as LinuxArch)) throw new Error(`this machine is ${hostArch}: name an architecture with --arch`);
@@ -81,7 +88,7 @@ export function parseBuildPackagesArgs(argv: readonly string[], hostArch: string
   }
   const foreign = arches.filter((a) => a !== hostArch);
   if (!dryRun && foreign.length > 0) throw new Error(`this machine is ${hostArch}: build ${foreign.join(", ")} on ${foreign.length === 1 ? "a machine" : "machines"} of ${foreign.length === 1 ? "that architecture" : "those architectures"} (moss-link, the link sidecar, builds for the machine it is on)`);
-  return { arches, formats, channel, check, dryRun };
+  return { arches, formats, channel, check, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
 }
 
 /** The package gate's row on the staged engine: a deb, rpm or AppImage never carries a test-marked core
@@ -134,6 +141,36 @@ export const LINK_OUTPUT = "native/link/target/release/moss-link";
 export const MOUNT_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/mount/Cargo.toml"] as const;
 export const MOUNT_OUTPUT = "native/mount/target/release/moss-mount";
 
+/** The screen helper on Linux x64 (native/screen/linux, `moss-screen` for X11: pure Rust, no C library linked; libopenh264 and libva are only
+ *  opened from the system at run time and never shipped). Built on the x64 machine like the sidecars above, under the same path scrub, and
+ *  staged beside the daemon with its third-party notices. arm64 neither builds nor ships it yet (the engine treats it as optional);
+ *  every x64 package must hold it, so a package build never goes on without it. `--bin`: the crate's other binary, a CI harness, is not built. */
+export const SCREEN_LINUX_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/screen/linux/Cargo.toml", "--bin", "moss-screen"] as const;
+export const SCREEN_LINUX_OUTPUT = "native/screen/linux/target/release/moss-screen";
+export const SCREEN_LINUX_NOTICES = "native/screen/linux/THIRD-PARTY-NOTICES.txt";
+/** The helper's file name beside the daemon, and its notices' (named for it, since the daemon folder holds other programs' files). */
+export const SCREEN_LINUX_FILE = "moss-screen";
+export const SCREEN_LINUX_NOTICES_FILE = "moss-screen-THIRD-PARTY-NOTICES.txt";
+
+/** What the stage holds of the screen helper for `arch`: its repo-relative source, its name in the stage, its mode. None on arm64. */
+export function stagedScreenFiles(arch: LinuxArch): Array<{ from: string; to: string; mode: number }> {
+  return arch === "x64"
+    ? [{ from: SCREEN_LINUX_OUTPUT, to: SCREEN_LINUX_FILE, mode: 0o755 }, { from: SCREEN_LINUX_NOTICES, to: SCREEN_LINUX_NOTICES_FILE, mode: 0o644 }]
+    : [];
+}
+
+/** The unpacked app both the AppImage and the packages are made from (its `resources/`): on x64 it holds the helper 0755 and its notices 0644. */
+export function unpackedScreenProblems(resources: string, arch: LinuxArch, fs: { exists: (path: string) => boolean; modeOf: (path: string) => number }): string[] {
+  const problems: string[] = [];
+  for (const f of stagedScreenFiles(arch)) {
+    const path = join(resources, "daemon", f.to);
+    if (!fs.exists(path)) { problems.push(`${path} is missing`); continue; }
+    const mode = fs.modeOf(path) & 0o777;
+    if (mode !== f.mode) problems.push(`${path} is ${mode.toString(8)}, not ${f.mode.toString(8)}`);
+  }
+  return problems;
+}
+
 /** The mount helper on macOS (native/mount/macos, one Go binary with cgo), built in that folder: go.mod and go.sum as
  *  committed (`-mod=readonly`), the toolchain installed (`GOTOOLCHAIN=local`: nothing fetched or switched), no paths of
  *  this machine in the binary (`-trimpath`). scripts/release/build.ts runs it for a macOS build. */
@@ -162,6 +199,19 @@ export function goProblem(goVersionOutput: string | undefined, goMod: string): s
  *  machine it is on, like the link sidecar, and staged beside the daemon by the Windows release build only. */
 export const CONPTY_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/conpty/Cargo.toml"] as const;
 export const CONPTY_OUTPUT = "native/conpty/target/release/moss-conpty.exe";
+
+/** The screen helper on Windows x64 (native/screen/windows, `moss-screen.exe`: DXGI, Media Foundation, SendInput; the C runtime linked in by
+ *  `linkBuildEnv`, which also scrubs the paths). Built on the Windows runner and staged beside the engine with its third-party notices
+ *  (named for it, as on Linux) by the Windows release build only. `--bin`: the crate's other binary, a CI harness, is not built. */
+export const SCREEN_WIN_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/screen/windows/Cargo.toml", "--bin", "moss-screen"] as const;
+export const SCREEN_WIN_OUTPUT = "native/screen/windows/target/release/moss-screen.exe";
+export const SCREEN_WIN_NOTICES = "native/screen/windows/THIRD-PARTY-NOTICES.txt";
+export const SCREEN_WIN_FILE = "moss-screen.exe";
+
+/** What the Windows stage holds of the screen helper: its repo-relative source and its name beside the engine. */
+export function stagedWinScreenFiles(): Array<{ from: string; to: string }> {
+  return [{ from: SCREEN_WIN_OUTPUT, to: SCREEN_WIN_FILE }, { from: SCREEN_WIN_NOTICES, to: SCREEN_LINUX_NOTICES_FILE }];
+}
 
 /** The sandbox's launcher on Windows (vendor/srt-win, the pinned source with MOSS's patches), built by scripts/build-srt-win.ps1 and staged beside the
  *  engine by the Windows release build only: the engine's first-run setup copies it to the protected folder (`sandbox first-run`). */
@@ -195,13 +245,15 @@ export function linkBuildEnv(env: Record<string, string | undefined>, root: stri
 
 /** What a package of `app` must hold: the daemon, its link sidecar beside it, the AppArmor profile in the app's resources, and
  *  each bundled top-level plugin's manifest in resources/plugins (the registry's `bundledDirs`); MOSS also its host. */
-export function requiredFiles(app: AppKey): string[] {
+export function requiredFiles(app: AppKey, arch?: LinuxArch): string[] {
   const root = `/opt/${LINUX_PACKAGES[app].product}`;
   return [
     `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`,
     `${root}/resources/daemon/moss-mount`, `${root}/resources/apparmor-profile`, `${root}/${LINUX_PACKAGES[app].executable}`,
     `${root}/resources/plugins/moss/moss.json`, `${root}/resources/plugins/alpha/moss.json`,
     ...(app === "moss" ? [`${root}/resources/host/moss-host`, `${root}/resources/host/resources/app.asar`] : []),
+    // An x64 package carries the screen helper and its notices; with no architecture named, the base set above.
+    ...(arch === undefined ? [] : stagedScreenFiles(arch)).map((f) => `${root}/resources/daemon/${f.to}`),
   ];
 }
 /** MOSS Code's, the original constants (the tests and `moss-code`'s checks read these). */
@@ -210,10 +262,13 @@ export const REQUIRED_FILES = requiredFiles("code");
 export const AFTER_INSTALL_MARK = "/opt/moss-code/resources/daemon/moss-core";
 
 /** The executables a package runs as root's files: the app, the daemon and the sidecar, `rwxr-xr-x root root`; MOSS's host too. */
-export function executablesOf(app: AppKey): string[] {
+export function executablesOf(app: AppKey, arch?: LinuxArch): string[] {
   const root = `/opt/${LINUX_PACKAGES[app].product}`;
-  return [`${root}/${LINUX_PACKAGES[app].executable}`, `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`, `${root}/resources/daemon/moss-mount`, ...(app === "moss" ? [`${root}/resources/host/moss-host`] : [])];
+  return [`${root}/${LINUX_PACKAGES[app].executable}`, `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`, `${root}/resources/daemon/moss-mount`, ...(app === "moss" ? [`${root}/resources/host/moss-host`] : []), ...(arch === "x64" ? [`${root}/resources/daemon/${SCREEN_LINUX_FILE}`] : [])];
 }
+
+/** A library the system provides and no package carries: the screen helper opens libopenh264 and libva from the system at run time. */
+export const SYSTEM_LIBRARY = /^(libopenh264|libva(-[a-z0-9]+)?)\.so(\.|$)/;
 export const EXECUTABLES = executablesOf("code");
 
 export interface PackageEntry {
@@ -247,15 +302,22 @@ const isRoot = (name: string): boolean => name === "root" || name === "0";
  * profile, the app, the daemon and the sidecar are `rwxr-xr-x` and root's, nothing is world-writable (links aside), and nothing is set-user-ID
  * or set-group-ID (chrome-sandbox gets its set-user-ID bit from the after-install script, only where it needs one).
  */
-export function checkPackage(format: "deb" | "rpm", listing: string, scripts: string, app: AppKey = "code"): string[] {
+export function checkPackage(format: "deb" | "rpm", listing: string, scripts: string, app: AppKey = "code", arch?: LinuxArch): string[] {
   const entries = parseListing(format, listing);
   const byPath = new Map(entries.map((e) => [e.path, e]));
-  const problems = requiredFiles(app).filter((f) => !byPath.has(f)).map((f) => `${format}: ${f} is missing`);
-  for (const path of executablesOf(app)) {
+  const problems = requiredFiles(app, arch).filter((f) => !byPath.has(f)).map((f) => `${format}: ${f} is missing`);
+  for (const path of executablesOf(app, arch)) {
     const e = byPath.get(path);
     if (e !== undefined && (e.mode !== "-rwxr-xr-x" || !isRoot(e.owner) || !isRoot(e.group))) problems.push(`${format}: ${path} is ${e.mode} ${e.owner}/${e.group}, not -rwxr-xr-x root/root`);
   }
+  // The helper's notices (an x64 package): a plain file, root's.
+  if (arch === "x64") {
+    const path = `/opt/${LINUX_PACKAGES[app].product}/resources/daemon/${SCREEN_LINUX_NOTICES_FILE}`;
+    const e = byPath.get(path);
+    if (e !== undefined && (e.mode !== "-rw-r--r--" || !isRoot(e.owner) || !isRoot(e.group))) problems.push(`${format}: ${path} is ${e.mode} ${e.owner}/${e.group}, not -rw-r--r-- root/root`);
+  }
   for (const e of entries) {
+    if (SYSTEM_LIBRARY.test(e.path.split("/").at(-1)!)) problems.push(`${format}: ${e.path} is a library the system provides (libopenh264, libva): a package never carries it`);
     if (!e.mode.startsWith("l") && e.mode[8] === "w") problems.push(`${format}: ${e.path} is world-writable (${e.mode})`);
     if (/[sS]/.test(e.mode[3]! + e.mode[6]!)) problems.push(`${format}: ${e.path} is set-user-ID or set-group-ID (${e.mode})`);
   }
@@ -287,10 +349,18 @@ function checkBuilt(outDir: string, arch: LinuxArch, formats: readonly LinuxForm
     const listing = format === "deb" ? run(["dpkg-deb", "-c", path], outDir) : run(["rpm", "-qlvp", path], outDir);
     const scripts = format === "deb" ? run(["dpkg-deb", "-I", path, "postinst"], outDir) : run(["rpm", "-qp", "--scripts", path], outDir);
     if (listing.status !== 0 || scripts.status !== 0) { problems.push(`${format} (${arch}, ${row.app}): could not open it: ${listing.stdout.slice(0, 300)}${scripts.stdout.slice(0, 300)}`); continue; }
-    problems.push(...checkPackage(format, listing.stdout, scripts.stdout, row.app).map((p) => `${p} (${arch}, ${row.app})`));
+    problems.push(...checkPackage(format, listing.stdout, scripts.stdout, row.app, arch).map((p) => `${p} (${arch}, ${row.app})`));
+    if (arch === "x64") {
+      const held = parseListing(format, listing.stdout).filter((e) => e.path.startsWith(`/opt/${LINUX_PACKAGES[row.app].product}/resources/daemon/moss-screen`));
+      for (const e of held) console.log(`build-packages: ${format} (${arch}, ${row.app}): ${e.path} ${e.mode} ${e.owner}/${e.group}`);
+    }
   }
   return problems;
 }
+
+/** The files of an unpacked app (what the AppImage is made from) that are system libraries the package never carries. */
+const unpackedLibraryProblems = (unpacked: string): string[] => walkTree(unpacked).filter((e) => SYSTEM_LIBRARY.test(e.rel.split("/").at(-1)!)).map((e) => `${join(unpacked, e.rel)} is a library the system provides (libopenh264, libva): a package never carries it`);
+const unpackedFs = { exists: existsSync, modeOf: (p: string): number => statSync(p).mode };
 
 export async function main(argv: readonly string[], root: string): Promise<number> {
   let args: BuildPackagesArgs;
@@ -328,6 +398,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     { say: "MOSS", cmd: ["bun", "scripts/build.ts", "--release"], cwd: mossDir },
     { say: "the link sidecar, moss-link", cmd: [...LINK_BUILD], cwd: root },
     { say: "the cross-computer mount launcher, moss-mount", cmd: [...MOUNT_BUILD], cwd: root },
+    // The X11 screen helper, x64 only (arm64 follows its own rows): built on this x64 machine under the same path scrub.
+    ...(args.arches.includes("x64") ? [{ say: "the screen helper, moss-screen (X11, x64)", cmd: [...SCREEN_LINUX_BUILD], cwd: root }] : []),
   ];
   for (const arch of args.arches) {
     steps.push({ say: `the bundled plugins for linux-${arch}, built (lane B's buildPluginForShipping) and measured`, cmd: [], cwd: root, plugins: arch });
@@ -364,7 +436,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     for (const s of steps) {
       console.log(`build-packages: ${s.say}…`);
       if (s.plugins !== undefined) {
-        const built = await buildBundledPlugins(root, stagedPlugins, daemonTargetFor(s.plugins));
+        const built = await buildBundledPlugins(root, stagedPlugins, daemonTargetFor(s.plugins), { stage: { allowCiArtifacts: args.allowCiArtifacts === true } });
         manifest = writeStagedManifest(stagedPlugins, manifestFile);
         console.log(`build-packages: the bundled plugins for linux-${s.plugins}: ${built.files.length} files built (${built.natives.length} native addon files), ${Object.keys(manifest.files).length} measured`);
         continue;
@@ -377,6 +449,12 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         chmodSync(join(staged, "moss-link"), 0o755);
         copyFileSync(join(root, ...MOUNT_OUTPUT.split("/")), join(staged, "moss-mount"));
         chmodSync(join(staged, "moss-mount"), 0o755);
+        // The screen helper and its notices, beside the daemon (x64): a package build never goes on without them.
+        for (const f of stagedScreenFiles(s.stage)) {
+          copyFileSync(join(root, ...f.from.split("/")), join(staged, f.to));
+          chmodSync(join(staged, f.to), f.mode);
+          console.log(`build-packages: ${f.to} staged beside moss-core (${f.mode.toString(8)}) from ${f.from}`);
+        }
         // Plain Bun for plugins, beside the core (scripts/bundled-binaries.ts); the package gate before packaging.
         const target = daemonTargetFor(s.stage);
         const built = dirname(join(root, ...daemonOutput(target).split("/")));
@@ -398,6 +476,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         const codeResources = join(outDir, unpackedDir(s.moss), "resources");
         const mossResources = join(mossOut, unpackedDir(s.moss), "resources");
         const problems = [
+          ...unpackedScreenProblems(mossResources, s.moss, unpackedFs),
+          ...unpackedLibraryProblems(dirname(mossResources)),
           ...bundledPluginsProblems(mossResources, manifest!, existsSync, walkTree),
           ...samePayloadProblems({ codeResources, mossResources }),
           ...hostTreeProblems({ os, codeResources, mossResources }),
@@ -410,7 +490,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (s.stage !== undefined) {
         // What electron-builder packed (its unpacked app) is exactly the tree the daemon's manifest names.
         const resources = join(outDir, s.stage === "x64" ? "linux-unpacked" : `linux-${s.stage}-unpacked`, "resources");
-        const problems = bundledPluginsProblems(resources, manifest!, existsSync, walkTree);
+        const problems = [...unpackedScreenProblems(resources, s.stage, unpackedFs), ...unpackedLibraryProblems(dirname(resources)), ...bundledPluginsProblems(resources, manifest!, existsSync, walkTree)];
+        for (const f of stagedScreenFiles(s.stage)) if (existsSync(join(resources, "daemon", f.to))) console.log(`build-packages: ${f.to} in the unpacked app (what the AppImage and the packages are made from): ${(statSync(join(resources, "daemon", f.to)).mode & 0o777).toString(8)}`);
         for (const p of problems) console.error(`build-packages: ${p} (${s.stage})`);
         if (problems.length > 0) return 1;
         // The same tree for a server on this architecture: the tarball and its update files.

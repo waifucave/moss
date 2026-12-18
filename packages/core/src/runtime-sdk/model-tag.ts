@@ -1,4 +1,4 @@
-import { CATALOG_TAG_RENAMES, loadCatalog } from "@waifucave/clover-provider-catalog";
+import { CATALOG_TAG_RENAMES, loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { setWireModelTagCanonicalizer } from "@waifucave/moss-protocol";
 
 /** WS-20: a model is ALWAYS a provider-qualified tag ("<providerId>/<modelId>") in code — the
@@ -53,13 +53,13 @@ export function parseModelTag(s: string): ModelTag {
  *  `facingNameToTag` (case-SENSITIVE, and matches by tag-string prefix rather than the row's own
  *  `providerId` field) — kept as its own local helper rather than changed in place, since
  *  `facingNameToTag` is a stable, already-exported API other callers rely on case-sensitively. */
-function rowForFacingName(providerId: string, facingName: string): ModelTag | undefined {
+export function rowForFacingName(providerId: string, facingName: string, catalog: Pick<WinterCatalog, "families" | "models"> = loadCatalog()): ModelTag | undefined {
   const wanted = facingName.toLowerCase();
-  const catalog = loadCatalog();
   for (const family of catalog.families ?? []) {
     for (const slot of family.slots) {
       if (slot.name.toLowerCase() !== wanted) continue;
-      const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === slot.canonicalModelId);
+      // A slot means the model at its standard speed, never a faster mode's row (its `variant` field).
+      const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === slot.canonicalModelId && m.variant === undefined);
       if (row) return row.key as ModelTag;
     }
   }
@@ -115,13 +115,12 @@ export function modelTagIsKnown(tag: string, settings?: { providers?: Record<str
 
 /** Every catalog row key whose family slot name === slotName (across every family that defines
  *  that slot), in catalog order. */
-export function tagsForSlot(slotName: string): ModelTag[] {
-  const catalog = loadCatalog();
+export function tagsForSlot(slotName: string, catalog: Pick<WinterCatalog, "families" | "models"> = loadCatalog()): ModelTag[] {
   const out: ModelTag[] = [];
   for (const family of catalog.families ?? []) {
     for (const slot of family.slots) {
       if (slot.name !== slotName) continue;
-      for (const row of catalog.models) if (row.canonicalModelId === slot.canonicalModelId) out.push(row.key as ModelTag);
+      for (const row of catalog.models) if (row.canonicalModelId === slot.canonicalModelId && row.variant === undefined) out.push(row.key as ModelTag);
     }
   }
   return out;

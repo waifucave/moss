@@ -146,3 +146,80 @@ test("an absence check with a page that did not answer does not pass; one of ano
   } finally { console.error = was; }
   cdp.close();
 });
+
+// A stand-in window that makes a frame for a capture only when a second request arrives (a never-shown window on a Windows runner).
+function windowOf(mode: "every-other" | "never"): { port: number; captures: () => number } {
+  const held: { ws: { send(data: string): void }; id: number }[] = [];
+  let seen = 0;
+  server = Bun.serve({
+    port: 0,
+    fetch(req, srv) {
+      const url = new URL(req.url);
+      if (url.pathname === "/json/version") return Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/devtools/browser` });
+      if (srv.upgrade(req, { data: undefined })) return undefined;
+      return new Response("no", { status: 404 });
+    },
+    websocket: {
+      message(ws, data) {
+        const m = JSON.parse(String(data)) as { id: number; method: string };
+        if (m.method !== "Page.captureScreenshot") { ws.send(JSON.stringify({ id: m.id, result: {} })); return; }
+        seen++;
+        held.push({ ws, id: m.id });
+        if (mode === "never" || held.length < 2) return;
+        for (const h of held.splice(0)) h.ws.send(JSON.stringify({ id: h.id, result: { data: "AAAA" } }));
+      },
+    },
+  });
+  return { port: server.port!, captures: () => seen };
+}
+
+test("Windows: a capture the never-shown window leaves waiting is answered by a nudge, and the unit says how many were nudged", async () => {
+  const win = windowOf("every-other");
+  const cdp = await Cdp.connect(win.port);
+  cdp.nudgeCaptures = true;
+  cdp.nudgeEveryMs = 40;
+  const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, "S1");
+  expect(shot.data).toBe("AAAA");
+  expect(cdp.captures).toBe(1);
+  expect(cdp.nudged).toBe(1);
+  expect(win.captures()).toBeGreaterThanOrEqual(2);
+  cdp.close();
+});
+
+test("a capture that is answered at once is not nudged", async () => {
+  const win = windowOf("every-other");
+  const cdp = await Cdp.connect(win.port);
+  cdp.nudgeCaptures = true;
+  cdp.nudgeEveryMs = 5_000;
+  // Two captures in a row: the second makes the frame, so both are answered with no nudge.
+  const [a, b] = await Promise.all([cdp.send<{ data: string }>("Page.captureScreenshot", {}, "S1"), cdp.send<{ data: string }>("Page.captureScreenshot", {}, "S1")]);
+  expect([a.data, b.data]).toEqual(["AAAA", "AAAA"]);
+  expect(cdp.nudged).toBe(0);
+  cdp.close();
+});
+
+test("off Windows nothing is nudged: a stalled capture stays unanswered and fails", async () => {
+  const win = windowOf("every-other");
+  const cdp = await Cdp.connect(win.port);
+  cdp.nudgeCaptures = false;
+  cdp.answerMs = 300;
+  await expect(cdp.send("Page.captureScreenshot", {}, "S1")).rejects.toThrow(/no answer/);
+  expect(win.captures()).toBe(1);
+  expect(cdp.nudged).toBe(0);
+  cdp.close();
+});
+
+test("a window that never makes a frame still fails the capture, and the nudges stop with it", async () => {
+  const win = windowOf("never");
+  const cdp = await Cdp.connect(win.port);
+  cdp.nudgeCaptures = true;
+  cdp.nudgeEveryMs = 40;
+  cdp.answerMs = 300;
+  await expect(cdp.send("Page.captureScreenshot", {}, "S1")).rejects.toThrow(/no answer/);
+  expect(cdp.nudged).toBe(1);
+  await Bun.sleep(150);
+  const after = win.captures();
+  await Bun.sleep(200);
+  expect(win.captures()).toBe(after);
+  cdp.close();
+});

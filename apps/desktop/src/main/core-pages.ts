@@ -12,6 +12,7 @@ import type { ModelListing, PluginAuthView, PluginSummary, PointView, SetupState
 import { SAFE_MODE_PLUGINS } from "./ui/model";
 import type { KeyTarget } from "./ui/tree-calls";
 import { textIn } from "./ui/strings";
+import { CLIENT_ERR, RpcCallError } from "./protocol/client";
 
 export interface PageClient {
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T>;
@@ -24,7 +25,7 @@ export interface ProviderView {
   name: string;
   /** The provider's terms, shown before sign-in: a link, or a short text. */
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string }[];
+  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string; from?: PluginAuthView["from"]; renewsOn?: PluginAuthView["renewsOn"] }[];
   /** The catalog providers the plugin serves (its manifest's `models[].provider`): added when setup counts one of them
    *  (2026-11-24: a local server that answers, which takes no key). */
   providers?: string[];
@@ -47,7 +48,11 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
   for (const id of ids) {
     const [detail, auth] = await Promise.all([
       client.request<{ plugin: { name: unknown; manifest: Record<string, unknown> } }>("plugin.get", { id }),
-      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch(() => ({ auth: [] as PluginAuthView[] })),
+      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch((err: unknown) => {
+        // No answer in time, or the connection dropped: not "no sign-ins" (that would count wrong), so the read fails and is asked again.
+        if (err instanceof RpcCallError && (err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED)) throw err;
+        return { auth: [] as PluginAuthView[] };
+      }),
     ]);
     const entries = ((detail.plugin.manifest.contributes as { models?: ModelEntry[] } | undefined)?.models ?? []) as ModelEntry[];
     const first = entries[0];
@@ -60,7 +65,7 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
       ...(providers.length > 0 ? { providers } : {}),
       ...("local" in auth && auth.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
       ...(terms !== undefined ? { terms } : {}),
-      auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
+      auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
     });
   }
   return out;
@@ -165,7 +170,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -260,7 +265,14 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   const id = typeof p.id === "string" && ID_RE.test(p.id) ? p.id : undefined;
   switch (name as PageCall) {
     case "welcome.providers":
-      return { providers: await listProviders(client, deps.lang()) };
+      try {
+        return { providers: await listProviders(client, deps.lang()) };
+      } catch (err) {
+        // No answer in time, or the connection dropped: a marked result (a thrown error loses its code on the way to the page),
+        // so the page asks again. An engine's own error answer is thrown as it always was, and the page doesn't ask again.
+        if (err instanceof RpcCallError && (err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED)) return { lost: true, error: scrub(err).message };
+        throw err;
+      }
     case "welcome.openTerms": {
       if (id === undefined) throw new Error("which provider?");
       const provider = (await listProviders(client, deps.lang())).find((x) => x.id === id);
@@ -286,6 +298,13 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
         opened = true;
       }
       return { state: r.state, opened };
+    }
+    case "welcome.renewHere": {
+      // "Renew here instead" on a sign-in whose renewing computer is off: the sign-in's record id, as the core named it.
+      const signIn = typeof p.signIn === "string" && p.signIn.length <= 600 && /^(named|plugin):\S+$/.test(p.signIn) ? p.signIn : undefined;
+      if (signIn === undefined) throw new Error("which sign-in?");
+      const r = await client.request<{ state: string }>("signins.renewHere", { id: signIn }, 90_000);
+      return { state: r.state };
     }
     case "plugins.list":
       return { plugins: await listManaged(client, deps.lang()) };

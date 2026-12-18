@@ -1,6 +1,6 @@
 ---
 title: Talking to a bot
-description: Each bot has one conversation that never ends. This page covers sending messages and files, interrupting, the line that says what a bot is doing, its questions, and what it shows of the web.
+description: Each bot has one conversation that never ends. This page covers sending messages and files, interrupting, the line that says what a bot is doing, its questions, the media it saves from the web, and what it shows of the web.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -11,7 +11,7 @@ Each bot has one conversation, like texting a person. You never start a new chat
 
 When the conversation grows long, the bot sums up what came before and carries on from the summary. It does this when its context is nearly full, and also, on a long conversation, just before the model's cached copy of it would expire, which is when summing up costs least.
 
-You can change a bot's model in its settings at any time; the next turn uses it.
+You can change a bot's model, and its effort where the model offers levels, in its settings at any time; the next turn uses them.
 
 ## Sending
 
@@ -40,6 +40,24 @@ Its face shows it too: [Faces and moods](/docs/faces/).
 ## Its questions
 
 When a bot needs a choice from you, it asks a question in the conversation: the question, a few answers to pick from, each with a line about it, and a box for your own words. Some questions take more than one answer. Once answered, the question says what you chose.
+
+## Pictures, videos and sound from the web
+
+When a bot reads the web, it can also save what it finds there as files, in its scratch folder on the computer that runs it (`~/.moss/scratch/`, a folder per bot), and then work with them like any other file.
+
+- **A direct link.** An address that is itself a picture, a video, a sound file or an HLS stream (a `.m3u8` playlist) is saved as one file. The bot is told its type, its size and, for a video, its length where the file says it.
+- **A page.** After a page's text comes a list of the media the page itself declares, in its link-preview tags and its structured data, and those are saved: one video and four pictures at most. The bot can also ask for what the page's main text holds (three videos and ten pictures at most), or for the addresses only, with nothing saved.
+
+Each address passes the same checks as a page before anything is fetched: `https` only, and never a domain on MOSS's list or yours.
+
+**The limits.**
+
+- A picture is saved up to 25 MB, and a video or sound file up to 1,024 MB. To change the second, open the *Web search and fetch* plugin's settings: **Largest video WebFetch saves (MB)** goes up to 2,048.
+- One fetch, with everything it saves, stops after 9 minutes.
+- Nothing is saved that would leave the disk with less than 2 GB to spare, and a save stops if the disk gets that full while it runs.
+- An HLS stream is saved only when it is whole: not a live stream, not encrypted, not cut into byte ranges, and not one that keeps its sound in a separate stream.
+
+**What it doesn't do.** Sites that need an extractor of their own, such as YouTube, TikTok, Instagram and X, give no media yet. DASH streams (`.mpd`) are not saved. A video is saved as a file and never watched: the bot can't tell you what happens in it.
 
 ## What it shows of the web
 

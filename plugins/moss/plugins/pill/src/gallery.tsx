@@ -348,12 +348,12 @@ export const PILL_STORIES: Story[] = [
   },
   {
     id: "pill/plume-palettes",
-    title: "Plume colours: the pill's blue, and each agent's own",
+    title: "Plume colours: the pill's neutral one, and each agent's own",
     width: 2 * 330 + 8,
     height: 4 * 52 + 3 * 8,
     render: () => (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 330px)", gap: 8, background: "#141826", padding: 0 }}>
-        {[PALETTES.blue, ...CHILD_PALETTES].map((palette, i) => (
+        {[PALETTES.neutral, ...CHILD_PALETTES].map((palette, i) => (
           <div key={i} style={{ width: 330, height: 52, display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Shell
               size={COMPACT}

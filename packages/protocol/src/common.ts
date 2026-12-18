@@ -109,7 +109,9 @@ export const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 /** A plugin tree's hash (§5.1): SHA-256 over the sorted file list, written `sha256:<hex>` (plugin SDK `treeHash`). */
 export const TreeHash = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 /** A path in the folder tree (§9.1): `home/<Computer>/…` or `bots/<bot>/…`, always with `/`. */
-export const TreePath = utf16(4096, 1).regex(/^(home|bots)(\/|$)/);
+/** A tree path: `home/<Computer>/…`, `bots/<bot>/…`, or `disk/<Computer>/…`, a path on that computer's whole disk (an attached
+ *  session's absolute path: `/etc/hosts` is `disk/Beta/etc/hosts`, `C:\\Users\\x` is `disk/Beta/C/Users/x`). */
+export const TreePath = utf16(4096, 1).regex(/^(home|bots|disk)(\/|$)/);
 /** Milliseconds since the Unix epoch, in the shared clock's time (§6.4). */
 export const Timestamp = z.number().int().nonnegative();
 /** A semver version, as plugins and the app carry them. */
@@ -321,3 +323,17 @@ export const MOSS_ERR = {
 /** The most child plugins a tree has (§5.6): the plugin SDK refuses a tree with more, so every list of a plugin's children
  *  is bounded by it. MOSS's own bundled tree has a few hundred (259 at the time of writing). */
 export const MAX_CHILD_PLUGINS = 1024;
+
+/** Where a synced key's current value was written (lead L12's key sync): the computer's tree name and when, on the shared
+ *  clock. Absent on a row whose value was written on this computer. Never a value. */
+export const KeyFromView = z.object({ computer: ComputerName, at: z.number().int().min(0) });
+export type KeyFromView = z.infer<typeof KeyFromView>;
+
+/** A synced sign-in's record id (`named:<slot>`, `plugin:<plugin id>:<secret>`): its name, never a value. */
+export const SignInRecordId = z.string().min(7).max(600).regex(/^(named|plugin):\S+$/);
+export type SignInRecordId = z.infer<typeof SignInRecordId>;
+
+/** Which computer renews a synced sign-in, whether that is this one, and `waiting: "off"` when it can't be reached and no
+ *  main lease lets this computer take over; then also `id`, the sign-in's record id `signins.renewHere` takes. */
+export const KeyRenewsOnView = z.object({ computer: ComputerName, self: z.boolean(), waiting: z.literal("off").optional(), id: SignInRecordId.optional() });
+export type KeyRenewsOnView = z.infer<typeof KeyRenewsOnView>;

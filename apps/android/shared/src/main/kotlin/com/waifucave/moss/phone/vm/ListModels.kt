@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.produceIn
 
 /** Where the phone keeps which bots the person pinned (the engine has no such field, so it is the phone's own). */
@@ -73,8 +75,11 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     suspend fun load() {
         connection = client.connectionState()
         try {
-            bots = client.bots()
-            summaries.clear(); client.botSummaries().forEach { summaries[it.id] = it }
+            // Read whole before anything shown is replaced: a read that fails half way leaves the list as it was.
+            val read = client.bots()
+            val sums = client.botSummaries()
+            bots = read
+            summaries.clear(); sums.forEach { summaries[it.id] = it }
             errorText = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             errorText = UNREACHABLE_TEXT
@@ -174,5 +179,50 @@ class SessionsListModel(private val client: EngineClient) {
             is EngineEvent.Connection -> connection = event.state
             else -> {}
         }
+    }
+}
+
+/**
+ * The engine's notices ("From MOSS"): read when the list opens and after every reconnect, kept current by `notice_changed`.
+ * Seen and dismiss are the engine's one list, shared with the desktop; the phone marks its own screen at once and tells the engine.
+ */
+class NoticesModel(private val client: EngineClient) {
+    var notices by mutableStateOf<List<EngineNotice>>(emptyList())
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+    val unseen: Int get() = notices.count { !it.seen }
+    private val listener = Listener()
+
+    suspend fun load() {
+        try { notices = client.notices().take(NOTICES_MAX) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* keeps what it has */ }
+        loaded = true
+    }
+    suspend fun run() = listener.run(client, ::load) { apply(it) }
+
+    fun apply(event: EngineEvent) {
+        when (event) {
+            is EngineEvent.NoticesChanged -> notices = notices.applying(event.notices, event.gone)
+            is EngineEvent.NoticesListed -> notices = event.notices.take(NOTICES_MAX)
+            else -> {}
+        }
+    }
+
+    /** The person opened the list: every notice is seen (as the desktop does). */
+    suspend fun openedList() {
+        if (unseen == 0) return
+        notices = notices.map { it.copy(seen = true) }
+        // The engine must get it even when the screen leaves meanwhile.
+        try { withContext(NonCancellable) { client.noticesSeen(null) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* the engine's list stays; the next read shows it */ }
+    }
+
+    suspend fun dismiss(id: String) {
+        notices = notices.filter { it.id != id }
+        try { client.noticesDismiss(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
+    }
+
+    suspend fun dismissAll() {
+        notices = emptyList()
+        try { client.noticesDismiss(null) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
     }
 }

@@ -2,7 +2,7 @@ name: MOSSPhone
 options:
   bundleIdPrefix: com.waifucave
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
   createIntermediateGroups: true
 settings:
   base:

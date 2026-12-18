@@ -49,8 +49,13 @@ public struct LinkCardOutcome: Sendable, Equatable {
 /// or end (the one status line), a question, or something the phone doesn't draw.
 public enum LinkItem: Sendable, Equatable {
     case message(ChatMessage)
-    case turnStarted
+    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
+    case turnStarted(messages: [UInt64])
     case turnEnded
+    /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
+    case turnAborted(ChatMessage)
+    /// Messages already shown changed how they stand (`message_delivery`).
+    case delivery(messages: [UInt64], change: DeliveryChange, why: String?)
     /// A question closed, and how (`question_resolved`).
     case questionResolved(callId: String, state: AskedQuestion.State)
     case other
@@ -62,6 +67,13 @@ public struct LinkPage: Sendable {
     public var items: [(seq: UInt64, item: LinkItem)]
     public var hasMore: Bool
     public init(session: String, items: [(seq: UInt64, item: LinkItem)], hasMore: Bool) { self.session = session; self.items = items; self.hasMore = hasMore }
+}
+
+/// What the computer's `browser.phone` stream brings (`PhoneBrowserItem`).
+public enum PhoneLinkItem: Sendable, Equatable {
+    case request(String)
+    /// The stream ended, or a newer one replaced it: the tabs its bot opened are no longer the computer's.
+    case streamEnded
 }
 
 /// What a connection tells, in order (`ConnEvent`).
@@ -77,6 +89,8 @@ public enum LinkEvent: Sendable {
     case sessionChanged(SessionRow)
     case sessionRemoved(id: String)
     case sessionItem(session: String, seq: UInt64, item: LinkItem)
+    /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
+    case noticeChanged([EngineNotice], gone: Bool)
     /// A card whose hash didn't match: not shown, never signed.
     case tamperedCard
     /// A message larger than the phone takes was dropped.
@@ -147,6 +161,10 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func stop(session: String) async throws
     func setModel(session: String, model: String, effort: String?) async throws
+    /// `session.setIcon`: the person's icon for a session (an id of the icon set); `nil` clears it.
+    func setSessionIcon(session: String, icon: String?) async throws
+    /// `session.setLevel`: the session's approval level; true when a running turn keeps the old level until it ends.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool
     func composerOffers(session: String) async throws -> ComposerOffers
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
@@ -158,10 +176,40 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// `models.list`: the models on offer (signed in), and the default.
     func models(session: String?) async throws -> NewBotOptions
     func runCommand(name: String) async throws
+    /// `browser.watchable`: the tabs on the computer this phone may watch.
+    func watchable() async throws -> [ViewableTab]
+    /// The next request the computer made of the phone's own browser (JSON, on its `browser.phone` stream); nil once closed.
+    func nextPhoneItem() async -> PhoneLinkItem?
+    /// Sends the computer one JSON message on that stream (an answer or a tab event); throws while it has none open.
+    func sendPhoneMessage(_ json: String) throws
+    /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
+    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
+    /// `screen.displays`: the computer's displays this phone may watch and drive, and why the list is empty when it is.
+    func screenDisplays() async throws -> ComputerDisplays
+    /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
+    func notices() async throws -> [EngineNotice]
+    func noticesSeen(id: String?) async throws
+    func noticesDismiss(id: String?) async throws
+    /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
+    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
 
     func state() -> LinkState
     func networkChanged()
     func disconnect()
+}
+
+public extension ConnectionLink {
+    /// A link without screens reads as an engine that doesn't offer them.
+    func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    /// A link that doesn't know icons can't keep one.
+    func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    /// A link that doesn't know the call can't set a level.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool { throw LevelNotOffered() }
+    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// A link that doesn't know the notices has none.
+    func notices() async throws -> [EngineNotice] { [] }
+    func noticesSeen(id: String?) async throws {}
+    func noticesDismiss(id: String?) async throws {}
 }
 
 /// The phone core (`PhoneCore`), made over the host's store.

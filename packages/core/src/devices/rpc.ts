@@ -9,7 +9,7 @@
 // computer, which shows its own card (`mountMainChoiceRequests`), since its main choice is its own to take. The peer
 // methods (`peer.*`, `sync.*`) ride the link and aren't here.
 import {
-  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp,
+  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp, ADD_CARD_WORDS_LEAD, ADD_CARD_ROW_LABELS,
   type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec, type Program,
 } from "@waifucave/moss-protocol";
 import { answerKeyWords } from "../identity/sas";
@@ -181,7 +181,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   const { registry, pairing } = deps;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
-  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: { askedBy?: string }): ApprovalRequest => ({
+  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
     kind: "change", origin: "user", computers: [], effect: "other", change, ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
   });
@@ -208,11 +208,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       watchPairings();
       const ctl = new AbortController();
       withdraw.set(pairingId, ctl);
-      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `Check that these four words are the same on the other device's screen: ${real.join(" ")}`, [
-        { label: "The name it gives itself", value: peer.name, name: true },
-        { label: "What it says it is", value: peer.kind },
-        { label: "It would join", value: registry.self().name, name: true },
-      ]), { signal: ctl.signal });
+      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
+        { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
+        { label: ADD_CARD_ROW_LABELS.kind, value: peer.kind },
+        { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
+      ], undefined, { thisOnly: true }), { signal: ctl.signal });
       if (!opened.card) {
         // Answered before its id was known: still a card's answer, never the user's terminal.
         if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
@@ -329,7 +329,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
   return {
     [M.deviceList.name]: handler(M.deviceList, () => {
-      const main = deps.main?.lease.state().main ?? null;
+      const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
       return { devices: registry.list().map((d) => deviceView(d, self, linkOf(deps.transport, d.id), d.id === main, deps.programKeys?.registrations(self))) };
     }),
@@ -449,10 +449,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       return { ok: true as const };
     }),
 
-    // TODO(H-M3, lane B's heldBy): once lane B's follow-up (lane/b-m1-followups, fd143e92e) is on main, `LeaseView` has
-    // `heldBy`: fill it here and in `lease_changed` below, from this computer's registry: `self` for this device, a
-    // known computer by its name, `unknown` for a holder it doesn't know (not paired yet, or removed), null with none.
-    [M.mainGet.name]: handler(M.mainGet, () => ({ lease: mustMain(deps).lease.state() })),
+    [M.mainGet.name]: handler(M.mainGet, () => ({ lease: withHeldBy(mustMain(deps).lease.state(), registry) })),
 
     [M.mainSet.name]: handler(M.mainSet, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "choose the main computer");
@@ -474,7 +471,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       // one of the person's apps or phones is connected it raises this computer's card too; with none, it applies at once
       // and is kept as a terminal change, shown when an app or phone next connects.
       const atOnce = inTerminal(ctx) && deps.personAt?.() !== true;
-      const r = await chooseHere(main, deps.openCard, d.name, atOnce);
+      const r = await chooseHere(main, deps.openCard, d.name, atOnce, deps.log);
       if (atOnce && r.applied) noteTerminal({ kind: "main", device: d.id, name: d.name, at: deps.clock.now() });
       return r;
     }),
@@ -604,36 +601,71 @@ const mainCard = (name: string): ApprovalRequest => ({
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
-async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean): Promise<ChangeResult> {
+async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean, log?: (line: string) => void, fromPeer = false): Promise<ChangeResult> {
+  // A choice that can't move the lease here is refused where it was made, with the sentence saying why and what to do,
+  // before any card opens (the person's yes would move nothing). Made on another computer, the sentence is read there,
+  // so it names this one.
+  await said(main.coordinator.checkChooseSelf(fromPeer ? name : undefined));
   if (terminal) {
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
   const opened = await openCard(mainCard(name));
   if (!opened.card) {
     if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
-  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch(() => undefined);
+  // After the person's yes the call has long answered: when the lease can't move here, the plain line says why.
+  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch((err: unknown) => {
+    log?.(`[devices] this computer couldn't become the main computer after the card's yes: ${err instanceof Error ? err.message : String(err)}`);
+  });
   return { applied: false, card: opened.card };
+}
+
+/** The lease's own refusal of the choice, as the method's error: its sentence is what the person reads. */
+async function said<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (err) {
+    if (isContractError(err, "offline") || isContractError(err, "refused")) throw new MethodError(ERR.INVALID_REQUEST, err.message);
+    throw err;
+  }
 }
 
 /** Takes another computer's request that this one become the main computer (the user chose it there): this computer
  *  shows its own sealed card, since a peer's word never makes the choice by itself (review N7, `main-computer`). */
 export function mountMainChoiceRequests(o: {
   transport: Pick<LinkTransport, "handle">; registry: FileDeviceRegistry; main: NonNullable<DevicesMethodsDeps["main"]>; openCard: CardOpener;
+  /** Where a choice that couldn't move the lease after its card's yes says why. */
+  log?: (line: string) => void;
 }): Unsubscribe {
   return o.transport.handle(MAIN_CHOOSE, async (_raw, from) => {
     const d = o.registry.get(from);
     if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer asks");
     const self = o.registry.self();
-    return chooseHere(o.main, o.openCard, self.name, false);
+    return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });
 }
 
 function linkOf(t: Pick<LinkTransport, "links">, id: string): LinkView | undefined {
   return t.links().find((l) => l.peer === id);
+}
+
+/** The computer the device list marks as main (`isMain`, which Settings > Devices reads to hide its "Make main" button there): with a lease record
+ *  the lease's main; with none (no handshake service), the computer the bots are expected to start on (the person's choice, else where they ran
+ *  last, else the automatic main), the same one the refusal line names. */
+/** The lease with who holds it as this computer knows them (`heldBy`): itself, a computer it knows by name, or one it doesn't; null with no holder. */
+export function withHeldBy<L extends { holder: string | null }>(lease: L, registry: { self(): { id: string }; get(id: string): { name: string; computer?: string; revokedAt?: number } | undefined }): L & { heldBy: { kind: "self" } | { kind: "computer"; computer: string } | { kind: "unknown" } | null } {
+  const h = lease.holder;
+  if (h === null) return { ...lease, heldBy: null };
+  if (h === registry.self().id) return { ...lease, heldBy: { kind: "self" } };
+  const d = registry.get(h);
+  return { ...lease, heldBy: d !== undefined && d.revokedAt === undefined && d.computer !== undefined ? { kind: "computer", computer: d.computer } : { kind: "unknown" } };
+}
+
+export function mainForList(main: Pick<MainComputerHandle, "lease" | "coordinator">): string | null {
+  return main.lease.hasScope() ? main.lease.state().main : main.coordinator.choice.expected();
 }
 
 export function deviceView(d: DeviceRecord, self: string, link: LinkView | undefined, isMain = false, ownKeys?: readonly { program: Program; publicKey: string }[]): DeviceView {
@@ -694,8 +726,7 @@ export function devicesEvents(
       const key = JSON.stringify(lease);
       if (key === last) return;
       last = key;
-      // TODO(H-M3, lane B's heldBy): `heldBy` as in `main.get` once B's follow-up is on main.
-      emit({ type: "lease_changed", ts: ts(), lease });
+      emit({ type: "lease_changed", ts: ts(), lease: withHeldBy(lease, deps.registry) });
     }));
   }
   return () => {

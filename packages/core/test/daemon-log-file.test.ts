@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonLogPathFor, installDaemonLogFile } from "../src/daemon-log-file";
+import { SYNC_SINK, type SyncSink } from "../src/sync-clock";
 
 describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", () => {
   const homes: string[] = [];
@@ -41,6 +42,30 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     expect(existsSync(`${current}.1`)).toBe(true);
     expect(statSync(current).size).toBeLessThanOrEqual(200);
     expect(readFileSync(`${current}.1`, "utf8").length).toBeGreaterThan(0);
+  });
+
+  test("the console's and the streams' own writes are timed by the sync clock, by kind and with no path", () => {
+    const h = home();
+    const g = globalThis as unknown as Record<symbol, unknown>;
+    const before = g[SYNC_SINK];
+    const seen: { tally: string; arg: unknown }[] = [];
+    g[SYNC_SINK] = ((tallyName, _name, arg) => { seen.push({ tally: tallyName, arg }); }) satisfies SyncSink;
+    const handle = installDaemonLogFile(h);
+    try {
+      console.error("timed line");
+      process.stderr.write("timed chunk\n");
+      process.stdout.write("timed out chunk\n");
+    } finally {
+      handle.close();
+      g[SYNC_SINK] = before;
+    }
+    const tallies = seen.map((x) => x.tally);
+    expect(tallies).toContain("sync console write");
+    expect(tallies).toContain("sync stderr write");
+    expect(tallies).toContain("sync stdout write");
+    expect(seen.filter((x) => x.tally.endsWith(" write")).every((x) => x.arg === undefined)).toBe(true);
+    // The file still has every line, once.
+    expect(readFileSync(daemonLogPathFor(h), "utf8").split("\n").filter((l) => l.endsWith("timed line"))).toHaveLength(1);
   });
 
   test("an unwritable home disables the sink without throwing into the daemon", () => {

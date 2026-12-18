@@ -1,14 +1,13 @@
-// The right-hand panel: the panels it holds, at most two, one above the other, each with its header
-// (its title or its own header, such as a browser's tabs), its actions, expand and close. Each panel is
-// a plugin of its own that fills the `panel` spot keyed by its id (session, terminal, diff, files,
-// browser; lane B's catalog), so a third-party plugin can replace any of them. A key no installed plugin
-// fills shows the host's own placeholder, which says so.
+// The right-hand panel: ONE area whose every panel is a tab (the row of tabs on top, `PanelTabRow`, handed in), and below it the
+// tab in front, or the options page when none is. Each panel is a plugin of its own that fills the `panel` spot keyed by its id
+// (session, terminal, diff, files, browser; lane B's catalog), so a third-party plugin can replace any of them. A key no
+// installed plugin fills shows the host's own placeholder, which says so.
 //
-// The host draws only views that belong in the tab (`belongsIn`): the terminal, the changes and the files only in a
-// coding session, whose folder they work on. A bot's tab may hold one of its coding agents instead (its transcript,
-// with a composer of its own), and the browser.
+// Every tab stays drawn, the ones behind hidden, so a terminal or a document with unsaved work is not lost on a switch (and the
+// close guard finds its frame); the exception is a view marked `onlyFront` (a browser page, whose native view one tab shows).
+// The host draws only views that belong in the tab (`belongsIn`): the terminal, the changes and the files only in a coding session.
 import { useRef, useState } from "react";
-import { IconClose, IconExpand, IconPlugin } from "./icons";
+import { IconPlugin } from "./icons";
 import { belongsIn } from "./PanelToggles";
 import { S } from "./strings";
 import type { PanelHostProps } from "./panel-types";
@@ -30,10 +29,10 @@ export function PanelEmpty({ id, title, onFindPlugin }: { id: string; title: str
   );
 }
 
-export function PanelHost({ kind, views, onClose, onExpand, onFindPlugin }: PanelHostProps) {
-  const shown = views.filter((v) => belongsIn(v, kind)).slice(0, 2);
-  // Each view's header row, offered to its contents: a panel that brings its own header (a terminal's tabs, the
-  // changes' base) draws it there, and the title steps aside.
+export function PanelHost({ kind, views, front, row, options, onFindPlugin }: PanelHostProps) {
+  const shown = views.filter((v) => belongsIn(v, kind));
+  // Each view's header row, offered to its contents: a panel that brings its own header (a terminal's list, the changes'
+  // base) draws it there; a view with none leaves the row empty, and it is not drawn.
   const [slots, setSlots] = useState<Record<string, HTMLElement | null>>({});
   // One ref callback per view for the host's life: a new one each render would detach and reattach the slot, and
   // each would set state again.
@@ -43,47 +42,30 @@ export function PanelHost({ kind, views, onClose, onExpand, onFindPlugin }: Pane
     if (!ref) refs.current.set(id, (ref = (el: HTMLElement | null) => setSlots((s) => (s[id] === el ? s : { ...s, [id]: el }))));
     return ref;
   };
-  // The view the person used last: the one they last clicked or moved the focus into, else the newest opened.
-  const [used, setUsed] = useState<string | undefined>(undefined);
-  const last = shown.some((v) => v.id === used) ? used : shown[shown.length - 1]?.id;
-  if (shown.length === 0) return null;
   return (
-    <div className="cl-panel" role="region" aria-label={S.panel} data-kind={kind} data-count={shown.length}>
-      {shown.map((view) => (
-        <section
-          key={view.id}
-          className="cl-panel__view"
-          data-view={view.id}
-          data-used-last={view.id === last || undefined}
-          aria-label={view.title}
-          onPointerDownCapture={() => setUsed(view.id)}
-          onFocusCapture={() => setUsed(view.id)}
-        >
-          <header className="cl-panel__head">
-            <div className="cl-panel__head-main" ref={slotFor(view.id)}>
-              {view.header ?? <h2 className="cl-panel__title">{view.title}</h2>}
+    <div className="cl-panel" role="region" aria-label={S.panel} data-kind={kind} data-count={shown.length} data-front={front ?? "options"}>
+      {row}
+      {front === null && options}
+      {shown.map((view) => {
+        const inFront = front !== null && (view.covers ?? [view.id]).includes(front);
+        if (view.onlyFront === true && !inFront) return null;
+        return (
+          <section key={view.id} className="cl-panel__view" data-view={view.id} data-used-last={inFront || undefined} aria-label={view.title} hidden={!inFront}>
+            <header className="cl-panel__head">
+              <div className="cl-panel__head-main" ref={slotFor(view.id)} />
+            </header>
+            <div className="cl-panel__body">
+              {view.content === undefined ? (
+                <PanelEmpty id={view.id} title={view.title} onFindPlugin={onFindPlugin} />
+              ) : typeof view.content === "function" ? (
+                view.content(slots[view.id] ?? null, inFront)
+              ) : (
+                view.content
+              )}
             </div>
-            {view.actions && <div className="cl-panel__actions">{view.actions}</div>}
-            {onExpand && (
-              <button type="button" className="cl-panel__icon-button" aria-label={S.expand(view.title)} title={S.expand(view.title)} onClick={() => onExpand(view.id)}>
-                <IconExpand />
-              </button>
-            )}
-            <button type="button" className="cl-panel__icon-button" aria-label={S.close(view.title)} title={S.close(view.title)} onClick={() => onClose(view.id)}>
-              <IconClose />
-            </button>
-          </header>
-          <div className="cl-panel__body">
-            {view.content === undefined ? (
-              <PanelEmpty id={view.id} title={view.title} onFindPlugin={onFindPlugin} />
-            ) : typeof view.content === "function" ? (
-              view.content(slots[view.id] ?? null, view.id === last)
-            ) : (
-              view.content
-            )}
-          </div>
-        </section>
-      ))}
+          </section>
+        );
+      })}
     </div>
   );
 }

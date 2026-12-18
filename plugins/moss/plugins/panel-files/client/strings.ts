@@ -2,7 +2,7 @@
 export const S = {
   tree: "Files",
   filter: "Filter files",
-  filterHint: "Filter names · ?word inside",
+  filterHint: "Filter · ?word inside",
   noMatch: "No file matches",
   matches: (query: string) => `Inside files: ${query}`,
   noInside: (query: string) => `Nothing inside these files says “${query}”`,
@@ -16,6 +16,7 @@ export const S = {
   hiddenMark: (code: string, name: string) => `Hidden character ${code}, ${name}`,
   loading: "Listing…",
   noPreview: (type: string) => `No preview for ${type} here.`,
+  openWith: (path: string) => `Open ${path} with`,
   preview: (path: string) => `Preview of ${path}`,
   viewer: (path: string) => `Contents of ${path}`,
   fold: (name: string) => `Fold ${name}`,

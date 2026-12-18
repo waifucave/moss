@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.client.LevelChange
+import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.drawable
@@ -99,8 +101,11 @@ class CoreEngineClient(
     private val sessionKinds = HashMap<String, String>()     // session id -> kind
     private val sessionModels = HashMap<String, String>()    // session id -> model
     private var devices: List<Decode.Device>? = null
-    /** The sessions followed live (`session.attach`), most recent last, with the last seq heard of each. */
-    private val followed = LinkedHashMap<String, Long>()
+    /**
+     * The sessions followed live (`session.attach`), the least recently used first, with the last seq heard of each. MOSS Code's
+     * tab bar keeps up to 16 of them followed (pinned: never let go for another); the set holds [FollowSet.MAX_FOLLOWED].
+     */
+    private val followed = FollowSet()
     /** Per session: a message's time -> the smallest seq at that time (the screens page back by a message's time). */
     private val seqAt = HashMap<String, TreeMap<Long, Long>>()
 
@@ -149,7 +154,7 @@ class CoreEngineClient(
         if (core == null && withContext(Dispatchers.IO) { store.itemCount() } == 0) return null
         val core = coreLocked()
         val mine = withContext(Dispatchers.IO) { core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } ?: return null
-        val areas = listOf("approvals", "sessions", "bots", "devices", "computers")
+        val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
         val c = core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
         conn = c
         reader = scope.launch { read(c) }
@@ -222,8 +227,15 @@ class CoreEngineClient(
                 if (s.bot == null) events.tryEmit(EngineEvent.StatusLine(s.id, if (s.motion == SessionMotion.running) "Working" else null))
             }
             is ConnEvent.SessionEvent -> sessionItem(e.item)
+            is ConnEvent.NoticeChanged -> events.tryEmit(EngineEvent.NoticesChanged(e.notices.map(Typed::notice), e.gone))
             is ConnEvent.Notification -> if (e.method == "core.event" && e.paramsJson.contains("\"device_")) synchronized(this) { devices = null }
-            is ConnEvent.Lagged -> scope.launch { afterUp() }
+            // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
+            // gap before the next record heard is filled), the lists and followed conversations as after a connect, and the cards
+            // from the engine's list.
+            is ConnEvent.Lagged -> {
+                events.tryEmit(EngineEvent.EventsMissed)
+                scope.launch { afterUp(); cardsAgain() }
+            }
             // A deleted session (`session_removed`): the Android lists don't drop it live yet; they do on their next read.
             is ConnEvent.SessionRemoved -> {}
             is ConnEvent.TamperedCard, is ConnEvent.MessageDropped, is ConnEvent.Closed -> {}
@@ -235,7 +247,8 @@ class CoreEngineClient(
         try {
             treeName = calls.selfComputerName() ?: treeName
             synchronized(this) { devices = null }
-            val follow = synchronized(this) { followed.toMap() }
+            // Every followed session again, from the last event heard in it, in one pass.
+            val follow = synchronized(this) { followed.catchUp() }
             for ((id, last) in follow) runCatching { calls.sessionAttach(id, last) }
             val conn = c()
             for (b in conn.bots()) { val m = Typed.bot(b); remember(m); events.tryEmit(EngineEvent.BotChanged(m)) }
@@ -243,6 +256,32 @@ class CoreEngineClient(
             for (r in conn.sessions()) { val s = Typed.session(r); remember(s); events.tryEmit(EngineEvent.SessionChanged(s)) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading after a connect failed: ${e.javaClass.simpleName}")
+        }
+        // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
+        try {
+            events.tryEmit(EngineEvent.NoticesListed(c().notices().notices.map(Typed::notice)))
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(tag, "re-reading the notices after a connect failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** The cards read again from the engine's list ([CardsAgain]): a settled one is resolved on the screens, a new one fetched and drawn. */
+    private suspend fun cardsAgain() {
+        try {
+            val conn = c()
+            val listed = io { conn.pendingCardIds() }
+            val plan = synchronized(this) { CardsAgain.plan(issued.keys.toList(), listed) }
+            for (id in plan.gone) {
+                synchronized(this) { issued.remove(id) }
+                events.tryEmit(EngineEvent.CardResolved(id))
+            }
+            for (id in plan.fetch) {
+                val v = try { io { conn.fetchCard(id) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+                synchronized(this) { issued[id] = v }
+                events.tryEmit(EngineEvent.CardRequested(shownOf(v)))
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(tag, "re-reading the cards after missed events failed: ${e.javaClass.simpleName}")
         }
     }
 
@@ -252,15 +291,29 @@ class CoreEngineClient(
     private fun isBot(session: String) = synchronized(this) { sessionKinds[session] } == "bot"
 
     private fun sessionItem(i: SessionItem) {
-        synchronized(this) { if (i.session in followed) followed[i.session] = maxOf(followed[i.session] ?: 0, i.seq.toLong()) }
+        synchronized(this) { followed.heard(i.session, i.seq.toLong()) }
         if (i.kind is ItemKind.TurnEnded) events.tryEmit(EngineEvent.StatusLine(i.session, null))
+        val changes = observe(i)
         message(i)?.let { events.tryEmit(EngineEvent.Message(i.session, it)) }
+        for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
         if (i.kind is ItemKind.QuestionAsked || i.kind is ItemKind.QuestionResolved) events.tryEmit(EngineEvent.QuestionChanged(i.session))
     }
 
+    /** The marks of each followed conversation's own messages (`DeliveryTracker`). */
+    private val trackers = HashMap<String, DeliveryTracker>()
+    private fun tracker(session: String): DeliveryTracker = synchronized(this) { trackers.getOrPut(session) { DeliveryTracker() } }
+
+    /** An item's part in the delivery marks: a user message is noted as it arrived; a `turn_started` or `message_delivery` changes the marks. */
+    private fun observe(i: SessionItem): List<MarkChange> {
+        val t = tracker(i.session)
+        synchronized(t) { return Typed.observe(i, t) }
+    }
+
     private fun message(i: SessionItem): ChatMessage? {
-        val m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
-        synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
+        var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
+        m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
+        // A record shown as set aside ([EarlierShown]) has no place in the log to page back from.
+        if (!EarlierShown.isShown(i.seq.toLong())) synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
         return m
     }
 
@@ -271,15 +324,11 @@ class CoreEngineClient(
         return synchronized(this) { devices }?.firstOrNull { it.id == id }?.name ?: "another device"
     }
 
-    /** Follows a session live, before its page is handed over; at most a few at once (the oldest let go). */
+    /** Follows a session live, before its page is handed over; at most [FollowSet.MAX_FOLLOWED] at once (the least recently used that the bar does not keep is let go). */
     private suspend fun follow(session: String, lastSeq: Long?) {
-        val drop = synchronized(this) {
-            val known = followed.remove(session)
-            followed[session] = maxOf(known ?: 0, lastSeq ?: 0)
-            if (followed.size > 8) followed.keys.first().also { followed.remove(it) } else null
-        }
+        val drop = synchronized(this) { followed.follow(session, lastSeq) }
         try { calls.sessionAttach(session, null) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(tag, "following a session failed: ${e.javaClass.simpleName}") }
-        if (drop != null) scope.launch { runCatching { calls.sessionDetach(drop) } }
+        for (old in drop) scope.launch { runCatching { calls.sessionDetach(old) } }
     }
 
     /** A message's time back to the seq the engine pages by (`before` is a seq there, a time on the screens). */
@@ -289,6 +338,8 @@ class CoreEngineClient(
     }
 
     private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage): MessagePage {
+        // The whole page's delivery events first (oldest first), so each message shows its mark as of the page's end.
+        for (item in p.items) observe(item)
         val msgs = p.items.mapNotNull { message(it) }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong())
         return MessagePage(p.session, msgs, p.hasMore)
@@ -376,6 +427,10 @@ class CoreEngineClient(
     }
 
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
+
+    override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
+    override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
+    override suspend fun noticesDismiss(id: String?): Unit = io { c().noticesDismiss(id); Unit }
 
     // Sessions
 
@@ -580,6 +635,21 @@ class CoreEngineClient(
 
     override suspend fun skipQuestion(session: String, question: AskQuestion): Unit = io { c().skipQuestion(session, question.callId) }
 
+    // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
+
+    override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
+    override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
+
+    // Watching and driving a display (`screen.displays`, `screen.watch`): the core's `ScreenWatch` is wrapped in `ScreenWatches.kt`.
+    // An engine that doesn't offer them reads as `ScreenNotOffered` (the screens say to update the computer).
+
+    override suspend fun computerDisplays(): ComputerDisplays = io {
+        try { ScreenTyped.displays(c().screenDisplays()) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
+    override suspend fun watchScreen(display: Long): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
+
     // The link
 
     override suspend fun connectionState(): ConnectionState = io { state }
@@ -609,6 +679,27 @@ class CoreEngineClient(
         }
         treeName = null; lastUp = null
         state = ConnectionState.Connected
+    }
+
+    /** The app came back to the front: the core dials at once (it follows each session again from its last seq in `afterUp`). */
+    override suspend fun networkChanged() { conn?.networkChanged() }
+
+    /** The tab bar's sessions: pinned against being let go for another conversation; none is attached again here. */
+    override fun keepFollowing(sessions: List<String>) { synchronized(this) { followed.pin(sessions) } }
+
+    /** A conversation the bar let go of: no longer followed (never one the bar keeps). */
+    override suspend fun stopFollowing(session: String) {
+        val was = synchronized(this) { followed.stop(session) }
+        if (was) io { runCatching { calls.sessionDetach(session) } }
+    }
+
+    /** `session.setIcon`: the person's icon for a session (`null` clears it); the session's own `SessionChanged` carries it to every device. */
+    override suspend fun setSessionIcon(session: String, icon: String?): Unit = io { c().setSessionIcon(session, icon) }
+
+    /** `session.setLevel`: a coding session's own approval level. An engine without it answers -32601 (or its remote list refuses): [LevelNotOffered]. */
+    override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange = io {
+        try { LevelChange(c().setSessionLevel(session, level, confirmed).appliesWhenTurnEnds) }
+        catch (e: CoreException.Rpc) { if (e.code == -32601L || e.code == -32010L) throw LevelNotOffered() else throw e }
     }
 
     override fun events(): Flow<EngineEvent> = flow {

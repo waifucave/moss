@@ -5,6 +5,7 @@
 import { showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 interface RootBridge {
   frameMetrics(m: { top: number; start: number; end: number }): void;
@@ -21,6 +22,8 @@ declare global {
   }
 }
 
+// MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows): the core's own pages and the Notices list scroll here.
+markThinBars(document.documentElement, navigator.platform);
 const bridge = window.mossLayer as LayerBridge;
 const root = window.mossRoot as RootBridge;
 const stage = document.getElementById("moss-stage")!;
@@ -28,7 +31,7 @@ const banner = document.getElementById("moss-banner")!;
 const pageHost = document.getElementById("moss-page")!;
 const noticesHost = document.getElementById("moss-notices")!;
 /** The engine's notices (notices.ts), in the main window only; none in a surface's root. */
-let notices: { refresh(): Promise<void> } | undefined;
+let notices: ReturnType<typeof mountNotices> | undefined;
 
 function cssName(token: string): string {
   return `--moss-${token.replace(/-/g, "_").replace(/\./g, "-")}`;
@@ -228,16 +231,19 @@ function syncFocusStop(): void {
 
 /** The core's own drawing (the note, a page) is in this main frame, which is where Chromium honors a drag region: a strip
  *  over the title area drags the window. With the shell's frame showing, the strip is off (the shell's own drag goes through
- *  the main process, which checks it). The banner's buttons stay clickable (they sit above the strip). */
+ *  the main process, which checks it), and so it is while a page has stepped aside for a card: nothing of this document is
+ *  drawn over the shell's frame then (a strip over it makes the browser read a sealed button in it as not visible). With a page
+ *  open over the frame the strip is on: the page covers the frame by design. The banner's buttons stay clickable (they sit
+ *  above the strip). */
 function syncDrag(): void {
   syncFocusStop();
   const drag = document.getElementById("moss-drag");
   if (drag === null) return;
-  drag.hidden = info?.context.surface !== undefined || (stage.querySelector("iframe") !== null && page === null);
+  drag.hidden = info?.context.surface !== undefined || (stage.querySelector("iframe") !== null && (page === null || pageHost.dataset.aside !== undefined));
 }
 
 function onMessage(m: LayerMessage): void {
-  if (m.type === "respot") { void render(); void drawRelease(); }
+  if (m.type === "respot") { void render(); void drawRelease(); void notices?.retry(); }
   if (m.type === "rect-query") {
     // The menu broker asks where the frame is in the window.
     const el = Array.from(stage.querySelectorAll("iframe")).find((f) => f.dataset.mossMount === m.child);
@@ -253,6 +259,8 @@ function onMessage(m: LayerMessage): void {
     if (page !== null) void showPage(page);
   }
   if (m.type === "core-notices") void notices?.refresh();
+  // A key's origin or a sign-in changed: the setup guide's rows read again (key sync).
+  if (m.type === "core-keys") pageHost.dispatchEvent(new Event("moss-keys-changed"));
   if (m.type === "core-page") void showPage(m.page);
   // A card waits in this window: the page steps aside (kept, at its step) and is back once none waits.
   if (m.type === "core-page-aside") { stepAside(pageHost, m.aside); syncDrag(); }

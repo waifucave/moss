@@ -6,7 +6,7 @@ import PackageDescription
 // real flavour of the apps (project-real.yml) depends on it.
 let package = Package(
     name: "MossEngineCore",
-    platforms: [.iOS("26.0")],
+    platforms: [.iOS("27.0")],
     products: [.library(name: "MossEngineCore", targets: ["MossEngineCore"])],
     dependencies: [
         .package(path: "../MossEngineClient"),
@@ -17,6 +17,17 @@ let package = Package(
         .target(
             name: "MossEngineCore",
             dependencies: [
+                .product(name: "MossEngineClient", package: "MossEngineClient"),
+                .product(name: "MossPhoneKit", package: "MossPhoneKit"),
+                .product(name: "MossPhoneCore", package: "apple"),
+            ],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // The binding's own rows (run on a simulator by ios-engine.yml, after the core's XCFramework is built).
+        .testTarget(
+            name: "MossEngineCoreTests",
+            dependencies: [
+                "MossEngineCore",
                 .product(name: "MossEngineClient", package: "MossEngineClient"),
                 .product(name: "MossPhoneKit", package: "MossPhoneKit"),
                 .product(name: "MossPhoneCore", package: "apple"),

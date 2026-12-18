@@ -7,12 +7,15 @@
 //   tree.stat (+ `noFollow`*, echoed), tree.read (+ `noFollow`*, echoed), tree.write (+ `executable`*), tree.list, tree.remove, tree.move, tree.glob,
 //   tree.grep (+ `ignoreCase`*), tree.mkdir* (+ `exact`), tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
 //   tree 1.2 for a mount: tree.writeAt, tree.create, tree.setattr, `replace` on tree.move,
+//   tree.grant, tree.ungrant, tree.renew (a background job's grant kept past the 15-minute cap, `mount-grants.ts`),
 //   tool.run, tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
 // Notifications sent: `tree.changed`* (a watch's changes), `tool_output` (a running call's output, + `session`*).
 //
 // Bulk calls (reads, writes, glob, grep, and the direct path's transfers) run at most `BULK_PER_DEVICE` at once per
 // calling computer, with a short queue behind them, so one computer's burst can't fill this one's memory or disk
 // (review minor 5, check 2's N3); one write carries at most `TREE_IO_MAX`. A running call is known by its device, session and call id (minor 7).
+import { lstat, readdir } from "node:fs/promises";
+import { basename, join, posix } from "node:path";
 import { z } from "zod";
 import {
   COMPUTERS_METHODS, FencingToken, Level, SessionId, SignedCardAnswer, TreePath,
@@ -22,6 +25,7 @@ import type { AnswerDevices, AnswerLedger, CallCardRenderer } from "../contracts
 import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
+import type { TreeChange } from "../contracts/tree";
 import { checkNoFollow } from "../contracts/tree";
 import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
@@ -30,7 +34,10 @@ import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import { pathKey } from "../fence/fold";
 import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
+import type { StdinPort } from "../fence/spawn";
 import { mountTrace, mountTraceOn } from "../mount/trace";
+import { TOOL_INPUT_CLOSED, ToolInput } from "./tool-input";
+import { TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const M = COMPUTERS_METHODS;
 const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
@@ -50,6 +57,7 @@ export const TREE_PEER_PARAMS = {
   "tree.walk": M.treeWalk.params,
   "tree.grant": M.treeGrant.params,
   "tree.ungrant": M.treeUngrant.params,
+  "tree.renew": M.treeRenew.params,
   "tree.glob": M.treeGlob.params,
   "tree.grep": M.treeGrep.params.extend({ ignoreCase: z.boolean().optional() }),
   "tree.mkdir": z.object({ ...Via, path: TreePath, exact: z.boolean().optional() }),
@@ -58,6 +66,7 @@ export const TREE_PEER_PARAMS = {
   "tree.watch": z.object({ ...Via, path: TreePath }),
   "tree.unwatch": z.object({ watchId: z.string().min(1).max(128), ...Fence }),
   "tool.run": M.toolRun.params.extend(Fence),
+  "tool.input": M.toolInput.params.extend(Fence),
   "tool.cancel": M.toolCancel.params.extend({ session: SessionId.optional(), ...Fence }),
 } as const;
 
@@ -80,9 +89,15 @@ export interface ToolRunContext {
   signal: AbortSignal;
   /** Output as it comes; it streams to the calling computer as `tool_output`. */
   output(chunk: string, stream: "stdout" | "stderr"): void;
+  /** Present when the call asked for `stdin: true`: where the command's stdin writer goes (`fence/spawn.ts`). */
+  stdin?: StdinPort;
+  /** The call asked for `background: true`: it runs under no default timeout. */
+  background?: boolean;
   /** What the folder it runs in gets (step 3b, `peerFolder`): write access, or none with why (the tool result says
    *  it). Absent: none, as before. */
   write?: { folder: string } | { why?: string };
+  /** The level the call was let through at (the stricter of both computers'): what the folder it runs in holds of a `.git` follows it. */
+  level?: Level;
 }
 
 /** What runs a tool call on this computer. In the daemon it is the runtime's own Bash under this computer's sandbox
@@ -99,6 +114,11 @@ export const BashInput = z.object({
   /** A folder of the tree on this computer. */
   cwd: TreePath,
   timeoutMs: z.number().int().positive().max(24 * 3600 * 1000).optional(),
+  /** Keep the command's stdin open for `tool.input` (an older holder ignores it). */
+  stdin: z.boolean().optional(),
+  /** No default timeout: it runs until it ends, is cancelled, or the link to its caller drops (an older holder runs it
+   *  under its default timeout). */
+  background: z.boolean().optional(),
 }).passthrough();
 
 
@@ -129,6 +149,8 @@ interface Running {
   session: string;
   callId: string;
   abort: AbortController;
+  /** The command's input, when it was started with `stdin: true`. */
+  input?: ToolInput;
 }
 
 /** Per-device slots for bulk calls. */
@@ -177,17 +199,19 @@ export class TreeService {
     const serve = <K extends keyof typeof TREE_PEER_PARAMS>(method: K, fn: (p: z.infer<(typeof TREE_PEER_PARAMS)[K]>, call: HolderCall, from: string) => unknown) => {
       this.#off.push(t.handle(method, async (raw, from) => {
         if (!opts.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+        const p0 = mountTraceOn ? performance.now() : 0;
         const parsed = TREE_PEER_PARAMS[method].safeParse(raw);
+        const schemaMs = mountTraceOn ? performance.now() - p0 : 0;
         if (!parsed.success) throw new ContractError("invalid", `${method}: ${parsed.error.issues[0]?.message ?? "bad params"}`);
         // The calling computer's fencing token, against this computer's own lease (`fencing.ts`).
-        checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method);
+        checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method, from);
         const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string };
         // The receiver stamps who the call is for (review N2): a peer, for the session it names, never the user.
         const as: Caller = { kind: "peer", device: from, ...(p.session === undefined ? {} : { sessionId: p.session }) };
         const call: HolderCall = {
           as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }),
           // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
-          ...(p.grant === undefined || method === "tree.ungrant" ? {} : { grant: p.grant }),
+          ...(p.grant === undefined || method === "tree.ungrant" || method === "tree.renew" ? {} : { grant: p.grant }),
         };
         const delay = opts.answerDelay?.() ?? 0;
         const t0 = Date.now();
@@ -197,11 +221,15 @@ export class TreeService {
           return fn(parsed.data as never, call, from);
         }
         let slotAt = Date.now();
+        const s0 = performance.now();
+        let slotP = s0;
         try {
           const r = BULK_METHODS.has(method)
-            ? await this.#bulk.run(from, async () => { slotAt = Date.now(); return fn(parsed.data as never, call, from); })
+            ? await this.#bulk.run(from, async () => { slotAt = Date.now(); slotP = performance.now(); return fn(parsed.data as never, call, from); })
             : await fn(parsed.data as never, call, from);
           mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, answered after ${Date.now() - t0} ms`);
+          // A live folder's write on this side (ms): the params' schema, the wait for a bulk slot, the handler whole.
+          if (method === "tree.writeAt") mountTrace(`split linkIn: schema ${schemaMs.toFixed(3)}, slot ${(slotP - s0).toFixed(3)}, handler ${(performance.now() - slotP).toFixed(3)}`);
           return r;
         } catch (e) {
           mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, refused after ${Date.now() - t0} ms: ${e instanceof ContractError ? e.code : "error"}`);
@@ -210,6 +238,37 @@ export class TreeService {
       }));
     };
     const h = opts.holder;
+    /** What a file grant's temp is now: its device, inode, change time and size. A file remade at its path (ext4 gives a
+     *  freed inode number straight back) or changed after the writer's last write differs, and is never removed as it. */
+    const identOf = async (real: string): Promise<string | undefined> => {
+      const st = await lstat(real, { bigint: true }).catch(() => undefined);
+      return st?.isFile() ? `${st.dev}:${st.ino}:${st.ctimeNs}:${st.size}` : undefined;
+    };
+    /** After a change to a file grant's temp under it (create, a piece, a cut): what it is now, recorded. */
+    const changed = async (call: HolderCall, path: string, create: boolean) => {
+      const temp = call.grant === undefined ? undefined : h.mountGrants.tempOf(call.grant, basename(path));
+      if (temp === undefined) return;
+      const ident = await identOf(temp);
+      if (ident !== undefined) h.mountGrants.recordTemp(call.grant!, temp, ident, create);
+    };
+    /** A file grant's temp moved over its file or removed: nothing of it is left to clean up. */
+    const settled = (call: HolderCall, path: string) => {
+      const temp = call.grant === undefined ? undefined : h.mountGrants.tempOf(call.grant, basename(path));
+      if (temp !== undefined) h.mountGrants.settleTemp(call.grant!, temp);
+    };
+    // A file grant's leftover temp (its write gone with its link): removed through this holder, as that computer's change
+    // under a grant for it alone, only while it is still the regular file that was made.
+    h.mountGrants.useRemover(async (g, real, ident) => {
+      // A missed update (`changed`) only keeps the file.
+      if ((await identOf(real)) !== ident) return;
+      const once = h.mountGrants.add({ device: g.device, session: g.session, real: g.real, folder: g.folder, level: g.level, ...(g.file === undefined ? {} : { file: g.file }) }, undefined, { adopt: false });
+      const as: Caller = { kind: "peer", device: g.device, ...(g.session === undefined ? {} : { sessionId: g.session }) };
+      try {
+        await h.remove(`${posix.dirname(g.folder)}/${basename(real)}`, { as, grant: once.id, kind: "file" });
+      } finally {
+        h.mountGrants.end(once.id, g.device).catch(() => {});
+      }
+    });
     // A `noFollow` answer says so (`noFollow: true`): the calling computer refuses one that doesn't, from a computer
     // whose build dropped the flag and followed links (#225's review).
     const echo = (p: { noFollow?: boolean | undefined }) => (p.noFollow ? { noFollow: true as const } : {});
@@ -232,10 +291,12 @@ export class TreeService {
     serve("tree.list", async (p, call) => ({ entries: await h.list(p.path, call) satisfies FileStat[] }));
     serve("tree.remove", async (p, call) => {
       await h.remove(p.path, { ...call, ...(p.recursive === undefined ? {} : { recursive: p.recursive }), ...(p.kind === undefined ? {} : { kind: p.kind }) });
+      settled(call, p.path);
       return { ok: true };
     });
     serve("tree.move", async (p, call) => {
       await h.move(p.from, p.to, { ...call, ...(p.replace === true ? { replace: true } : {}) });
+      settled(call, p.from);
       return { ok: true };
     });
     // Tree 1.2, for a mount (`mount.ts`).
@@ -243,21 +304,34 @@ export class TreeService {
       if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {
         throw new ContractError("invalid", `${p.path}: a write carries at most ${TREE_IO_MAX} bytes`);
       }
-      return { stat: await h.writeAt(p.path, p.offset, p.data, call) };
+      const stat = await h.writeAt(p.path, p.offset, p.data, call);
+      await changed(call, p.path, false);
+      return { stat };
     });
     serve("tree.grant", (p, call, from) => this.#grant(p, call, from));
-    serve("tree.ungrant", (p, _call, from) => (h.mountGrants.drop(p.grant, from), { ok: true }));
+    // The write's end: a file grant's temps still there, and those it left when its link dropped, are removed now.
+    serve("tree.ungrant", async (p, _call, from) => (await h.mountGrants.end(p.grant, from), { ok: true }));
+    // A background job of the grant's command still runs on the calling computer: the same grant, its expiry moved to
+    // now plus the cap, for the device and session it was given to; nothing judged, nothing widened (`MountGrants.renew`).
+    serve("tree.renew", (p, call) => ({ expiresAt: h.mountGrants.renew(p.grant, call.as) }));
     serve("tree.walk", (p, call) => h.walk(p.path, {
       ...call, ...(p.depth === undefined ? {} : { depth: p.depth }), ...(p.cookie === undefined ? {} : { cookie: p.cookie }),
       ...(p.limit === undefined ? {} : { limit: p.limit }), ...(p.inlineMax === undefined ? {} : { inlineMax: p.inlineMax }),
     }));
-    serve("tree.create", async (p, call) => ({ stat: await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) }) }));
-    serve("tree.setattr", async (p, call) => ({
-      stat: await h.setattr(p.path, {
+    serve("tree.create", async (p, call) => {
+      const stat = await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) });
+      // A pieced write's temp under its file grant: recorded with what it is, so one its write leaves is removed later.
+      await changed(call, p.path, true);
+      return { stat };
+    });
+    serve("tree.setattr", async (p, call) => {
+      const stat = await h.setattr(p.path, {
         ...call, ...(p.size === undefined ? {} : { size: p.size }), ...(p.mtime === undefined ? {} : { mtime: p.mtime }),
         ...(p.atime === undefined ? {} : { atime: p.atime }), ...(p.executable === undefined ? {} : { executable: p.executable }),
-      }),
-    }));
+      });
+      await changed(call, p.path, false);
+      return { stat };
+    });
     serve("tree.glob", (p, call) => h.glob(p.pattern, { ...call, cwd: p.cwd, ...(p.limit === undefined ? {} : { limit: p.limit }) }));
     serve("tree.grep", (p, call) => h.grep(p.pattern, {
       ...call, cwd: p.cwd, ...(p.glob === undefined ? {} : { glob: p.glob }),
@@ -290,6 +364,17 @@ export class TreeService {
       return { ok: true };
     });
     serve("tool.run", (p, call, from) => this.#run(p, call, from));
+    serve("tool.input", async (p, _call, from) => {
+      // Only the computer and session that started the call: its key holds both, so another session's or computer's call
+      // id, a call that ended and one that never was all refuse with the same line.
+      const r = this.#running.get(runKey(from, p.session, p.callId));
+      if (r === undefined || !r.input?.open) throw new ContractError("refused", TOOL_INPUT_CLOSED);
+      const bytes = Buffer.from(p.data, "base64");
+      if (bytes.length > TOOL_INPUT_MAX_BYTES) throw new ContractError("invalid", `tool.input carries at most ${TOOL_INPUT_MAX_BYTES} bytes; send it in pieces`);
+      if (bytes.length > 0) await r.input.write(bytes);
+      if (p.eof === true) r.input.eof();
+      return { ok: true };
+    });
     serve("tool.cancel", (p, _call, from) => {
       // By device, session and call id; a cancel that names no session reaches the call only when it is the one.
       if (p.session !== undefined) this.#running.get(runKey(from, p.session, p.callId))?.abort.abort();
@@ -304,6 +389,9 @@ export class TreeService {
       if (view.up) return;
       // A link that goes down takes its mounts' write grants with it.
       h.mountGrants.dropDevice(view.peer);
+      // Its commands end with the link: nothing is left running for a caller that can no longer hear it or send it input.
+      for (const r of this.#running.values()) if (r.device === view.peer) r.abort.abort();
+      h.closeKept(view.peer);
       for (const [id, w] of this.#watches) {
         if (w.device !== view.peer) continue;
         w.stop();
@@ -322,6 +410,7 @@ export class TreeService {
     for (const r of this.#running.values()) r.abort.abort();
     for (const w of this.#watches.values()) w.stop();
     this.#watches.clear();
+    this.#o.holder.closeKept();
   }
 
   async #run(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, from: string): Promise<{ output: unknown; isError: boolean }> {
@@ -341,7 +430,8 @@ export class TreeService {
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
-    this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort });
+    const pipe = input.data.stdin === true ? new ToolInput() : undefined;
+    this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort, ...(pipe === undefined ? {} : { input: pipe }) });
     const t = this.#o.transport;
     let link: Awaited<ReturnType<LinkTransport["connect"]>> | null = null;
     t.connect(from).then((l) => (link = l), () => {});
@@ -349,6 +439,9 @@ export class TreeService {
       return await tools.run(p.tool, input.data, {
         as: call.as, session: p.session, callId: p.callId, cwd, treeCwd: input.data.cwd, signal: abort.signal,
         ...(write === undefined ? {} : { write }),
+        ...(pipe === undefined ? {} : { stdin: pipe }),
+        ...(input.data.background === true ? { background: true } : {}),
+        level: pass.level,
         output: (chunk, stream) => {
           const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream }, { priority: "tokens" });
           if (link) send(link);
@@ -356,6 +449,7 @@ export class TreeService {
         },
       });
     } finally {
+      pipe?.ended();
       this.#running.delete(key);
     }
   }
@@ -393,6 +487,9 @@ export class TreeService {
    *  stricter level, then `peerFolderFor` on each folder), each grant bound to the caller's device and session. A folder
    *  the command wouldn't be let write gets no grant; with none let, the call is refused. */
   async #grant(p: z.infer<(typeof TREE_PEER_PARAMS)["tree.grant"]>, call: HolderCall, from: string): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
+    if (p.file !== undefined) return this.#fileGrant(p.file, p.createDirs === true, p, call, from);
+    if (p.folders === undefined || p.command === undefined) throw new ContractError("invalid", "a grant is for a command's folders or for one file's write");
+    const folders = p.folders, command = p.command;
     if (call.as.kind !== "peer" || call.as.sessionId === undefined || p.session === undefined) throw new ContractError("invalid", "a write grant is for one session's command");
     if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
     if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
@@ -400,7 +497,7 @@ export class TreeService {
     if (tools?.peerFolder === undefined) throw new ContractError("refused", "this computer gives no write grants to other computers' commands");
     const holder = this.#o.holder.name;
     const reals: string[] = [];
-    for (const folder of p.folders) reals.push(await this.#o.holder.realFolder(folder, call));
+    for (const folder of folders) reals.push(await this.#o.holder.realFolder(folder, call));
     // Repeated or nested, judged on the folders themselves: their real paths (a link resolved), compared as this disk
     // compares names (`Proj` is `proj` where the volume folds case).
     const keys = reals.map((r) => pathKey(r, this.#o.holder.os));
@@ -408,10 +505,10 @@ export class TreeService {
     if (new Set(keys).size !== keys.length || keys.some((a) => keys.some((b) => a !== b && a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`)))) {
       throw new ContractError("invalid", "a grant's folders repeat or one is inside another");
     }
-    if (fencedReadOnlyCommand("Bash", { command: p.command })) {
+    if (fencedReadOnlyCommand("Bash", { command: command })) {
       throw new ContractError("refused", "a read-only command needs no write grant", { reason: "read_only" });
     }
-    const params = { folders: p.folders, command: p.command };
+    const params = { folders: folders, command: command };
     const pass = await judgePeer({
       computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
@@ -432,11 +529,59 @@ export class TreeService {
     let why: string | undefined;
     ds.forEach((d, i) => {
       if (!("folder" in d)) { if ("why" in d) why ??= d.why; return; }
-      const g = this.#o.holder.mountGrants.add({ device: from, session: p.session!, real: d.folder, folder: p.folders[i]!, level: pass.level }, p.ttlMs);
-      grants.push({ grant: g.id, folder: p.folders[i]!, expiresAt: g.expiresAt });
+      const g = this.#o.holder.mountGrants.add({ device: from, session: p.session!, real: d.folder, folder: folders[i]!, level: pass.level }, p.ttlMs);
+      grants.push({ grant: g.id, folder: folders[i]!, expiresAt: g.expiresAt });
     });
     if (grants.length === 0) throw new ContractError("refused", why ?? `${holder} gives this command no write grant`, { reason: "not_granted" });
     return { grants };
+  }
+
+  /** A file's write grant (tree 1.4, `mount-grants.ts`): a plugin's pieced write to `file` here, judged ONCE as a write
+   *  of that file is (`LocalHolder.judge`: the level, accept edits' folders, the reviewer, or the person's signed yes
+   *  to the card naming the file), then each of its calls (the temp's create, pieces, cut, the move over the file, the
+   *  temp's removal) rides the grant. Refused before any card when the file has other names (hard links), as the
+   *  commit's move would be; the folders on the way are made after the answer, as a write's are, under that one card. */
+  async #fileGrant(file: string, createDirs: boolean, p: { level?: Level; ttlMs?: number; grant?: string }, call: HolderCall, from: string): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
+    if (call.as.kind !== "peer") throw new ContractError("invalid", "a file's write grant is another computer's");
+    if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
+    if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
+    const h = this.#o.holder;
+    const cut = file.lastIndexOf("/");
+    const dir = file.slice(0, cut), name = file.slice(cut + 1);
+    if (cut <= 0 || name === "" || name === "." || name === "..") throw new ContractError("invalid", `${file} isn't a file's path`);
+    const folderReal = async (): Promise<string | undefined> => {
+      try { return await h.realFolder(dir, call); } catch (e) { if (createDirs && e instanceof ContractError && e.code === "not_found") return undefined; throw e; }
+    };
+    const refuseLinked = async (real: string) => {
+      const st = await lstat(join(real, name)).catch(() => undefined);
+      if (st?.isDirectory()) throw new ContractError("invalid", `${file} is a folder`, { errno: "EISDIR" });
+      if (st?.isFile() && st.nlink > 1) throw new ContractError("refused", `${file} has other names (hard links)`, { errno: "EPERM" });
+    };
+    let real = await folderReal();
+    if (real !== undefined) await refuseLinked(real);
+    // The nearest folder that is there, when the file's own isn't yet (`createDirs`).
+    let base = dir;
+    let baseReal: string | undefined = real;
+    while (baseReal === undefined) {
+      const up = base.lastIndexOf("/");
+      if (up <= 0) throw new ContractError("not_found", `${dir} doesn't exist`);
+      base = base.slice(0, up);
+      baseReal = await h.realFolder(base, call).catch((e: unknown) => { if (e instanceof ContractError && e.code === "not_found") return undefined; throw e; });
+    }
+    // The write fence on the file itself, as `tree.write` meets it: a file this computer keeps from other computers'
+    // writes is refused here, before any card.
+    h.mayLand(join(baseReal, ...dir.slice(base.length).split("/").filter((n) => n !== ""), name), call);
+    const params = createDirs ? { file, createDirs: true } : { file };
+    await h.judge(call, { method: "tree.grant", params } as unknown as TreeChange, "edit", [file]);
+    if (real === undefined) {
+      // The folders on the way, under the answer just given: a grant for this one mkdir, from the nearest folder that is
+      // there, dropped at once.
+      const once = h.mountGrants.add({ device: from, session: call.as.sessionId, real: baseReal, folder: base, level: p.level });
+      try { await h.mkdir(dir, { ...call, grant: once.id }); } finally { h.mountGrants.drop(once.id, from); }
+      real = await h.realFolder(dir, call);
+    }
+    const g = h.mountGrants.add({ device: from, session: call.as.sessionId, real, folder: file, level: p.level, file: await spellings(real, name) }, p.ttlMs);
+    return { grants: [{ grant: g.id, folder: file, expiresAt: g.expiresAt }] };
   }
 
   /** What the folder a peer's command runs in gets (step 3b): the executor's rule (`peerFolderFor`) on how the call
@@ -457,6 +602,24 @@ export class TreeService {
     if ("ask" in d) throw needsAnswer(holder, "tool.run", params, this.#o.answers?.render, d.ask);
     return d;
   }
+}
+
+/** The real paths a file's write grant covers for `name` in folder `real`: as asked, and where the volume folds names
+ *  (case, Unicode form) and the file is there under another spelling, as the disk spells it (the same file: its device
+ *  and inode), which is what the holder's own resolve gives the commit's move. */
+async function spellings(real: string, name: string): Promise<string[]> {
+  const asked = join(real, name);
+  const st = await lstat(asked).catch(() => undefined);
+  if (st === undefined) return [asked];
+  const entries = await readdir(real).catch(() => [] as string[]);
+  if (entries.includes(name)) return [asked];
+  const fold = (n: string) => n.normalize("NFC").toLowerCase();
+  for (const e of entries) {
+    if (fold(e) !== fold(name)) continue;
+    const other = await lstat(join(real, e)).catch(() => undefined);
+    if (other !== undefined && other.ino === st.ino && other.dev === st.dev) return [join(real, e), asked];
+  }
+  return [asked];
 }
 
 /** A running call's key: the calling device, its session and the call id (review minor 7). */

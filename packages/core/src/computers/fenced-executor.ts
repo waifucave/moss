@@ -19,11 +19,11 @@
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { join, win32 } from "node:path";
-import type { Caller, Os } from "@waifucave/moss-protocol";
+import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
 import { mkdirNoLinks } from "../fence/fenced-process";
 import { pathWithin } from "../fence/fold";
-import { peerFolderDenies, peerFolderFor, type PeerFloorOptions, type PeerWriteFolder } from "../fence/peer-floor";
+import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
 import type { EndProblems, FencedRunResult, FencedSpawner } from "../fence/spawn";
 import type { ToolExecutor, ToolRunContext } from "../tree/service";
 
@@ -31,6 +31,8 @@ import type { ToolExecutor, ToolRunContext } from "../tree/service";
 export const BASH_DEFAULT_TIMEOUT_MS = 120_000;
 /** The longest a Bash call may ask for (Claude Code's limit). */
 export const BASH_MAX_TIMEOUT_MS = 600_000;
+/** A background run's limit: a timer's longest (about 24.8 days); in effect, until it ends or is cancelled. */
+export const BASH_BACKGROUND_TIMEOUT_MS = 2_147_000_000;
 
 export interface FencedExecutorOptions {
   /** Lane C's fenced process for this computer (`fencedSpawner({ fence })`); never `FENCED_SPAWN_NOT_YET`. */
@@ -51,7 +53,7 @@ export interface FencedExecutorOptions {
   peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
   /** What a peer's folder is judged against here (step 3b, `peerFolderFor`): the homes, the OS and the PATH's folders
    *  now. Without it, a peer's command writes only its own temp folder, as before. */
-  peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[] };
+  peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[]; /** A folder outside the ordinary ones is judged as a bot's RequestAccess judges it (macOS and Linux). */ outside?: PeerOutsideDeps };
   /** The holder's own notice for the PERSON here (not a card: shown, and kept in the log): a peer's command whose end
    *  left its folder not fully checked, or a path in it that couldn't be moved aside (`holderNoticeText`). At most one
    *  per folder per `HOLDER_NOTICE_WINDOW_MS`. */
@@ -179,14 +181,19 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
    *  as each path opens), Linux (the agent runtime's own sandbox holds them, as for a local bot: the peer spawner's
    *  `peerFolderSpawnerLinux`) and Windows (the fence stamps what exists and the peer spawner checks the folder by
    *  identity before and after the run, `peerFolderSpawnerWindows`, which says itself when the folder can't be given). */
-  const prepare = (folder: string): { folder: PeerWriteFolder } | { why: string } => {
+  const prepare = (folder: string, level?: Level): { folder: PeerWriteFolder } | { why: string } => {
     const held = (os: Os | undefined) => os === "macos" || os === "linux" || os === "windows";
     if (floor === undefined || !held(floor.os) || !held(o.os) || floor.os !== o.os) return { why: `this computer gives another computer's commands no folder, so it ran without access to ${folder}` };
     let real: string;
     try { real = realpathSync.native(folder); } catch { real = ""; }
     if (real !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return { why: `${folder} changed before the command started, so it ran without access to it` };
     const f = { ...floor, pathFolders: floor.pathFolders() };
-    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f) } };
+    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f, level) } };
+  };
+  /** The look for repositories `prepare`'s denies make, made first off the event loop where `prepare` would draw them. */
+  const prepareLook = (folder: string, level?: Level): Promise<void> => {
+    if (floor === undefined || floor.os !== o.os || (floor.os !== "macos" && floor.os !== "linux" && floor.os !== "windows")) return Promise.resolve();
+    return peerFolderLookOffLoop(folder, { ...floor, pathFolders: floor.pathFolders() }, level);
   };
   return {
     ...(floor === undefined ? {} : {
@@ -207,8 +214,14 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       if (tool !== "Bash") return { output: { error: `${tool} doesn't run through this computer's executor; only Bash does` }, isError: true };
       const i = (typeof input === "object" && input !== null ? input : {}) as { command?: unknown; timeoutMs?: unknown };
       if (typeof i.command !== "string" || i.command.length === 0) return { output: { error: "Bash: no command" }, isError: true };
+      const background = (i as { background?: unknown }).background === true && ctx.background === true;
       const asked = typeof i.timeoutMs === "number" && Number.isInteger(i.timeoutMs) && i.timeoutMs > 0 ? i.timeoutMs : BASH_DEFAULT_TIMEOUT_MS;
-      const timeoutMs = Math.min(asked, BASH_MAX_TIMEOUT_MS);
+      // A background run is under no default timeout (it ends, is cancelled, or the link to its caller drops).
+      const timeoutMs = background ? BASH_BACKGROUND_TIMEOUT_MS : Math.min(asked, BASH_MAX_TIMEOUT_MS);
+      // A run that keeps its stdin open or runs long streams as it goes, and holds nothing more for the caller than the
+      // result's own capped copy; any other run gives its output once, at its end, as before.
+      let streamed = { stdout: false, stderr: false };
+      const live = ctx.stdin !== undefined || background;
       if (ctx.signal.aborted) return { output: { stdout: "", stderr: "", code: null, aborted: true }, isError: true };
       let r: FencedRunResult;
       // Another computer's call: its own fresh temp folder, its only write root (fence/peer-floor.ts), gone after it;
@@ -224,14 +237,19 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           const parent = peerFolderParent(o.temp, o.mossHome);
           mkdirNoLinks(parent);
           peerRoot = mkdtempSync(join(parent, "peer-"));
-          ready = wants === undefined ? undefined : prepare(wants);
+          if (wants !== undefined) await prepareLook(wants, ctx.level);
+          ready = wants === undefined ? undefined : prepare(wants, ctx.level);
           if (ready !== undefined && "why" in ready) note = ready.why;
           const folder = ready !== undefined && "folder" in ready ? ready.folder : undefined;
           spawner = folder === undefined ? o.peerSpawner(peerRoot) : o.peerSpawner(peerRoot, folder);
           tmp = peerRoot;
         } else tmp = tempFor(ctx.as);
         const env = { ...base, ...(tmp === undefined ? {} : { TMPDIR: tmp }) };
-        r = await spawner.run({ command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as } });
+        r = await spawner.run({
+          command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as },
+          ...(ctx.stdin === undefined ? {} : { stdinPort: ctx.stdin }),
+          ...(live ? { onOutput: (text: string, stream: "stdout" | "stderr") => { streamed = { ...streamed, [stream]: true }; ctx.output(text, stream); } } : {}),
+        });
       } catch (e) {
         // A spawner that throws ran nothing we can vouch for: refused, with the reason.
         return { output: { error: `this computer's fenced process failed to start: ${e instanceof Error ? e.message : String(e)}` }, isError: true };
@@ -259,8 +277,8 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       if (notClean) tellHolder(ctx.as, wants!, p!);
       const stderr = notClean ? `${PEER_END_NOT_CLEAN}\n${r.stderr}` : r.stderr;
       // The fenced process gives its output at the end; it goes to the caller's stream once, in order.
-      if (r.stdout) ctx.output(r.stdout, "stdout");
-      if (stderr) ctx.output(stderr, "stderr");
+      if (r.stdout && !streamed.stdout) ctx.output(r.stdout, "stdout");
+      if (stderr && !streamed.stderr) ctx.output(stderr, "stderr");
       if (r.kind === "timeout") return { output: { stdout: r.stdout, stderr, code: null, timedOut: true, aborted: ctx.signal.aborted, ...noted }, isError: true };
       return { output: { stdout: r.stdout, stderr, code: r.code, aborted: ctx.signal.aborted, ...noted, ...(notClean ? { notClean: true } : {}) }, isError: r.code !== 0 || ctx.signal.aborted || notClean };
   }

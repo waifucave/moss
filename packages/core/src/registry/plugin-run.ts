@@ -28,14 +28,17 @@ import { createHash } from "node:crypto";
 import { ownerOnlyProblem } from "../platform/win-acl";
 import { currentUserSid } from "../platform/win-pipe";
 import { systemDirectory } from "../secrets/private-file";
-import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, type Stats } from "node:fs";
+import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, type Stats } from "node:fs";
 import { RESERVED_ENV } from "@waifucave/moss-plugin-sdk";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE, toolFence, type ProjectAccess } from "./plugin-fence";
+import type { PluginHelperAccess } from "./plugin-helper";
 import { PLUGIN_BUN_FILE, pluginBunRequirement } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { resolveMossProfile } from "../profile";
 import { checkRunFiles, sha256Hex, writeRunFile, type RunFileCheck } from "../plugin-host/run-file";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { blocking, during } from "../loop-watch";
+import { copyFile } from "node:fs/promises";
 
 /** MOSS's bunfig for plugin processes: nothing installed at run time. */
 export const PLUGIN_BUNFIG = `# MOSS's own config for plugin processes; a plugin's bunfig.toml never applies.\n[install]\nauto = "disable"\n`;
@@ -265,10 +268,7 @@ export const PLUGIN_BUN_NAME = PLUGIN_BUN_FILE;
  *  Every one is checked (`checkPluginBun`) once per process and again whenever the file changes, and a failed check
  *  refuses: plugin code doesn't run. */
 export function pluginBun(mossHome: string = resolveMossHome()): string {
-  return pluginBunFor({
-    compiled: compiled(), execPath: process.execPath, profile: resolveMossProfile(), keychainService: process.env.MOSS_KEYCHAIN_SERVICE,
-    mossHome,
-  });
+  return pluginBunFor(pluginBunOptionsHere(mossHome));
 }
 
 /** Whether a Keychain service is a test one (the test preloads' `…core.test-isolated`). */
@@ -285,16 +285,59 @@ export interface PluginBunOptions {
   requirement?: string;
 }
 
-/** `pluginBun`'s rule for a given process (tests). */
-export function pluginBunFor(o: PluginBunOptions): string {
+/** Which file `pluginBun` names for a given process, and what `checkPluginBun` is asked about it; none for a test's own Bun. */
+function pluginBunCheckOf(o: PluginBunOptions): Parameters<typeof checkPluginBun>[0] | undefined {
   const platform = o.platform ?? process.platform;
-  if (!o.compiled && isTestKeychainService(o.keychainService)) return o.execPath;
+  if (!o.compiled && isTestKeychainService(o.keychainService)) return undefined;
   const file = platform === "win32" ? `${PLUGIN_BUN_FILE}.exe` : PLUGIN_BUN_FILE;
   const shipped = o.compiled && o.profile === "dist";
   const folder = shipped ? dirname(o.execPath) : join(o.mossHome, "bin");
-  const path = join(folder, file);
-  checkPluginBun({ path, folder, core: o.execPath, platform, kind: shipped ? "shipped" : "dev", requirement: o.requirement ?? pluginBunRequirement() });
-  return path;
+  return { path: join(folder, file), folder, core: o.execPath, platform, kind: shipped ? "shipped" : "dev", requirement: o.requirement ?? pluginBunRequirement() };
+}
+
+/** `pluginBun`'s rule for a given process (tests). */
+export function pluginBunFor(o: PluginBunOptions): string {
+  const check = pluginBunCheckOf(o);
+  if (check === undefined) return o.execPath;
+  checkPluginBun(check);
+  return check.path;
+}
+
+/** Tests: the `PluginBunOptions` every launch uses in place of this process's (a packaged layout, Windows' rules). */
+let optionsForTests: PluginBunOptions | undefined;
+export function setPluginBunOptionsForTests(o?: PluginBunOptions): void {
+  optionsForTests = o;
+}
+
+/** This process's `PluginBunOptions` for a MOSS home. */
+function pluginBunOptionsHere(mossHome: string): PluginBunOptions {
+  if (optionsForTests !== undefined) return optionsForTests;
+  return { compiled: compiled(), execPath: process.execPath, profile: resolveMossProfile(), keychainService: process.env.MOSS_KEYCHAIN_SERVICE, mossHome };
+}
+
+/** `pluginBunFor` for a launch, with the whole-file reads (Windows: the file's SHA-256 at every launch, and the core's when the two are
+ *  the same size) streamed on the runtime's I/O, the loop turning meanwhile: the same file, the same checks in the same order, the same
+ *  answers and refusals. Each read begins after the launch asked; launches that ask while one is in flight share it, and nothing read
+ *  before is used again. Off Windows the check is `checkPluginBun`'s, kept until the file changes. Answers the file's SHA-256 too when
+ *  this check read it. */
+export async function pluginBunForLaunch(o: PluginBunOptions): Promise<{ path: string; sha256?: string }> {
+  const check = pluginBunCheckOf(o);
+  if (check === undefined) return { path: o.execPath };
+  const sha256 = await checkPluginBunStreamed(check);
+  return sha256 === undefined ? { path: check.path } : { path: check.path, sha256 };
+}
+
+/** The plugin Bun a launch starts, checked for it (`pluginBunForLaunch`) without holding the loop. */
+export async function pluginBunForStart(mossHome: string = resolveMossHome()): Promise<string> {
+  return (await pluginBunForLaunch(pluginBunOptionsHere(mossHome))).path;
+}
+
+/** Whether a launch's check of the plugin Bun reads whole files (Windows, a packaged or dev copy): only then is `verifyPluginBun` more
+ *  than `pluginBun`. */
+export function pluginBunCheckReads(o: { platform?: NodeJS.Platform; options?: PluginBunOptions } = {}): boolean {
+  const platform = o.platform ?? o.options?.platform ?? process.platform;
+  if (platform !== "win32") return false;
+  return pluginBunCheckOf({ ...(o.options ?? pluginBunOptionsHere(resolveMossHome())), platform }) !== undefined;
 }
 
 /** The checks' results, by what the file and the core were when checked: a check runs once per process and again only
@@ -308,9 +351,23 @@ const acceptedOnWindows = new Map<string, string>();
  *  `folder`, sharing no inode or content with the core, and either signed by MOSS's team under the plugin Bun's
  *  identifier (`shipped`, macOS) or matching the digest `dev:daemon` recorded beside it (`dev`). */
 export function checkPluginBun(o: { path: string; folder: string; core: string; platform: NodeJS.Platform; kind: "shipped" | "dev"; requirement: string }): void {
-  const refuse = (why: string): never => {
-    throw new Error(`${PLUGIN_BUN_FILE} at ${o.path} ${why}; plugin code can't run`);
-  };
+  const looked = lookAtPluginBun(o);
+  if (looked === undefined) return;
+  // One read of each file for the one check.
+  const read = new Map<string, string>();
+  judgePluginBun(o, looked, (p) => { let h = read.get(p); if (h === undefined) { h = sha256File(p); read.set(p, h); } return h; });
+}
+
+type PluginBunCheck = Parameters<typeof checkPluginBun>[0];
+interface PluginBunLook { st: Stats; core: Stats; coreReal: string; digestFile: string; digestStat: Stats | undefined; key: string }
+
+const pluginBunRefusal = (o: PluginBunCheck, why: string): never => {
+  throw new Error(`${PLUGIN_BUN_FILE} at ${o.path} ${why}; plugin code can't run`);
+};
+
+/** `checkPluginBun`'s checks that read no whole file, in its order; undefined when the answer kept for the file still stands. */
+function lookAtPluginBun(o: PluginBunCheck): PluginBunLook | undefined {
+  const refuse = (why: string): never => pluginBunRefusal(o, why);
   let st: Stats;
   try {
     st = lstatSync(o.path);
@@ -330,11 +387,17 @@ export function checkPluginBun(o: { path: string; folder: string; core: string; 
   const key = JSON.stringify([o, st.ino, st.dev, st.size, st.mtimeMs, st.ctimeMs, core.ino, core.mtimeMs, digestStat?.ino, digestStat?.mtimeMs, digestStat?.ctimeMs]);
   // On Windows a user can set a file's NTFS ChangeTime, so the times don't prove it unchanged: there every launch checks
   // again, hashing the file (the dev copy's digest, the shipped copy against the core's), with no cache.
-  if (o.platform !== "win32" && checked.get(o.path) === key) return;
+  if (o.platform !== "win32" && checked.get(o.path) === key) return undefined;
   checked.delete(o.path);
   if (dirname(realpathSync(o.path)) !== realpathSync(o.folder)) refuse(`isn't in ${o.folder}`);
   if (st.ino === core.ino && st.dev === core.dev) refuse("is the core's own binary (a hard link)");
-  if (st.size === core.size && sha256File(o.path) === sha256File(coreReal)) refuse("is a copy of the core's own binary");
+  return { st, core, coreReal, digestFile, digestStat, key };
+}
+
+/** The rest of `checkPluginBun`, with each whole file's SHA-256 from `sha256Of`. */
+function judgePluginBun(o: PluginBunCheck, l: PluginBunLook, sha256Of: (path: string) => string): void {
+  const refuse = (why: string): never => pluginBunRefusal(o, why);
+  if (l.st.size === l.core.size && sha256Of(o.path) === sha256Of(l.coreReal)) refuse("is a copy of the core's own binary");
   // A shipped copy's signature is checked on macOS only: on Linux and Windows a shipped plugin Bun has no signature
   // check, which is acceptable because no secret there is tied to a code identity (the Secret Service and the
   // Credential Manager don't admit a process by its signature), so a swapped binary gains no secret the user's own
@@ -342,25 +405,81 @@ export function checkPluginBun(o: { path: string; folder: string; core: string; 
   if (o.kind === "shipped") {
     if (o.platform === "darwin" && !codesignSatisfies(o.path, o.requirement)) refuse("isn't signed by MOSS's team as the plugin Bun");
   } else {
-    if (digestStat === undefined || digestStat.isSymbolicLink() || !digestStat.isFile()) refuse("has no digest recorded beside it (run `bun run dev:daemon`)");
-    const recorded = readFileSync(digestFile, "utf8").trim();
-    const actual = pluginBunDigest(o.path, o.platform);
+    if (l.digestStat === undefined || l.digestStat.isSymbolicLink() || !l.digestStat.isFile()) refuse("has no digest recorded beside it (run `bun run dev:daemon`)");
+    const recorded = readFileSync(l.digestFile, "utf8").trim();
+    const actual = o.platform === "darwin" ? pluginBunDigest(o.path, o.platform) : `sha256:${sha256Of(o.path)}`;
     if (actual === undefined || recorded !== actual) refuse("isn't the copy `dev:daemon` made (its digest doesn't match the one recorded)");
   }
   if (o.platform === "win32") {
-    const hash = sha256File(o.path);
+    const hash = sha256Of(o.path);
     const first = acceptedOnWindows.get(o.path);
     if (first !== undefined && first !== hash) refuse("changed since this process first accepted it");
     acceptedOnWindows.set(o.path, hash);
-  } else checked.set(o.path, key);
+  } else checked.set(o.path, l.key);
+}
+
+/** `checkPluginBun` with its whole-file reads streamed (Windows; elsewhere it is `checkPluginBun`, whose answer is kept until the file
+ *  changes). Answers the file's SHA-256 when it read it. */
+async function checkPluginBunStreamed(o: PluginBunCheck): Promise<string | undefined> {
+  const looked = lookAtPluginBun(o);
+  if (looked === undefined) return undefined;
+  if (o.platform !== "win32") {
+    checkPluginBun(o);
+    return undefined;
+  }
+  const own = await sha256Streamed(o.path);
+  const core = looked.st.size === looked.core.size ? await sha256Streamed(looked.coreReal) : undefined;
+  judgePluginBun(o, looked, (p) => (p === o.path ? own : p === looked.coreReal && core !== undefined ? core : sha256File(p)));
+  return own;
+}
+
+/** A file's bytes in the pieces its stream gives, read through the stream's reader (the stream type is not iterable on
+ *  every lib the repository is checked against). */
+async function* fileChunks(path: string): AsyncIterable<Uint8Array> {
+  const reader = Bun.file(path).stream().getReader();
+  let done = false;
+  try {
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) { done = true; return; }
+      yield r.value;
+    }
+  } finally {
+    if (!done) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+/** How a whole file is read for its SHA-256 (tests put a slow one in). */
+let readWhole: (path: string) => AsyncIterable<Uint8Array> = fileChunks;
+/** Tests: the reader `sha256Streamed` uses; none puts the file's own stream back. */
+export function setWholeFileReader(r?: (path: string) => AsyncIterable<Uint8Array>): void {
+  readWhole = r ?? fileChunks;
+}
+/** The reads in flight, by path: a launch that asks while one runs shares it; once it ends it is gone. */
+const reading = new Map<string, Promise<string>>();
+
+/** A file's SHA-256, streamed (the loop turns between its pieces): a read already in flight for the path, or a new one. */
+function sha256Streamed(path: string, o: { fresh?: boolean } = {}): Promise<string> {
+  const inFlight = o.fresh === true ? undefined : reading.get(path);
+  if (inFlight !== undefined) return inFlight;
+  const read = during("plugin Bun: whole-file hash (streamed)", async () => {
+    const h = new Bun.CryptoHasher("sha256");
+    for await (const piece of readWhole(path)) h.update(piece);
+    return h.digest("hex");
+  });
+  if (o.fresh === true) return read;
+  const shared = read.finally(() => { if (reading.get(path) === shared) reading.delete(path); });
+  reading.set(path, shared);
+  return shared;
 }
 
 /** A plugin Bun's digest as `dev:daemon` records it: on macOS its cdhash, once its signature verifies (`cdhash:<hex>`);
  *  elsewhere its SHA-256 (`sha256:<hex>`). Undefined when the signature doesn't verify. */
 export function pluginBunDigest(path: string, platform: NodeJS.Platform = process.platform): string | undefined {
   if (platform !== "darwin") return `sha256:${sha256File(path)}`;
-  if (spawnSync("/usr/bin/codesign", ["--verify", "--strict", path], { stdio: "ignore" }).status !== 0) return undefined;
-  const shown = spawnSync("/usr/bin/codesign", ["-dvvv", path], { encoding: "utf8" });
+  if (blocking("codesign verify (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", path], { stdio: "ignore" })).status !== 0) return undefined;
+  const shown = blocking("codesign details (child process)", () => spawnSync("/usr/bin/codesign", ["-dvvv", path], { encoding: "utf8" }));
   const m = /^CDHash=([0-9a-f]{40,64})$/m.exec(`${shown.stdout ?? ""}\n${shown.stderr ?? ""}`);
   return m === null ? undefined : `cdhash:${m[1]}`;
 }
@@ -371,7 +490,7 @@ function sha256File(path: string): string {
 
 /** macOS: whether the signature verifies (`--strict`) and meets `requirement`. */
 function codesignSatisfies(path: string, requirement: string): boolean {
-  return spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { stdio: "ignore" }).status === 0;
+  return blocking("codesign requirement check (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { stdio: "ignore" })).status === 0;
 }
 
 /** Whether a command asks for Bun (`bun`, or a path to one): the manifest chooses Bun or not, never which Bun. */
@@ -400,6 +519,10 @@ export interface PluginRunGuard {
   /** The files and folders the user picked for a plugin (`PluginGrants.fencePaths`): its processes read the open picks
    *  and read and write the save picks and export folders. Absent: none. */
   picked?: (pluginId: string) => { read: readonly string[]; write: readonly string[] };
+  /** The helper a plugin may use (§5.2, `plugin-helper.ts`: its own, or the one whose owner lists it): its stdio servers
+   *  connect to its socket, read its data folder, and hold a lease on it while they run. Absent, or undefined for a
+   *  plugin: it may use none. */
+  helper?: (pluginId: string) => PluginHelperAccess | undefined;
 }
 
 const lockedFolders = new Set<string>();
@@ -410,7 +533,7 @@ function lockFolderToUser(folder: string): void {
   if (lockedFolders.has(folder)) return;
   const sid = currentUserSid();
   if (sid === null) throw new Error(`plugin processes can't start: no user SID to lock ${folder} to`);
-  const r = spawnSync(`${systemDirectory()}\\icacls.exe`, [folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true });
+  const r = blocking("icacls.exe (child process)", () => spawnSync(`${systemDirectory()}\\icacls.exe`, [folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true }));
   if (r.status !== 0) throw new Error(`plugin processes can't start: icacls refused to lock ${folder} to this user`);
   // And look: the guard's whole Windows case is this ACL, so what icacls said is not taken for what is there. The owner must be the
   // user, Administrators or SYSTEM and nobody else allowed (the Windows sandbox's own check, fence/win-sandbox.ts).
@@ -457,11 +580,108 @@ export function placeBunOnWindows(bunLink: string, bun: string, ops: { symlink: 
   }
 }
 
+/** `placeBunOnWindows`'s links, made with no whole-file read: a symlink or hard link to the plugin Bun stays or is made; a copy (another
+ *  volume) is left for `placeBunOnWindowsStreamed` to judge, or to make. */
+export function linkBunOnWindows(bunLink: string, bun: string, ops: { symlink: typeof symlinkSync; link: typeof linkSync } = { symlink: symlinkSync, link: linkSync }): void {
+  if (placing.has(bunLink)) return; // a placement under way judges it
+  try {
+    const l = lstatSync(bunLink);
+    if (l.isSymbolicLink() && readlinkSync(bunLink) === bun) return;
+    const b = statSync(bun);
+    if (l.isFile() && l.ino !== 0 && l.ino === b.ino && l.dev === b.dev) return;
+    if (l.isFile() && !l.isSymbolicLink() && l.size === b.size) return; // a copy: its bytes are judged by the streamed placement
+  } catch { /* none yet */ }
+  try { unlinkSync(bunLink); } catch { /* none yet */ }
+  try {
+    ops.symlink(bun, bunLink);
+    return;
+  } catch (err) {
+    if ((err as { code?: string }).code !== "EPERM" && (err as { code?: string }).code !== "EACCES") throw err;
+  }
+  try { ops.link(bun, bunLink); } catch { /* another volume: the streamed placement copies it */ }
+}
+
+/** `placeBunOnWindows` for a launch: the copy's bytes judged against the plugin Bun's SHA-256 this launch read (`programSha256`), each
+ *  read streamed, the copy written off the loop and hashed after it is written. One placement at a time per link. */
+export function placeBunOnWindowsStreamed(bunLink: string, bun: string, programSha256: string | undefined, ops: StreamedPlaceOps = { symlink: symlinkSync, link: linkSync }): Promise<void> {
+  const before = placing.get(bunLink) ?? Promise.resolve();
+  const mine = before.catch(() => undefined).then(() => placeStreamed(bunLink, bun, programSha256, ops));
+  const kept = mine.finally(() => { if (placing.get(bunLink) === kept) placing.delete(bunLink); });
+  placing.set(bunLink, kept);
+  return mine;
+}
+const placing = new Map<string, Promise<void>>();
+/** The calls a streamed placement makes (tests): the links, and the copy (fs/promises' by default). */
+export type StreamedPlaceOps = { symlink: typeof symlinkSync; link: typeof linkSync; copy?: (from: string, to: string) => Promise<void> };
+
+async function placeStreamed(bunLink: string, bun: string, programSha256: string | undefined, ops: StreamedPlaceOps): Promise<void> {
+  const program = (): Promise<string> => (programSha256 !== undefined ? Promise.resolve(programSha256) : sha256Streamed(bun));
+  const current = async (): Promise<boolean> => {
+    try {
+      const l = lstatSync(bunLink);
+      if (l.isSymbolicLink()) return readlinkSync(bunLink) === bun;
+      const b = statSync(bun);
+      if (!l.isFile() || l.size !== b.size) return false;
+      if (l.ino !== 0 && l.ino === b.ino && l.dev === b.dev) return true; // a hard link: the one file, whose bytes `checkPluginBun` judges
+      // A copy is the same bytes or it is replaced: its size and time can be set by anyone who can write it, so they prove nothing.
+      return (await sha256Streamed(bunLink)) === (await program());
+    } catch {
+      return false;
+    }
+  };
+  if (await current()) return;
+  // Made at a name of its own in the same folder and renamed into place: a start by the PATH meanwhile finds the old file
+  // or the whole new one, never none and never part of a copy.
+  const next = `${bunLink}.${process.pid}-${Math.random().toString(36).slice(2)}.new`;
+  const place = (): void => {
+    try {
+      renameSync(next, bunLink);
+    } catch (err) {
+      rmSync(next, { force: true });
+      throw err;
+    }
+  };
+  try {
+    ops.symlink(bun, next);
+    return place();
+  } catch (err) {
+    if ((err as { code?: string }).code !== "EPERM" && (err as { code?: string }).code !== "EACCES") throw err;
+  }
+  try {
+    ops.link(bun, next);
+    return place();
+  } catch { /* another volume, or a file system with no hard links: a copy */ }
+  try {
+    await during("plugin Bun: copy into the run folder", () => (ops.copy ?? copyFile)(bun, next));
+    const t = statSync(bun);
+    utimesSync(next, t.atime, t.mtime);
+    if ((await sha256Streamed(next, { fresh: true })) !== (await program())) throw new Error("plugin processes can't start: the copy of the plugin Bun differs from the original");
+  } catch (err) {
+    rmSync(next, { force: true });
+    throw err;
+  }
+  place();
+}
+
+/** Before a plugin Bun starts: the plugin Bun checked for this launch (`pluginBunForLaunch`) and, on Windows, `bin\\bun.exe` judged
+ *  against it (`placeBunOnWindowsStreamed`, the one read of the plugin Bun serving both); answers the plugin Bun's path. Off Windows it
+ *  is `pluginBun`. Every launch of a plugin Bun waits for one that ended for it. */
+export async function verifyPluginBun(files: PluginRunFiles, o: { options?: PluginBunOptions; ops?: StreamedPlaceOps } = {}): Promise<string> {
+  const options = o.options ?? pluginBunOptionsHere(files.mossHome);
+  const platform = options.platform ?? process.platform;
+  const { path, sha256 } = await pluginBunForLaunch(options);
+  if (platform === "win32") await placeBunOnWindowsStreamed(join(files.bin, "bun.exe"), path, sha256, o.ops);
+  return path;
+}
+
 /** Writes MOSS's bunfig and guard for plugin processes into `dir` (the daemon's run folder), and returns their paths.
+ *  On Windows it checks the plugin Bun and places `bin\\bun.exe` before it returns, throwing on a refusal; `verifyAtLaunch`
+ *  leaves the whole-file part to `verifyPluginBun`, and only a caller that waits for that verify before every start of the
+ *  plugin Bun may pass it (the plugin host, a supervised host, a client build). `bunOps`: the link calls (tests).
  *  `BUN_OPTIONS` splits on spaces and takes no quotes (measured on Bun 1.4.4), so the run folder's path may have none:
  *  a MOSS home whose path has a space starts no plugin process, and says why. Never a folder in the shared temp
  *  folder, where one plugin's process could rewrite the guard the others load (#345's review). */
-export function ensurePluginRunFiles(dir: string, o: { mossHome: string }): PluginRunFiles {
+export function ensurePluginRunFiles(dir: string, o: { mossHome: string; verifyAtLaunch?: boolean; bunOps?: { symlink: typeof symlinkSync; link: typeof linkSync } }): PluginRunFiles {
   const folder = join(dir, "plugin-run");
   if (/\s/.test(folder)) throw new Error(`plugin processes can't start: the MOSS home's run folder (${folder}) has a space in its path, which Bun's options can't carry`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -486,10 +706,21 @@ export function ensurePluginRunFiles(dir: string, o: { mossHome: string }): Plug
   const real = realpathSync(folder);
   const files: PluginRunFiles = { bunfig: join(real, "bunfig.toml"), guard: join(real, "guard.mjs"), hostGuard: join(real, "host-guard.mjs"), bin: join(real, "bin"), mossHome };
   mkdirSync(files.bin, { recursive: true, mode: 0o700 });
-  const bunLink = join(files.bin, process.platform === "win32" ? "bun.exe" : "bun");
-  const bun = pluginBun(mossHome);
-  if (process.platform === "win32") placeBunOnWindows(bunLink, bun);
-  else {
+  const bunWindows = (pluginBunOptionsHere(mossHome).platform ?? process.platform) === "win32";
+  const bunLink = join(files.bin, bunWindows ? "bun.exe" : "bun");
+  if (bunWindows && o.verifyAtLaunch === true) {
+    // The caller waits for `verifyPluginBun` for its launch before it starts the plugin Bun: here only the checks that read
+    // no whole file, and the links (a copy is judged, or made, by that verify).
+    const options = pluginBunOptionsHere(mossHome);
+    const check = pluginBunCheckOf(options);
+    if (check !== undefined) lookAtPluginBun(check);
+    linkBunOnWindows(bunLink, check?.path ?? options.execPath, o.bunOps);
+  } else if (bunWindows) {
+    // Everything before it returns, refusing (throwing) as a launch would: what reaches `bun` from here (a hook, a stdio
+    // server's own script by the PATH) is the plugin Bun, judged.
+    placeBunOnWindows(bunLink, pluginBun(mossHome), o.bunOps);
+  } else {
+    const bun = pluginBun(mossHome);
     let linked: string | undefined;
     try {
       linked = readlinkSync(bunLink);
@@ -556,8 +787,8 @@ export function refuseReservedPluginEnv(env: Readonly<Record<string, string>> | 
 
 /** How a plugin's Bun process starts (a supervised host): the plugin Bun with `args`, and the guarded environment.
  *  The supervisor and the compiled-core probe (`packages/cli/src/plugin-run-probe.ts`) share it. */
-export function pluginBunLaunch(args: readonly string[], base: Readonly<Record<string, string | undefined>>, o: { pluginRoot: string; files: PluginRunFiles; shared?: readonly string[] }): { cmd: string[]; env: Record<string, string> } {
-  return { cmd: [pluginBun(o.files.mossHome), ...args], env: guardedPluginEnv(base, o) };
+export function pluginBunLaunch(args: readonly string[], base: Readonly<Record<string, string | undefined>>, o: { pluginRoot: string; files: PluginRunFiles; shared?: readonly string[]; bun?: string }): { cmd: string[]; env: Record<string, string> } {
+  return { cmd: [o.bun ?? pluginBun(o.files.mossHome), ...args], env: guardedPluginEnv(base, o) };
 }
 
 /** A plugin's stdio MCP server, as the runtime starts it (#234's checks 4 and 5). Every one, whatever its command, gets
@@ -581,7 +812,7 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   if (guard.fence !== false && pluginFenceAvailable()) {
     const open = pluginId !== undefined && guard.openNetwork?.(pluginId) === true;
     const proxy = pluginId !== undefined && !open ? guard.proxyFor?.(pluginId) : undefined;
-    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}) });
+    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...helperReach(guard, pluginId) });
     Object.assign(env, toolEnv, proxy?.env ?? {});
     // Started by the runtime, in the folder it chooses; the trampoline makes it its own TCC-responsible process.
     const spawned = fencedSpawn({ cmd: [command, ...(entry.args ?? [])], env, fence, files: guard.files });
@@ -591,12 +822,19 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   return { ...entry, command, env };
 }
 
+/** A plugin's helper's socket and data folder, for its stdio server's fence (§5.2); none for a plugin without one. */
+function helperReach(guard: PluginRunGuard, pluginId: string | undefined): { helper?: { socket: string; data: string } } {
+  const h = pluginId !== undefined ? guard.helper?.(pluginId) : undefined;
+  return h !== undefined ? { helper: { socket: h.socket, data: h.data } } : {};
+}
+
 /** The packages a plugin may load from MOSS's own install (the plugin SDK and what it imports), as folders. */
 export function mossSharedRoots(): string[] {
   const out: string[] = [];
   for (const name of ["@waifucave/moss-plugin-sdk", "@waifucave/moss-protocol", "zod"]) {
     try {
-      out.push(realpathSync(dirname(Bun.resolveSync(`${name}/package.json`, import.meta.dir))));
+      // Resolved from this file (its folder, as before), so the loop watch's module line names it as the importer.
+      out.push(realpathSync(dirname(Bun.resolveSync(`${name}/package.json`, import.meta.path))));
     } catch {
       /* not installed beside the core: not shared */
     }

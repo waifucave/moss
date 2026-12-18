@@ -5,6 +5,8 @@ public struct NewSessionScreen: View {
     @Bindable var model: NewSessionModel
     let onStarted: (String) -> Void
     let onCancel: () -> Void
+    /// The form appears again when the Agent picker's page goes back; only its first appearance loads the screen afresh.
+    @State private var opened = false
 
     public init(model: NewSessionModel, onStarted: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.model = model; self.onStarted = onStarted; self.onCancel = onCancel
@@ -29,8 +31,16 @@ public struct NewSessionScreen: View {
                             Text("This agent shows its models once the session starts.").font(.footnote).foregroundStyle(.secondary)
                         }
                         if !model.modelChoices.isEmpty {
-                            Picker("Model", selection: $model.model) {
-                                ForEach(model.modelChoices) { m in Text(m.name).tag(Optional(m.id)) }
+                            let groups = model.modelGroups
+                            let group = ModelGroup.group(of: model.model, in: groups)
+                            Picker("Model", selection: Binding(get: { group.map { Optional($0.base.id) } ?? model.model }, set: { model.model = $0 })) {
+                                ForEach(groups) { g in Text(g.title).tag(Optional(g.base.id)) }
+                            }
+                            if let g = group, g.hasModes {
+                                Picker("Speed", selection: $model.model) {
+                                    ForEach(g.speeds) { sp in Text(sp.label).tag(Optional(sp.choice.id)) }
+                                }
+                                .pickerStyle(.segmented)
                             }
                             if !model.efforts.isEmpty {
                                 Picker("Effort", selection: $model.effort) {
@@ -73,7 +83,11 @@ public struct NewSessionScreen: View {
                     Button("Start") { Task { if let id = await model.start() { onStarted(id) } } }.disabled(!model.canStart)
                 }
             }
-            .task { await model.load() }
+            .task {
+                guard !opened else { return }
+                opened = true
+                await model.open()
+            }
         }
     }
 }

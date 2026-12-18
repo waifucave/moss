@@ -114,6 +114,12 @@ export type Unsubscribe = () => void;
 
 export type { McpServerTransport, PluginSelf } from "@waifucave/moss-plugin-sdk";
 
+/** What the core says of a tab on the person's phone (`PHONE_BROWSER_LIMITS` and `PHONE_BROWSER_ASLEEP` of the protocol's
+ *  `browser.ts`, which a test holds these to). */
+export const PHONE_BROWSER_LIMITS =
+  "A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. Its clicks and typing are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+export const PHONE_BROWSER_ASLEEP = "the phone's browser is asleep: MOSS isn't open on it";
+
 /** `browser`: the MOSS Browser's API (§12.1), less what the core doesn't serve a host half (`show`, `hide`,
  *  `onCdpEvent`, `watch`), from the SDK's own `BrowserApi`. */
 export type BrowserApi = Omit<SdkBrowserApi, "show" | "hide" | "onCdpEvent" | "watch">;

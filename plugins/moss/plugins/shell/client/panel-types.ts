@@ -14,53 +14,62 @@ export type PanelViewId = "session" | "terminal" | "diff" | "browser" | "files" 
 export interface OwnPanel {
   id: string;
   title: string;
+  /** The plugin that adds it, and the name its bar button carries when it adds several. */
+  pluginId: string;
+  pluginName: string;
   /** The plugin's icon, when the shell can draw it; else the stock glyph. */
   icon?: string;
 }
 
 export interface PanelTogglesProps {
-  /** The tab's kind: it decides which views are offered at all. */
+  /** The tab's kind: it decides which shortcuts are offered at all. */
   kind: SessionKind;
-  /** The views open now. */
-  open: readonly string[];
-  onToggle: (id: string) => void;
-  /** The ⋯ menu: more views, and the panel's own settings. */
-  onMore?: () => void;
-  /** The views offered, of those the kind has; every one the kind has when absent. */
-  available?: readonly PanelViewId[];
-  /** The panels plugins add on this tab, in order: their buttons follow the stock ones. */
-  own?: readonly OwnPanel[];
+  /** The shortcuts offered, in the order they show (a kind's own, of those something fills). */
+  shortcuts: readonly PanelViewId[];
+  /** Whether the panel shows at all, and the one button that toggles it. While it is closed the bar draws the shortcuts; open, the panel's row does. */
+  shown: boolean;
+  /** A shortcut only opens or fronts its tab. */
+  onShortcut: (id: PanelViewId) => void;
+  onPanel: () => void;
+  /** The session column beside the conversation (not a panel, so not a tab): its own button, when this kind of session has one. */
+  column?: { open: boolean; onToggle: () => void };
+  /** Some panel has not said yet whether anything fills it (a switch to a session, a plugin still loading): the buttons still to come keep their room, so the ones drawn never move. */
+  loading?: boolean;
+  /** What the buttons belong to (the session tab): the room held for a button that never came is kept until this changes, so nothing moves when the last answer lands. */
+  roomKey?: string;
 }
 
-/** One view the panel holds: a header (a title, or the view's own header such as a browser's tabs),
- *  its actions, and its content. */
+/** One view the panel holds: a tab. Its header row is the view's own (a terminal's list, the changes' base), drawn only when
+ *  the view brings one; its contents. */
 export interface PanelView {
+  /** The tab's id (the kind for a kind with one tab). */
   id: string;
   title: string;
-  /** The view's own header, in place of the title. */
-  header?: ReactNode;
-  /** Buttons at the header's end, before expand and close. */
-  actions?: ReactNode;
-  /** What the plugin keyed for this panel draws, or a function of the view's header row, which a panel that brings
-   *  its own header portals into (the moss layer only: a question for E). Absent: no installed plugin fills the
-   *  key, and the host says so in its place. */
   /** Its contents, or a function of its header row (a view that draws its own head portals it there, inside
-   *  `.cl-panel__head-own`, and the host's title steps aside) and of whether the person used this view last (of two
-   *  showing the same live thing, a browser tab, only that one shows it live: the controller's R8). */
+   *  `.cl-panel__head-own`; absent, the row stays hidden) and of whether the tab is the one in front (of two showing the
+   *  same live thing, a browser tab, only the one in front shows it live: the controller's R8). Absent: no installed plugin
+   *  fills the key, and the host says so in its place. */
   content?: ReactNode | ((header: HTMLElement | null, usedLast: boolean) => ReactNode);
   /** The tab kinds the view belongs in: its plugin's manifest says so, once lane B's catalog has the field
    *  (`sessions`). Absent: any. The terminal, the changes and the files are code-only whatever it says. */
   sessions?: readonly SessionKind[];
+  /** Drawn only while in front: a tab whose contents hold a native view that two tabs must not share (a browser page). Any
+   *  other tab stays drawn, hidden, so what it holds (a terminal, unsaved work) is not lost on a switch. */
+  onlyFront?: boolean;
+  /** The ids of the tabs this one view serves, when it serves several (the browser's pages share one view); it is in front when any is. Absent: its own id. */
+  covers?: readonly string[];
 }
 
 export interface PanelHostProps {
   /** The tab's kind: a view that doesn't belong in it is never drawn. */
   kind: SessionKind;
-  /** The open views, at most two, top to bottom. */
+  /** The open tabs' views, in the row's order. */
   views: readonly PanelView[];
-  onClose: (id: string) => void;
-  /** Make one view fill the panel. */
-  onExpand?: (id: string) => void;
+  /** The tab in front; `null`: the options page. */
+  front: string | null;
+  /** The row of tabs, drawn at the top of the panel area (`PanelTabRow`), and the options page. */
+  row: ReactNode;
+  options: ReactNode;
   /** Look for a plugin that fills an empty panel (the plugin manager). */
   onFindPlugin?: (id: string) => void;
 }

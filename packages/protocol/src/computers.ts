@@ -12,6 +12,7 @@ import {
 } from "./common";
 import { Card, SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { SETTINGS_LIST_EVENTS, SETTINGS_LIST_METHODS } from "./settings-list";
 
 export const ComputerState = z.enum(["online", "offline", "asleep"]);
 
@@ -22,6 +23,10 @@ export const ComputerView = z.object({
   device: DeviceId,
   os: Os,
   hasDisplay: z.boolean(),
+  /** What kind of environment it is for agents: `desktop` (a MOSS or MOSS Code app is installed there, or one connected this run)
+   *  or `headless` (an engine alone: a server, a VM). Said by the computer itself in its hello; absent from an older one, which reads
+   *  as unknown. A string so that a later value never fails an older reader. */
+  kind: utf16(32, 1).optional(),
   /** Installed ACP agents, by `agentBackends` id (§9.1, §9.3). */
   agents: z.array(utf16(128)).max(64),
   level: Level,
@@ -29,6 +34,8 @@ export const ComputerView = z.object({
   /** How this computer reaches it. */
   link: z.enum(["self", "lan", "direct", "relay"]).optional(),
   isMain: z.boolean(),
+  /** The command other apps on this computer use to reach MOSS (`moss task`, `moss mcp serve`): the engine's own home copy. Put in a plugin's answer on the answering engine's own row only; never in the registry, never synced, never in a hello. */
+  command: utf16(1024, 1).optional(),
   /** Where it keeps its secrets, for Settings: a headless one may show the plaintext label (§8.5). */
   secrets: SecretStoreView.optional(),
   /** A cloud computer's VM (§9.2); its state lives in the registry, not in the plugin folder. */
@@ -101,6 +108,9 @@ const Files = { roles: ["peer", "layer"] as const, capability: "files" };
 export const TerminalId = utf16(128, 1).regex(/^[A-Za-z0-9._:-]+$/);
 /** The most one `terminal.write` carries, in UTF-16 code units; a longer paste goes in pieces. */
 export const TERMINAL_WRITE_MAX = 1_000_000;
+/** The most bytes one `tool.input` carries (before base64); a larger write goes in several, in order. */
+export const TOOL_INPUT_MAX_BYTES = 64 * 1024;
+const TOOL_INPUT_BASE64_MAX = Math.ceil(TOOL_INPUT_MAX_BYTES / 3) * 4;
 /** What a peer's tree call carries (review N2), as `tool.run` does: the calling session, the calling computer's level
  *  for it, and a signed answer bound to this call where the stricter level asks. A layer's call leaves them out; a
  *  receiver refuses a peer's write, remove or move that leaves out `level` (`invalid`). */
@@ -125,8 +135,10 @@ const NoFollow = z.boolean().optional();
  *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. 1.2 adds what a mount
  *  needs (`mount.ts`): `tree.writeAt`, `tree.create`, `tree.setattr`, `replace` on `tree.move`, `exact` on
  *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. 1.3: `tree.grant` takes a command's
- *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder. */
-export const TREE_PROTOCOL = { major: 1, minor: 3 } as const;
+ *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder.
+ *  1.4: `tree.grant` also takes one file's write (`file`, a plugin's pieced write): one card, one grant for that file
+ *  and its temps beside it. */
+export const TREE_PROTOCOL = { major: 1, minor: 4 } as const;
 
 /** The most folders one command's write grant names on one computer (`tree.grant`'s `folders`). */
 export const TREE_GRANT_FOLDERS_MAX = 4;
@@ -152,7 +164,7 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
  *  `tree.read`, else 1.0. */
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
-  if (method === "tree.grant") return { major: 1, minor: 3 };
+  if (method === "tree.grant") return (params as { file?: unknown } | null)?.file !== undefined ? { major: 1, minor: 4 } : { major: 1, minor: 3 };
   if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
   if ((params as { grant?: unknown } | null)?.grant !== undefined) return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
@@ -173,7 +185,14 @@ export function peerTakesTreeCall(method: string, params: unknown, features: rea
  *  user's answer signed for the receiver's own card (`levelRaiseCall`), or it is refused with `NeedsAnswer`. */
 const PeerSetLevel = z.strictObject({ level: Level, answer: SignedCardAnswer.optional(), fence: FencingToken.optional() });
 
+/** What a computer's live-folder mount is now (per computer, never synced): the Settings row for the shell mode reads it. */
+export const MountStatusKind = z.enum(["off", "ready", "installing", "waiting-for-approval", "declined", "failed", "unsupported"]);
+export type MountStatusKind = z.infer<typeof MountStatusKind>;
+export const MountStatusView = z.object({ status: MountStatusKind, detail: utf16(500) });
+export type MountStatusView = z.infer<typeof MountStatusView>;
 export const COMPUTERS_METHODS = {
+  // The one settings list (G1, settings-list.ts): read, its long choices, and one change on the environment that owns it.
+  ...SETTINGS_LIST_METHODS,
   computerList: defineMethod({
     name: "computer.list", owner: "J", roles: ["app", "cli", "remote", "layer"], capability: "computers.read",
     params: Empty, result: z.object({ computers: z.array(ComputerView) }),
@@ -282,18 +301,31 @@ export const COMPUTERS_METHODS = {
       ...ViaPeer,
       /** The command's folders on this computer, each written whole (tree 1.3): different, none inside another (the
        *  holder refuses a list that repeats or nests one). */
-      folders: z.array(TreePath).min(1).max(TREE_GRANT_FOLDERS_MAX),
-      command: utf16(100_000, 1),
+      folders: z.array(TreePath).min(1).max(TREE_GRANT_FOLDERS_MAX).optional(),
+      command: utf16(100_000, 1).optional(),
+      /** Tree 1.4, instead of `folders` and `command`: one file's write in pieces (a plugin's), the file and the temps
+       *  beside it; `createDirs`: the folders on the way are made as a write's are. */
+      file: TreePath.optional(),
+      createDirs: z.boolean().optional(),
       /** How long the command may run; the holder caps it (`MOUNT_GRANT_MAX_MS`). */
       ttlMs: z.number().int().positive().max(3_600_000).optional(),
-    }),
+    }).refine(
+      (p) => (p.file === undefined ? p.folders !== undefined && p.command !== undefined && p.createDirs === undefined : p.folders === undefined && p.command === undefined),
+      { message: "a grant is for a command's folders or for one file's write" },
+    ),
     result: z.object({ grants: z.array(z.object({ grant: utf16(64, 1), folder: TreePath, expiresAt: Timestamp })).max(TREE_GRANT_FOLDERS_MAX) }),
-    doc: "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant).",
+    doc: "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant). Tree 1.4: with `file` instead, one file's write in pieces (a plugin's), judged as a write of that file is (level, reviewer, or the person's signed yes to this computer's card naming it); one grant for the file and its temps beside it, refused when the file has other names (hard links).",
   }),
   treeUngrant: defineMethod({
     name: "tree.ungrant", owner: "J", roles: ["peer"],
     params: z.object({ grant: utf16(64, 1), fence: FencingToken.optional() }), result: Ok,
     doc: "Ends a write grant at its command's end; only the computer it was given to can end it.",
+  }),
+  treeRenew: defineMethod({
+    name: "tree.renew", owner: "J", roles: ["peer"],
+    params: z.object({ grant: utf16(64, 1), session: SessionId, fence: FencingToken.optional() }),
+    result: z.object({ expiresAt: Timestamp }),
+    doc: "Extends a live command write grant whose command's background job still runs: asked by the computer and the session it was given to, it moves only the expiry, to now plus the holder's cap; the folder, the command and the level stay as granted, nothing is judged again and no card is shown. Any other grant (ended, expired, a file's, another computer's or session's) gets one refusal that doesn't say which. A computer whose MOSS predates it answers that it serves no `tree.renew`.",
   }),
   treeWalk: defineMethod({
     name: "tree.walk", owner: "J", ...Files,
@@ -360,7 +392,24 @@ export const COMPUTERS_METHODS = {
       answer: SignedCardAnswer.optional(),
     }),
     result: z.object({ output: z.unknown(), isError: z.boolean() }),
-    doc: "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`.",
+    doc: "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops).",
+  }),
+  toolInput: defineMethod({
+    name: "tool.input", owner: "J", roles: ["peer"],
+    params: z.object({
+      session: SessionId, callId: utf16(128, 1),
+      /** Base64 of at most `TOOL_INPUT_MAX_BYTES` bytes for the running command's stdin. May be empty with `eof`. */
+      data: z.string().max(TOOL_INPUT_BASE64_MAX),
+      /** Close the command's stdin after this data. */
+      eof: z.boolean().optional(),
+    }),
+    result: Ok,
+    doc: "Gives a running `tool.run` call that was started with `stdin: true` more input (or ends its input); only the computer and session that started the call can.",
+  }),
+  computersMountStatus: defineMethod({
+    name: "computers.mountStatus", owner: "J", roles: ["app", "cli", "remote"], capability: "computers.read",
+    params: Empty, result: MountStatusView,
+    doc: "This computer's live-folder mount: off (the mode is attached and no by-folder session needs it), ready, installing, waiting-for-approval (Windows: the WinFsp prompt is up), declined, failed or unsupported, with one plain sentence. Per computer, never synced; read it when the page opens, then follow `computers_mount_changed`.",
   }),
   toolCancel: defineMethod({
     name: "tool.cancel", owner: "J", roles: ["peer"],
@@ -487,6 +536,7 @@ export const COMPUTERS_METHODS = {
   }),
 } as const;
 
+export const MountStatusChangedEvent = coreEvent("computers_mount_changed", { status: MountStatusKind, detail: utf16(500) });
 export const ComputerChangedEvent = coreEvent("computer_changed", { computer: ComputerView });
 export const ComputerRemovedEvent = coreEvent("computer_removed", { name: ComputerName });
 export const HoldsChangedEvent = coreEvent("holds_changed", { computer: ComputerName, holds: z.array(HoldView), userWorking: z.boolean() });
@@ -533,6 +583,12 @@ export const ComputerHelloEvent = coreEvent("computer_hello", {
 export const TerminalOutputEvent = coreEvent("terminal_output", { terminalId: TerminalId, data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional(), pipes: z.literal(true).optional() });
 
 export const COMPUTERS_EVENTS = {
+  ...SETTINGS_LIST_EVENTS,
+  mountStatusChanged: defineEvent({
+    type: "computers_mount_changed", owner: "J", roles: ["app", "cli", "remote"], capability: "computers.read", schema: MountStatusChangedEvent,
+    fixture: { type: "computers_mount_changed", ts: 1781270000000, status: "waiting-for-approval", detail: "Windows is asking for your OK to add the file system the live folders use." },
+    doc: "This computer's live-folder mount changed state (its Settings row follows it; nothing polls).",
+  }),
   computerChanged: defineEvent({
     type: "computer_changed", owner: "J", roles: ["app", "cli", "remote", "layer"], capability: "computers.read", schema: ComputerChangedEvent,
     fixture: { type: "computer_changed", ts: 1781270000000, computer: { name: "Desktop1", aliases: ["Gaming-PC"], device: "d1sk7t0p3a5b7c9d1e3f5a7b9c1d3e5f", os: "windows", hasDisplay: true, agents: ["claude-code", "codex"], level: "ask-risky", state: "online", link: "lan", isMain: false, secrets: { backend: "encrypted-file", keySource: "credential-manager", plaintext: false, state: "unlocked" } } },

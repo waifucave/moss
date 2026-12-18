@@ -27,7 +27,7 @@ function setup(def?: Partial<AgentDefinitionView>) {
 
 test("a definition brings its words only: its instructions before the brief; the backend, model, folder and computer are the bot's", async () => {
   const { agent, started, checked } = setup();
-  const out = await agent.run({ agent: "alpha:study-buddy", prompt: "Summarise the Nile chapter.", backend: "moss-code", root: "home/Studio/egypt" });
+  const out = await agent.run({ agent: "alpha:study-buddy", prompt: "Summarise the Nile chapter.", worker: "moss-code", root: "home/Studio/egypt" });
   expect(out.isError).toBe(false);
   expect(out.text).toContain("with alpha's agent definition study-buddy");
   // The start names the definition, from the registry's view (never the bot's words): its record and its row say it.
@@ -36,7 +36,7 @@ test("a definition brings its words only: its instructions before the brief; the
   // Its own backend and model are never taken (the controller's ruling): with none from the bot, none is used.
   expect(started[0]!.model).toBeUndefined();
   expect(checked).toEqual([]);
-  await agent.run({ agent: "alpha:study-buddy", prompt: "x", root: "home/Studio/b", backend: "codex", model: "anthropic/claude-sonnet-5-5", computer: "Laptop" });
+  await agent.run({ agent: "alpha:study-buddy", prompt: "x", root: "home/Studio/b", worker: "codex/anthropic/claude-sonnet-5-5", computer: "Laptop" });
   expect(started[1]).toMatchObject({ backend: "codex", model: "anthropic/claude-sonnet-5-5", root: "home/Studio/b", computer: "Laptop" });
   expect(checked).toEqual(["anthropic/claude-sonnet-5-5"]);
 });
@@ -44,8 +44,8 @@ test("a definition brings its words only: its instructions before the brief; the
 test("a definition never names the backend: without the bot's, the call is refused; an unknown definition is too", async () => {
   const { agent, started } = setup({ backend: "moss-code" });
   expect((await agent.run({ agent: "alpha:study-buddy", prompt: "x", root: "home/Studio/a" })).isError).toBe(true);
-  expect((await agent.run({ agent: "alpha:study-buddy", prompt: "x", backend: "moss-code" })).isError).toBe(true);
-  expect((await agent.run({ agent: "nope:x", prompt: "x", backend: "moss-code", root: "home/Studio/a" })).text).toContain("no agent definition nope:x");
+  expect((await agent.run({ agent: "alpha:study-buddy", prompt: "x", worker: "moss-code" })).isError).toBe(true);
+  expect((await agent.run({ agent: "nope:x", prompt: "x", worker: "moss-code", root: "home/Studio/a" })).text).toContain("no agent definition nope:x");
   expect(started).toHaveLength(0);
 });
 
@@ -98,9 +98,9 @@ test("MOSS's own agents run on the bot's own model when the bot names none; anot
   const started: Record<string, unknown>[] = [];
   const manager = { start: async (p: Record<string, unknown>) => (started.push(p), { sessionId: "a_1", transcript: "t.jsonl" }) } as never;
   const [agent] = agentToolDefs(manager, { bot: "alpha", session: "b_alpha", origin: "user" }, { backends: () => ["moss-code", "codex"], botModel: () => "anthropic/claude-haiku-5-5" });
-  await agent!.run({ prompt: "x", backend: "moss-code", root: "home/Studio/a" });
-  await agent!.run({ prompt: "x", backend: "codex", root: "home/Studio/a" });
-  await agent!.run({ prompt: "x", backend: "moss-code", root: "home/Studio/a", model: "anthropic/claude-sonnet-5-5" });
+  await agent!.run({ prompt: "x", worker: "moss-code", root: "home/Studio/a" });
+  await agent!.run({ prompt: "x", worker: "codex", root: "home/Studio/a" });
+  await agent!.run({ prompt: "x", worker: "moss-code/anthropic/claude-sonnet-5-5", root: "home/Studio/a" });
   expect(started.map((s) => s.model)).toEqual(["anthropic/claude-haiku-5-5", undefined, "anthropic/claude-sonnet-5-5"]);
 });
 
@@ -112,9 +112,9 @@ test("a model the bot names, or the bot's own it falls back to, is held to the p
     backends: () => ["moss-code"], botModel: () => "anthropic/claude-haiku-5-5",
     checkModel: async (m) => (checked.push(m), m.startsWith("openrouter/") ? { ok: false as const, reason: "openrouter isn't one of this bot's providers" } : { ok: true as const }),
   });
-  expect(await agent!.run({ prompt: "x", backend: "moss-code", root: "home/Studio/a", model: "openrouter/some-paid-model" })).toEqual({ text: "openrouter isn't one of this bot's providers", isError: true });
+  expect(await agent!.run({ prompt: "x", worker: "moss-code/openrouter/some-paid-model", root: "home/Studio/a" })).toEqual({ text: "openrouter isn't one of this bot's providers", isError: true });
   expect(started).toHaveLength(0);
-  await agent!.run({ prompt: "x", backend: "moss-code", root: "home/Studio/a" });
+  await agent!.run({ prompt: "x", worker: "moss-code", root: "home/Studio/a" });
   expect(checked).toEqual(["openrouter/some-paid-model", "anthropic/claude-haiku-5-5"]);
   expect(started).toHaveLength(1);
 });

@@ -13,7 +13,7 @@ public final class NewSessionModel {
     public private(set) var errorText: String?
     public private(set) var starting = false
 
-    public var backend: String = "" { didSet { if !internalChange, oldValue != backend, !backend.isEmpty { Task { await loadOptions() } } } }
+    public var backend: String = "" { didSet { if !internalChange, oldValue != backend, !backend.isEmpty { chosen = backend; Task { await loadOptions() } } } }
     public var model: String? { didSet { applyEffortDefault() } }
     public var effort: String?
     /// The folder the person typed or pasted; when empty, `pickedFolder` is used.
@@ -24,6 +24,8 @@ public final class NewSessionModel {
     @ObservationIgnored private let computer: String
     @ObservationIgnored private var recent = RecentStart()
     @ObservationIgnored private var internalChange = false
+    /// The agent the person picked on this opening of the screen: a reload of the list keeps it while it is listed.
+    @ObservationIgnored private var chosen: String?
 
     public init(client: EngineClient, computer: String) { self.client = client; self.computer = computer }
 
@@ -31,6 +33,14 @@ public final class NewSessionModel {
     public var canStart: Bool { !backend.isEmpty && !folder.isEmpty && !starting && !loading }
     public var efforts: [String] { options?.models.first { $0.id == model }?.efforts ?? [] }
     public var modelChoices: [ModelOption] { options?.models ?? [] }
+    /// Each base model once, with its faster modes (`variantOf`) as choices inside it.
+    public var modelGroups: [ModelGroup] { ModelGroup.groups(modelChoices.map(\.choice)) }
+
+    /// The screen opens afresh: an earlier pick is forgotten, so it starts on the last used agent.
+    public func open() async {
+        chosen = nil
+        await load()
+    }
 
     public func load() async {
         loading = true
@@ -40,8 +50,9 @@ public final class NewSessionModel {
             backends = all
             folders = recent.roots
             pickedFolder = recent.roots.first
-            // The last used agent, else the first one.
-            let start = recent.last?.backend.nilIfMissing(in: all.map(\.id)) ?? all.first?.id ?? ""
+            // The person's pick while it is listed, else the last used agent, else the first one.
+            let ids = all.map(\.id)
+            let start = chosen?.nilIfMissing(in: ids) ?? recent.last?.backend.nilIfMissing(in: ids) ?? all.first?.id ?? ""
             loadFailed = false
             internalChange = true; backend = start; internalChange = false
             if !start.isEmpty { await loadOptions() }

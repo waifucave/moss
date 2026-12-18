@@ -5,11 +5,11 @@
 // folder (J's `filesWatch`): a change lists the folders it touched again and reads the open file again, and a resync
 // lists every folder shown. The folder's name and its computer sit in the panel's header row.
 import type { FilesWithWatch } from "./local";
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { usePluginApi, useSpotEntries, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { previewTypeOf } from "./media";
-import { FilesPanel, FilesTitle } from "./FilesPanel";
+import { FilesPanel, FilesTitle, openersFor } from "./FilesPanel";
 import type { FileEntry } from "./types";
 
 export interface FilesEntryProps {
@@ -29,9 +29,10 @@ export const inside = (root: string, path: string) => path === root || path.star
 export function FilesEntry({ props }: { props: FilesEntryProps }) {
   const api = usePluginApi();
   const files = api.files as FilesWithWatch | undefined;
+  const { entries: openers } = useSpotEntries("file.open");
   const [where, setWhere] = useState<{ root: string; computer: string } | undefined>(undefined);
   const [listing, setListing] = useState<Record<string, FileEntry[]>>({});
-  const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string } | undefined>(undefined);
+  const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string; binary?: true } | undefined>(undefined);
   const [matches, setMatches] = useState<{ query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean } | undefined>(undefined);
 
   const list = (path: string) => {
@@ -81,6 +82,9 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, where?.root]);
 
+  // The tab is titled with the file open in it; with none, the panel's own name.
+  useTabTitle(open !== undefined ? nameOf(open.path) : undefined);
+
   if (!where) return null;
   return (
     <>
@@ -89,14 +93,16 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
       </Header>
       <FilesPanel
         root={where.root}
+        openers={openers}
         listing={listing}
         onList={list}
         onOpen={(path) => {
           if (!files || !inside(where.root, path)) return;
-          // A picture goes to the `file.preview` spot (no text read); any other file is read as text.
+          // A file with a known media type goes to the `file.preview` spot (no text read); any other file is read as text.
           const mediaType = previewTypeOf(path);
           if (mediaType !== undefined) setOpen({ path, text: "", mediaType });
-          else files.readText(path).then((text) => setOpen({ path, text }), () => undefined);
+          // A file the read refuses as not text opens only where a plugin offers to open its extension (`file.open`): its ways in show.
+          else files.readText(path).then((text) => setOpen({ path, text }), () => (openersFor(path, openers).length > 0 ? setOpen({ path, text: "", binary: true }) : undefined));
         }}
         {...(open ? { open } : {})}
         onSearch={(query) =>

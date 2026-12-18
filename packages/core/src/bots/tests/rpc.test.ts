@@ -97,6 +97,21 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("session.send to a session another computer runs, where this computer has no way to send it there, is refused saying so; nothing is written or staged", async () => {
+    const { b, clock, fails, call } = await setup();
+    const desk = await boot({ home: tempDir(), clock, computer: "Desk", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    desk.host.open({ id: "c_desk1", kind: "coding", computer: "Desk", title: "Desk project" }, new FakeSessionDriver());
+    b.host.ingest(desk.host.get("c_desk1")!, desk.host.history("c_desk1"), { from: "devdesk0000000000000", late: false });
+    const err = await fails(M.sessionSend, { id: "c_desk1", message: { text: "hello", clientMessageId: "c-copy" } }, thePhone);
+    expect(err.message).toBe("Not delivered: Desk project runs on Desk, and this computer has no way to send it there");
+    expect(b.host.history("c_desk1").filter((x) => x.type === "input")).toEqual([]);
+    // A bot's own conversation is sent as before.
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "hi alpha", clientMessageId: "c-main" } }, thePhone);
+    expect(b.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "user" && x.input.text === "hi alpha")).toBe(true);
+    await desk.shutdown();
+    await b.shutdown();
+  });
+
   test("session.resend refuses a side thread, a turn that wasn't the user's, an unsigned relay, a turn that didn't fail and a second call", async () => {
     const { b, call, fails } = await setup();
     const driver = () => b.drivers.for("b_alpha");
@@ -342,6 +357,21 @@ describe("the sessions area's methods", () => {
     expect(await run).toMatchObject({ outcome: "failed", summary: "The run was stopped." });
     expect((await call(M.sessionGet, { id: side.ctx.sessionId })).session.status).toBe("stopped");
     expect((await call(M.sessionList, { bot: "alpha", kinds: ["side-thread"] })).sessions.map((s) => s.id)).toEqual([side.ctx.sessionId]);
+    await b.shutdown();
+  });
+
+  test("session.interrupt reaches the host as the person's Stop", async () => {
+    const { b, call } = await setup();
+    const seen: unknown[] = [];
+    const interrupt = b.host.interrupt.bind(b.host);
+    b.host.interrupt = (id: string, o?: { by?: "user" }) => {
+      seen.push(o);
+      return interrupt(id, o);
+    };
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "go", clientMessageId: "g" } });
+    await flush();
+    await call(M.sessionInterrupt, { id: "b_alpha" });
+    expect(seen).toEqual([{ by: "user" }]);
     await b.shutdown();
   });
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { BrowserService } from "../../src/browser";
 import { browserApiHandlers, TOOL_CDP_METHODS } from "../../src/browser/api-handlers";
+import { PANEL_CDP_METHODS } from "../../src/browser/policy";
 import type { ApiCallContext, ApiHandler } from "../../src/plugin-host/api/router";
 import { noteCheckedHost } from "../../src/browser/checked-hosts";
 import { createApiRouter } from "../../src/plugin-host/api/router";
@@ -159,10 +160,23 @@ describe("a live view's browser.* calls (the person, in a component of a plugin 
     expect(await Promise.resolve().then(() => (browserApiHandlers(() => svc)["browser.tabs"] as ApiHandler)(ctx, [{}]))).toEqual([]);
   });
 
-  test("DevTools from the panel passes the same nine methods", async () => {
-    const { call, panel } = setup();
+  test("DevTools from the panel passes the nine methods and its device preview's three; a fourth is refused", async () => {
+    const { call, panel, app } = setup();
     const tab = await call("browser.open", alpha, {});
     await expect(panel("browser.cdp", [tab.id, "Network.getAllCookies"])).rejects.toMatchObject({ detail: { code: "method_refused" } });
+    expect(PANEL_CDP_METHODS).toEqual(["Emulation.setTouchEmulationEnabled", "Emulation.setEmitTouchEventsForMouse", "Emulation.setUserAgentOverride"]);
+    for (const method of PANEL_CDP_METHODS) await panel("browser.cdp", [tab.id, method, {}]);
+    expect(app.commands.filter((c) => c.command.kind === "cdp").map((c) => (c.command as { method: string }).method)).toEqual([...PANEL_CDP_METHODS]);
+    for (const method of ["Emulation.setDeviceMetricsOverride", "Emulation.clearDeviceMetricsOverride", "Emulation.setVisibleSize", "Emulation.setGeolocationOverride", "Emulation.setScriptExecutionDisabled", "Network.setUserAgentOverride"]) {
+      await expect(panel("browser.cdp", [tab.id, method, {}])).rejects.toMatchObject({ detail: { code: "method_refused" } });
+    }
+  });
+
+  test("the Browser tool never has the panel's three device-preview methods", async () => {
+    const { call, app } = setup();
+    const tab = await call("browser.open", alpha, {});
+    for (const method of PANEL_CDP_METHODS) await expect(call("browser.cdp", alpha, tab.id, method, {})).rejects.toThrow(/isn't one the Browser uses/);
+    expect(app.commands.filter((c) => c.command.kind === "cdp")).toEqual([]);
   });
 });
 

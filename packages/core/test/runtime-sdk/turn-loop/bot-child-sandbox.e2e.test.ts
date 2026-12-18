@@ -86,7 +86,8 @@ describe("a bot's child's sandbox, by its bot's builder", () => {
       for (const r of child.filesystem?.allowWrite ?? []) expect([r, (bot.filesystem?.allowWrite ?? []).includes(r)]).toEqual([r, true]);
       // The run-later places under its root are denied (the runtime writes the root whatever the roots say).
       for (const p of [".husky/pre-commit", ".claude/settings.json", ".git/hooks/pre-commit", "mirror/hooks/post-checkout", "bin/tool", ".vscode/tasks.json", ".moss/settings.json"]) {
-        expect([p, rootCovered(join(w.proj, p), childDeny, os)]).toEqual([p, true]);
+        // `.git` by the level (ruled 2026-12-15): at fully automatic nothing of one is held; below it the hooks and config of the repository there.
+        expect([p, rootCovered(join(w.proj, p), childDeny, os)]).toEqual([p, !(level === "automatic" && (p.startsWith(".git/") || p.startsWith("mirror/")))]);
       }
       expect(rootCovered(join(w.proj, "src", "main.ts"), childDeny, os)).toBe(false);
     });

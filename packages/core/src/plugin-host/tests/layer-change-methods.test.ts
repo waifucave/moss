@@ -31,6 +31,7 @@ const PARAMS: Record<string, unknown> = {
   "plugin.setEnabled": { id: "tarot", enabled: false },
   "plugin.setScope": { id: "tarot", scope: "bots" },
   "plugin.setComputers": { id: "tarot", target: "*", computers: [] },
+  "plugin.setOptedOut": { id: "tarot", computer: "Beta", out: true },
   "plugin.settings.set": { id: "tarot", key: "k", value: "v" },
   "plugin.install": { source: { from: "folder", path: "/nowhere" } },
   "plugin.pin": { id: "tarot", pinned: true },
@@ -80,7 +81,7 @@ describe("a layer's change methods, called by a plugin", () => {
         }
       }
       expect(outcomes).toEqual({
-        "plugin.setEnabled": "refused", "plugin.setScope": "refused", "plugin.setComputers": "refused", "plugin.settings.set": "refused",
+        "plugin.setEnabled": "refused", "plugin.setScope": "refused", "plugin.setComputers": "refused", "plugin.setOptedOut": "refused", "plugin.settings.set": "refused",
         "plugin.install": "refused at the gate", "plugin.pin": "refused", "bot.setUserLayer": "refused", "ui.set": "refused",
       });
       expect(settingsCalls).toEqual([]);

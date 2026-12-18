@@ -49,6 +49,11 @@ export function mountUserMessageRelay(
  *  the link). */
 export const DEVICE_UPDATE = "link.device.update";
 
+/** The link's own notification of when each computer's home was first set up (`{dates: {deviceId: ms}}`): every date the sender knows,
+ *  its own among them, sent on every link that comes up and again when it learns a new one, so computers never linked to each other
+ *  still rank the same (`FileDeviceRegistry.applySince`). An older engine has no handler for it and drops it. */
+export const DEVICE_SINCE = "link.device.since";
+
 /** The link's own request to rename the receiving computer (`device.rename` of another device, S4 of H-M1's review):
  *  a computer's name is its own, so a rename made elsewhere goes to it, and it tells everyone with its signed update.
  *  Taken only from a paired computer; a name is no grant (`device.rename` is a `core` change, not a sensitive one). */
@@ -105,6 +110,14 @@ export function shareDeviceUpdates(
     void o.transport.connect(peer).then((link) => link.notify(DEVICE_UPDATE, own())).catch(() => undefined);
   };
   const offs: Unsubscribe[] = [];
+  const sendSince = (peer: string) => {
+    void o.transport.connect(peer).then((link) => link.notify(DEVICE_SINCE, { dates: o.registry.sinceAll() })).catch(() => undefined);
+  };
+  offs.push(o.transport.onNotify(DEVICE_SINCE, (raw, from) => {
+    if (!o.registry.applySince(from, (raw as { dates?: unknown } | undefined)?.dates)) return;
+    // What was new here may be new to the others too (this computer is the one that links them).
+    for (const l of o.transport.links()) if (l.up && l.peer !== from) sendSince(l.peer);
+  }));
   offs.push(o.transport.onNotify(DEVICE_UPDATE, (raw, from) => {
     const m = raw as Partial<UpdateWire> | undefined;
     const sig = typeof m?.signature === "string" ? fromBase64(m.signature) : null;
@@ -119,6 +132,7 @@ export function shareDeviceUpdates(
     if (v.up && !up.has(v.peer)) {
       up.add(v.peer);
       send(v.peer);
+      sendSince(v.peer);
     } else if (!v.up) up.delete(v.peer);
   }));
   offs.push(o.registry.watch((c) => {

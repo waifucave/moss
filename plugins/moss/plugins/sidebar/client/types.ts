@@ -21,7 +21,7 @@ export interface NeedsYou {
 /** The two counts as one number, for a badge. */
 export const needsYouCount = (n: NeedsYou | undefined): number => (n ? n.cards + n.questions : 0);
 
-export type AgentStatus = "running" | "needs-you" | "completed" | "failed" | "stopped" | "stalled";
+export type AgentStatus = "running" | "needs-you" | "completed" | "failed" | "stopped" | "stalled" | "sign-in" | "crashed";
 
 /** A session the user can open as a live tab: a bot's background agent, or a coding session the user
  *  started directly (spec §9.3). */
@@ -120,6 +120,8 @@ export interface SidebarProps {
   onDeleteSession?: (sessionId: string) => void;
   /** Close a finished agent's or session's tab. */
   onCloseAgent?: (id: string) => void;
+  /** Which finished rows get that button (all, when absent): the host says where closing does something. */
+  canCloseAgent?: (id: string) => boolean;
   /** Projects drawn folded at first. */
   initialFoldedProjects?: string[];
   link?: LinkState;
@@ -127,8 +129,6 @@ export interface SidebarProps {
   onResume?: () => void;
   safeMode?: boolean;
   onOpenPluginManager?: () => void;
-  /** The narrow rail: icons with accessible names, banners as marks. It stays wide enough for the
-   *  window's controls (`--cl-window-controls`, 80 px by default). */
-  collapsed?: boolean;
+  /** The button at the sidebar's top that hides it. The window draws a hidden sidebar nowhere: no rail, and its show button is the window's. */
   onToggleCollapsed?: () => void;
 }

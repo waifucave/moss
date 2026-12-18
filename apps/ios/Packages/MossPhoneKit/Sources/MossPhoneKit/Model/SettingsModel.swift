@@ -33,6 +33,9 @@ public final class SettingsModel {
         return "Last seen \(s)"
     }
 
+    /// The computer's displays, to watch and drive one (Screen).
+    public func displaysModel() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client) }
+
     /// The person confirmed. Forgets this computer; the app goes back to the pairing screen.
     public func unpair() async {
         await client.unpair()

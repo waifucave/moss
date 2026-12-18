@@ -71,12 +71,18 @@ function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[]
   return value;
 }
 
+/** A faster mode's base model and the provider's word for it (`models.list`'s `variantOf`), read defensively. */
+function variantOfListing(v: unknown): { variantOf?: { model: string; label: string } } {
+  const o = v as { model?: unknown; label?: unknown } | undefined;
+  return typeof o?.model === "string" && o.model.length > 0 && typeof o.label === "string" && o.label.length > 0 ? { variantOf: { model: o.model, label: o.label } } : {};
+}
+
 /** The catalog's models, read defensively: a qualified id, a label, the provider, the efforts. */
 function modelsOf(catalog: unknown): ComposerModel[] {
   const list = (catalog as { models?: unknown[] } | undefined)?.models;
   if (!Array.isArray(list)) return [];
   return list.flatMap((m) => {
-    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown };
+    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown };
     if (typeof o.id !== "string") return [];
     const label = typeof o.label === "string" ? o.label : typeof o.name === "string" ? o.name : o.id;
     const provider = typeof o.providerName === "string" ? o.providerName : typeof o.provider === "string" ? o.provider : undefined;
@@ -88,6 +94,7 @@ function modelsOf(catalog: unknown): ComposerModel[] {
       id: o.id, label, ...(detail !== undefined ? { detail } : {}), ...(typeof o.signedIn === "boolean" ? { signedIn: o.signedIn } : {}),
       ...(efforts.length > 0 ? { efforts } : {}),
       ...(typeof o.defaultEffort === "string" && efforts.includes(o.defaultEffort) ? { defaultEffort: o.defaultEffort } : {}),
+      ...variantOfListing(o.variantOf),
     }];
   });
 }
@@ -216,7 +223,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         void send({ session: props.session }, { text: message.text }).then(() => setDraft(""), (err: unknown) => {
           // The send was refused: the draft stays, and the person is told why in a few words (the reason is in the app's log).
           const text = err instanceof Error ? err.message : "";
-          setNotice(/isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
+          // The engine's own sentence, when the app marked one (a computer that is off, an older MOSS…): shown as it is. Anything else is
+          // the app's own wording, which keeps its lines below (the stopped one, the gesture one) or the general one.
+          const at = text.indexOf(S.engineSaid);
+          const said = at < 0 ? "" : text.slice(at + S.engineSaid.length).trim();
+          setNotice(said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
         });
       }}
       notice={notice}

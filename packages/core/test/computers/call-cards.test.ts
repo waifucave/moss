@@ -81,6 +81,20 @@ describe("the call cards", () => {
     expect(hidden.fields.paths).toEqual({ type: "list", items: ["home/Studio/ab"] });
   });
 
+  test("a file's write grant (tree 1.4): a plugin on another computer may write this file here, the file named; it binds that file alone", () => {
+    const card = render({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/big.pptx" } })!;
+    const what = (card.fields.what as { text: string }).text;
+    console.log(`a file's write grant card: ${what}`);
+    expect(what).toContain("Let a plugin on another computer write a file here");
+    expect(what).toContain("A plugin on another computer may write this file on Studio, replacing it whole. Allow it?");
+    expect(card.fields.paths).toEqual({ type: "list", items: ["home/Studio/Decks/big.pptx"] });
+    expect(card.fields.command).toBeUndefined();
+    const made = render({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/big.pptx", createDirs: true } })!;
+    expect((made.fields.what as { text: string }).text).toContain(", and make the folders on the way");
+    const other = render({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/other.pptx" } })!;
+    expect(cardContentInput(other)).not.toBe(cardContentInput(card));
+  });
+
   test("the same call renders the same card on any computer with these tables; another call never matches it", () => {
     const a = render({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;
     const again = callCardRenderer(sha256)({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;

@@ -1,0 +1,6 @@
+# OpenSky's runtime, unpacked from the archive moss.build.json pins, by scripts/fetch-runtime.ts or the release: never committed.
+/runtime/
+# OpenSky Helper.app, built by scripts/build-helper.ts: never committed.
+/helper/
+# The fetch's work folder while it unpacks (scripts/release/plugin-staging.ts).
+/.moss-fetch-*/

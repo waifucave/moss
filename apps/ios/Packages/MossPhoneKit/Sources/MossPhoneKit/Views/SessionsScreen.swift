@@ -9,12 +9,19 @@ public struct SessionsScreen: View {
     let onSettings: () -> Void
     let onBell: () -> Void
     let onNew: () -> Void
+    let notices: NoticesModel?
+    let onNotices: () -> Void
+    /// MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar).
+    let bar: TabBarModel?
     @Environment(\.nowMs) private var nowOverride
+    @Environment(\.linkReconnecting) private var reconnecting
     @State private var searching = false
     @State private var query = ""
 
-    public init(model: SessionsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {}, onNew: @escaping () -> Void = {}) {
+    public init(model: SessionsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {}, onNew: @escaping () -> Void = {},
+                notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {}, bar: TabBarModel? = nil) {
         self.model = model; self.cards = cards; self.computer = computer; self.onSettings = onSettings; self.onBell = onBell; self.onNew = onNew
+        self.notices = notices; self.onNotices = onNotices; self.bar = bar
     }
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var now: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
@@ -31,22 +38,32 @@ public struct SessionsScreen: View {
     public var body: some View {
         let waiting = waiting
         List {
-            TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: { searching = true }, onPlus: onNew)
-                .listRow()
-            if searching {
-                SearchField(text: $query, prompt: "Search sessions", onCancel: { searching = false; query = "" }).listRow(top: 8, bottom: 8)
-            }
-            if model.loadFailed || model.connection != .connected {
-                UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
+            if let notices, !notices.notices.isEmpty, !searching { NoticesRow(model: notices, onOpen: onNotices).listRow() }
+            switch LinkNotice.of(connection: model.connection, loadFailed: model.loadFailed, reconnecting: reconnecting) {
+            case .none: EmptyView()
+            // Coming back: the rows as they were, with one quiet line.
+            case .reconnecting: ReconnectingLine().padding(.horizontal, 4).listRow(top: 10, bottom: 10)
+            case .unreachable: UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
             }
             ForEach(groups) { group in
                 Section {
                     ForEach(group.sessions) { s in
                         NavigationLink(value: s) { SessionListRow(session: s, now: now, waiting: waiting.contains(s.id)) }
                             .navigationLinkIndicatorVisibility(.hidden)
+                            .accessibilityIdentifier("list-row")
                             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
+                            .contextMenu {
+                                if let bar {
+                                    if bar.isOnBar(s.id) {
+                                        Button(role: .destructive) { bar.remove(s.id) } label: { Label("Remove from bar", systemImage: "minus.circle") }
+                                    } else {
+                                        Button { bar.add(s.id) } label: { Label("Add to bar", systemImage: "plus.circle") }
+                                            .disabled(bar.isFull)
+                                    }
+                                }
+                            }
                     }
                 } header: {
                     Text(group.project).font(.footnote).foregroundStyle(Theme.subtle).textCase(nil)
@@ -69,6 +86,13 @@ public struct SessionsScreen: View {
             } else if searching, groups.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 80) }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
+        .listTop {
+            TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: { searching = true }, onPlus: onNew)
+            if searching {
+                SearchField(text: $query, prompt: "Search sessions", onCancel: { searching = false; query = "" }).padding(.vertical, 8)
+            }
+        }
         .task { model.start() }
     }
 }
@@ -83,7 +107,7 @@ struct SessionListRow: View {
             AgentMarkView(backend: session.backend, size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-                    Text(session.title ?? "Untitled").font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(.secondary)
                 }

@@ -19,7 +19,7 @@
 // blind.
 //
 // What it reads, for each asset: the asset's own bytes, and everything inside it, opened without running anything:
-//   dmg        mounted read-only and unbrowsed (hdiutil attach -readonly -nobrowse), its whole tree, .DS_Store too
+//   dmg        mounted read-only and unbrowsed (diskutil image attach, hdiutil attach where that is missing: disk-image.ts), its whole tree, .DS_Store too
 //   zip, 7z    extracted (bsdtar, 7z); the Windows installer (NSIS) through 7z, and the app archive inside it
 //   deb, ar    its control and data archives, each extracted (and decompressed, and the tar inside opened)
 //   rpm, tar   extracted (bsdtar)
@@ -73,6 +73,7 @@ import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, op
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { nameScanPlan } from "../release-lib";
+import { ATTACH_BUSY, attachDmg, attachWithRetry, detachDmg } from "./disk-image";
 
 export const NAME_SCAN_ACCEPTED: readonly RegExp[] = [/(^|\/)resources\/daemon\/srt-win\.THIRD_PARTY_NOTICES\.txt$/];
 export const MAX_DEPTH = 4;
@@ -149,7 +150,10 @@ export function magicOf(head: Uint8Array, tail: Uint8Array = new Uint8Array(0)):
   if (at(head, 0, ascii("Rar!\x1a\x07"))) return "rar";
   if (at(head, 0, [0x04, 0x22, 0x4d, 0x18]) || at(head, 0, [0x02, 0x21, 0x4c, 0x18])) return "lz4";
   if (at(head, 0, ascii("LZIP"))) return "lzip";
-  if (at(head, 257, ascii("ustar"))) return "tar";
+  // tar: "ustar" at 257 and then the byte the format puts there, NUL (POSIX: "ustar\0" + "00") or a space (GNU:
+  // "ustar  \0"). The five letters alone also sit there by chance in program text (tar-stream's headers.js has
+  // `'ustar\x20'` in its source at exactly that offset): such a file is no archive and is read raw, whole.
+  if (at(head, 257, ascii("ustar")) && (head[262] === 0 || head[262] === 0x20)) return "tar";
   // asar: a pickle of the header's size (4), then the header, JSON starting {"files":
   if (at(head, 0, [4, 0, 0, 0]) && at(head, 16, ascii('{"files":'))) return "asar";
   // .lzma (LZMA-alone): properties 0x5d, a dictionary of 2^n or 3·2^(n-1) bytes, then a size that is unknown (all
@@ -617,22 +621,8 @@ function shWhy(cmd: string[]): { ok: boolean; why: string } {
   return { ok, why: ok ? "" : `${cmd[0]}${r.status === null ? " was killed" : ` exit ${r.status}`}${first !== "" ? `: ${first.slice(0, 200)}` : ""}` };
 }
 
-/** The refusals of the runner's disk-image service for a moment (not of the image): asked again after a short wait. */
-const ATTACH_BUSY = /temporarily unavailable|resource busy|EAGAIN/i;
-
-/** An attach asked again while the service says it is busy (1, 2, 4, 8 s by default), and how many tries it took; any other refusal ends it at
- *  once. `attach` and `wait` are seams for the test (a stand-in attach that fails twice and then works). */
-export function attachWithRetry(attach: () => { ok: boolean; why: string }, waits: readonly number[] = [1_000, 2_000, 4_000, 8_000], wait: (ms: number) => void = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)): { ok: boolean; why: string; tries: number } {
-  let tries = 1;
-  let r = attach();
-  for (const ms of waits) {
-    if (r.ok || !ATTACH_BUSY.test(r.why)) break;
-    wait(ms);
-    tries++;
-    r = attach();
-  }
-  return { ...r, tries };
-}
+// The busy-service retry lives with the attach itself (disk-image.ts), for every check that mounts a dmg; re-exported for this file's test.
+export { attachWithRetry };
 
 /** What holds the disk-image service, for the log when an attach is still refused after its retries: `hdiutil info` (the images attached, by image path
  *  and mount point: this run's own temp folders and whatever else the machine has attached), and the disk-image processes by NAME and AGE only
@@ -716,14 +706,14 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
       switch (how) {
         case "dmg": {
           // The disk-image service answers "Resource temporarily unavailable" (or busy) while it serves another mount: that is the runner's
-          // service for a moment, not this image, so the attach is asked again after a short wait (1, 2, 4, 8 s). Any other refusal is said at once.
-          const attached = attachWithRetry(() => shWhy(["hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", into, file]));
+          // service for a moment, not this image, so the attach is asked again after a wait (disk-image.ts ATTACH_WAITS). Any other refusal is said at once.
+          const attached = attachWithRetry(() => attachDmg(file, into, shWhy));
           if (!attached.ok && ATTACH_BUSY.test(attached.why)) console.error(`the identity scan's attach of ${basename(file)} was refused after ${attached.tries} tries; the disk-image service holds:\n${readDiskImageState()}`);
           if (!attached.ok) { openFailure = `${attached.why}; ${attached.tries} ${attached.tries === 1 ? "try" : "tries"}`; return false; }
           if (attached.tries > 1) console.error(`the identity scan attached ${basename(file)} on try ${attached.tries} (the disk-image service was busy)`);
           dmgRoots.add(into);
           // A mount that doesn't let go is said, never ignored: the next image's mount is the one that would fail for it.
-          cleanup.push(() => { const d = shWhy(["hdiutil", "detach", into, "-force"]); if (!d.ok) console.error(`the identity scan couldn't unmount ${basename(file)}: ${d.why}`); });
+          cleanup.push(() => { const d = detachDmg(into, shWhy, { force: true }); if (!d.ok) console.error(`the identity scan couldn't unmount ${basename(file)}: ${d.why}`); });
           return true;
         }
         case "zip": case "rpm": case "tar": case "ar": return sh(["bsdtar", "-xf", file, "-C", into]);

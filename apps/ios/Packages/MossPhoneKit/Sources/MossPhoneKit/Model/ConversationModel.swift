@@ -11,7 +11,14 @@ public final class ConversationModel {
 
     public let source: Source
     public private(set) var messages: [ChatMessage] = []
-    public private(set) var statusLine: String?
+    /// The turn's own line ("Alpha is thinking"), as the computer says it.
+    public private(set) var turnLine: String?
+    /// The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it.
+    @ObservationIgnored public var link: LinkKeeper?
+    /// The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top.
+    public var reconnecting: Bool { link?.reconnecting == true }
+    /// The one status line under the conversation: the turn's, or "Reconnecting…" while the link comes back.
+    public var statusLine: String? { turnLine ?? (link?.reconnecting == true ? reconnectingText : nil) }
     public private(set) var hasEarlier = false
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
@@ -24,10 +31,18 @@ public final class ConversationModel {
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
     public private(set) var isInterrupting = false
+    /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
+    public private(set) var browserTab: ViewableTab?
     /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
     public private(set) var gone = false
+    /// The session's approval level as the computer last said it (`session.list`), read only; `nil` until known.
+    public private(set) var level: String?
+    /// The computer that runs the session: with no level given, the session follows that computer's level.
+    public private(set) var computerName: String?
+    /// What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one.
+    public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
     @ObservationIgnored private let client: EngineClient
@@ -35,13 +50,17 @@ public final class ConversationModel {
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private let makeID: () -> String
     @ObservationIgnored private let autoSend: String?
+    /// Whether the status line last said a turn was running (the tabs are looked at again only when this changes).
+    @ObservationIgnored private var turnRunning = false
+    /// A read failed while the link was down: the conversation is read again when it is back.
+    @ObservationIgnored private var readAgain = false
 
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
         switch source {
         case .bot(let b): sessionID = b.mainSession
-        case .session(let s): sessionID = s.id
+        case .session(let s): sessionID = s.id; level = s.level; computerName = s.computer
         }
     }
 
@@ -51,7 +70,14 @@ public final class ConversationModel {
         case .session(let s): return s.title ?? "Session"
         }
     }
-    public var isRunning: Bool { statusLine != nil }
+    public var isRunning: Bool { turnLine != nil }
+    /// A press in a reply's interface is on its way.
+    public private(set) var pressInFlight = false
+    /// Whether a press in a reply's interface may send now: as the composer could (not gone, no turn running, no
+    /// question in the composer's place) and no other press on its way.
+    public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
+    /// What a press that didn't go says under the conversation.
+    public static let pressNotSent = "Your choice wasn't sent."
     public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var placeholder: String {
         switch source {
@@ -68,12 +94,13 @@ public final class ConversationModel {
             case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
             }
             sessionID = page.session
-            messages = page.messages
+            messages = AgentReport.named(page.messages)
             hasEarlier = page.hasMore
             errorText = nil
             if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
         } catch {
-            errorText = "Can't reach your computer."
+            // What it already shows stays, with no error under it: it is read again when the link is back.
+            if messages.isEmpty { errorText = "Can't reach your computer." } else { readAgain = true }
         }
         loaded = true
     }
@@ -86,34 +113,78 @@ public final class ConversationModel {
             case .bot(let b): page = try await client.conversation(bot: b.id, before: first.at, limit: 60)
             case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
             }
-            messages = page.messages + messages
+            messages = AgentReport.named(page.messages + messages)
             hasEarlier = page.hasMore
         } catch { errorText = "Can't reach your computer." }
     }
 
+    /// An owner (the tab bar) reads this conversation once and hands it the events: the screen showing it neither
+    /// reads it again nor stops it. Set before the first `prepare()`.
+    public var ownerDriven = false
+    @ObservationIgnored private var prepared = false
+
+    /// The first reading of an owner-driven conversation: its first page, the composer's offers and the tab. Once.
+    public func prepare() async {
+        guard !prepared else { return }
+        prepared = true
+        await load()
+        await loadComposer()
+        await refreshBrowser()
+        if let t = autoSend { draft = t; await send() }
+    }
+
     public func start() {
+        if ownerDriven { Task { await self.prepare() }; return }
         guard listener == nil else { return }
         listener = Task { [weak self] in
             guard let self else { return }
             let stream = await client.events()
             await self.load()
             await self.loadComposer()
+            await self.refreshBrowser()
             if let t = self.autoSend { self.draft = t; await self.send() }
             for await event in stream { self.apply(event) }
         }
     }
-    public func stopListening() { listener?.cancel(); listener = nil }
+    public func stopListening() { if ownerDriven { return }; listener?.cancel(); listener = nil }
 
     public func apply(_ event: EngineEvent) {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
-            if !messages.contains(where: { $0.id == m.id }) { messages.append(m) }
+            if rereading { heardWhileRereading.append(m) }
+            if let held = messages.first(where: { $0.id == m.id }) {
+                // Another record at a place this conversation holds: the computer's log was set back there (what it held
+                // was set aside for the computer running it). The page is read again; what is shown stays until then.
+                if held.at != m.at || held.device != m.device { reread() }
+            } else if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) {
+                // A record the computer shows as set aside, which this conversation never read: its page is read again.
+                reread()
+            } else {
+                messages.append(m); messages = AgentReport.named(messages)
+            }
+        case .eventsMissed:
+            reread()
+        case .connection(.connected) where readAgain || errorText == "Can't reach your computer.":
+            // Back after a failed read: read now what was missed.
+            readAgain = false
+            if messages.isEmpty { Task { await self.load() } } else { reread() }
+        case .delivered(let subject, let id, let mark) where subject == sessionID:
+            if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].delivery = mark }
         case .statusLine(let subject, let line) where subject == sessionID:
-            statusLine = line
+            turnLine = line
+            // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
+            if (line != nil) != turnRunning {
+                turnRunning = line != nil
+                Task { await self.refreshBrowser() }
+            }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:
             if let i = messages.firstIndex(where: { $0.question?.callId == callId }) { messages[i].question?.state = state }
+        case .sessionChanged(let row) where row.id == sessionID:
+            // The computer's own answer for this session: the Mac and the phone show the same values.
+            level = row.level; computerName = row.computer
+            if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
         case .botRemoved(let id):
@@ -122,10 +193,54 @@ public final class ConversationModel {
         }
     }
 
+    // MARK: Reading the page again
+
+    @ObservationIgnored private var rereading = false
+    @ObservationIgnored private var rereadAgain = false
+    @ObservationIgnored private var heardWhileRereading: [ChatMessage] = []
+    /// The re-read on its way, if any (tests wait for it).
+    @ObservationIgnored public private(set) var rereadTask: Task<Void, Never>?
+
+    /// Reads the newest page again and puts it in place of what is shown, whole. Until it arrives (or when it fails) what is
+    /// shown stays: the conversation is never blank. A message heard while it was on its way and not in it is kept after it.
+    /// Asked again meanwhile: one more read after it.
+    public func reread() {
+        guard !gone else { return }
+        if rereading { rereadAgain = true; return }
+        rereading = true
+        rereadTask = Task { [weak self] in await self?.rereadPages() }
+    }
+
+    private func rereadPages() async {
+        repeat {
+            rereadAgain = false
+            heardWhileRereading = []
+            do {
+                let page: MessagePage
+                switch source {
+                case .bot(let b): page = try await client.conversation(bot: b.id, before: nil, limit: 60)
+                case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
+                }
+                sessionID = page.session
+                var fresh = page.messages
+                for m in heardWhileRereading where !fresh.contains(where: { $0.id == m.id }) {
+                    if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) { continue }
+                    fresh.append(m)
+                }
+                messages = AgentReport.named(fresh)
+                hasEarlier = page.hasMore
+            } catch {
+                // Kept as it is; the next sign reads it again.
+            }
+        } while rereadAgain
+        heardWhileRereading = []
+        rereading = false
+    }
+
     private func markGone() {
         gone = true
         question = nil
-        statusLine = nil
+        turnLine = nil
         errorText = kind == .bot ? "This bot was deleted on your computer." : "This conversation was deleted on your computer."
     }
 
@@ -150,21 +265,84 @@ public final class ConversationModel {
         }
     }
 
+    // MARK: Browser
+
+    /// The tab this conversation drives on the computer, if the computer offers watching and there is one (a held tab
+    /// is still watchable). Nothing to show, and no button, when it doesn't.
+    public func refreshBrowser() async {
+        guard !gone, let tabs = try? await client.watchableTabs() else { browserTab = nil; return }
+        let mine = tabs.first { t in
+            switch (source, t.owner) {
+            case (.bot(let b), .bot(let id)): return id == b.id
+            case (.session(let s), .session(let id)): return id == s.id
+            default: return false
+            }
+        }
+        if mine != browserTab { browserTab = mine }
+    }
+
+    /// The watching of the conversation's tab, for the Browser screen.
+    public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client) } }
+
+    /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
+    /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from
+    /// the engine like any message. A press that didn't go says so, and the control can be pressed again.
+    @discardableResult
+    public func sendPress(_ text: String) async -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !gone, !pressInFlight else { return false }
+        pressInFlight = true
+        defer { pressInFlight = false }
+        do {
+            try await client.send(session: sessionID, text: words, clientMessageId: makeID(), images: [], files: [])
+            if errorText == Self.pressNotSent { errorText = nil }
+            return true
+        } catch {
+            errorText = Self.pressNotSent
+            return false
+        }
+    }
+
     // MARK: Composer
+
+    /// What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next.
+    public private(set) var permissionNote: String?
+
+    /// The phone sets the session's approval level (`session.setLevel`). The computer's row comes back as `sessionChanged`; until it does
+    /// the level is shown as chosen. An older engine says so plainly and nothing changes. `automatic` is confirmed by the sheet first
+    /// (`confirmed`): without the confirmation it is not sent at all, and with it the call carries `confirmed: true`; no other level does.
+    func setPermission(_ chosen: PermissionLevel, confirmed: Bool = false) async {
+        permissionNote = nil
+        if chosen.needsConfirmation && !confirmed { return }
+        do {
+            let result = try await client.setSessionLevel(session: sessionID, level: chosen.level, confirmed: chosen.needsConfirmation && confirmed)
+            level = chosen.level
+            if result.appliesWhenTurnEnds { permissionNote = "Applies when this turn ends." }
+        } catch let e as LevelNotOffered {
+            permissionNote = e.errorDescription
+        } catch {
+            permissionNote = "That didn't work."
+        }
+    }
+
+    private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
 
     public func loadComposer() async {
         offers = try? await client.composerOffers(session: sessionID, kind: kind)
         question = try? await client.pendingQuestion(session: sessionID)
     }
     public func setEffort(_ effort: String) async {
-        do { try await client.setModel(session: sessionID, model: nil, effort: effort); offers?.effort = effort }
+        let running = isRunning
+        do { try await client.setModel(session: sessionID, model: nil, effort: effort); offers?.effort = effort; noteChange(running) }
         catch { errorText = "That didn't work." }
     }
     public func setModel(_ choice: ModelChoice) async {
+        let running = isRunning
         do {
             let effort = choice.efforts.contains(offers?.effort ?? "") ? offers?.effort : choice.efforts.first
             try await client.setModel(session: sessionID, model: choice.id, effort: effort)
             offers?.model = choice.id; offers?.efforts = choice.efforts; offers?.effort = effort
+            noteChange(running)
         } catch { errorText = "That didn't work." }
     }
     public func run(_ command: PluginCommand) async {

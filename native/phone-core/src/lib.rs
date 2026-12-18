@@ -9,6 +9,11 @@
 //! * `connect(computer_id, options)` → `Connection`: `call(method, params_json)`, `next_event()`, `fetch_card`,
 //!   `answer_card(card_view, option, children)` (signs only the card as displayed), `send_message` (signed), `state`,
 //!   `network_changed`, `disconnect`. Events bring cards as checked `CardView`s. It re-dials by itself until closed or revoked.
+//! * `watchable()`, `watch_tab(tab, max_kbps)` → `TabWatch`: `next_frame()`, `ack(timestamp_us)`, `stop()`: the person's
+//!   phone watches a tab a bot or session drives on the computer, as video on a link stream of its own (`link/tab_watch.rs`).
+//! * `screen_displays()`, `watch_screen(display, max_kbps)` → `ScreenWatch`: `next_frame()`, `ack(timestamp_us)`,
+//!   `send_input(json)`, `next_control_event()`, `stop()`: the person watches and drives a display of their computer
+//!   (`link/screen_watch.rs`).
 //! * `card_hash(card_json)`: a card's hash as the engine computes it.
 
 uniffi::setup_scaffolding!();
@@ -16,6 +21,7 @@ uniffi::setup_scaffolding!();
 pub mod bytes;
 pub mod cards;
 pub mod cbor;
+pub mod clock;
 pub mod computers;
 pub mod engine;
 pub mod error;
@@ -36,7 +42,7 @@ pub use computers::{PairedComputer, PhoneApp};
 pub use error::{CoreError, StorageError};
 pub use identity::{AnswerKeyHolder, PhoneIdentity, PhoneOs, SecretStorage};
 pub use cards::CardView;
-pub use link::{AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile};
+pub use link::{AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile, TabCodec, TabEnd, TabFrame, TabWatch, KeyAction, MouseAction, MouseButton, PhoneBrowserItem, TabInput, ScreenControlEvent, ScreenWatch};
 pub use net::RelayChoice;
 pub use pairing::Pairing;
 

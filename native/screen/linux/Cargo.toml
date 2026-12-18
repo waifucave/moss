@@ -1,0 +1,45 @@
+[package]
+name = "moss-screen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The Linux screen helper (X11, and Wayland through the desktop's portal and PipeWire): capture, input and H.264 (or stills) for the engine's screen viewing"
+
+[lib]
+name = "moss_screen"
+path = "src/lib.rs"
+
+[[bin]]
+name = "moss-screen"
+path = "src/main.rs"
+
+# Runs only on a CI runner: drives moss-screen as a child on an Xvfb and prints rows.
+[[bin]]
+name = "screen-harness"
+path = "src/bin/screen-harness.rs"
+
+# Runs only on a CI runner: a stand-in xdg-desktop-portal (ScreenCast, RemoteDesktop) with scripted answers on a private session bus. It tests
+# this crate's own portal client; it answers nothing on a real desktop and writes no permission store.
+[[bin]]
+name = "standin-portal"
+path = "src/bin/standin-portal.rs"
+
+# Runs only on a CI runner: drives moss-screen on a Wayland session against the stand-in portal and a private PipeWire, and prints rows.
+[[bin]]
+name = "wayland-harness"
+path = "src/bin/wayland-harness.rs"
+
+# X11 is spoken over the protocol with x11rb's pure Rust connection: no libX11 and no libxcb link. D-Bus (the Wayland portal) is zbus, pure
+# Rust. libopenh264, libva and libpipewire-0.3 are only dlopened from the system.
+[dependencies]
+moss-screen-core = { path = "../core" }
+x11rb = { version = "0.13", features = ["shm", "damage", "xfixes", "xtest", "randr"] }
+libc = "0.2"
+serde = "1"
+serde_json = "1"
+zbus = "5"
+zvariant = "5"
+
+[profile.release]
+opt-level = 2

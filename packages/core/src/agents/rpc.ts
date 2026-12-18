@@ -150,6 +150,8 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         backend: p.backend, computer: p.computer, root: p.root, prompt,
         ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
         ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
+        // MOSS's own window draws a reply's OpenUI Lang blocks; a phone and the terminal do not.
+        ...(ctx.caller.client === "app" ? { visual: true } : {}),
       });
       // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
       // start page of any client. A first message is not kept; the model and effort are what the person chose.

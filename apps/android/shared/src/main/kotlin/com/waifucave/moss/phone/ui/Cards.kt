@@ -325,7 +325,8 @@ fun CardView(
             }
             Spacer(Modifier.weight(1f))
             // A card the person's own turn raised never expires (`expiresAt` reads as never): it says nothing.
-            if (card.expiresAt != Long.MAX_VALUE) {
+            // A closed card (expired, answered elsewhere) says nothing of time left; a failed one is still waiting.
+            if (card.expiresAt != Long.MAX_VALUE && (note == null || note == CardNote.failed)) {
                 val left = (card.expiresAt - now) / 1000
                 if (left > 0) Text("Expires in ${maxOf(1, left / 60)} min", style = MossType.caption, color = c.secondary)
             }

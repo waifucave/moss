@@ -25,6 +25,19 @@ describe("the app's identity (spec §2)", () => {
     expect(parseLaunchArgs(["electron", "."])).toEqual({ smoke: false, headless: false, safeMode: false, quit: false });
     expect(parseLaunchArgs(["moss", "--moss-headless", "--safe-mode", "--moss-capture=/tmp/x.png"])).toEqual({ smoke: false, headless: true, capture: "/tmp/x.png", safeMode: true, quit: false });
     expect(parseLaunchArgs(["moss", "--quit"]).quit).toBe(true);
+    expect(parseLaunchArgs(["moss", "--no-sandbox", "--quit", "--ozone-platform=wayland"]).quit).toBe(true);
     expect(parseLaunchArgs(["moss"], { MOSS_APP_HEADLESS: "1" }).headless).toBe(true);
   });
+});
+
+import { readFileSync } from "node:fs";
+test("a first launch that carries --quit exits at the start, after the single-instance lock and before anything opens", () => {
+  const src = readFileSync(join(import.meta.dir, "../src/main/index.ts"), "utf8");
+  const lock = src.indexOf("if (!app.requestSingleInstanceLock())");
+  const first = src.indexOf("} else if (args.quit) {", lock);
+  const start = src.indexOf("gpuGuard.ownStart();", lock);
+  expect(lock).toBeGreaterThan(0);
+  expect(first).toBeGreaterThan(lock);
+  expect(start).toBeGreaterThan(first);
+  expect(src.slice(first, start)).toContain("app.exit(0)");
 });

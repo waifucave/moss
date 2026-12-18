@@ -29,7 +29,7 @@ import type { BrowserNetworkConfig } from "../contract";
 import { BrowserError, checkCdpMethod, checkViewport, partitionFor } from "../policy";
 import type { AppTabPort } from "../service";
 import { CdpError, type CdpConnection, type CdpEvent } from "./cdp";
-import { browserEnv, headlessArgs, profileDir, profileName, windowsBrowserDirs } from "./flags";
+import { browserEnv, headlessArgs, headlessSandboxDropped, profileDir, profileName, windowsBrowserDirs } from "./flags";
 import { imageSize } from "./image";
 import { installHeadlessShell, stageForLaunch, type HeadlessPin } from "./install";
 import { launchHeadlessShell, type Launcher } from "./launch";
@@ -59,6 +59,8 @@ export interface HeadlessBrowserOptions {
   /** For tests: what starts a browser, and what installs (or checks) it before each start. */
   launch?: Launcher;
   install?(): Promise<{ bin: string }>;
+  /** For tests: whether the shell starts without Chromium's own sandbox (default `headlessSandboxDropped`: Linux, the user-namespace restriction on, no MOSS profile for the shell). */
+  noSandbox?(): boolean;
   newId?(): string;
   /** How long a profile's browser keeps running once its last tab closed (default 60 s). */
   idleMs?: number;
@@ -119,6 +121,8 @@ interface Attached {
 interface Stream {
   name: string;
   kbps?: number;
+  /** Pictures are scaled down to this width (stills for a relayed link). */
+  maxWidth?: number;
   last?: Uint8Array;
 }
 
@@ -144,6 +148,7 @@ export class HeadlessBrowser implements AppTabPort {
   private readonly tabs = new Map<string, Tab>();
   private readonly profiles = new Map<string, Profile>();
   private readonly starting = new Map<string, Promise<Profile>>();
+  private saidNoSandbox = false;
   private pending: AppTabEvent[] = [];
   private flushing = false;
   private down = false;
@@ -190,7 +195,7 @@ export class HeadlessBrowser implements AppTabPort {
       case "cdp":
         return this.cdp(tab, command.method, command.params);
       case "stream":
-        if (command.on) await this.startStream(tab, command.stream, command.maxKbps, command.codecs);
+        if (command.on) await this.startStream(tab, command.stream, command.maxKbps, command.codecs, command.maxWidth);
         else await this.stopStream(tab, command.stream);
         return null;
       case "stream-control":
@@ -331,7 +336,13 @@ export class HeadlessBrowser implements AppTabPort {
     mkdirSync(join(this.opts.dir, "home"), { recursive: true, mode: 0o700 });
     const env = browserEnv(this.opts.dir);
     if (process.platform === "win32") for (const d of windowsBrowserDirs(env)) mkdirSync(d, { recursive: true });
-    const conn = await (this.opts.launch ?? launchHeadlessShell)({ bin, args: headlessArgs({ profile: dir, proxy }), env }).catch((e: unknown) => {
+    // Linux with the user-namespace restriction on and no MOSS profile for the shell (an AppImage): it starts without Chromium's own sandbox.
+    const noSandbox = (this.opts.noSandbox ?? headlessSandboxDropped)();
+    if (noSandbox && !this.saidNoSandbox) {
+      this.saidNoSandbox = true;
+      this.log("the headless browser starts without Chromium's own sandbox: this system restricts unprivileged user namespaces and no MOSS AppArmor profile is installed (the deb and rpm install one; an AppImage can't)");
+    }
+    const conn = await (this.opts.launch ?? launchHeadlessShell)({ bin, args: headlessArgs({ profile: dir, proxy, noSandbox }), env }).catch((e: unknown) => {
       release();
       throw e;
     });
@@ -592,7 +603,7 @@ export class HeadlessBrowser implements AppTabPort {
   // Streams: JPEG frames from the screencast
   // -----------------------------------------------------------------------------------------------
 
-  private async startStream(tab: Tab, name: string, maxKbps: number | undefined, codecs: StreamCodec[] | undefined): Promise<void> {
+  private async startStream(tab: Tab, name: string, maxKbps: number | undefined, codecs: StreamCodec[] | undefined, maxWidth?: number): Promise<void> {
     if (codecs !== undefined && !codecs.includes("jpeg")) {
       throw new Error("a headless computer's browser streams JPEG frames only (no video encoder runs here)");
     }
@@ -600,9 +611,12 @@ export class HeadlessBrowser implements AppTabPort {
       if (tab.stream.name === name) return;
       await this.stopStream(tab, tab.stream.name);
     }
-    const stream: Stream = { name, ...(maxKbps !== undefined ? { kbps: maxKbps } : {}) };
+    const stream: Stream = { name, ...(maxKbps !== undefined ? { kbps: maxKbps } : {}), ...(maxWidth !== undefined ? { maxWidth } : {}) };
     tab.stream = stream;
-    this.emitChunk(name, { kind: "config", codec: "jpeg", width: tab.viewport.width, height: tab.viewport.height, codecString: "jpeg" });
+    // Stills for a relayed link are scaled down: the config says the picture's own size, as the desktop app's does.
+    const w = maxWidth !== undefined ? Math.min(maxWidth, tab.viewport.width) : tab.viewport.width;
+    const h = maxWidth !== undefined ? Math.max(1, Math.round((tab.viewport.height * w) / tab.viewport.width)) : tab.viewport.height;
+    this.emitChunk(name, { kind: "config", codec: "jpeg", width: w, height: h, codecString: "jpeg" });
     try {
       await this.screencast(tab, stream);
     } catch (e) {
@@ -613,8 +627,11 @@ export class HeadlessBrowser implements AppTabPort {
 
   private async screencast(tab: Tab, stream: Stream): Promise<void> {
     const { quality, everyNthFrame } = screencastSettings(stream.kbps);
+    // Stills for a relayed link are scaled down to `maxWidth`, the page's shape kept.
+    const w = stream.maxWidth !== undefined ? Math.min(stream.maxWidth, tab.viewport.width) : tab.viewport.width;
+    const h = Math.max(1, Math.round((tab.viewport.height * w) / tab.viewport.width));
     await tab.profile.conn.send("Page.startScreencast", {
-      format: "jpeg", quality, everyNthFrame, maxWidth: tab.viewport.width, maxHeight: tab.viewport.height,
+      format: "jpeg", quality, everyNthFrame, maxWidth: w, maxHeight: h,
     }, tab.sessionId, this.callMs);
   }
 

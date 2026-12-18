@@ -21,13 +21,25 @@
   color: var(--moss-color-text);
 }
 
+/* The keyboard focus ring, for every part this theme dresses (a part writes none of its own). A button, tab, row or link that is
+   reached with the keyboard gets a thin ring just inside its edge, following its corner, in a soft neutral grey that keeps 3:1 on the
+   surface, canvas and raised planes in both appearances; a press with the mouse shows none (the browser matches :focus-visible on a
+   mouse press only for text fields, and those are handled below). */
 :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 2px;
+  outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, #7A7A7A);
+  outline-offset: var(--moss-focus-ring-offset, -2px);
 }
 
+/* A text field shows its caret and no rectangle, whether it was reached by key or by mouse. A field that sits in a visible box
+   may strengthen that box's own 1 px edge instead (the part's `:focus-within` rule), with the box's own corner. */
+:where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible {
+  outline: none;
+}
+
+/* Links are neutral (the owner's plain theme, no blue): the text colour, set apart by an underline. */
 a {
   color: var(--moss-color-accent-text);
+  text-decoration: underline;
   text-underline-offset: 0.2em;
 }
 

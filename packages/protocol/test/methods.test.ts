@@ -285,6 +285,34 @@ describe("SessionCreateResult.trusted", () => {
   });
 });
 
+describe("AbsoluteDirPath", () => {
+  const ok = (path: string) => TrustDirParams.safeParse({ path }).success;
+  test("a POSIX path is accepted", () => {
+    expect(ok("/Users/x/proj")).toBe(true);
+    expect(ok("/tmp")).toBe(true);
+  });
+  test("a Windows drive path is accepted, with either separator", () => {
+    expect(ok("C:\\Users\\x\\proj")).toBe(true);
+    expect(ok("c:/Users/x/proj")).toBe(true);
+    expect(ok("D:\\a")).toBe(true);
+  });
+  test("a UNC path below a share is accepted", () => {
+    expect(ok("\\\\server\\share\\x")).toBe(true);
+    expect(ok("\\\\server\\share\\x\\y")).toBe(true);
+    expect(ok("\\\\server/share/x")).toBe(true);
+  });
+  test("the filesystem root is refused in every form", () => {
+    for (const root of ["/", "//", "///", "C:\\", "C:/", "C:\\\\", "c:/", "C:", "\\\\server\\share", "\\\\server\\share\\", "\\\\server/share/", "\\\\server", "\\\\"]) expect(ok(root)).toBe(false);
+  });
+  test("a relative or drive-relative path is refused", () => {
+    for (const rel of ["", "rel", "rel/dir", "./x", "../x", "C:x", "C:rel\\dir", "\\x", "\\Users\\x", "x:", "1:\\x", "~/x"]) expect(ok(rel)).toBe(false);
+  });
+  test("the same bound applies to every request that carries a directory", () => {
+    expect(SessionCreateParams.safeParse({ scope: "global", cwd: "C:\\Users\\x" }).success).toBe(true);
+    expect(SessionCreateParams.safeParse({ scope: "global", cwd: "C:" }).success).toBe(false);
+  });
+});
+
 describe("daemon.trustDir", () => {
   test("daemon.trustDir params/result + method string", () => {
     expect(TrustDirParams.parse({ path: "/Users/x/proj" }).path).toBe("/Users/x/proj");

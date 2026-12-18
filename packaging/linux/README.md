@@ -2,6 +2,8 @@
 
 MOSS ships a deb and an rpm (the main Linux packages, with the AppArmor profile Electron needs on Ubuntu) and an AppImage. The deb and the rpm also come from MOSS's own repositories, so they update with the system's package manager. Both repositories are signed with one OpenPGP Ed25519 key, the MOSS packages key; its public half is `packaging/linux/moss-archive-keyring.asc`, served at `https://packages.waifucave.com/moss-archive-keyring.asc`.
 
+Where Ubuntu restricts unprivileged user namespaces (24.04 and later), the deb and the rpm also install two AppArmor profiles, each one file shared by MOSS and MOSS Code and removed with the last of them: `/etc/apparmor.d/moss-bwrap` lets `/usr/bin/bwrap`, the bots' sandbox, make its user namespace while everything it starts runs with no capabilities (Ubuntu's own `bwrap-userns-restrict`, under MOSS's names), removed by hand with `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap`; and `/etc/apparmor.d/moss-browser` lets only the bots' headless browser under `~/.moss/browser/run/` make its user namespace, so Chromium's own sandbox stays on, and confines nothing, removed by hand with `sudo apparmor_parser -R /etc/apparmor.d/moss-browser && sudo rm /etc/apparmor.d/moss-browser`.
+
 The repositories' address, `https://packages.waifucave.com`, is not final: hosting is the owner's decision. `REPO_BASE_URL` in `scripts/release/linux-repo.ts` is the one place that names it, and `linux-repo.test.ts` holds these lines to it.
 
 ## Which package

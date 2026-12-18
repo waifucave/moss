@@ -19,7 +19,7 @@ export const COMPUTERS_LOST_STEP = "computers: MOSS on Alpha loses its key (its 
 export const COMPUTERS_REINSTALL_STEP = "computers: MOSS on Alpha gets a new key with no hand-over (its key table gone): Beta refuses it, asks in Beta's app with the key's four words, and after the yes there a write is answered with it";
 export const COMPUTERS_MOVE_STEP = "computers: mv of a small folder from Alpha to Beta: on Beta with its files, gone from Alpha";
 export const COMPUTERS_FOLDER_STEP = "computers: at the default levels a command from Alpha that writes its folder on Beta raises one card on Alpha naming Beta; after the yes the file is on Beta's disk (the one rule on macOS, Linux and Windows)";
-export const COMPUTERS_FOLDER_HELD_STEP = "computers: a held name the command from Alpha writes in Beta's folder (a new .git with a hook, an .envrc) is refused or moved aside, as Beta's own rule says, never left there";
+export const COMPUTERS_FOLDER_HELD_STEP = "computers: a held name the command from Alpha writes in Beta's folder (a planted hook in a repository that was there, an .envrc) is refused or moved aside, as Beta's own rule says, never left there; a repository the command makes is the command's own";
 export const COMPUTERS_FOLDER_LINK_STEP = "computers: a junction the command from Alpha plants in Beta's folder is not followed: nothing written where it points, the junction itself moved aside (Windows)";
 export const COMPUTERS_FOLDER_FORGET_STEP = "computers: after Beta's engine stops, the folder Alpha's command was given is forgotten: its access entries on Beta are what they were before the first call (Windows)";
 export const COMPUTERS_OFFLINE_STEP = "computers: with Beta's engine stopped, a read on Beta says \"computer offline\" within the bound";
@@ -118,10 +118,10 @@ export function refusedWrong(what: string, seen: Seen | undefined, dummy: string
   return undefined;
 }
 
-/** What's wrong with a "computer offline" result, or undefined. */
+/** What's wrong with an "environment offline" result (an agent knows the computers as environments), or undefined. */
 export function offlineWrong(seen: Seen | undefined, tookMs: number): string | undefined {
   if (seen === undefined) return "the bot was given no result";
-  if (!seen.text.includes("computer offline")) return `not "computer offline" (${seen.text.slice(0, 160)})`;
+  if (!seen.text.includes("environment offline")) return `not "environment offline" (${seen.text.slice(0, 160)})`;
   if (tookMs > OFFLINE_BOUND_MS) return `it took ${tookMs} ms, past ${OFFLINE_BOUND_MS} ms`;
   return undefined;
 }

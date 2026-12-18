@@ -31,6 +31,11 @@ export function isDataFolder(path: readonly string[], prop: string | symbol): bo
   return prop === "dataFolder" && path.length === 1 && path[0] === "storage";
 }
 
+/** Optional members of the plugin API the host does not offer yet, each read as undefined (never a throw): the model-plugin
+ *  adapter code of agent runtime 0.0.113 reads `api.net.socket` to see whether a keyed WebSocket door exists, and takes HTTP
+ *  when it is absent. Not a member (`in` stays false), not callable. Drop the entry when the door is offered. */
+const OPTIONAL_ABSENT: ReadonlySet<string> = new Set(["net.socket"]);
+
 /** A function's own methods, on a call (`api.settings.get.bind(…)`). */
 const FUNCTION_KEYS: ReadonlySet<string> = new Set(["bind", "call", "apply"]);
 
@@ -41,7 +46,7 @@ export function apiMember(path: readonly string[], prop: string | symbol): "memb
   const dotted = [...path, prop].join(".");
   if (API_PREFIXES.has(dotted)) return "member";
   if (path.length > 0 && Object.hasOwn(API_CALLS, path.join(".")) && FUNCTION_KEYS.has(prop)) return "function";
-  if (HARMLESS_KEYS.has(prop)) return "harmless";
+  if (HARMLESS_KEYS.has(prop) || OPTIONAL_ABSENT.has(dotted)) return "harmless";
   return "unknown";
 }
 

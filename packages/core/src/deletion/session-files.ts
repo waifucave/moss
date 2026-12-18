@@ -7,6 +7,7 @@
 // | `sessions-runtime/<id>.json`, `.stderr.log`, `.stderr.log.1` | a bot session's driver state, its runtime's stderr |
 // | the runtime's own transcript, `sdk/projects/…`            | by the backend id the driver state names     |
 // | `agents/<id>/` or `bots/<bot>/agents/<id>/`               | an agent session's ACP transcript            |
+// | `run/agents/<id>.json`                                    | a stopped agent's record (what a resume reads) |
 // | `scratch/_/<stem>/`                                       | a session with no bot: its working files     |
 // | `outputs/<id>/`, `diffs/<id>/`                            | its outputs and captured diffs               |
 // | `<tmp>/<id>/` (`sessionTmpDirPath`)                       | images staged for it                         |
@@ -22,6 +23,7 @@ import { join } from "node:path";
 import { BotId, SessionId } from "@waifucave/moss-protocol";
 import { sessionScratchDir } from "../bots/paths";
 import { transcriptPaths } from "../agents/transcript";
+import { agentRecordPath } from "../agents/records";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
 import { diffDirPath } from "../diffs/store";
@@ -101,6 +103,8 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   tryAdd(() => outdirPath(home, s.id));
   tryAdd(() => diffDirPath(home, s.id));
   tryAdd(() => transcriptPaths(home, s.id, s.bot).dir);
+  // A stopped agent's daemon record (`run/agents/<id>.json`, which a stop leaves for a later message to resume it by).
+  tryAdd(() => agentRecordPath(home, s.id));
   tryAdd(() => sessionTmpDirPath(s.id));
   // A coding session's files from a paired phone, in their folder beside the home (lane PH's `staged-files.ts`).
   if (/^[A-Za-z0-9_-]{1,96}$/.test(s.id)) tryAdd(() => join(receivedRootOf(home), s.id));

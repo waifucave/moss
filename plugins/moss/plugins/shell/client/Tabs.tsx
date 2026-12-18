@@ -2,7 +2,8 @@
 // opened in the panel): the conversation over the composer. MOSS Code's window has no bot's tab (spec §9.4, G8).
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
+import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
 import { BotTab } from "./Window";
@@ -10,16 +11,23 @@ import { BotTab } from "./Window";
 /** Who speaks in an agent's transcript: its backend, or its bot for a side thread. */
 const speaker = (s: SessionView, nameOf: (backend: string | undefined) => string | undefined): BotRef => ({ id: s.bot && s.kind === "side-thread" ? s.bot : (s.backend ?? s.id), name: nameOf(s.backend) ?? s.title ?? s.id });
 
-/** A session's state and where it runs (its backend on its computer): over the composer in the panel, in the title bar
- *  beside the panel toggles in `main` (so it takes none of the conversation's height and a pinned card fits a short
- *  window). */
-export function AgentStatus({ session }: { session: SessionView }) {
+/** A session's state: over the composer, in the panel and in `main` alike. In the panel it also says where the session runs (its backend on
+ *  its computer). In `main` (`quiet`) it is one quiet line at the bottom of the transcript, a dot and the state word only: the composer
+ *  below it names the agent (its placeholder) and the computer (its approval-level pill), and the title bar holds none of it. */
+export function AgentStatus({ session, quiet = false }: { session: SessionView; quiet?: boolean }) {
   const nameOf = useBackendNames();
+  // A failure is named before the live word when no turn runs (the engine keeps it while the next turn runs): a crashed session that sits idle is not "Waiting for you".
+  const named = failureEndWhenIdle(session);
+  // The engine keeps a turn that is blocked on a card at "prompting"; to the person it is waiting for them: a card or a question open in this session (its own count, or a card the window
+  // hears of) reads "Waiting for you" with the waiting dot. A failure's name still comes first, and after the answer the engine's own word returns.
+  const { cards } = useApprovals();
+  const waiting = named === undefined && ((session.needsYou !== undefined && session.needsYou.cards + session.needsYou.questions > 0) || cards.some((c) => c.session === session.id));
+  const status = waiting ? "idle" : session.status;
   return (
-    <div className="cl-agent-tab__status">
-      <span className="cl-agent-tab__dot" data-status={session.status} aria-hidden="true" />
-      <span className="cl-agent-tab__state">{S.agentStatus[session.status] ?? session.status}</span>
-      {session.backend && <span className="cl-agent-tab__where">{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
+    <div className="cl-agent-tab__status" data-quiet={quiet || undefined}>
+      <span className="cl-agent-tab__dot" data-status={status} aria-hidden="true" />
+      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : (S.agentStatus[status] ?? status)}</span>
+      {!quiet && session.backend && <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
     </div>
   );
 }
@@ -34,8 +42,8 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;
   const at = { bot: speaker(session, nameOf), session: id, sessionKind: session.kind };
   const inPanel = props.app === "agent";
-  // In the panel the status sits over the composer; in `main` the shell draws it in the title bar.
-  const status = inPanel ? <AgentStatus session={session} /> : null;
+  // The status sits over the composer, in the panel and in `main` (never in the title bar).
+  const status = <AgentStatus session={session} quiet={!inPanel} />;
   return (
     <div className="cl-agent-tab" data-place={inPanel ? "panel" : "main"} data-status={session.status}>
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}

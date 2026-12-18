@@ -17,6 +17,8 @@ import {
   peerFence, peerFolderDenies, peerFolderFor, peerFolderRefusal,
   type PeerFolderOptions, type PeerPassBy,
 } from "../../src/fence/peer-floor";
+import { pathsClassOnDisk } from "../../src/approvals/ordinary-paths";
+import { toDiskTreePath } from "../../src/tree/tree";
 import { treeResultText } from "../../src/runtime-sdk/turn-loop/driver";
 import type { PeerReviewer } from "../../src/tree/judge";
 import type { ToolExecutor, ToolRunContext } from "../../src/tree/service";
@@ -511,5 +513,125 @@ darwinDescribe("a peer's command writing its folder on the real fenced process (
     const r = await e.run("Bash", { command: "echo x > out.txt" }, ctxOf(w.project, { why }));
     expect(existsSync(join(w.project, "out.txt"))).toBe(false);
     expect((r.output as { note?: string }).note).toBe(why);
+  });
+});
+
+describe("a folder outside the home's ordinary folders: what a bot's RequestAccess would get, for another computer's command (macOS and Linux)", () => {
+  const hostPosix = process.platform === "darwin" ? ("macos" as const) : ("linux" as const);
+  /** The holder's judgement of a folder outside its home, as `daemon-parts` gives it: the class of paths on this disk (and, in a test, what the disk reads say). */
+  const withOutside = (w: ReturnType<typeof world>, disk?: NonNullable<PeerFolderOptions["outside"]>["disk"]): PeerFolderOptions => ({
+    ...floorOf(w, hostPosix),
+    outside: { pathClass: (paths) => pathsClassOnDisk(paths, { home: w.home, os: hostPosix, mossHome: w.moss, pathFolders: [] }), ...(disk === undefined ? {} : { disk }) },
+  });
+  const decideOutside = (w: ReturnType<typeof world>, by: PeerPassBy, level: Level, folder: string, verdict?: "safe" | "risky" | "unavailable", disk?: NonNullable<PeerFolderOptions["outside"]>["disk"]) =>
+    peerFolderFor({ holder: "Beta", folder, by, level, readOnly: false, ...(verdict ? { verdict } : {}) }, withOutside(w, disk));
+  const srv = (w: ReturnType<typeof world>) => {
+    const d = join(w.root, "srv", "app");
+    mkdirSync(d, { recursive: true });
+    return realpathSync.native(d);
+  };
+
+  posixTest("fully automatic, the reviewer judges it safe: the folder is given, with no card", () => {
+    const w = world();
+    const folder = srv(w);
+    expect(decideOutside(w, "level", "automatic", folder, "safe")).toEqual({ folder });
+  });
+
+  posixTest("fully automatic with no reviewer (or one that can't judge, or says risky): it runs without the folder, and the sentence names it and the two ways to get it", () => {
+    const w = world();
+    const folder = srv(w);
+    for (const verdict of [undefined, "unavailable", "risky"] as const) {
+      const d = decideOutside(w, "level", "automatic", folder, verdict);
+      expect(d).toHaveProperty("why");
+      const why = (d as { why: string }).why;
+      expect(why).toContain(`it ran without access to ${folder}`);
+      expect(why).toContain("attach Beta's folder");
+      expect(why).toContain("one level below fully automatic");
+    }
+  });
+
+  posixTest("below fully automatic: one card for the folder, and the person's yes gives it", () => {
+    const w = world();
+    const folder = srv(w);
+    for (const level of ["ask", "ask-risky", "accept-edits"] as const) {
+      expect(decideOutside(w, "reviewer", level, folder)).toEqual({ ask: `Beta needs the user's answer before a command from another computer writes ${folder}` });
+      expect(decideOutside(w, "answer", level, folder)).toEqual({ folder });
+    }
+  });
+
+  posixTest("the never-list refuses with this computer's own reason: a system folder, the home, MOSS's own folder", () => {
+    const w = world();
+    for (const folder of ["/etc", w.home, w.moss]) {
+      for (const [by, level] of [["level", "automatic"], ["answer", "ask"], ["reviewer", "ask-risky"]] as const) {
+        const d = decideOutside(w, by, level, folder, "safe");
+        expect(d).toHaveProperty("why");
+        expect((d as { why: string }).why).toContain(`It ran without access to ${folder}.`);
+      }
+    }
+  });
+
+  posixTest("the person's own read rules: a rule that names the folder refuses it with the rule's sentence, at fully automatic and on the person's yes", () => {
+    const w = world();
+    const folder = srv(w);
+    const rule = "its read rules keep bots out of it (a rule of this person's)";
+    const base = withOutside(w);
+    const judged: PeerFolderOptions = { ...base, outside: { ...base.outside!, personRule: (f) => (f === folder ? rule : undefined) } };
+    for (const [by, level] of [["level", "automatic"], ["answer", "ask"], ["reviewer", "ask-risky"]] as const) {
+      const d = peerFolderFor({ holder: "Beta", folder, by, level, readOnly: false, verdict: "safe" }, judged);
+      expect(d).toHaveProperty("why");
+      expect((d as { why: string }).why).toContain(rule);
+    }
+    // Without the rule the same folder is given on the yes.
+    expect(peerFolderFor({ holder: "Beta", folder, by: "answer", level: "ask", readOnly: false }, base)).toEqual({ folder });
+  });
+
+  posixTest("a folder on a network share asks on a card even at fully automatic, as for a bot", () => {
+    const w = world();
+    const folder = srv(w);
+    const d = decideOutside(w, "level", "automatic", folder, "safe", { networkShare: () => true });
+    expect(d).toHaveProperty("ask");
+    expect((d as { ask: string }).ask).toContain(folder);
+  });
+
+  posixTest("without the holder's outside rules (as before), the same folder is refused at every level", () => {
+    const w = world();
+    const folder = srv(w);
+    for (const [by, level] of [["level", "automatic"], ["answer", "ask"]] as const) {
+      const d = peerFolderFor({ holder: "Beta", folder, by, level, readOnly: false, verdict: "safe" }, floorOf(w, hostPosix));
+      expect(d).toHaveProperty("why");
+    }
+  });
+});
+
+describe("the whole path, as a session attached to another computer takes it: Bash in a folder outside Beta's home", () => {
+  test("below fully automatic: the command's folder is `disk/Beta/…`, Beta's reviewer passes it, Beta's one card asks for the folder, and the person's yes gives it", async () => {
+    if (process.platform === "win32") return;
+    const hostPosix = process.platform === "darwin" ? ("macos" as const) : ("linux" as const);
+    const seen: (ToolRunContext["write"] | "none")[] = [];
+    let outside = "";
+    const { phone } = await pair({
+      level: "ask-risky", reviewer: async () => "safe",
+      executor: (home) => {
+        const mossHome = join(home, ".moss");
+        outside = join(realpathSync.native(dirname(home)), "srv-attached", "app");
+        mkdirSync(outside, { recursive: true });
+        outside = realpathSync.native(outside);
+        const floor: PeerFolderOptions = {
+          userHome: home, mossHome, os: hostPosix, pathFolders: [],
+          outside: { pathClass: (paths) => pathsClassOnDisk(paths, { home, os: hostPosix, mossHome, pathFolders: [] }) },
+        };
+        const e: ToolExecutor = {
+          async run(_tool, _input, ctx) { seen.push(ctx.write ?? "none"); return { output: { stdout: "", stderr: "", code: 0 }, isError: false }; },
+          peerFolder: (x) => peerFolderFor(x, floor),
+        };
+        return e;
+      },
+    });
+    const diskFolder = toDiskTreePath("Beta", hostOs(), outside)!;
+    const r = await cluster!.get("Studio").node.tools.run("Bash", { command: "npm install" }, { session: "s_alpha", sessionKind: "bot" as const, callId: "c-outside", cwd: diskFolder });
+    expect(r.isError).toBe(false);
+    // One card, Beta's, for this command; its yes gave the folder.
+    expect(phone.shown.map((s) => [s.computer, s.method])).toEqual([["Beta", "tool.run"]]);
+    expect(seen.at(-1)).toEqual({ folder: outside });
   });
 });

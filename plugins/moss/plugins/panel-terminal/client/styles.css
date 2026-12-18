@@ -13,12 +13,6 @@
   font-size: var(--moss-font-size-control);
 }
 
-.cl-term :focus-visible,
-.cl-term-tabs :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 /* The tabs, in the panel's header. */
 .cl-term-tabs {
   display: flex;
@@ -136,7 +130,7 @@
   flex: none;
   margin: 0;
   padding: var(--moss-space-xs) 11px;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }

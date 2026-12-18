@@ -1,3 +1,5 @@
+import { PHONE_BROWSER_ASLEEP } from "./types";
+
 // Refusals and failures, in plain words. Every one becomes a tool error (`isError: true`) the model reads; nothing is
 // thrown out of the MCP server.
 
@@ -10,7 +12,7 @@ export class ToolFailure extends Error {}
  * reads `code` off the error, or `data.code` for a JSON-RPC error, and falls back to the error's own message.
  */
 const SENTENCES: Record<string, string> = {
-  held: "The person is using this tab in the browser view right now, so it's theirs until they let go of it. Wait and try again, or work in another tab. (You can still list tabs and take screenshots.)",
+  held: "The person has taken over this tab, so it's theirs until they give it back. You'll be told in this conversation when they do, and you'll be woken for it if you're idle then: until then, work in another tab, do other work, or end your turn and wait; don't retry this tab. (You can still list tabs and take screenshots.)",
   point_stale: "That point came from a screenshot taken at another size: the tab has changed size since. Take a new screenshot and use its points.",
   stalled: "The tab has stopped drawing, so there's no fresh picture of it. Try again in a moment, or reload it.",
   no_tab: "That tab isn't open any more. Use tabs to see the tabs you have.",
@@ -23,6 +25,8 @@ const SENTENCES: Record<string, string> = {
 
 /** What the tool says when the person holds a tab, whether it finds out first or the core does. */
 export const HELD_SENTENCE = SENTENCES.held!;
+/** The same for a tab on the person's phone. */
+export const HELD_PHONE_SENTENCE = "The person is using this tab on their phone right now, so it's theirs until they let go of it. Wait and try again, or work in another tab. (You can still list tabs and take screenshots.)";
 
 /** Codes whose own message carries what the model needs. */
 const WITH_DETAIL: ReadonlySet<string> = new Set(["method_refused", "bad_viewport", "app_failed"]);
@@ -50,6 +54,11 @@ export function describeError(e: unknown, verb: string): string {
   if (e instanceof Error && e.name === "AbortError") return `The ${verb} was stopped before it finished.`;
   const code = errorCode(e);
   if (code !== undefined) {
+    // The phone's own answer (its browser sleeps while MOSS isn't open on it) is not about this computer's app.
+    // The tab you had there is closed when the phone sleeps, so opening one on this computer works at once.
+    if (code === "no_app" && messageOf(e) === PHONE_BROWSER_ASLEEP) return `The phone's browser is asleep: MOSS isn't open on the phone, so there is nothing to work in, and the tab you had there is closed. Open a new tab on this computer, or ask the person to open MOSS on the phone and open one there.`;
+    if (code === "held" && /on their phone/.test(messageOf(e))) return HELD_PHONE_SENTENCE;
+    if (code === "no_computer" && /isn't paired/.test(messageOf(e))) return "That phone isn't paired with this computer any more, so its tabs are closed. Open a new tab on this computer.";
     const sentence = SENTENCES[code];
     if (sentence !== undefined) return sentence;
     if (WITH_DETAIL.has(code)) return `The browser refused the ${verb}: ${messageOf(e)}`;

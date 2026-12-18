@@ -132,11 +132,12 @@ describe("the session panels' reads", () => {
   const view = (o: Partial<SessionView> = {}): SessionView => ({ id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, model: "anthropic/claude-sonnet-5-5", root: "home/Studio/work", ...o }) as SessionView;
   const turn = (seq: number, contextTokens?: number): SessionRecord => ({ type: "turn_ended", seq, sessionId: "s_code", ts: seq, end: { reason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, ...(contextTokens === undefined ? {} : { contextTokens }) } } }) as unknown as SessionRecord;
 
-  function methods(o: { view?: SessionView; records?: SessionRecord[]; folder?: string; home?: string; window?: number } = {}) {
+  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number } = {}) {
     const records = o.records ?? [];
     return sessionPanelMethods({
       home: o.home ?? temp("home"),
       view: (id) => (id === "s_code" ? (o.view ?? view()) : undefined),
+      awaiting: (id) => id === o.awaiting,
       history: (_id, { afterSeq, limit }) => records.filter((r) => r.seq > afterSeq).slice(0, limit),
       length: () => records.length,
       localFolder: (root) => (o.folder !== undefined ? { path: o.folder } : { reason: `The session's folder is on Laptop (${root}).` }),
@@ -203,5 +204,26 @@ describe("the session panels' reads", () => {
 
   test("session.connectors: the counts the daemon gives", async () => {
     expect(await methods()["session.connectors"]!({ id: "s_code" }, USER)).toEqual({ total: 3, needSignIn: 1 });
+  });
+  describe("a bot listed before its conversation's copy arrives", () => {
+    const m = () => methods({ awaiting: "s_bot_wait" });
+    const id = { id: "s_bot_wait" };
+    test("session.diff on that bot answers an empty diff", async () => {
+      expect(await m()["session.diff"]!(id, USER)).toMatchObject({ base: "", targets: [], files: [] });
+    });
+    test("session.outputs on that bot answers none", async () => {
+      expect(await m()["session.outputs"]!(id, USER)).toEqual({ items: [], more: 0 });
+    });
+    test("session.context on that bot answers null", async () => {
+      expect(await m()["session.context"]!(id, USER)).toBeNull();
+    });
+    test("session.connectors on that bot answers none", async () => {
+      expect(await m()["session.connectors"]!(id, USER)).toEqual({ total: 0, needSignIn: 0 });
+    });
+    test("a session nobody has still answers not_found", async () => {
+      for (const name of ["session.diff", "session.outputs", "session.context", "session.connectors"]) {
+        await expect(m()[name]!({ id: "s_nobody" }, USER)).rejects.toMatchObject({ message: "no session s_nobody", data: { code: "not_found" } });
+      }
+    });
   });
 });

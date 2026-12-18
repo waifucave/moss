@@ -1,19 +1,65 @@
 ---
 title: The moss command
-description: The commands of `moss`, MOSS's command line, that you can run today: start a coding session, manage plugins, delete things, and look after the engine.
+description: Sign in, choose a model, manage devices and plugins, and check MOSS from your terminal.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
 `moss` is the engine's own command line. With MOSS Code installed through Homebrew, or either app from a `.deb` or `.rpm`, it is a command in your terminal. Otherwise it is the engine inside the app: on macOS, `/Applications/MOSS.app/Contents/Resources/daemon/moss-core`.
 
-The plugin and delete commands ask the running engine, as you, and never start MOSS themselves: when it isn't running, they say *MOSS isn't running on this computer: start it, then try again*.
+Run `moss --help` for the command list. Start MOSS before changing sign-ins, models or devices, managing installed plugins or deleting a session, bot or account.
+
+## Sign in and choose a model
+
+Run `moss login` for ChatGPT and open the link it prints. For an API key, run `moss login deepseek` or `moss credentials set deepseek`. Type the key at the hidden prompt or pipe it in on standard input. Never put a key in the command.
+
+| Command | What it does |
+| :- | :- |
+| `moss credentials list [provider]` | Shows plugin IDs, sign-in indexes, methods and states. |
+| `moss login <provider> [index]` | Signs in through the same plugin as Settings. Pick an index if it offers several methods. |
+| `moss logout [provider] [index]` | Removes the saved sign-in, including synced copies. Defaults to ChatGPT. |
+| `moss credentials remove <provider> [index]` | Same as signing out of that provider. |
+| `moss model` | Lists model IDs and the current default. |
+| `moss model <provider/model>` | Sets the default if MOSS offers the model and its provider is ready. |
+| `moss status` | Shows engine uptime, host state, activity, providers and setup. |
+| `moss doctor` | Checks local files even when MOSS is stopped. Adds live status when available. |
+
+Use a provider name like `deepseek`, a child plugin ID like `moss/model-deepseek`, or `plugin:<id>` for a top-level plugin.
+
+## Devices
+
+Use `moss device list` to see names. Pair with `moss device pair` on one computer and `moss device pair --join` on the other. Follow the prompts on both.
+
+| Command | What it does |
+| :- | :- |
+| `moss device rename <name> <new-name>` | Renames one device. A remote computer must be online. |
+| `moss device revoke <name>` | Asks before removing a paired device. |
+| `moss device relay get` | Shows this computer's relay choice. |
+| `moss device relay set n0` | Uses the public relays. |
+| `moss device relay set off` | Requires a direct connection. |
+| `moss device relay set custom <https-url>` | Uses your relay server. |
 
 ## Coding sessions
 
 | Command | What it does |
 | :- | :- |
 | `moss code [folder] --computer <name> --backend <agent>` | Starts a coding session with that agent in that folder. `--computer` is this computer's name in MOSS (or set `MOSS_COMPUTER`); `--model`, `--effort` and `-p "<prompt>"` set the rest. [MOSS Code and coding agents](/docs/moss-code/#starting-a-session) has an example. |
+
+## MOSS as an MCP server
+
+`moss mcp serve` serves MOSS to other apps over MCP, on stdio, so an app such as Claude Desktop, Claude Code, Cursor, Codex or VS Code can ask one of your bots something, hand a coding task to a coding agent, and read back the result. MOSS must be running on this computer: the server asks it for each request and starts nothing itself.
+
+Its tools are `list_bots`, `list_agents`, `ask_bot`, `start_coding_task`, `task_status`, `task_result`, `send_followup` and `cancel_task`. A task that needs a card answered waits until you answer it in MOSS or on your phone: the other app can't answer one, and `task_status` says the task is waiting for you.
+
+Add it to an app with its own settings. Where `moss` isn't a command in your terminal, put the engine's full path in its place; `moss mcp serve --help` prints these lines with the right command filled in.
+
+| App | Where | What to add |
+| :- | :- | :- |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `"mcpServers": { "moss": { "command": "moss", "args": ["mcp", "serve"] } }` |
+| Claude Code | its command line | `claude mcp add --transport stdio moss -- moss mcp serve` |
+| Cursor | `~/.cursor/mcp.json` | the same `"mcpServers"` entry as Claude Desktop's |
+| Codex | `~/.codex/config.toml` | a `[mcp_servers.moss]` table with `command = "moss"` and `args = ["mcp", "serve"]` |
+| VS Code | its `mcp.json` | `"servers": { "moss": { "type": "stdio", "command": "moss", "args": ["mcp", "serve"] } }` (older versions read `"mcpServers"`) |
 
 ## Plugins
 

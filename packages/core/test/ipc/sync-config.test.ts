@@ -287,7 +287,8 @@ describe("sync.config model catalogue (provider-correctness T3, WS-20)", () => {
   afterEach(() => { stop?.(); stop = undefined; });
 
   function codexOauthTags(): string[] {
-    return loadCatalog().models.filter((m) => m.providerId === "codex-oauth").map((m) => m.key);
+    // A Codex faster mode (`variant.accountListed`) is offered only where the account's own model list shows its tier: none read here.
+    return loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key);
   }
 
   async function boot(over: {
@@ -537,6 +538,20 @@ describe("sync.config model catalogue (provider-correctness T3, WS-20)", () => {
     }
   });
 
+  test("pickerModels() offers a Codex faster mode only where the account's own model list shows its tier; the API's modes need no list", async () => {
+    const secrets = await codexCredentialedSecrets();
+    const { credentialPresenceFrom } = await import("../../src/runtime-sdk/keychain");
+    const credentials = await credentialPresenceFrom(secrets);
+    const home = mkdtempSync(join(tmpdir(), "moss-picker-models-tiers-"));
+    const ids = (tiers?: Map<string, Set<string>>) => pickerModels({ credentials, home, accountTiers: (p) => (p === "codex-oauth" ? tiers : undefined) }).map((m) => m.id);
+    expect(ids()).toContain("codex-oauth/gpt-6.2-sol");
+    expect(ids().some((id) => id.startsWith("codex-oauth/") && loadCatalog().models.find((r) => r.key === id)?.variant !== undefined)).toBe(false);
+    const listed = ids(new Map([["gpt-6.2-sol", new Set(["priority"])]]));
+    expect(listed).toContain("codex-oauth/gpt-6.2-sol-fast");
+    expect(listed).not.toContain("codex-oauth/gpt-6.2-sol-ultrafast");
+    expect(listed).not.toContain("codex-oauth/gpt-6-luna-fast");
+  });
+
   // WS-24 (pickers lane, fix round 1): `pickerModels()` excludes a row exactly when
   // `toolsRefusedFor()` (`runtime-sdk/provider-selection.ts`) says a real turn's tools would be
   // refused on it — NOT whenever the catalog's bare `toolCalling` is non-`"native"`. The first cut
@@ -662,7 +677,7 @@ describe("sync.config through a real startDaemon (T3 review I1)", () => {
     const c = await TestClient.connect(daemon.socketPath);
     await c.hello(daemon.tokens.harness, "phone");
 
-    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth").map((m) => m.key);
+    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key); // a Codex mode only once the account's list is read
 
     const before = await c.request(METHODS.syncConfig, {});
     expect(before.error).toBeUndefined();
@@ -712,7 +727,7 @@ describe("sync.config through a real startDaemon (T3 review I1)", () => {
     expect(res.error).toBeUndefined();
     expect(res.result.defaultEffort).toBe("");
     expect(res.result.defaultModel).toBe("codex-oauth/gpt-5.6-sol");
-    const codexOauthCount = loadCatalog().models.filter((m) => m.providerId === "codex-oauth").length;
+    const codexOauthCount = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).length;
     expect(res.result.models.length).toBe(codexOauthCount); // the catalogue is unaffected
     c.close();
   }, 20_000);
@@ -796,7 +811,7 @@ describe("sync.config `provider` through a real startDaemon (whole-branch review
     // THE ASSERTION C1 IS ABOUT: without `liveProvider` wired in daemon.ts this is "none", a value
     // that is legal, meaningful, and wrong — exactly the shape of the `liveEffort` gap above.
     expect(res.result.provider).toBe("codex-oauth");
-    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth").map((m) => m.key);
+    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key); // a Codex mode only once the account's list is read
     expect(res.result.models.map((m: any) => m.id)).toEqual(codexOauthTags);
     expect(res.result.defaultModel).toBe("codex-oauth/gpt-5.6-terra");
     c.close();

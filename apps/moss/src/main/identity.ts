@@ -24,6 +24,13 @@ export function mossIdentity(profile: AppProfile): MossIdentity {
   return { profile, appId: PROGRAM_IDENTIFIERS.moss[profile], productName: profile === "dev" ? "MOSS Dev" : "MOSS" };
 }
 
+/** MOSS Dev's own icon (build/icon-dev.svg: the bot on the kit's paper tile), so an unpackaged dev run never looks like the release
+ *  app or wears Electron's: the Dock's on macOS, the window's elsewhere, as a file in the app's build/ folder. None packaged or dist. */
+export function devAppIcon(input: { profile: AppProfile; packaged: boolean; platform: NodeJS.Platform }): { dock?: string; window?: string } {
+  if (input.profile !== "dev" || input.packaged) return {};
+  return input.platform === "darwin" ? { dock: "build/dev-dock.png" } : { window: "build/dev-window.png" };
+}
+
 /** The engine's home: `MOSS_HOME`, else `~/.moss` (the engine's own rule). Both apps share it (spec §3.1). */
 export function engineHome(env: Record<string, string | undefined>, home: string = homedir()): string {
   return env.MOSS_HOME !== undefined && env.MOSS_HOME !== "" ? env.MOSS_HOME : join(home, ".moss");
@@ -38,6 +45,9 @@ export interface LaunchArgs {
   render?: string;
   /** `--moss-render-scale=2`: with `--moss-render`, the offscreen window draws at twice the pixels (sharp pictures). Absent: 1. */
   renderScale?: 2;
+  /** `--quit`: the Linux launcher's "Quit MOSS" and a second launch on Windows: a running MOSS quits; a first launch with it
+   *  starts nothing. Other flags (Chromium's own) may ride with it. */
+  quit: boolean;
 }
 
 export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
@@ -51,6 +61,7 @@ export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
   const scale = render !== undefined && value("--moss-render-scale") === "2" ? (2 as const) : undefined;
   return {
     headless: smoke !== undefined || render !== undefined || argv.includes("--moss-headless"),
+    quit: argv.includes("--quit"),
     ...(smoke !== undefined ? { smoke } : {}),
     ...(render !== undefined ? { render } : {}),
     ...(scale !== undefined ? { renderScale: scale } : {}),

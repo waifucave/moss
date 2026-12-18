@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
@@ -82,12 +83,15 @@ class MossEndToEndTest {
     fun pairsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+            // With a bot listed, MOSS asks for the notification permission once (Android 13+, for keeping bots current); the test
+            // grants it up front so no system dialog stands over the screen it drives (as MOSS Code's test does).
+            runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.moss, RelayChoice.Disabled, callTimeoutMs = CALL_TIMEOUT_MS)
             client.unpair()
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
             // engine's person read on its add card, then confirmed.
             val offer = Runner.json("/pair")
-            val pairing = PairingModel(client)
+            val pairing = PairingModel(client, PhoneApp.moss)
             pairing.scanned(offer.getString("qr"))
             val proposal = (pairing.step as? PairingModel.Step.Confirming)?.proposal ?: throw AssertionError("no words: ${pairing.step}")
             val engineWords = Runner.text("/words?pairing=${offer.getString("pairingId")}").split(" ")
@@ -220,6 +224,19 @@ class MossEndToEndTest {
             val drawnDecision = Runner.json("/decision?card=$drawnId").getJSONObject("decision")
             assertTrue("the drawn button approved: $drawnDecision", drawnDecision.getBoolean("allowed"))
             Log.i(TAG, "the drawn button answered the card")
+
+            // A reply that holds an interface: the echo of a message with an openui-lang block draws its button (not code), and a
+            // tap on it sends the button's label as the person's next message, once.
+            conv.draft = "Pick one\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])\n```"
+            assertTrue("the program sent: ${conv.errorText}", conv.send())
+            val drawnButton = hasText("Tuesday") and hasClickAction() and isEnabled()
+            compose.waitUntil(60_000) { compose.onAllNodes(drawnButton).fetchSemanticsNodes().isNotEmpty() }
+            val pressesBefore = Runner.json("/counts")
+            compose.onAllNodes(drawnButton)[0].performSemanticsAction(SemanticsActions.OnClick)
+            eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }
+            delay(2_000)
+            assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
+            Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
             scenario.close()
             Log.i(TAG, "the app's screen shows the bot, and no extra reached the engine")
 

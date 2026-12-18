@@ -4,7 +4,7 @@
 // outside the fence (it reads a file the fence refuses the plugin); a program it doesn't name is refused. A plugin that
 // names neither is refused both. A change to the list is a change card; OK'd, a new process has the new fence. Temp homes; nothing opens a window.
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
@@ -108,6 +108,68 @@ test("\"of yours\": a program in MOSS's folder, the plugin's own or one it can w
   expect(await run(["tool", [], { cwd: bin }])).toMatchObject({ code: 0 });
 });
 
+test("a file the build staged for a tree runs outside for a plugin of the build's copy, while every file of its folder has its digest", async () => {
+  const { createHash } = await import("node:crypto");
+  const userHome = temp("cf-out-user-");
+  const mossHome = join(userHome, ".moss");
+  const dir = join(mossHome, "run", "bundled-plugins");
+  const tool = join(dir, "kit", "bin", "tool");
+  mkdirSync(join(tool, "lib"), { recursive: true });
+  writeFileSync(join(tool, "tool"), "#!/bin/sh\necho ran\n", { mode: 0o700 });
+  writeFileSync(join(tool, "lib", "part.txt"), "part");
+  writeFileSync(join(dir, "kit", "bin", "loose"), "#!/bin/sh\necho loose\n", { mode: 0o700 });
+  writeFileSync(join(dir, "kit", "top"), "#!/bin/sh\necho top\n", { mode: 0o700 });
+  const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+  const staged = [join(tool, "tool"), join(tool, "lib", "part.txt"), join(dir, "kit", "top")];
+  const digests = new Map(staged.map((p) => [p, sha(p)]));
+  const programs = ["staged:bin/tool/tool", "staged:bin/loose", "staged:top", "staged:bin/../top", "staged:BIN/Tool/tool"];
+  const api = outsideApi({ userHome, mossHome, path: () => "", staged: { dir, digests, built: (id) => id === "kit/exporter" } });
+  const run = (pluginId: string, program: string) => (api["outside.run"] as (c: unknown, a: unknown[]) => Promise<{ code: number; stdout: string }>)({ pluginId, record: { manifest: { host: { outside: { programs } } }, folder: join(dir, "kit", "plugins", "exporter") } }, [program]);
+  const refused = async (pluginId: string, program: string) => { try { await run(pluginId, program); return "ran"; } catch (e) { return (e as Error).message; } };
+  // A staged file runs outside, for a plugin of the build's copy.
+  expect(await run("kit/exporter", "staged:bin/tool/tool")).toMatchObject({ code: 0, stdout: "ran\n" });
+  // A plugin that isn't of the build's copy is refused, as is a path outside the digests, one with "..", one with no folder of its own.
+  expect(await refused("kit/other", "staged:bin/tool/tool")).toContain("isn't of MOSS's verified build");
+  expect(await refused("kit/exporter", "staged:bin/loose")).toContain("isn't a file MOSS's build staged");
+  expect(await refused("kit/exporter", "staged:bin/../top")).toContain("isn't a file the build staged");
+  expect(await refused("kit/exporter", "staged:top")).toContain("folder of its own");
+  // One changed byte in any file of its folder is refused; so is a file planted beside it, or one gone.
+  writeFileSync(join(tool, "lib", "part.txt"), "parT");
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/part.txt isn't what the build shipped");
+  writeFileSync(join(tool, "lib", "part.txt"), "part");
+  expect(await run("kit/exporter", "staged:bin/tool/tool")).toMatchObject({ code: 0 });
+  writeFileSync(join(tool, "lib", "extra.so"), "x");
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/extra.so isn't what the build shipped");
+  rmSync(join(tool, "lib"), { recursive: true });
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/part.txt isn't what the build shipped");
+  mkdirSync(join(tool, "lib"));
+  writeFileSync(join(tool, "lib", "part.txt"), "part");
+  expect(await run("kit/exporter", "staged:bin/tool/tool")).toMatchObject({ code: 0 });
+  // A link in its folder is refused: a symlink in a staged file's place (even to the same bytes), a symlink or a hard
+  // link planted beside it.
+  const same = join(userHome, "same.txt");
+  writeFileSync(same, "part");
+  rmSync(join(tool, "lib", "part.txt"));
+  symlinkSync(same, join(tool, "lib", "part.txt"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/part.txt isn't what the build shipped");
+  rmSync(join(tool, "lib", "part.txt"));
+  writeFileSync(join(tool, "lib", "part.txt"), "part");
+  symlinkSync(same, join(tool, "lib", "more.txt"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/more.txt isn't what the build shipped");
+  rmSync(join(tool, "lib", "more.txt"));
+  linkSync(same, join(tool, "lib", "hard.txt"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/hard.txt isn't what the build shipped");
+  rmSync(join(tool, "lib", "hard.txt"));
+  // Another case of the same path is not the staged path (the folder may be case-insensitive): refused.
+  expect(await refused("kit/exporter", "staged:BIN/Tool/tool")).toContain("isn't a file MOSS's build staged");
+  // The program itself gone (to come back later): refused.
+  rmSync(join(tool, "tool"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("isn't what the build shipped");
+  // No staged copy on this computer: refused.
+  const none = outsideApi({ userHome, mossHome, path: () => "" });
+  await expect((none["outside.run"] as (c: unknown, a: unknown[]) => Promise<unknown>)({ pluginId: "kit/exporter", record: { manifest: { host: { outside: { programs } } } } }, ["staged:bin/tool/tool"])).rejects.toThrow("isn't of MOSS's verified build");
+});
+
 test("a tree that names programs outside its sandbox has no card-free tool: read-only, display-only, web and Browser lists, the build's copy's too", () => {
   const server = { type: "host", tools: { status: "preload", show: "preload", find: "preload", page: "preload", surf: "preload" }, readOnly: ["status"], contained: ["show"], webSearch: ["find"], webFetch: ["page"], browserTools: ["surf"] };
   const record = (id: string, outside: boolean) => ({
@@ -127,6 +189,29 @@ test("a tree that names programs outside its sandbox has no card-free tool: read
   expect(lists("plain")).toEqual([true, true, "web-search", "web-fetch", "browser"]);
   expect(lists("gitter")).toEqual([false, false, false, false, false]);
   expect(lists("gitter", () => true)).toEqual([false, false, false, false, false]);
+});
+
+test("the build's copy is judged by the declaring plugin alone: a child that names a program asks for its own tools, its siblings' tools hold as before", () => {
+  const server = { type: "host", tools: { find: "preload", page: "preload" }, webSearch: ["find"], webFetch: ["page"] };
+  const record = (id: string, o: { outside?: boolean; tools?: boolean }) => ({
+    id, state: "running", enabled: true, dev: false, okHash: "sha256:a", treeHash: "sha256:a", capabilities: [], granted: [], provenance: {}, source: "bundled",
+    manifest: { host: { entry: "host/index.js", process: "own", ...(o.outside === true ? { outside: { programs: ["tool"] } } : {}) }, ...(o.tools === true ? { contributes: { mcpServers: { web: server } } } : {}) },
+  });
+  const tree = (withChild: boolean) => [record("kit", {}), record("kit/fetcher", { tools: true }), ...(withChild ? [record("kit/exporter", { outside: true, tools: true })] : [])];
+  const regOf = (records: ReturnType<typeof tree>) => ({ get: (id: string) => records.find((r) => r.id === id), list: () => records }) as never;
+  const built = () => true;
+  const withChild = regOf(tree(true));
+  const without = regOf(tree(false));
+  // The child that names a program is judged outside; its sibling and the top are not.
+  expect([treeRunsOutside(withChild, "kit/exporter", built), treeRunsOutside(withChild, "kit/fetcher", built), treeRunsOutside(withChild, "kit", built)]).toEqual([true, false, false]);
+  // The sibling's web tools are judged exactly as without the child: nothing new asks.
+  const web = (reg: never, id: string) => [pluginWebTool(reg, id, "web", "find", { built }) ?? false, pluginWebTool(reg, id, "web", "page", { built }) ?? false];
+  expect(web(withChild, "kit/fetcher")).toEqual(web(without, "kit/fetcher"));
+  expect(web(withChild, "kit/fetcher")).toEqual(["web-search", "web-fetch"]);
+  // The declaring child's own tools ask.
+  expect(web(withChild, "kit/exporter")).toEqual([false, false]);
+  // Outside the build's copy the whole tree is judged, as before.
+  expect([treeRunsOutside(withChild, "kit/fetcher"), treeRunsOutside(withChild, "kit/fetcher", () => false)]).toEqual([true, true]);
 });
 
 test("a named folder that holds the user's home or MOSS's, or lies in MOSS's, is refused with why: at install and when its folder is read", async () => {
@@ -307,4 +392,56 @@ test("with no user home named, a program runs in an empty stand-in folder, never
   const r = (await api["outside.run"]!(ctx, ["where"])) as { stdout: string };
   expect(r.stdout.trim()).toBe(realpathSync(join(tmpdir(), "moss-no-user-home")));
   expect(r.stdout.trim()).not.toBe(realpathSync(homedir()));
+});
+
+test("on Windows a staged program is named without its extension: `staged:server/node` is the node.exe the build staged; on any other system it is not", async () => {
+  const { createHash } = await import("node:crypto");
+  const { resolveStagedProgramAsync, resolveStagedProgram } = await import("../api/outside");
+  const dir = join(temp("cf-out-win-"), "bundled-plugins");
+  const folder = join(dir, "kit", "server");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "node.exe"), "exe");
+  const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+  const staged = { dir, digests: new Map([[join(folder, "node.exe"), sha(join(folder, "node.exe"))]]), built: (id: string) => id === "kit" };
+  const real = process.platform;
+  const as = (p: string) => Object.defineProperty(process, "platform", { value: p, configurable: true });
+  try {
+    as("win32");
+    expect(await resolveStagedProgramAsync("staged:server/node", "server/node", "kit", staged)).toBe(join(folder, "node.exe"));
+    expect(resolveStagedProgram("staged:server/node", "server/node", "kit", staged)).toBe(join(folder, "node.exe"));
+    as("linux");
+    await expect(resolveStagedProgramAsync("staged:server/node", "server/node", "kit", staged)).rejects.toThrow("isn't a file MOSS's build staged");
+  } finally {
+    as(real);
+  }
+});
+
+test("a staged program of a placed folder runs where the build's copy keeps it, checked on its first start against the digests staging took from the manifest", async () => {
+  const { createHash } = await import("node:crypto");
+  const { resolveOutsideProgramAsync } = await import("../api/outside");
+  const home = temp("cf-out-placed-");
+  const dir = join(home, "run", "bundled-plugins");
+  mkdirSync(join(dir, "kit"), { recursive: true });
+  const tree = join(home, "bin", "plugins", "kit");
+  const folder = join(tree, "server");
+  mkdirSync(join(folder, "out"), { recursive: true });
+  const exe = process.platform === "win32" ? "node.exe" : "node";
+  writeFileSync(join(folder, exe), "a program");
+  writeFileSync(join(folder, "out", "main.js"), "its code");
+  const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+  const digests = new Map([[join(folder, exe), sha(join(folder, exe))], [join(folder, "out", "main.js"), sha(join(folder, "out", "main.js"))]]);
+  const staged = { dir, digests, built: (id: string) => id === "kit", inPlace: new Map([["kit", { tree, folders: ["server"] }]]) };
+  const o = { mossHome: home, path: undefined, writable: [], staged };
+  const ctx = { pluginId: "kit", record: undefined };
+  expect(await resolveOutsideProgramAsync("staged:server/node", ctx, o)).toMatchObject({ at: join(folder, exe), cwd: folder, check: { files: 2, hashed: 2 } });
+  // A file of its folder that the build didn't ship: it doesn't start, and says why in plain words.
+  writeFileSync(join(folder, "out", "planted.js"), "x");
+  await expect(resolveOutsideProgramAsync("staged:server/node", ctx, o)).rejects.toThrow("isn't what the build shipped");
+  rmSync(join(folder, "out", "planted.js"));
+  // A file changed after the build: the same.
+  writeFileSync(join(folder, "out", "main.js"), "changed code");
+  await expect(resolveOutsideProgramAsync("staged:server/node", ctx, o)).rejects.toThrow("was changed after MOSS staged it");
+  // Not in the placed folder's list: it is looked for in the staged copy, where it isn't.
+  const notPlaced = { ...staged, inPlace: new Map([["kit", { tree, folders: ["other"] }]]) };
+  await expect(resolveOutsideProgramAsync("staged:server/node", ctx, { ...o, staged: notPlaced })).rejects.toThrow("isn't a file MOSS's build staged");
 });

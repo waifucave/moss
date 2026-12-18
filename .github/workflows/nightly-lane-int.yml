@@ -1,0 +1,119 @@
+name: full run of lane-int (twice a day)
+
+# The checks that are too big for every push to the integration branch and still must not go unrun, started twice a day on the tip of
+# lane-int/moss: the full run of ci.yml (every area, every acceptance unit), the Windows acceptance (25 units, about half an hour each on a
+# Windows runner), and the workflows that run on a phone's or a Windows computer's runners and no longer start on a push (iOS apps, iOS engine,
+# phone core, the Windows mount rows) and the path-filtered Linux ones that no longer start on a push to it either (Android apps and engine,
+# deb and Fedora mount, the local-ports AppArmor check, the services dry run). Its second job, `job limits`, reads the last 25 finished CI runs and
+# fails when a job has drifted over 70% of its time limit (scripts/ci/job-limits.ts), so the committed table of measured maxima never goes stale unseen. A schedule fires from the DEFAULT branch's copy of a workflow (main), so this file starts each run by
+# dispatching the workflow on lane-int/moss, as `scripts/ci/lane start` does by hand. The runs' own results are theirs; this workflow ends
+# when it has started them. In no gate, called by no other workflow.
+#
+# A target is skipped when the tip already has its run: the newest run of that workflow on lane-int/moss started by hand or by this workflow
+# (event workflow_dispatch, not cancelled) whose head is the tip's sha. For ci.yml the run's title must say what it was (`CI · all · all` is the
+# full run, `CI · acceptance-windows · all` the Windows acceptance). A manual run of this workflow with `force` set starts every target anyway.
+on:
+  schedule:
+    - cron: "41 2 * * *"    # 02:41 UTC
+    - cron: "47 14 * * *"   # 14:47 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "true: start every run even when the tip already has one"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: full-run-lane-int
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: start the full run on lane-int/moss
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Start each run the tip does not have yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FORCE: ${{ github.event.inputs.force }}
+        run: |
+          set -euo pipefail
+          branch=lane-int/moss
+          tip=$(gh api "repos/$REPO/git/ref/heads/$branch" --jq .object.sha)
+          echo "the tip of $branch is ${tip:0:10}"
+
+          # have <workflow file> <title or empty>: a run of that workflow on the tip, started by hand or by this workflow, not cancelled.
+          have() {
+            gh run list --repo "$REPO" --workflow "$1" --branch "$branch" --event workflow_dispatch --limit 40 --json headSha,displayTitle,conclusion \
+              --jq "[.[] | select(.headSha == \"$tip\" and .conclusion != \"cancelled\" and (\"$2\" == \"\" or .displayTitle == \"$2\"))] | length"
+          }
+
+          # start <workflow file> <title or empty> [gh workflow run options...]
+          start() {
+            local file="$1" title="$2"; shift 2
+            if [ "$FORCE" != true ] && [ "$(have "$file" "$title")" != 0 ]; then
+              echo "skipped $file ${title:+($title) }: the tip already has a run"
+              return 0
+            fi
+            gh workflow run "$file" --repo "$REPO" --ref "$branch" "$@"
+            echo "started $file ${title:+($title) }on $branch"
+          }
+
+          start ci.yml "CI · all · all" -f only=all -f scope=all
+          start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows
+          start ios.yml ""
+          start ios-engine.yml ""
+          start phone-core.yml ""
+          start wm-win-mount-rows.yml ""
+          start android.yml ""
+          start android-engine.yml ""
+          start deb-mount.yml ""
+          start fedora-mount.yml ""
+          start local-ports-apparmor.yml ""
+          start services-dry-run.yml ""
+
+  job-limits:
+    name: job limits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: lane-int/moss
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # The jobs (and their steps of 3 minutes or more) of the last 25 finished ci.yml runs, as scripts/ci/job-limits.ts's header fetches them;
+      # then a job over 70% of its limit fails this one, naming the limit it needs.
+      - name: Every job's measured time against its limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          # 30 jobs a page: a run's job list answers HTTP 502 at 100 on runs this large. A run whose list still does not answer is
+          # skipped with a line, never the whole check (its rows are left out, not half written).
+          : > "$RUNNER_TEMP/rows.tsv"
+          read_runs=0
+          for id in $(gh run list --repo "$REPO" --workflow ci.yml --status completed --limit 25 --json databaseId --jq '.[].databaseId'); do
+            if gh api "repos/$REPO/actions/runs/$id/jobs?per_page=30" --paginate --jq '.jobs[] | . as $j |
+              ([$j.name, $j.conclusion, (try ((($j.completed_at|fromdate)-($j.started_at|fromdate))/60*10|round/10) catch -1), $j.run_id] | @tsv),
+              ($j.steps[]? | select(.completed_at != null and .started_at != null) | (((.completed_at|fromdate)-(.started_at|fromdate))/60) as $m | select($m >= 3)
+                | [($j.name + " :: " + .name), .conclusion, ($m*10|round/10), $j.run_id] | @tsv)' > "$RUNNER_TEMP/run.tsv"; then
+              cat "$RUNNER_TEMP/run.tsv" >> "$RUNNER_TEMP/rows.tsv"; read_runs=$((read_runs + 1))
+            else
+              echo "skipped run $id: its job list did not answer"
+            fi
+          done
+          echo "$read_runs runs read, $(wc -l < "$RUNNER_TEMP/rows.tsv") rows"
+          if [ "$read_runs" -lt 5 ]; then echo "::warning::only $read_runs runs could be read: no verdict this time"; exit 0; fi
+          bun scripts/ci/job-limits.ts --rows "$RUNNER_TEMP/rows.tsv" --fail-on-flag

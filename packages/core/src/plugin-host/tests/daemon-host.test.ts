@@ -3,7 +3,7 @@
 // its console reaches its log, and switching it off drops it. Temp homes, the fake approval broker and an in-memory
 // secret store; nothing opens a window.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
@@ -13,7 +13,7 @@ import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { openPluginRegistry } from "../../registry/open";
-import { hostedRecordOf, pluginLogWriter, startPluginHost } from "../daemon-host";
+import { hostedRecordOf, pluginLogWriter, pluginTempFolder, startPluginHost } from "../daemon-host";
 
 /** Waits until the registry has applied the OK card's answer (the plugin leaves "found"), on the registry's own change
  *  signal rather than a clock: a loaded runner once took longer than the 5 s a polling loop allowed, and the test then
@@ -172,6 +172,34 @@ describe("startPluginHost", () => {
       }
       expect(hostedRecordOf(opened.registry, home, "tarot")).toBeUndefined();
       expect(off?.code).toBe("not_installed");
+    } finally {
+      await ph.close();
+      opened.close();
+    }
+  }, 60_000);
+
+  test("a plugin's host process has its own temp folder as its temp folder, fenced or not, and the host says where it is", async () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-l8-daemon-host-tmp-"));
+    const folder = join(home, "plugins", "tarot");
+    mkdirSync(join(folder, "host"), { recursive: true });
+    writeFileSync(join(folder, "moss.json"), JSON.stringify({ manifest: 1, id: "tarot", name: "Tarot", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.js" } }));
+    writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module" }));
+    writeFileSync(join(folder, "host", "index.js"), "import { tmpdir } from \"node:os\";\nexport const where = () => tmpdir();\n");
+    const broker = new FakeApprovalBroker({ clock: new FakeClock() });
+    const secrets = new MemorySecretStore();
+    const opened = await openPluginRegistry({ mossHome: home, os: "linux", broker, secrets, settleMs: 50 });
+    // Not fenced: the fence is off, so this launch took the early way out before the temp folder was set.
+    const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, fence: false });
+    try {
+      const { card } = await opened.registry.installed("tarot", "app");
+      const shown = broker.cards().find((c) => c.id === card)!;
+      await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
+      await approved(opened.registry, "tarot");
+      const seen = (await ph.host.invoke({ pluginId: "tarot", handler: "where", args: null, caller: USER })) as string;
+      const expected = pluginTempFolder(home, "shared:tarot");
+      expect((ph.host as unknown as { tempFolderOf(id: string): string | undefined }).tempFolderOf("tarot")).toBe(expected);
+      expect(realpathSync(seen)).toBe(realpathSync(expected));
+      expect(statSync(expected).isDirectory()).toBe(true);
     } finally {
       await ph.close();
       opened.close();

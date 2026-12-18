@@ -5,13 +5,14 @@
 //
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
-import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
-import type { AgentStatus, AppGlyph, SidebarApp, SidebarProject, SidebarRoute } from "./types";
+import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
 export interface ShellRoute {
@@ -22,9 +23,15 @@ export interface ShellRoute {
 export interface SidebarEntryProps {
   route: ShellRoute;
   navigate: (route: ShellRoute) => void;
-  /** The shell holds whether the sidebar is a rail of icons: set, the sidebar follows it. */
+  /** The shell holds whether the sidebar is hidden: set, the sidebar follows it. Hidden, it draws nothing (the window's own button shows it again). */
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
+  /** Told how many things the sidebar would be telling the person (a session that needs an answer besides the one shown, the link being down),
+   *  whenever the number changes, hidden or not: the window marks its show button while it is above none. */
+  onNotice?: (count: number) => void;
+  /** The shell's say over closing a session's tab (it may ask first when a panel holds unsaved work). `false`: the tab is
+   *  not closed now (the shell is asking, or kept it). None: the sidebar has no tab-close button. */
+  onClose?: (id: string) => Promise<boolean> | boolean;
 }
 
 /** The shell's route as the sidebar's, and back. */
@@ -59,24 +66,27 @@ export function toShellRoute(r: SidebarRoute): ShellRoute {
   }
 }
 
-/** A session's status as the sidebar draws it. */
+/** A session's status as the sidebar draws it: what waits for the user first, then how it ended (`endOfSession`: a failure
+ *  first, and an idle session that has one reads failed), else running. */
 export function agentStatus(s: SessionView): AgentStatus {
   if (s.needsYou && s.needsYou.cards + s.needsYou.questions > 0) return "needs-you";
-  if (s.failure === "stalled") return "stalled";
-  switch (s.status) {
-    case "starting":
-    case "ready":
-    case "prompting":
-    case "cancelling":
-      return "running";
-    case "failed":
-      return "failed";
-    case "stopped":
-      return "stopped";
-    case "idle":
-      // A coding session whose last turn failed stays open (idle), and reads failed until a turn ends well.
-      return s.failure !== undefined ? "failed" : "completed";
+  switch (endOfSession(s)) {
+    case undefined: return "running";
+    case "finished": return "completed";
+    case "stopped": return "stopped";
+    case "stalled": return "stalled";
+    case "sign-in": return "sign-in";
+    case "crashed": return "crashed";
+    default: return "failed";
   }
+}
+
+/** The link banner from the computers list: the chosen main's mark (`isMain`, the computer that runs the bots: the lease's
+ *  holder while it holds, else the chosen main) on a computer that is not this one and is not online means the main can't be
+ *  confirmed now. This computer, or an online main, or no main mark (a single computer): no banner. */
+export function linkOf(computers: readonly { name: string; isMain: boolean; state: string; link?: string }[]): LinkState | undefined {
+  const main = computers.find((c) => c.isMain && c.link !== "self");
+  return main !== undefined && main.state !== "online" ? { state: "unreachable", main: main.name } : undefined;
 }
 
 /** A session that has been archived leaves the sidebar's lists (the Archive page is where it lives). One that has stopped or
@@ -92,6 +102,11 @@ const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? pa
 /** The shell's own glyphs for the apps we ship, by what they open. */
 const GLYPHS: Record<string, AppGlyph> = { archive: "archive", usage: "chart", browser: "globe", plugins: "grid" };
 
+/** How the sessions listing is asked again when it fails: its tries in all and the wait before each; and how long after it was
+ *  asked a watch's open must settle to count as late (a retry waits at least 1 s, a first-try open answers in milliseconds).
+ *  A seam for the unit. */
+export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt, lateMs: 1_000 };
+
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
   const [sessions, setSessions] = useState<SessionView[]>([]);
@@ -104,24 +119,65 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     else setOwnCollapsed(v);
   };
   const [account, setAccount] = useState<{ name: string; detail?: string }>({ name: "" });
+  const [link, setLink] = useState<LinkState | undefined>(undefined);
   const core = useCore();
 
   useEffect(() => {
     let live = true;
+    // The link to the main computer: its mark on the computers list, read once and kept by the watch (`computers.read`). What
+    // the watch said is newer than the listing, so a listing that lands after it never puts an older view of that computer back.
+    const known = new Map<string, ComputerView>();
+    const fromWatch = new Set<string>();
+    const showLink = (): void => setLink(linkOf([...known.values()]));
+    const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
+    void listed?.then((all) => { if (!live) return; for (const c of all) if (!fromWatch.has(c.device)) known.set(c.name, c); showLink(); });
+    const stopComputers = api.computers?.watch?.((c: ComputerView) => {
+      for (const [k, v] of known) if (v.device === c.device && k !== c.name) known.delete(k);
+      known.set(c.name, c);
+      fromWatch.add(c.device);
+      showLink();
+    });
     // The account row: who is signed in, and which computer this is.
-    void Promise.all([core?.call("account.status", {}).catch(() => undefined), api.computers?.list?.().catch(() => [])]).then(([a, computers]) => {
+    void Promise.all([core?.call("account.status", {}).catch(() => undefined), listed]).then(([a, computers]) => {
       if (!live) return;
       const here = computers?.find((c) => c.link === "self");
       const name = a?.user?.name ?? a?.user?.email ?? here?.name ?? "";
       setAccount({ name, ...(here && name !== here.name ? { detail: here.name } : {}) });
     });
-    api.sessions?.list?.().then((s) => live && setSessions(s), () => undefined);
+    // What the watch has said since the window opened: it is newer than any listing, so a listing that lands later (a retry) never puts an older
+    // view of a session over one the watch delivered. (The watch has no removal event: a deleted session is archived or simply absent from
+    // the next listing, and a listing never brings back one it does not hold.)
+    const watched = new Map<string, SessionView>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A listing that fails (the engine busy at the window's first paint) is asked again, 5 tries in all, instead of leaving the list empty.
+    const load = (attempt: number): void => {
+      const asked = api.sessions?.list?.();
+      if (asked === undefined) return;
+      asked.then(
+        (listed) => { if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
+        (err: unknown) => {
+          console.warn(`sidebar: the sessions listing failed (attempt ${attempt + 1} of ${LISTING.tries}): ${err instanceof Error ? err.message : String(err)}`);
+          if (live && attempt + 1 < LISTING.tries) timer = setTimeout(() => { if (live) load(attempt + 1); }, LISTING.delayMs(attempt));
+        },
+      );
+    };
+    load(0);
     // A session started outside the window (the CLI, another window, a bot's coding task) or changed anywhere shows
-    // without a remount (`sessions.watch`, code sessions only).
-    const stop = api.sessions?.watch?.((v: SessionView) => setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v])));
+    // without a remount (`sessions.watch`, code sessions only). A watch the core could not open at first (its plugin's connection
+    // was not up yet) is opened again by the SDK, which hands the values after that to this listener; what happened before it
+    // opened was not delivered, so when its open is late (it settled a second or more after it was asked) the sessions are listed
+    // once more; a first-try open adds no second listing.
+    const askedAt = Date.now();
+    const stop = api.sessions?.watch?.((v: SessionView) => {
+      watched.set(v.id, v);
+      setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v]));
+    });
+    void (stop as { opened?: Promise<void> } | undefined)?.opened?.then(() => { if (live && Date.now() - askedAt >= LISTING.lateMs) load(0); }, () => undefined);
     return () => {
       live = false;
+      if (timer !== undefined) clearTimeout(timer);
       stop?.();
+      stopComputers?.();
     };
   }, [api, core]);
 
@@ -141,6 +197,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       computer: s.computer,
     });
   }
+
+  // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
+  const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
+  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => x.id !== shownId && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && link.state !== "connected" ? 1 : 0);
+  const told = props.onNotice;
+  useEffect(() => { told?.(notice); }, [notice, told]);
 
   const apps: SidebarApp[] = useSpotEntries("sidebar.app").entries.flatMap((e) => {
     const opens = e.fields?.opens;
@@ -162,6 +224,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
   };
 
+  if (collapsed) return null;
   return (
     <Sidebar
       route={toSidebarRoute(props.route)}
@@ -170,12 +233,14 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       apps={apps}
       renderAppBadge={(app) => (app.badgeRef !== undefined ? <Spot name="sidebar.app" only={app.badgeRef} props={{}} /> : null)}
       account={account}
+      {...(link ? { link } : {})}
       onNew={() => go({ kind: "new" })}
       onNewSession={() => go({ kind: "new" })}
       {...(core ? { onDeleteSession: (id: string) => void (core.call as (m: string, p: unknown) => Promise<unknown>)("session.delete", { id }).catch(() => undefined) } : {})}
+      // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
+      {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
       onPlugins={() => go({ kind: "plugins" })}
-      collapsed={collapsed}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
     />
   );

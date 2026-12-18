@@ -41,6 +41,8 @@ export interface StallWatchdogOptions {
   table?: ProcessTableReader;
   /** Wall-clock now, for the process table; `Date.now` by default. */
   wallNow?: () => number;
+  /** One line when a process-table read fails (said once for a run of failures; the session is then not called stalled on that tick). */
+  log?: (line: string) => void;
 }
 
 export class StallWatchdog {
@@ -50,6 +52,8 @@ export class StallWatchdog {
   readonly #commandMax: number;
   readonly #table: ProcessTableReader;
   readonly #wallNow: () => number;
+  readonly #log: ((line: string) => void) | undefined;
+  #unreadable = false;
   readonly #watched = new Map<Watched, { onStall: () => void; timer?: TimerHandle }>();
 
   constructor(opts: StallWatchdogOptions) {
@@ -59,6 +63,7 @@ export class StallWatchdog {
     this.#commandMax = opts.commandMaxMs ?? AGENT_COMMAND_MAX_MS;
     this.#table = opts.table ?? readProcessTable;
     this.#wallNow = opts.wallNow ?? Date.now;
+    this.#log = opts.log;
   }
 
   /** Watches a session until the returned function is called; `onStall` runs at most once. */
@@ -93,8 +98,12 @@ export class StallWatchdog {
     const since = Math.min(...live.map((c) => c.startedAtWall));
     // A table that could not be read (`ps` refused to start on a loaded machine) says nothing about the command: the session is not called stalled on it, and the next check asks again. The command's own limit
     // above is what bounds a command that never ends, so an unreadable table cannot hold a session for ever.
-    const rows = await this.#table().catch(() => undefined);
-    if (rows === undefined) return false;
+    const rows = await this.#table().catch((err: unknown) => {
+      if (!this.#unreadable) this.#log?.(`stall watchdog: the process table could not be read (${err instanceof Error ? err.message : String(err)}); a running command is not called stalled on it, and the next check asks again`);
+      return undefined;
+    });
+    if (rows === undefined) { this.#unreadable = true; return false; }
+    this.#unreadable = false;
     // `ps` gives start times to the second: a process from the same second as the call counts.
     return !descendantsOf(rows, w.pid).some((r) => r.startedAt >= since - 1_000);
   }

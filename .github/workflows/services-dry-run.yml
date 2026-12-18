@@ -6,6 +6,7 @@ name: services dry run
 # deploy script's manifest have drifted apart. docs/services-deploy.md.
 on:
   push:
+    branches-ignore: ["lane-int/**"]
     paths:
       - "services/**"
       - "scripts/services/**"
@@ -15,6 +16,9 @@ on:
       - "services/**"
       - "scripts/services/**"
       - ".github/workflows/services-dry-run.yml"
+  # In the merge queue and the twice-a-day run (nightly-lane-int.yml), not on a push to an integration branch (ci.yml's quick checks only).
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +44,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

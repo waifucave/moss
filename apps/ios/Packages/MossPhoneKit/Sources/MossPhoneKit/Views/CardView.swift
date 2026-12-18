@@ -234,14 +234,19 @@ public struct CardView: View {
         (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))) {
             if case .text(let c)? = card.fields["computer"] { Label("on \(Sealed.visible(c))", systemImage: "desktopcomputer") }
             if !typeSize.isAccessibilitySize { Spacer() }
-            if let left = secondsLeft { Text("Expires in \(left / 60) min") }
+            if let line = expiryLine { Text(line) }
         }
         .font(.caption).foregroundStyle(Theme.subtle)
     }
-    private var secondsLeft: Int64? {
-        let now = nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000)
+    private var expiryLine: String? {
+        Self.expiryLine(card, note: note, now: nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000))
+    }
+    /// "Expires in N min" for a card still waiting; nothing for a closed one (expired, answered elsewhere, refused). A failed one is still waiting.
+    static func expiryLine(_ card: Card, note: CardNote?, now: Int64) -> String? {
+        if let note, note != .failed { return nil }
+        if card.expiresAt == Int64.max { return nil }   // never expires: says nothing
         let s = (card.expiresAt - now) / 1000
-        return s > 0 ? s : nil
+        return s > 0 ? "Expires in \(max(1, s / 60)) min" : nil
     }
 }
 

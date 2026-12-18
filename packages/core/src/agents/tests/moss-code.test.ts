@@ -51,7 +51,8 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
     extraBackends: (wire, self) => [new MossCodeBackend({
       clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: o.sandboxReady ?? SANDBOX_READY,
       // A bot's child is drawn by the bot's own builder (as `createAgents` hands it).
-      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome }),
+      // No PATH folders from the machine running the test (its own PATH may name folders of the person's real home).
+      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
       baseOptions: (x) => ({ ...baseOptionsFor(w.mossHome, spawn)(x), ...(o.base ?? {}) }),
       // The core always hands a gate (an open one without a switch); with none the backend fails closed.
       pause: o.pause ?? { mayAct: () => true },
@@ -82,6 +83,28 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const transcript = readFileSync(join(w.mossHome, r.transcript), "utf8");
     expect(transcript).toContain("session/request_permission");
     expect(transcript).toContain("moss-code");
+  });
+
+  test("a MOSS coding session records how it picks its computer when it is first made, and, attached, where it starts: its delegating bot's computer", async () => {
+    const attached = make(spawn, { durableHost: true, shellMode: () => "attached", attachedOf: (session) => (session === "s_alpha" ? "dev_beta_0000" : undefined) });
+    const r = await attached.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "A", prompt: "hello", model: MODEL });
+    expect(attached.host.get(r.sessionId)).toMatchObject({ shellMode: "attached", attachedComputer: "dev_beta_0000" });
+    await attached.close();
+    // Nothing stored: the product's default, attached, starting on the delegating bot's computer. A stored by-folder, or a value this version doesn't know: by-folder, with no start computer.
+    for (const [stored, want] of [[undefined, "attached"], ["any-command", "by-folder"], ["by-folder", "by-folder"]] as const) {
+      const w = make(spawn, { durableHost: true, shellMode: () => stored, attachedOf: () => "dev_beta_0000" });
+      world = w;
+      const s = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "B", prompt: "hello", model: MODEL });
+      expect(w.host.get(s.sessionId)).toMatchObject({ shellMode: want });
+      if (want === "attached") expect(w.host.get(s.sessionId)?.attachedComputer).toBe("dev_beta_0000");
+      else expect(w.host.get(s.sessionId)?.attachedComputer).toBeUndefined();
+      await w.close();
+    }
+    // Another backend's session records nothing.
+    const other = new World({ durableHost: true, shellMode: () => "attached" });
+    world = other;
+    const o = await other.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: "fake", root: "home/Studio/project1", title: "C", prompt: "hello" });
+    expect(other.host.get(o.sessionId)?.shellMode).toBeUndefined();
   });
 
   test("its bridge is in-process: SendMessage reaches the bot with no bridge process and no socket hello", async () => {
@@ -349,7 +372,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "No sandbox", prompt: 'CALL Bash {"command":"echo ran"}', model: MODEL });
     const n = await waitFor(() => notification(w), "the refusal");
     expect(n.stopReason).toBe("error");
-    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet/);
+    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet|in a sandbox.*bubblewrap/);
   });
 
   test("the base options' hooks are kept and the pause goes first; host messaging or a missing root refuses the start", async () => {

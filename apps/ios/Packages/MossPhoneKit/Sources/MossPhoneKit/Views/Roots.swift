@@ -3,7 +3,7 @@ import SwiftUI
 /// What the process was asked to show, for pictures and tests of the apps (`-screen`, `-scenario`). Real runs pass none.
 /// The launch arguments are read in a Debug build only: a Release build ignores every one of them, so there is no debugging door in it.
 public struct AppLaunch {
-    public enum Screen: String { case home, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession }
+    public enum Screen: String { case home, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession, notices, barIcons, barEdit }
     public var screen: Screen = .home
     #if DEBUG
     public var scenario: FakeEngineClient.Scenario = .idle
@@ -32,26 +32,44 @@ public struct AppLaunch {
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
+            case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
+            case "browserTab": l.scenario = .browserTab
+            case "visualReply": l.scenario = .visualReply
+            case "cardColours": l.scenario = .cardColours
+            case "approvals": l.scenario = .approvals
+            case "delivery": l.scenario = .delivery
+            case "screenShare": l.scenario = .screenShare
+            case "notices": l.scenario = .notices
+            case "tabBar": l.scenario = .tabBar
+            case "longNames": l.scenario = .longNames
+            case "composerControls": l.scenario = .composerControls
+            case "tabBarMany": l.scenario = .tabBarMany
             default: break
             }
         }
         l.startNew = args.contains("-startNew")
         l.confirmUnpair = args.contains("-confirmUnpair")
         l.scrollTop = args.contains("-scrollTop")
+        l.reconnecting = args.contains("-reconnecting")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
+        l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
+        l.pairLinkOther = args.contains("-pairLinkOther")
         l.newBot = args.contains("-newBot") || args.contains("-newBotTry")
         l.newBotTry = args.contains("-newBotTry")
         l.composer.file = args.contains("-file")
+        if let i = args.firstIndex(of: "-controls"), i + 1 < args.count { l.composer.controls = args[i + 1] }
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
         if let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count { l.scrollTo = args[i + 1] }
+        if let i = args.firstIndex(of: "-scrollBy"), i + 1 < args.count, let by = Double(args[i + 1]) { l.scrollBy = CGFloat(by) }
+        l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -60,10 +78,21 @@ public struct AppLaunch {
     /// Opens the new-session sheet, fills nothing, and starts with the preselected choices (for the picture of the result).
     public var startNew = false
     public var confirmUnpair = false
+    /// For pictures: with `-screen pairWords`, open the app the way a pairing link does (the same call the system's open makes: the
+    /// screen that asks first), or, for `-pairLinkOther`, with the other app's link (told to open there).
+    public var pairLink = false
+    public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
     public var scrollTop = false
+    /// The fake's link drops once the screen is drawn and the computer doesn't answer yet: the "Reconnecting…" line stays (for
+    /// its picture).
+    public var reconnecting = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
+    /// For pictures and tests: then the content moves up by this many points (negative: down).
+    public var scrollBy: CGFloat?
+    /// For tests: draws the app in the dark look whatever the system's (a simulator driven by a UI test cannot be switched).
+    public var dark = false
     /// For pictures: which bot or session to open, and what the composer starts with.
     public var openID: String?
     /// For pictures: open the new-bot sheet with a name typed.
@@ -75,8 +104,13 @@ public struct AppLaunch {
     public var explicit = false
     #if DEBUG
     var sendsOnOpen: String? { scenario == .sendFails ? "Can you also look at the invoice?" : nil }
+    /// The bar the person already made (for the picture of a long bar).
+    var barQuery: String { screen == .barEdit && scenario != .longNames ? "test" : "" }
+    var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : (scenario == .longNames ? SampleData.longNameBar : nil) }
     #else
     var sendsOnOpen: String? { nil }
+    var barQuery: String { "" }
+    var barSeed: [String]? { nil }
     #endif
 }
 
@@ -89,8 +123,8 @@ enum Fake {
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
-    static var bots: [Bot] { SampleData.bots }
-    static var sessions: [SessionRow] { SampleData.sessions }
+    static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
@@ -106,6 +140,8 @@ enum Fake {
 public struct MossRoot: View {
     @State private var client: any EngineClient
     @State private var bots: BotsListModel
+    @State private var notices: NoticesModel
+    @State private var showNotices: Bool
     @State private var cards: CardsModel
     @State private var pairing: PairingModel
     @State private var settings: SettingsModel
@@ -116,6 +152,10 @@ public struct MossRoot: View {
     @State private var showNewBot = false
     @State private var newBot: NewBotModel
     @State private var checked: Bool
+    /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
+    /// return, and the last state kept with a quiet line meanwhile.
+    @State private var link: LinkKeeper
+    @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     /// On the real engine (lane IW): what the person runs. Otherwise the fake, for pictures and UI tests.
     private let real: Bool
@@ -136,7 +176,10 @@ public struct MossRoot: View {
         _checked = State(initialValue: !real)
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
+        _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window))
         _bots = State(initialValue: BotsListModel(client: c, store: real ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
+        _notices = State(initialValue: NoticesModel(client: c))
+        _showNotices = State(initialValue: launch.screen == .notices)
         let nb = NewBotModel(client: c)
         #if DEBUG
         if launch.newBotTry { nb.name = "Hazel"; Task { await nb.load(); _ = await nb.create() } }
@@ -144,7 +187,7 @@ public struct MossRoot: View {
         _newBot = State(initialValue: nb)
         _showNewBot = State(initialValue: launch.newBot)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .moss) : CardsModel(client: c, app: .moss, now: { Fake.now }))
-        _pairing = State(initialValue: PairingModel(client: c))
+        _pairing = State(initialValue: PairingModel(client: c, app: .moss))
         let st = SettingsModel(client: c, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         _paired = State(initialValue: real || launch.unpaired ? nil : PairedComputer(name: Fake.computerName, deviceName: Fake.phoneName))
@@ -158,13 +201,15 @@ public struct MossRoot: View {
             if let paired {
                 NavigationStack(path: $path) {
                     BotsScreen(model: bots, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true },
-                               onNew: { showNewBot = true }, onOpen: { path.append($0) })
+                               onNew: { showNewBot = true }, onOpen: { path.append($0) },
+                               notices: notices, onNotices: { showNotices = true })
                         .navigationDestination(for: Bot.self) { bot in
-                            BotConversationView(bot: bot, client: client, cards: cards, autoSend: launch.sendsOnOpen)
+                            BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen)
                         }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, showSettings || showCards || showNewBot)
+                .environment(\.cardsCovered, showSettings || showCards || showNewBot || showNotices)
+                .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(model: settings, appName: "MOSS", onUnpaired: { showSettings = false; self.paired = nil; pairing.retry() }, onDone: { showSettings = false })
                 }
@@ -184,17 +229,41 @@ public struct MossRoot: View {
             }
         }
         .tint(Theme.accent)
+        .preferredColorScheme(launch.dark ? .dark : nil)
+        .environment(\.linkReconnecting, link.reconnecting)
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
+            case .background: link.wentToBackground()
+            // Back: give the time back and dial at once.
+            case .active: if paired != nil { Task { await link.returnedToFront() } }
+            default: break
+            }
+        }
+        .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
-            await cards.load(); cards.start()
+            link.start()
+            #if DEBUG
+            if launch.reconnecting, let fake = client as? FakeEngineClient {
+                try? await Task.sleep(for: .seconds(2))
+                await fake.setHoldsDial(true)
+                await fake.dropLink()
+            }
+            #endif
+            await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
             #if DEBUG
-            if launch.screen == .pairWords { await pairing.scanned("moss-pair:sample") }
+            if launch.screen == .pairWords {
+                if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .code : .moss)) }
+                else { await pairing.scanned("moss-pair:sample") }
+            }
             #endif
         }
     }
@@ -204,6 +273,8 @@ public struct MossRoot: View {
 public struct MossCodeRoot: View {
     @State private var client: any EngineClient
     @State private var sessions: SessionsListModel
+    @State private var notices: NoticesModel
+    @State private var showNotices: Bool
     @State private var cards: CardsModel
     @State private var pairing: PairingModel
     @State private var settings: SettingsModel
@@ -214,6 +285,13 @@ public struct MossCodeRoot: View {
     @State private var path: [SessionRow] = []
     @State private var showCards = false
     @State private var checked: Bool
+    /// The tab bar, its sheets, and the grace the app asks for when it is put away.
+    @State private var bar: TabBarModel
+    @State private var iconRow: SessionRow? = nil
+    @State private var showEditor: Bool
+    @State private var keyboardUp = false
+    @State private var link: LinkKeeper
+    @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     private let real: Bool
 
@@ -232,9 +310,20 @@ public struct MossCodeRoot: View {
         _checked = State(initialValue: !real)
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
-        _sessions = State(initialValue: SessionsListModel(client: c))
+        let list = SessionsListModel(client: c)
+        _sessions = State(initialValue: list)
+        let tabBar = TabBarModel(client: c, sessions: list,
+                                 store: real ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:]),
+                                 computer: real ? "" : Fake.computerName)
+        _bar = State(initialValue: tabBar)
+        // The bar dials on the return (and follows its sessions again); its conversations show the quiet line meanwhile.
+        let keeper = LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window, dial: { await tabBar.returnedToFront() })
+        tabBar.link = keeper
+        _link = State(initialValue: keeper)
+        _notices = State(initialValue: NoticesModel(client: c))
+        _showNotices = State(initialValue: launch.screen == .notices)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .code) : CardsModel(client: c, app: .code, now: { Fake.now }))
-        _pairing = State(initialValue: PairingModel(client: c))
+        _pairing = State(initialValue: PairingModel(client: c, app: .code))
         let st = SettingsModel(client: c, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         // On the real engine the client names the computer it is linked to.
@@ -243,20 +332,79 @@ public struct MossCodeRoot: View {
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
-        if launch.screen == .session, let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) { _path = State(initialValue: [s]) }
+        _showEditor = State(initialValue: launch.screen == .barEdit)
+        if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+            _path = State(initialValue: [s])
+            _iconRow = State(initialValue: launch.screen == .barIcons ? s : nil)
+            tabBar.show(s.id)
+        }
     }
+
+    /// The paired app: the stack and, under it, the tab bar (under the composer in a conversation, and under the list).
+    private func pairedBody(_ paired: PairedComputer) -> some View {
+        VStack(spacing: 0) {
+            NavigationStack(path: $path) {
+                SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true },
+                               notices: notices, onNotices: { showNotices = true }, bar: bar)
+                    .navigationDestination(for: SessionRow.self) { s in
+                        SessionConversationView(model: bar.conversation(for: s, autoSend: launch.sendsOnOpen), cards: cards, session: s)
+                            .id(s.id)
+                    }
+            }
+            if !keyboardUp { tabBar }
+        }
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+    }
+
+    private var tabBar: some View {
+        TabBarView(model: bar, selected: path.last?.id,
+                   onSelect: { row in if path.last?.id != row.id { path = [row] } },
+                   onChangeIcon: { iconRow = $0 }, onEdit: { showEditor = true })
+    }
+
+    /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
+    private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
+        v
+            .onChange(of: path) { _, p in bar.show(p.last?.id) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+            .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
+            .task { bar.computer = paired.name; await bar.start() }
+    }
+
+    private func sceneChanged(_ phase: ScenePhase) {
+        switch phase {
+        // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
+        case .background: link.wentToBackground()
+        // Back: give the time back and dial at once; the core follows every bar session again from its last event.
+        case .active: Task { await link.returnedToFront() }
+        default: break
+        }
+    }
+
+    /// The bar's own sheets.
+    private func barSheets<V: View>(_ v: V) -> some View {
+        v
+            .sheet(item: $iconRow) { row in
+                IconPickerSheet(row: row, current: bar.shownIcon(row),
+                                onPick: { id in iconRow = nil; Task { await bar.setIcon(row.id, to: id) } },
+                                onDefault: { iconRow = nil; Task { await bar.setIcon(row.id, to: nil) } },
+                                onDone: { iconRow = nil })
+            }
+            .sheet(isPresented: $showEditor) {
+                BarEditorSheet(model: bar, query: launch.barQuery, onDone: { showEditor = false })
+            }
+    }
+
+    private var cardsCovered: Bool { showCards || showSettings || showNew || showNotices || iconRow != nil || showEditor }
 
     public var body: some View {
         Group {
             if let paired {
-                NavigationStack(path: $path) {
-                    SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true })
-                        .navigationDestination(for: SessionRow.self) { s in
-                            SessionConversationView(session: s, client: client, cards: cards, autoSend: launch.sendsOnOpen)
-                        }
-                }
+                barSheets(living(pairedBody(paired), paired))
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, showCards || showSettings || showNew)
+                .environment(\.cardsCovered, cardsCovered)
+                .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })
                 }
@@ -279,17 +427,31 @@ public struct MossCodeRoot: View {
             }
         }
         .tint(Theme.accent)
+        .environment(\.linkReconnecting, link.reconnecting)
+        .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
-            await cards.load(); cards.start()
+            link.start()
+            #if DEBUG
+            if launch.reconnecting, let fake = client as? FakeEngineClient {
+                try? await Task.sleep(for: .seconds(2))
+                await fake.setHoldsDial(true)
+                await fake.dropLink()
+            }
+            #endif
+            await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
             #if DEBUG
-            if launch.screen == .pairWords { await pairing.scanned("moss-pair:sample") }
+            if launch.screen == .pairWords {
+                if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .moss : .code)) }
+                else { await pairing.scanned("moss-pair:sample") }
+            }
             #endif
             #if DEBUG
             if launch.startNew {
@@ -305,42 +467,49 @@ struct BotConversationView: View {
     @State private var model: ConversationModel
     let cards: CardsModel
     let bot: Bot
-    init(bot: Bot, client: EngineClient, cards: CardsModel, autoSend: String? = nil) {
+    init(bot: Bot, client: EngineClient, cards: CardsModel, link: LinkKeeper? = nil, autoSend: String? = nil) {
         self.bot = bot; self.cards = cards
-        _model = State(initialValue: ConversationModel(source: .bot(bot), client: client, autoSend: autoSend))
+        let m = ConversationModel(source: .bot(bot), client: client, autoSend: autoSend)
+        m.link = link
+        _model = State(initialValue: m)
     }
     var body: some View {
+        // The bot's face and name are the conversation's top (`BotTopBar`), drawn by the conversation itself.
         ConversationScreen(model: model, cards: cards)
-            .navigationTitle(bot.name)
-            .toolbar { ToolbarItem(placement: .principal) { BotTitle(bot: bot) } }
-    }
-}
-
-struct BotTitle: View {
-    let bot: Bot
-    var body: some View {
-        HStack(spacing: 8) {
-            BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 22)
-            Text(bot.name).font(.headline)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(bot.name)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
 struct SessionConversationView: View {
-    @State private var model: ConversationModel
+    /// Kept by the tab bar (read once, heard live while it is on the bar or on screen).
+    let model: ConversationModel
     let cards: CardsModel
     let session: SessionRow
-    init(session: SessionRow, client: EngineClient, cards: CardsModel, autoSend: String? = nil) {
-        self.session = session; self.cards = cards
-        _model = State(initialValue: ConversationModel(source: .session(session), client: client, autoSend: autoSend))
-    }
     var body: some View {
         ConversationScreen(model: model, cards: cards)
+            // The title is the bar's own principal item (not the system's title): a long name fades out at its end like the Mac's,
+            // never ending in "…". The stack still carries the name (the back button's label, VoiceOver's heading).
             .navigationTitle(session.title ?? "Session")
-            .navigationSubtitle([AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · "))
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { AgentMarkView(backend: session.backend, size: 28) } }
+            .toolbar {
+                ToolbarItem(placement: .principal) { SessionTitle(title: session.title ?? "Session", subtitle: subtitle) }
+                ToolbarItem(placement: .topBarTrailing) { AgentMarkView(backend: session.backend, size: 28) }
+            }
+    }
+    private var subtitle: String { [AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · ") }
+}
+
+/// A coding session's name over the agent and model it runs, in the bar: each on one line, faded at its end when too long.
+struct SessionTitle: View {
+    let title: String
+    let subtitle: String
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(title).font(.headline).fadesWhenLong(wrapLines: 1)
+            if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(subtitle)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("session-title")
     }
 }

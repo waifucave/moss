@@ -174,7 +174,36 @@ export class FakeFence implements Fence {
     return pluginLoadDenies([...plugins, ...(this.#layout["dev-folders"] ?? this.#devFolders), ...this.#pluginLoadFolders]);
   }
 
+  /** How deep a `oneFencedSet` scope runs now, and the set it worked out (none outside one): as the real fence. */
+  #oneDepth = 0;
+  #oneSet: readonly FencedPath[] | undefined;
+
+  beginOneFencedSet(): () => void {
+    this.#oneDepth++;
+    let open = true;
+    return () => {
+      if (!open) return;
+      open = false;
+      if (--this.#oneDepth === 0) this.#oneSet = undefined;
+    };
+  }
+
+  oneFencedSet<T>(fn: () => T): T {
+    const end = this.beginOneFencedSet();
+    try {
+      return fn();
+    } finally {
+      end();
+    }
+  }
+
   fencedSet(): readonly FencedPath[] {
+    if (this.#oneDepth === 0) return this.#fencedSetNow();
+    this.#oneSet ??= this.#fencedSetNow();
+    return this.#oneSet;
+  }
+
+  #fencedSetNow(): readonly FencedPath[] {
     const out: FencedPath[] = [];
     const add = (kind: FencedKind, path: string) =>
       out.push({ kind, path: normalizePosix(path), deny: READ_DENIED_KINDS.includes(kind) ? "read-write" : CALLER_KINDS.includes(kind) ? "caller" : "write" });
@@ -270,6 +299,8 @@ export class FakeFence implements Fence {
       os: this.os,
       context,
       fencedSet: () => this.fencedSet(),
+      beginOneFencedSet: () => this.beginOneFencedSet(),
+      oneFencedSet: <T>(fn: () => T): T => this.oneFencedSet(fn),
       touches: (paths) => this.touches(paths),
       checkAgentRoot: (root) => this.checkAgentRoot(root),
       check: (op) => this.check(op, context),

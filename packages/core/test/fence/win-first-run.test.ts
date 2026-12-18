@@ -241,6 +241,11 @@ describe("the elevated step", () => {
     expect(readdirSync(f.dest).sort()).toEqual(["moss-core.exe", "srt-win.exe", "winfsp-2.2.26323.msi"]);
     expect(b.ran[0]!.force).toBe(true);
   });
+  test("an older winfsp msi beside the engine is not copied", async () => {
+    const f = fixture("b2", { "winfsp-2.2.26323.msi": "msi", "winfsp-2.1.1.msi": "old" }); const b = base(f);
+    expect(await runFirstRun(["--owner", SID, "--force"], b.deps)).toBe(0);
+    expect(readdirSync(f.dest).sort()).toEqual(["moss-core.exe", "srt-win.exe", "winfsp-2.2.26323.msi"]);
+  });
   test("not elevated: exit 2, nothing written", async () => {
     const f = fixture("c"); const b = base(f, { elevated: async () => false });
     expect(await runFirstRun(["--owner", SID], b.deps)).toBe(2);

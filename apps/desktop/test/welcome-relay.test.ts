@@ -50,8 +50,9 @@ describe("the guide's relay page", () => {
     const save = () => host.querySelector("[data-moss-welcome=relay-save]") as HTMLButtonElement;
     expect(radio("n0").checked).toBe(true);
     expect(save().disabled).toBe(true);
-    expect(radio("plugin:moss/relay-cloudflare").disabled).toBe(true);
-    expect(host.querySelector("[data-moss-relay='plugin:moss/relay-cloudflare']")?.textContent).toContain("Cloudflare relay");
+    // A relay plugin the links don't take yet is not listed: no "coming later" line (the owner, 2026-12-16).
+    expect(host.querySelector("[data-moss-relay='plugin:moss/relay-cloudflare']")).toBeNull();
+    expect(host.textContent).not.toContain("Coming in a later version");
     // Your own server: refused without https, kept with it.
     radio("custom").click();
     const url = host.querySelector("[data-moss-relay-url]") as HTMLInputElement;

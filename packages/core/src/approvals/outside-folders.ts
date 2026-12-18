@@ -110,7 +110,7 @@ function diskFoldsCase(real: string): boolean {
 
 /** A folder's identity: its device and inode. */
 function idOf(p: string): string | undefined {
-  try { const st = statSync(p); return `${st.dev}:${st.ino}`; } catch { return undefined; }
+  try { const st = statSync(p, { bigint: true }); return `${st.dev}:${st.ino}`; } catch { return undefined; }
 }
 
 /** The top folder of the disk `real` is on: climbing while the parent is on the same device. */

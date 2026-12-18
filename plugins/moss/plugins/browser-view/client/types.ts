@@ -6,6 +6,7 @@
 // re-export of `@waifucave/moss-protocol` and `@waifucave/moss-plugin-sdk`. Only the fields the view reads are
 // kept where a type is large; none is renamed.
 import type { Ref } from "react";
+import type { DeviceChoice, DeviceKind } from "./device";
 
 // ---- Lane B's contract (mirrored) -----------------------------------------------------------------------------
 
@@ -33,6 +34,8 @@ export interface TabView {
   loading: boolean;
   /** The user holds it in the view; an agent's commands are refused meanwhile. */
   heldByUser: boolean;
+  /** The site's own icon, a data: URL (`TabView.icon`): absent until the page's declared icon loaded, and for a site with none. */
+  icon?: string;
 }
 
 export type Unsubscribe = () => void;
@@ -60,6 +63,9 @@ export interface BrowserApi {
   navigate(tab: string, url: string): Promise<TabView>;
   show(tab: string, view: string, viewport: Viewport): Promise<TabView>;
   hide(tab: string): Promise<TabView>;
+  /** Gives a tab the person took back to its bot. Present only where the plugin API serves it: the panel draws its "Give back"
+   *  only then. */
+  giveBack?(tab: string): Promise<void>;
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** What the browser reports: a tab changed (or is new), or one is gone. */
@@ -87,6 +93,31 @@ export interface BrowserSpotProps {
   /** Whether the person used this panel last (lane F's `PanelHost`): of two panels showing browser tabs, the one used
    *  last has the live view (ruling R8), so becoming the one used last takes the live view back. */
   usedLast?: boolean;
+  /** Present when the host draws each page as a tab of its own (the shell's side panel): the panel then shows the ONE page the
+   *  host names, draws no row of tabs, and tells the host which pages there are. Absent: the panel keeps its own row. */
+  pages?: PageHost;
+}
+
+/** The host's side of a page-per-tab panel (mirrored in the shell's `page-host.ts`). */
+export interface PageInfo { title: string; url: string; loading: boolean; held: boolean; /** The site's own icon (`TabView.icon`), when it has one. */ icon?: string }
+export interface PageHost {
+  /** The host's tab this view serves; a tab with no `page` asks to be given one. */
+  tab: string | undefined;
+  /** The page to show. */
+  page: string | undefined;
+  /** Pages other tabs already show. */
+  taken: readonly string[];
+  /** A tab with no page took this one. */
+  onPage(tab: string, page: string): void;
+  /** Every page the browser holds for this owner, once it has answered. */
+  onList(pages: readonly string[]): void;
+  /** Each page's title and state, for its tab's name. */
+  onInfo(info: Readonly<Record<string, PageInfo>>): void;
+  /** Set while the panel is mounted: closing a tab closes its page through it. */
+  control: { current: { close(page: string): Promise<void> } | null };
+  /** The person just opened this tab: the address line takes the focus once, then says so. */
+  focus?: boolean;
+  onFocused?(): void;
 }
 
 /** What lane E's runtime gives every component (`EntryProps` in `ui-api.ts`): its spot's props, the resolved tokens
@@ -107,6 +138,8 @@ export interface BrowserTab {
   loading?: boolean;
   /** The user holds it in the view: the bot's commands wait. */
   held?: boolean;
+  /** The site's own icon (a data: URL), drawn in place of the globe. */
+  icon?: string;
 }
 
 export type AnnotateTool = "pointer" | "pen" | "box" | "text";
@@ -122,6 +155,11 @@ export interface BrowserTabsProps {
 /** The chrome around the live view: back, forward, reload, the address bar, the frame, and the annotate strip. */
 export interface BrowserChromeProps {
   tab: BrowserTab | undefined;
+  /** No page yet, but an address typed opens one (a host's page-less tab): the address line is live without a tab. */
+  canOpen?: boolean;
+  /** Takes the focus into the address line (once per true), and says so through `onFocused`. */
+  focusAddress?: boolean;
+  onFocused?: () => void;
   /** Whether the browser's live view is on screen in the frame (the tab is `shown`): nothing then sits under it. */
   live?: boolean;
   onBack?: () => void;
@@ -135,8 +173,20 @@ export interface BrowserChromeProps {
   /** The live view went to another panel the person used since (ruling R8): the frame holds the tab's last picture,
    *  and using it brings the live view back here. */
   paused?: { picture?: string; onResume: () => void };
+  /** The person gives the held tab back to its bot: drawn beside the address bar while the tab is held. */
+  onGiveBack?: () => void;
   /** The frame the browser's live view fills; the container measures it. */
   frameRef?: Ref<HTMLDivElement>;
+  /** The device the page is shown in. Without it the chrome has no device control and the frame fills the panel. */
+  device?: {
+    choice: DeviceChoice;
+    onKind: (kind: DeviceKind) => void;
+    onRotate: () => void;
+    /** The size the page lays out at in a device (the frame's own); none while there is no room. */
+    size: Viewport | null;
+    /** The area the device sits in: the container measures it to fit the device to the panel. */
+    stageRef: Ref<HTMLDivElement>;
+  };
   /** Mark up the page for the bot: point, draw, box or write on it. Not mounted until the API can send marks. */
   annotate?: { tool: AnnotateTool | null; onTool: (tool: AnnotateTool | null) => void };
 }

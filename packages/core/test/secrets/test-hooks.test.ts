@@ -20,7 +20,10 @@ describe("the test hooks (setWindowsAclForTests, setSecretStatForTests)", () => 
       const line = src.split("\n").find((l) => l.startsWith(`export function ${hook}(`));
       expect([hook, line?.includes("if (testHooksAllowed())")]).toEqual([hook, true]);
     }
-    const fn = src.slice(src.indexOf("export function testHooksAllowed("), src.indexOf("export function renameRetryDelays("));
+    const [from, to] = [src.indexOf("export function testHooksAllowed("), src.indexOf("export function flushFile(")];
+    // Both markers are in the source, the check's own body between them.
+    expect([from >= 0, to > from]).toEqual([true, true]);
+    const fn = src.slice(from, to);
     expect(fn).not.toContain("process.env");
   });
 

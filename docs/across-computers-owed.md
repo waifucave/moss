@@ -9,19 +9,24 @@ reach, because it needs something that isn't in a test run.
 ## Needs a deployed service
 
 - **The lease's handshake service.** Which computer may act for a bot (the lease, `links/handshake*.ts`) is settled
-  through the handshake service between computers that aren't on one network. The proofs run with `handshake: null`
-  (two engines on loopback, or an in-memory network), so a lease taken and handed over through the real service, and
-  one that outlives the service going away, are unproven. And without it, after a main computer restarts, the lease
-  stays with the other computer that took it meanwhile. It doesn't move back (main.handOver can't move it either), so
-  the computers unit's restart row stops both engines and starts the main one first.
+  through the handshake service between computers that aren't on one network. The two-engine rows
+  (`packages/core/src/links/tests/daemon-two-engines.test.ts`, in the link job on Linux and macOS) run the service's own
+  Worker code on loopback through its node harness (`services/handshake/test/node/harness.ts`). There a lease is taken,
+  renewed and handed over through it. The main keeps the bots while it is still linked to the other computer and the
+  service stops answering, and it stops and says why, in one sentence, when it reaches neither. A peer that is off,
+  a main that restarts and a main that comes back after the other took over (the bots move back between turns) are
+  covered too. Pairing a fresh computer leaves the bots where they ran, and Make main moves them, with and without the
+  service.
 
-  The consequence for a person today: until that service is deployed, a pair's lease lives in no record (it is held
-  in memory by the computer that took it while it was alone). So after the main computer restarts with its peer off,
-  nobody takes the bots back on their own (lease/coordinator.ts, the no-scope step takes a lease only with no other
-  computer paired), and the bots stop. The way out is `main.set` for that computer: Settings' Make main, or
-  `moss device main set` in a terminal (the restart row uses it). From the app it raises that computer's card; from a
-  terminal it does the same while an app or phone is connected, and with none it applies at once and is shown later as
-  a terminal change. Owed: the handshake service's deploy, which needs the owner's word.
+  A pair with no handshake service (an engine that names none) keeps its lease in memory only. The main that restarts
+  is the main again with nothing pressed, and a person's later choice of the other computer still wins
+  (`lease/tests/no-handshake-restart.test.ts`). A computer lets the bots go only after the one taking them says it can
+  run them (`link.lease.ready`), and that one starts only on `link.lease.take`, so the two never run them at once
+  (`lease/tests/ready-before-letting-go.test.ts`). When both have started, the computer whose home was set up first
+  keeps them, then the lower device id.
+
+  Owed: a lease taken and handed over through the deployed service between two computers on different networks, on a
+  real line. The harness runs the same code on one machine.
 - **The short pairing code.** The typed code (40 bits naming a rendezvous slot, 80 bits of secret,
   `links/pairing.ts`) waits in a slot the service holds. The proofs pair with the QR, which carries the host's key and
   addresses itself, so the code's round trip through a deployed rendezvous is unproven.

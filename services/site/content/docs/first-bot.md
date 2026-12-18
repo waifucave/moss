@@ -58,13 +58,15 @@ The button at the top right of the conversation opens the bot's side panel.
 
 ## Its memory
 
-Each bot keeps notes for itself in a memory folder of its own: an index file, `MEMORY.md`, that links to the rest. It reads and writes them like any other files; there is no special memory tool. Its memory goes with it to your other computers.
+Each bot keeps notes for itself in a memory folder of its own: an index file, `MEMORY.md`, that links to the rest. It reads and writes them like any other files; there is no special memory tool. Its memory goes with it to your other computers; its background agents' transcripts stay on the computer that ran them.
 
 You can read everything a bot keeps in its settings, under **Memory**. To change what it remembers, tell it.
 
 ## Its settings
 
 Open a bot's settings from the side panel's settings button, or from your account at the bottom of the list. There you can change its model, pin its face, and read its memory.
+
+**Effort.** Beside the model, an **Effort** choice shows when the model the bot runs on (its own, or your default model) offers effort levels. **Model's default** leaves it to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
 
 When you're done with a bot, **Archive** puts it away. Nothing is deleted: its conversation, memory and routines come back with it when you bring it back from Settings.
 

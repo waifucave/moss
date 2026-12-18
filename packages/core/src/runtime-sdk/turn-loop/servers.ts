@@ -11,7 +11,7 @@
 //   A tool the manifest marks `preload` is loaded up front; the rest are on-demand, found through `Glossary`.
 // * The runtime's own copies of these names (`TaskStop`, `SendMessage`, `ListAgents`, `Agent`) are never offered to a
 //   bot's session (driver.ts leaves them out of `tools`), so the plain names never collide.
-import type { Caller } from "@waifucave/moss-protocol";
+import type { Caller, Level } from "@waifucave/moss-protocol";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
@@ -22,6 +22,8 @@ export interface CoreToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** The tool changes nothing (no write, send, start or stop): listed with `readOnlyHint`, so the runtime runs its calls of one round together. */
+  readOnly?: boolean;
   /** `signal`: the runtime's abort of this call (the user's stop, a pause, the turn's end), for a tool whose work can
    *  be stopped part way (the Windows Bash and PowerShell). A tool may ignore it. */
   run(input: unknown, extra?: { signal?: AbortSignal }): Promise<CoreToolResult>;
@@ -37,6 +39,8 @@ export interface CoreToolResult {
    *  (`AppScreenshot`; the item-10 probe pins an image item reaching the model's input). */
   images?: readonly { data: string; mimeType: string }[];
   meta?: Record<string, unknown>;
+  /** The same answer as fields, for a caller that reads them (a script tool): MCP `structuredContent`. The model reads `text`. */
+  fields?: Record<string, unknown>;
   endTurn?: { note: string };
 }
 
@@ -75,7 +79,7 @@ export interface BotMcpServer {
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -98,7 +102,11 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
   const toolNames: Record<string, string> = {};
   for (const t of initial) toolNames[t.name] = t.name;
   const instance: WinterMcpServerInstance = {
-    listTools: () => tools().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, _meta: { "anthropic/alwaysLoad": true } })),
+    listTools: () => tools().map((t) => ({
+      name: t.name, description: t.description, inputSchema: t.inputSchema,
+      ...(t.readOnly === true ? { annotations: { readOnlyHint: true } } : {}),
+      _meta: { "anthropic/alwaysLoad": true },
+    })),
     async callTool(name, args, extra) {
       const def = tools().find((t) => t.name === name);
       if (def === undefined) return text(`unknown tool: ${name}`, true);
@@ -106,7 +114,7 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
         const r = await def.run(args, extra?.signal === undefined ? undefined : { signal: extra.signal });
         const images = (r.images ?? []).filter((i) => /^image\/[a-z0-9.+-]+$/i.test(i.mimeType) && /^[A-Za-z0-9+/=]+$/.test(i.data)).map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType.toLowerCase() }));
         const out = text(r.text, r.isError);
-        return { content: [...out.content, ...images], isError: out.isError, ...(r.meta === undefined ? {} : { _meta: r.meta }) };
+        return { content: [...out.content, ...images], isError: out.isError, ...(r.fields === undefined ? {} : { structuredContent: r.fields }), ...(r.meta === undefined ? {} : { _meta: r.meta }) };
       } catch (err) {
         return text(err instanceof Error ? err.message : String(err), true);
       }
@@ -133,6 +141,9 @@ export function routedMcpServer(o: {
   session: string;
   as: Caller;
   epoch?: () => number | undefined;
+  /** The session's approval level now, read at each call: a plugin server is told it in the call's `_meta`
+   *  (`moss/level`). Left out or undefined: the call carries none. */
+  level?: () => Level | undefined;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
   /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
@@ -159,11 +170,13 @@ export function routedMcpServer(o: {
       // The runtime's own id for this very call (`_meta`, agent SDK 0.0.93): never inferred from arrival order.
       const callId = toolUseIdOf(extra) ?? `mcp-${crypto.randomUUID()}`;
       const epoch = o.epoch?.();
+      const sessionLevel = o.level?.();
       try {
         const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
         const { result, computer } = await o.runner.run(server.server, name, args, {
           session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
           ...(here === undefined ? {} : { here }),
+          ...(sessionLevel === undefined ? {} : { sessionLevel }),
         });
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.

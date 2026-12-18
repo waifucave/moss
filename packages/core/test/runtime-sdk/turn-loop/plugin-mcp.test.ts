@@ -9,7 +9,7 @@ import { Listeners } from "../../../src/contracts/common";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { ContractError } from "../../../src/contracts/common";
-import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS, LIST_RETRY_MS } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS, LIST_RETRY_MS, toolsLoadingNote } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/driver";
 
 const temps: string[] = [];
@@ -23,8 +23,12 @@ function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<
   const calls: { tool: string; args: unknown; as?: Caller }[] = [];
   let hang = false;
   let big = 0;
+  let content: unknown[] | undefined;
+  let tmp: string | undefined;
   let gate: ((plugin: string, server: string) => Promise<void> | undefined) | undefined;
   const host = {
+    /** The plugin's host process's temp folder (`daemon-host.ts`'s `tempFolderOf`), when a test names one. */
+    tempFolderOf: (_plugin: string): string | undefined => tmp,
     async openMcp(plugin: string, server: string): Promise<McpChannel> {
       await gate?.(plugin, server);
       const out = new Listeners<Record<string, unknown>>();
@@ -47,7 +51,7 @@ function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<
           else if (m.method === "tools/call") {
             const p = m.params as { name: string; arguments: unknown };
             calls.push({ tool: p.name, args: p.arguments, ...(as === undefined ? {} : { as }) });
-            if (!hang) reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: big > 0 ? "x".repeat(big) : `ran ${p.name}` }] } });
+            if (!hang) reply({ jsonrpc: "2.0", id: m.id, result: { content: content ?? [{ type: "text", text: big > 0 ? "x".repeat(big) : `ran ${p.name}` }] } });
           }
         },
         onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn),
@@ -59,7 +63,7 @@ function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<
       return channel;
     },
   };
-  return { host, opened, calls, hang: (on: boolean) => { hang = on; }, big: (n: number) => { big = n; }, gate: (fn: typeof gate) => { gate = fn; } };
+  return { host, opened, calls, hang: (on: boolean) => { hang = on; }, big: (n: number) => { big = n; }, content: (c: unknown[]) => { content = c; }, tempFolder: (t: string | undefined) => { tmp = t; }, gate: (fn: typeof gate) => { gate = fn; } };
 }
 
 function fakeRegistry(entries: Contribution[], folders: Record<string, string>, manifests: Record<string, unknown> = {}, records: Record<string, Record<string, unknown>> = {}) {
@@ -852,6 +856,111 @@ test("a worker that goes during the listing (its channel closes): listed again o
   mcp2.close();
 }, 20_000);
 
+/** A host whose plugin reads `running` while its worker is being stopped: the first channel closes under the listing, the second opens on the
+ *  worker being stopped and never answers or closes, and `then` runs 300 ms after that second open (the host's state moving, as a slow stop ends). */
+function slowStopHost(then: (set: (state: string, reason?: string) => void) => void) {
+  const real = fakeHost();
+  let state: { state: string; reason?: string } = { state: "running" };
+  const watchers = new Set<(s: unknown) => void>();
+  const set = (next: string, reason?: string) => { state = { state: next, ...(reason === undefined ? {} : { reason }) }; for (const w of [...watchers]) w({ pluginId: "moss/web", crashes: 0, ...state }); };
+  let opens = 0;
+  const host = {
+    async openMcp(plugin: string, server: string): Promise<McpChannel> {
+      opens++;
+      if (opens >= 3) return real.host.openMcp(plugin, server);
+      let closed = false;
+      const out = new Listeners<Record<string, unknown>>();
+      if (opens === 1) setTimeout(() => { closed = true; }, 30);
+      else then(set);
+      return { send() {}, onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn), close() { closed = true; }, get closed() { return closed; } };
+    },
+    status: () => ({ pluginId: "moss/web", crashes: 0, ...state }) as never,
+    watch: (fn: (s: never) => void) => { watchers.add(fn as never); return () => { watchers.delete(fn as never); }; },
+  };
+  return { host, opens: () => opens };
+}
+
+function webRegistry() {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
+  temps.push(folder);
+  return fakeRegistry([entry("moss/web", "web", { type: "host", tools: { WebSearch: "preload", WebFetch: "preload" } })], { "moss/web": folder }, {}, { "moss/web": { granted: ["network:mcp.exa.ai", "network:public"] } });
+}
+
+test("a plugin being removed slower than the host's state wait (a busy computer): the second listing is given up when the host marks it stopped; no 'worker went' line, no failure line, no wait for the listing limit", async () => {
+  const { host, opens } = slowStopHost((set) => { setTimeout(() => set("stopped", "being removed"), 300); });
+  const logs: string[] = [];
+  const mcp = new PluginMcp({ registry: webRegistry(), host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
+  try {
+    const t0 = Date.now();
+    await mcp.refresh();
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(opens()).toBe(2);
+    expect(logs.filter((l) => l.includes("worker went") || l.includes("listing again") || l.includes("couldn't be listed"))).toEqual([]);
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
+
+test("a plugin restarted slower than the host's state wait: the second listing, opened on the worker being stopped, is given up when the host says it left running, and lists on the worker that replaces it, within the limit", async () => {
+  const { host, opens } = slowStopHost((set) => {
+    setTimeout(() => set("idle"), 300);
+    setTimeout(() => set("starting"), 400);
+    setTimeout(() => set("running"), 600);
+  });
+  const logs: string[] = [];
+  const mcp = new PluginMcp({ registry: webRegistry(), host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
+  try {
+    const t0 = Date.now();
+    await mcp.refresh();
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(opens()).toBe(3);
+    expect(mcp.servers("bot").map((s) => s.server)).toEqual(["web"]);
+    expect(logs.filter((l) => l.includes("couldn't be listed"))).toEqual([]);
+    expect(logs.length).toBe(2);
+    expect(logs[0]).toContain("its plugin's worker went during the listing");
+    expect(logs[1]).toBe("plugin MCP moss/web/web: listed 3 tool(s): WebSearch, WebFetch, Later");
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
+
+test("a worker that goes during a listing of a server that was listed before, and comes back with the same tools: listed again within the limit, and the line says so", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
+  temps.push(folder);
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host", tools: { WebSearch: "preload", WebFetch: "preload" } })], { "moss/web": folder }, {}, { "moss/web": { granted: ["network:mcp.exa.ai", "network:public"] } });
+  const real = fakeHost();
+  let crashes = 0;
+  const host = {
+    async openMcp(plugin: string, server: string): Promise<McpChannel> {
+      if (crashes <= 0) return real.host.openMcp(plugin, server);
+      crashes--;
+      let closed = false;
+      const out = new Listeners<Record<string, unknown>>();
+      setTimeout(() => { closed = true; }, 50);
+      return { send() {}, onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn), close() { closed = true; }, get closed() { return closed; } };
+    },
+    status: () => ({ pluginId: "moss/web", crashes: 1, state: "restarting", reason: "the worker failed: boom" }) as never,
+  };
+  const logs: string[] = [];
+  const mcp = new PluginMcp({ registry, host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
+  try {
+    await mcp.refresh();
+    const names = mcp.servers("bot").map((s) => s.server);
+    expect(names).toEqual(["web"]);
+    logs.length = 0;
+    crashes = 1;
+    const t0 = Date.now();
+    await mcp.relist("moss/web", ["web"]);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(mcp.servers("bot").map((s) => s.server)).toEqual(names);
+    expect(logs.length).toBe(2);
+    expect(logs[0]).toContain("its plugin's worker went during the listing");
+    expect(logs[1]).toMatch(/^plugin MCP moss\/web\/web: listed \d+ tool\(s\)/);
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
+
 test("a plugin the crash rules stopped, restarted (its builder's fix): listed again when its host half runs, with no other change", async () => {
   const registry = fakeRegistry([entry("acme", "files", { type: "host", tools: { "*": "preload" } })], { acme: "/nonexistent" });
   const real = fakeHost();
@@ -1375,7 +1484,9 @@ test("the first turn after a start waits for a bundled plugin whose tools list l
     // No refresh has run (the engine has just started): nothing is listed or listing.
     expect(names(mcp)).toEqual([]);
     const t0 = Date.now();
+    // Every bundled plugin listed inside the bound: nothing is still loading, so the turn carries no line.
     await mcp.settled(5_000);
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(600);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS);
@@ -1397,7 +1508,14 @@ test("the first turn goes ahead at the bound when a bundled plugin lists later, 
   const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 20_000 });
   try {
     const t0 = Date.now();
+    // The turn that went ahead is told which plugins are still loading, once: later turns are told nothing.
     await mcp.settled(1_000);
+    const loading = mcp.takeFirstTurnLeft();
+    expect(loading).toEqual(["moss/web"]);
+    expect(toolsLoadingNote(loading)).toBe("Tools still loading: moss/web. They will be available from your next turn.");
+    expect(toolsLoadingNote(["Web", "Browser"])).toBe("Tools still loading: Web, Browser. They will be available from your next turn.");
+    // Handed out once.
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(MCP_FIRST_TURN_BUNDLED_WAIT_MS - 100);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS + 1_500);
@@ -1406,8 +1524,85 @@ test("the first turn goes ahead at the bound when a bundled plugin lists later, 
     // The next turn is not held by this rule (its own wait is the caller's 100 ms, for the listing still going).
     const t1 = Date.now();
     await mcp.settled(100);
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
     expect(Date.now() - t1).toBeLessThan(1_000);
     expect(lines.filter((l) => l.includes("first turn after the start"))).toHaveLength(1);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+// A slow start (a loaded runner, 2026-12-13): the waits before the first turn's hold can use up its 3 s, and a bundled plugin
+// still starting has its listing refused. Either way the turn goes without those tools, and it must still be told so.
+test("the first turn whose 3 s the waits before it used up still logs its line and names the bundled tools it went without", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 8_000)) : undefined));
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 20_000 });
+  try {
+    // The listing is already going when the turn starts, and the turn's own listing wait (4 s) is longer than the first turn's bound.
+    void mcp.refresh().catch(() => {});
+    const t0 = Date.now();
+    await mcp.settled(4_000);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(3_900);
+    // Nothing is left of the bound: no wait is added after the listing wait.
+    expect(took).toBeLessThan(5_000);
+    expect(names(mcp)).toEqual([]);
+    expect(lines.filter((l) => l.includes("first turn after the start went ahead without the tools of moss/web"))).toHaveLength(1);
+    expect(mcp.takeFirstTurnLeft()).toEqual(["moss/web"]);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("the first turn that went without a bundled plugin still starting (its listing refused) logs its line and names it", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? Promise.reject(new Error("the plugin is still starting")) : undefined));
+  const state = { value: "starting" as "idle" | "starting" | "running" };
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: startingHost(fake, state).host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 1_000 });
+  try {
+    await mcp.refresh();
+    const t0 = Date.now();
+    await mcp.settled(10_000);
+    // The starting plugin's own wait, and no second one after it.
+    expect(Date.now() - t0).toBeLessThan(MCP_STARTING_PLUGIN_WAIT_MS + 1_000);
+    expect(lines.filter((l) => l.includes("moss/web: still starting"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("first turn after the start went ahead without the tools of moss/web"))).toHaveLength(1);
+    expect(mcp.takeFirstTurnLeft()).toEqual(["moss/web"]);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("the plugins left behind are named by their manifest name, kept until a session takes them, and only those still unlisted then", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" }, { "moss/web": { name: { en: "Web", de: "Netz" } } });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 4_000)) : undefined));
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: () => {}, listTimeoutMs: 20_000 });
+  try {
+    // A caller that never takes them (the agents' bridge) leaves them for the next session turn.
+    await mcp.settled(1_000);
+    await mcp.settled(100);
+    expect(mcp.takeFirstTurnLeft()).toEqual(["Web"]);
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("plugins listed by the time a session takes them are not named", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" }, { "moss/web": { name: "Web" } });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 4_000)) : undefined));
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: () => {}, listTimeoutMs: 20_000 });
+  try {
+    await mcp.settled(1_000);
+    await new Promise<void>((r) => { const t = setInterval(() => { if (names(mcp).length > 0) { clearInterval(t); r(); } }, 50); });
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
   } finally {
     mcp.close();
   }
@@ -1545,6 +1740,46 @@ test("a server no longer wanted (its plugin removed) is not tried again", async 
     await mcp.refresh();
     await Bun.sleep(200);
     expect(opens).toBe(1);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a file a host half hands back by path is checked against that plugin's own temp folder; a stdio or http server's, or one outside it, is not saved", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-handed-pmcp-"));
+  temps.push(folder);
+  const tmp = join(folder, "plugin-tmp");
+  mkdirSync(tmp);
+  writeFileSync(join(tmp, "clip.mp4"), "bytes");
+  writeFileSync(join(folder, "outside.mp4"), "bytes");
+  const registry = fakeRegistry([
+    entry("acme", "media", { type: "host", tools: { "*": "preload" } }),
+    entry("acme", "shell", { type: "stdio", command: "x", tools: { "*": "preload" } }),
+  ], { acme: folder });
+  const fake = fakeHost(() => ["Make"]);
+  const mcp = new PluginMcp({ registry, host: fake.host, stdio: fake.host, self: () => "Studio", computers: () => ["Studio"] });
+  const link = (path: string) => ({ type: "resource_link", uri: `file://${path}`, name: "clip", mimeType: "video/mp4" });
+  try {
+    await mcp.refresh();
+    fake.tempFolder(tmp);
+    fake.content([{ type: "text", text: "made" }, link(join(tmp, "clip.mp4")), link(join(folder, "outside.mp4")), { type: "resource_link", uri: "https://example.com/a.mp4", name: "a" }]);
+    const r = await mcp.call({ server: "acme-media", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(r.content.map((c) => c.type)).toEqual(["text", "resource_link", "text", "resource_link"]);
+    expect((r.content[2] as { text: string }).text).toBe("A file the tool returned wasn't saved: it isn't inside the plugin's own temp folder");
+    expect((r.content[3] as { uri: string }).uri).toBe("https://example.com/a.mp4");
+    // The same link from a stdio server is not a host half's: never taken.
+    const s = await mcp.call({ server: "acme-shell", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(JSON.stringify(s)).not.toContain("file:");
+    expect((s.content[1] as { text: string }).text).toContain("plugin's own host half");
+    // The result's size cap cuts a big text item, never a link to a file that came after it.
+    fake.content([{ type: "text", text: "x".repeat(RESULT_MAX_CHARS + 100) }, link(join(tmp, "clip.mp4"))]);
+    const big = await mcp.call({ server: "acme-media", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(big.content.map((c) => c.type)).toEqual(["text", "resource_link", "text"]);
+    expect((big.content[1] as { uri: string }).uri).toBe(`file://${join(tmp, "clip.mp4")}`);
+    // A host half whose temp folder the host can't name has no file taken either.
+    fake.tempFolder(undefined);
+    const n = await mcp.call({ server: "acme-media", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(JSON.stringify(n)).not.toContain("file:");
   } finally {
     mcp.close();
   }

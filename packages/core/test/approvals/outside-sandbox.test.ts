@@ -451,7 +451,8 @@ describe("a flagged Bash at every level", () => {
       expect(card.fields.title).toEqual({ type: "text", text: "Run a command" });
       expect(card.fields.what).toEqual({ type: "code", code: "luna wants to run a command outside the sandbox" });
       expect(card.fields.command).toEqual({ type: "code", code: command, language: "sh" });
-      expect(card.fields.reason).toEqual({ type: "text", text: OUTSIDE_SANDBOX_SENTENCE });
+      // The one sentence, the same on every OS: the command runs as the person on each.
+      expect(card.fields.reason).toEqual({ type: "text", text: "It runs as you, with the network and everything your account can reach." });
       expect(card.options.map((o) => o.id)).toEqual(["approve", "deny"]);
       expect(broker.cards()).toHaveLength(0);
     });

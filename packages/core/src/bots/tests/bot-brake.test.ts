@@ -110,3 +110,22 @@ describe("the bots' own SendMessage is under the exchange brake", () => {
     await w.shutdown();
   });
 });
+
+describe("SendMessage says only what is true", () => {
+  test("a session an outside client drives is refused up front, saying where to message it", async () => {
+    const w = await world();
+    w.host.open({ id: "c_client", kind: "coding", computer: "Studio", startedBy: { kind: "user" } }, Object.assign(new FakeSessionDriver({ canFold: false }), { drivenFrom: "Zed" }));
+    const [send] = botToolDefs({ host: w.host, bots: w.bots }, "b_alpha");
+    expect(await send!.run({ to: "c_client", message: "hello" })).toEqual({ text: "This session is driven from Zed: message it there.", isError: true });
+    expect(w.host.waiting("c_client")).toBe(0);
+    await w.shutdown();
+  });
+
+  test("a stopped agent is refused with why it was stopped", async () => {
+    const w = await world();
+    await w.host.stop("s_mine", "TaskStop from its bot");
+    const [send] = botToolDefs({ host: w.host, bots: w.bots }, "b_alpha");
+    expect(await send!.run({ to: "s_mine", message: "are you there?" })).toEqual({ text: "The session s_mine has ended (it was stopped (TaskStop from its bot)); it takes no messages.", isError: true });
+    await w.shutdown();
+  });
+});

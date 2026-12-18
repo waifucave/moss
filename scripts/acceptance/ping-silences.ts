@@ -55,3 +55,23 @@ export function silenceReport(name: string, engineLog: string, appLog?: string):
   }
   return out;
 }
+
+/** The app's hello refusal lines (`pair: the daemon refused the hello (<why>)` and `pair: setting up the connection failed`). */
+const HELLO_REFUSED = /pair: setting up the connection failed|pair: the daemon refused the hello/;
+/** The app's own 5 s hello timer (apps/desktop/src/main/protocol/client.ts CLIENT_ERR.TIMEOUT): the engine did not answer in time. */
+const HELLO_TIMED_OUT = /pair: the daemon refused the hello \(-32901:/;
+
+/** Whether the app's only hello refusal is ONE timeout of its own hello timer (the app redials and pairs after it). Any coded
+ *  refusal, a second timeout or a setup failure is not that. */
+export function helloTimedOutOnce(appLog: string): boolean {
+  const refusals = appLog.split("\n").filter((l) => HELLO_REFUSED.test(l));
+  return refusals.length === 1 && HELLO_TIMED_OUT.test(refusals[0]!);
+}
+
+/** What a hello that timed out once is read by: the app's own pair step times (`start-time: pair dial|prove|hello took N ms (done at N ms)`)
+ *  and the engine's app-connection lines (`[moss] app connection …`, `[moss] app peer check took N ms`), as they are in the logs. */
+export function helloTimingLines(appLog: string, engineLog: string): string {
+  const app = appLog.split("\n").filter((l) => /start-time: pair (dial|prove|hello)\b/.test(l) || HELLO_REFUSED.test(l)).map((l) => l.trim().slice(0, 200));
+  const engine = engineLog.split("\n").filter((l) => /\[moss\] app (connection|peer check)/.test(l)).slice(0, 8).map((l) => l.trim().slice(0, 200));
+  return `the app's lines: ${app.join(" | ") || "none"}; the engine's: ${engine.join(" | ") || "none"}`;
+}

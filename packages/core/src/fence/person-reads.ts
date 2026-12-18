@@ -337,9 +337,10 @@ const unescaped = (p: string): string => p.replace(/\\([\\\[\]()|+^$*])/g, "$1")
 /** How many times a rule's own place was looked at on disk (a row counts them: a search of many files looks once). */
 export const judgeStats = { stats: 0, walked: 0 };
 
-function identOf(path: string): string | undefined {
+/** A file's identity: its device and file number, each with all its bits (a Windows file number is 64 bits wide, and as a plain number two neighbours can read the same). */
+export function identOf(path: string, stat: (p: string, o: { bigint: true }) => { isFile(): boolean; dev: bigint; ino: bigint } = statSync as never): string | undefined {
   try {
-    const st = statSync(path);
+    const st = stat(path, { bigint: true });
     return st.isFile() ? `${st.dev}:${st.ino}` : undefined;
   } catch { return undefined; }
 }

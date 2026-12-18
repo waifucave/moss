@@ -1,5 +1,6 @@
 // Every string the conversation view shows, in one place, so moving them to `moss.` keys behind
 // `t()` (plan, F-M3) is one mechanical change.
+import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 
 const n = (count: number, one: string, many: string) => (count === 1 ? one : many.replace("#", String(count)));
 
@@ -27,7 +28,6 @@ export const S = {
   // Messages.
   botSaid: (bot: string) => `${bot}`,
   you: "You",
-  fromDevice: (device: string) => `from ${device}`,
   openAttachment: (name: string) => `Open ${name}`,
   arrivedLate: "arrived late",
   interrupted: "Interrupted",
@@ -48,7 +48,7 @@ export const S = {
   // Tools.
   toolRunning: "Running",
   /** A background agent's live status words, by what the sessions area or its finish says. */
-  agentStatus: { starting: "Starting", ready: "Working", prompting: "Working", working: "Working", cancelling: "Stopping", idle: "Done", completed: "Done", stopped: "Stopped", failed: "Failed", stalled: "Stalled" } as Record<string, string>,
+  agentStatus: { starting: "Starting", ready: "Working", prompting: "Working", working: "Working", cancelling: "Stopping", idle: END_LABEL.finished, completed: END_LABEL.finished, stopped: END_LABEL.stopped, failed: END_LABEL.failed, stalled: END_LABEL.stalled, crashed: END_LABEL.crashed, "sign-in": END_LABEL["sign-in"] } as Record<string, string>,
   toolWaiting: "Waiting for your OK",
   toolSucceeded: "Done",
   toolFailed: "Failed",
@@ -77,6 +77,9 @@ export const S = {
 
   // Approvals.
   approvalPending: "Needs your OK",
+  approvalShowAll: "Show everything this approves",
+  /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
+  approvalOpen: "Show what it asks",
   approvalApproved: "Approved",
   approvalDenied: "Denied",
   approvalExpired: "Denied: no answer in time",
@@ -141,6 +144,13 @@ export const S = {
   tryAgain: "Try again",
   tryAgainSending: "Sending\u2026",
   tryAgainRefused: "It could not be sent again: send it from the composer.",
+
+  // Delivery: a message that waits for the next turn, or was dropped.
+  deliveryQueued: "Queued",
+  deliveryNotDelivered: "Not delivered",
+  deliveryNotRun: "Not run: you pressed Stop before it ran",
+  /** A bot's agent start MOSS refused: "Codex wasn't started: <the refusal>". */
+  agentNotStarted: (backend: string, reason: string) => `${backend} wasn't started: ${reason}`,
 
   // Sealed cards with no UI runtime under them.
   sealedUnavailable: "This approval card can only show in MOSS's own window.",
