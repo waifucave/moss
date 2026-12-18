@@ -327,6 +327,8 @@ const coreHandlers: Handlers = {
   "screen.permissions": () => ({ available: true, screenRecording: false, accessibility: false }),
   "screen.ask": () => ({ available: true, screenRecording: false, accessibility: false }),
   "plugin.settings.get": () => ({ settings: [] }),
+  // Settings › Account: "Use moss in the terminal", off.
+  "cli.path.get": () => ({ available: true, on: false, say: "New terminal windows see the change; windows already open don't." }),
   // Settings › Keys and sign-ins: two connected (a key, a browser sign-in), the rest behind Add a provider.
   "plugin.auth.list": (p) => { const id = (p as { id?: unknown } | undefined)?.id; return {
     auth: id === "moss" ? [{ index: 0, method: "api-key", secret: "moss", state: "signed-in" }]

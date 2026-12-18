@@ -1008,6 +1008,9 @@ function wireBridge(): void {
   // MOSS Screen's two macOS grants (a Settings row): the state any time (it never makes macOS prompt); the asking only right after the person's own press.
   handle("moss:screen-grants", () => engine.screenGrants());
   handle("moss:screen-ask", (w) => (personPressed(w, "allowing screen viewing") ? engine.askScreenGrants() : engine.screenGrants()));
+  // "Use moss in the terminal" (a Settings row): the state any time; the switch only right after the person's own press.
+  handle("moss:cli-path", () => engine.cliPath());
+  handle("moss:cli-path-set", (w, a) => (typeof a.on === "boolean" && personPressed(w, "the terminal switch") ? engine.setCliPath(a.on) : engine.cliPath()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);
     if (id === undefined || !personPressed(w)) return false;

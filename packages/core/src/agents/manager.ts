@@ -32,10 +32,18 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { HarnessGroup } from "./bridge/group";
+import type { MossExecTools } from "../contracts/exec-tools";
+import type { AgentRoutingFactory } from "./moss-code/routing";
+import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInstructionInDescriptions } from "./bridge/attached";
 import { MOSS_CODE_ID } from "./moss-code/backend";
-import { newSessionShellMode } from "../tree/route";
+import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import { botSandbox } from "../runtime-sdk/turn-loop/driver";
+import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
@@ -75,7 +83,11 @@ import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
-import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
+import { sessionScratchDir } from "../bots/paths";
+import type { BotSessionContext } from "../bots/service";
+import { hereJudgeForHarness, type HereJudgeOp } from "../tree/here-judge";
+import { agentCheckContext } from "./plugin-reach";
+import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
@@ -130,6 +142,17 @@ export interface AgentManagerOptions {
   watchTools?: (fn: () => void) => () => void;
   /** A computer's level (§9.1), for an agent that acts without asking; read-only when it isn't known. */
   levelOf?: (computer: string) => Level | undefined;
+  /** THE GROUP for the coding harnesses (`bridge/group.ts`): the door for a session recorded as attached (`routing`, the one MOSS Code
+   *  and the bots have) and G4's exec tools. Given, a harness session recorded as attached is fed list_computers, attach_computer,
+   *  exec_command, write_stdin, apply_patch, view_image and transfer_files beside SendMessage, ListSessions and Glossary, and
+   *  `attachedElsewhere` is read from the door's own state. Without it a harness is fed what it always was. */
+  group?: { routing: AgentRoutingFactory; exec?: MossExecTools };
+  /** This computer's judgement of what a harness session's transfer reads or writes on this disk: the daemon's `botPathsJudge` (the bots' approval check
+   *  over the agent's own context). Without it a transfer that touches this disk is refused. */
+  judgeHere?: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: HereJudgeOp) => Promise<void>;
+  /** The computer a harness session is attached to when that is not this one (its name), or undefined: the guard shows its own tools'
+   *  calls as `ran on this computer` only while this answers. */
+  attachedElsewhere?: (session: string) => string | undefined;
   /** The person's stored `computers.mode`, live: a MOSS coding session made now records the mode it names (an unknown or
    *  missing value: the product's default). A session already made keeps its own. */
   shellMode?: () => string | undefined;
@@ -176,6 +199,11 @@ export interface AgentPauseGate {
   mayAct(): boolean;
   watch?(fn: () => void): () => void;
 }
+
+/** The ACP call kinds a harness's own tools make that act on a computer. */
+const OWN_TOOL_KINDS: ReadonlySet<string> = new Set(["execute", "edit", "delete", "move"]);
+/** The guard's word (`AgentDriverOptions.ownCallNote`), verbatim. */
+export const OWN_CALL_NOTE = "ran on this computer";
 
 /** A bridge token this close to its expiry is renewed at the next turn. */
 const TOKEN_RENEW_MARGIN_MS = 60 * 60_000;
@@ -349,6 +377,8 @@ const MAX_CARD_CODE = 60_000;
 export class AgentManager {
   readonly #o: AgentManagerOptions;
   readonly #entries = new Map<string, Entry>();
+  /** The group each attached harness session is fed (`bridge/group.ts`), made when its tools are first listed. */
+  readonly #groups = new Map<string, HarnessGroup>();
   /** Agents this computer's bots placed on other computers. */
   readonly #remote = new Map<string, RemoteAgentEntry>();
   readonly #oks: AgentOks;
@@ -595,7 +625,7 @@ export class AgentManager {
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
     // its delegating session's current computer.
-    const shellMode = backend.id === MOSS_CODE_ID ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
+    const shellMode = backend.id === MOSS_CODE_ID || this.#o.group !== undefined ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
     const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
@@ -1084,6 +1114,7 @@ export class AgentManager {
         this.#o.turnStarted?.(id, input, origin);
       },
       toolShows: entry.shows,
+      ownCallNote: (call) => this.#ownCallNote(entry, call),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
       promptOf: async (input) => peerPromptOf(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path)),
@@ -1124,8 +1155,11 @@ export class AgentManager {
         rmSync(this.setupDir(id), { recursive: true, force: true });
         // Every way a session ends takes its cards with it (rule 7, review 3).
         this.#o.approvals.cancelSession(id);
+        // Its exec tools' commands end with it, here and on other computers.
+        void this.#o.group?.exec?.close(id);
         if (this.#entries.get(id) === entry) {
           this.#entries.delete(id);
+          this.#groups.delete(id);
           // A stop by the person or a bot leaves the daemon's record: the agent's saved session is what a later message takes up.
           const why = (this.#o.host as { stopReasonOf?(id: string): string | undefined }).stopReasonOf?.(id);
           if (!entry.peer && !(why !== undefined && RESUMABLE_STOP_REASONS.has(why))) removeAgentRecord(this.#o.home, id);
@@ -1520,6 +1554,8 @@ export class AgentManager {
     e.toolNames = e.bridgeTools;
     e.toolsRestart = false;
     e.toolsUntold = undefined;
+    const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
+    const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const spec: AcpStartSpec = {
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
@@ -1528,7 +1564,10 @@ export class AgentManager {
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in MOSS's window the visual answers section after them: the
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
-      instructions: withVisualAnswers(bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true),
+      // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
+      // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
+      ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
         command: this.#o.bridge.command,
@@ -2017,6 +2056,8 @@ export class AgentManager {
       e.unwatch?.();
       this.#o.tokens.revoke(e.id);
       this.#o.approvals.cancelSession(e.id);
+      // The exec tools' commands end with the engine, here and on other computers.
+      await this.#o.group?.exec?.close(e.id);
       await e.driver.detach();
     }));
   }
@@ -2047,6 +2088,15 @@ export class AgentManager {
           return { content: [{ type: "text", text: `Not run: ${why}.` }], isError: true };
         }
         const signal = e.driver.currentSignal();
+        const group = this.#groupFor(e);
+        if (group !== undefined && group.has(c.tool)) {
+          const input = (typeof c.input === "object" && c.input !== null ? c.input : {}) as Record<string, unknown>;
+          const r = await group.call(c.tool, input, { callId: c.callId, signal: signal ?? e.gone.signal });
+          // What the conversation shows beside the call (the computer, the command or the file): kept for the agent's own record of it.
+          // Even a failed call is shown with its computer (the chip names where it was meant to act).
+          if (r.display !== undefined) e.shows.put(c.tool, c.input, r.display);
+          return { content: r.content, isError: r.isError };
+        }
         const r = await source.call(id, c, {
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
@@ -2093,7 +2143,100 @@ export class AgentManager {
     e?.shows.listed(plugin);
     const own = await source.instructions?.(id, facts).catch(() => "");
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX });
-    return { tools: [...BRIDGE_OWN_TOOLS, ...plugin], instructions: own ? `${essentials}\n\n${own}` : essentials };
+    // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
+    const group = e === undefined ? undefined : this.#groupFor(e);
+    let tools = [...BRIDGE_OWN_TOOLS, ...(group?.defs() ?? []), ...plugin];
+    let instructions = own ? `${essentials}\n\n${own}` : essentials;
+    // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
+    // tools' descriptions and the server's instructions (`bridge/attached.ts`).
+    const attached = e === undefined ? undefined : this.#attachedInstructionOf(e, tools.map((t) => t.name));
+    if (e !== undefined && attached !== undefined && needsGroupDescription(e.backend.id, e.backend.quirks)) {
+      tools = withInstructionInDescriptions(tools, attached);
+      instructions = `${instructions}\n\n${attached}`;
+    }
+    return { tools, instructions };
+  }
+
+  /** THE ONE HONEST GUARD: a call the harness made with its own tool (an ACP call of kind execute, edit, delete or move that is not
+   *  one of our group's: `mcp__<our server>__…`) while its session is attached to another computer is shown as
+   *  `ran on this computer`, as information (no warning): it names the computer the call ran on. Display only. MOSS's own coding agent routes its own tools, so it needs none. */
+  #ownCallNote(e: Entry, call: { kind: string; title: string }): string | undefined {
+    if (e.backend.id === MOSS_CODE_ID || (this.#o.attachedElsewhere?.(e.id) ?? this.#groups.get(e.id)?.attachedElsewhere()) === undefined) return undefined;
+    if (!OWN_TOOL_KINDS.has(call.kind)) return undefined;
+    // Our group's calls, as each adapter titles them: `mcp__<server>__<tool>` (Claude Code and MOSS's own agent), `mcp.<server>.<tool>` (codex-acp).
+    if (call.title.includes(`mcp__${e.serverName}__`) || call.title.includes(`mcp.${e.serverName}.`) || /mcp(__|\.)moss_[0-9a-f]{16}(__|\.)/.test(call.title)) return undefined;
+    return OWN_CALL_NOTE;
+  }
+
+  /** The group a harness session is fed, made once its record says attached (`undefined` for MOSS's own coding agent, which serves the door
+   *  itself, for a session on another computer, and where no group is given). The ONE attachment: the door's state is what
+   *  `attached` shows, the person's choice (`setAttached`) and the model's `attach_computer` both set it, and the host's record keeps it. */
+  #groupFor(e: Entry): HarnessGroup | undefined {
+    const o = this.#o.group;
+    if (o === undefined || e.backend.id === MOSS_CODE_ID || e.peer !== undefined) return undefined;
+    const have = this.#groups.get(e.id);
+    if (have !== undefined) return have;
+    const view = this.#o.host.get(e.id);
+    if (shellModeOf(view?.shellMode) !== "attached") return undefined;
+    const kind = e.bot === undefined ? "coding" as const : "agent" as const;
+    const host = this.#o.host as unknown as { update?(id: string, patch: { attachedComputer: string }): unknown };
+    const level = this.#routineLevelOf(e);
+    const routing = o.routing({
+      sessionId: e.id, kind, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer,
+      shellMode: view!.shellMode!, ...(view?.attachedComputer === undefined ? {} : { attachedComputer: view.attachedComputer }),
+      ...(level === undefined ? {} : { level }), gate: this.#gateFor(e) ?? { mayAct: () => true },
+      hold: async () => { try { await this.#hold(e); return true; } catch { return false; } },
+      attachedChanged: (device) => { try { host.update?.(e.id, { attachedComputer: device }); } catch { /* an ended session records nothing */ } },
+      harness: true,
+      ...(this.#o.judgeHere === undefined ? {} : {
+        here: (command: string, signal?: AbortSignal) => hereJudgeForHarness(command, this.#o.judgeHere!(agentCheckContext(this.#facts(e), level), () => e.driver.currentOrigin(), signal)),
+      }),
+    });
+    if (routing === undefined) return undefined;
+    const group = new HarnessGroup({
+      session: e.id, folder: e.rootPath, routing, ...(o.exec === undefined ? {} : { exec: o.exec }), self: e.computer,
+      copiesDir: remoteReadsFolder(this.#o.home, e.id, hostOsOf()),
+      spillDir: join(sessionScratchDir(this.#o.home, { id: e.id, ...(e.bot === undefined ? {} : { bot: e.bot }) }), "tool-output"),
+      judge: async (call) => {
+        const verdict = await (this.#o.pluginTools ?? NO_PLUGIN_TOOLS).judge?.(this.#facts(e), {
+          computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(e.bot === undefined ? {} : { bot: e.bot }),
+          ...(level === undefined ? {} : { level }), session: this.#facts(e),
+        }, call);
+        return verdict ?? { allowed: true as const };
+      },
+    });
+    this.#groups.set(e.id, group);
+    return group;
+  }
+
+  /** The command sandbox a harness session's exec tools run under on THIS computer: the settings a MOSS Code session in the same folder gets
+   *  (`moss-code/backend.ts`'s `#agentParts`): the session's fence policy (the home and the secret places denied, the person's read rules in), its
+   *  write roots or its folder alone, `botSandbox`'s floor on top; a bot's agent gets its bot's own builder's at the session's own level (the stricter of its own and its computer's, as `#levelOf` gives it), never wider. Undefined for a session
+   *  that is not here (an ended one, one that runs on another computer). */
+  execSandboxOf(sessionId: string): SandboxSettingsConfig | undefined {
+    const e = this.#entries.get(sessionId);
+    if (e === undefined || e.peer !== undefined) return undefined;
+    const fence = withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? agentPolicyOf(this.#o.fence.policy()) : botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules);
+    if (e.bot === undefined) {
+      return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
+    }
+    const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
+    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e) }));
+  }
+
+  /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_computer` sets. */
+  setAttached(sessionId: string, computer: string): void {
+    const e = this.#entries.get(sessionId);
+    const group = e === undefined ? undefined : this.#groupFor(e);
+    if (group === undefined) throw new ContractError("not_found", "this session isn't attached to a computer by name");
+    group.attach(computer);
+  }
+
+  /** What a harness is told about an attached session, with the names the group really exposes (`bridge/attached.ts`): none for MOSS's
+   *  own coding agent (it serves the door itself) and none when the group has no shell or edit tool to name. */
+  #attachedInstructionOf(e: Entry, tools: readonly string[]): string | undefined {
+    if (e.backend.id === MOSS_CODE_ID) return undefined;
+    return attachedInstruction({ server: e.serverName, tools });
   }
 
   /** How a running session takes a changed tool list (`listChangeModeOf`). */

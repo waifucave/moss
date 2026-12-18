@@ -23,7 +23,7 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -1735,6 +1735,22 @@ export class MossEngine {
   /** The person's press on Allow…: the engine asks macOS for the two grants (`screen.ask`). */
   async askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
     return this.screenCall("screen.ask");
+  }
+
+  /** "Use moss in the terminal": where it stands (the engine reads the shell startup file, or the user's Path). An engine without the call is "waiting". */
+  async cliPath(): Promise<CliPathRow | { waiting: true }> {
+    return this.cliPathCall("cli.path.get", {});
+  }
+
+  /** The person's press on the switch: the engine adds or removes its one line (and the link to itself). */
+  async setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }> {
+    return this.cliPathCall("cli.path.set", { on });
+  }
+
+  private async cliPathCall(method: string, params: Record<string, unknown>): Promise<CliPathRow | { waiting: true }> {
+    const client = this.client;
+    if (client === undefined) return { waiting: true };
+    try { return await client.request<CliPathRow>(method, params, 30_000); } catch { return { waiting: true }; }
   }
 
   private async screenCall(method: string): Promise<ScreenGrantsRow | { waiting: true }> {

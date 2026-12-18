@@ -572,6 +572,12 @@ class FakeEngineClient(
     /** The phone is back and dials again: every followed session is followed again from the last event the phone had heard in it, in one pass, and what was missed is replayed in order. */
     override suspend fun networkChanged() {
         networkChangedCount += 1
+        if (!holdsDial) comeBack()
+    }
+    /** The phone's dial is heard but the computer answers only when the test says so ([comeBack]): the link stays down meanwhile. */
+    var holdsDial = false
+    /** The computer answers the phone's dial: the link is back. */
+    fun comeBack() {
         if (!linkDown) return
         linkDown = false
         connection = ConnectionState.Connected

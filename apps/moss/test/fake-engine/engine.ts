@@ -168,6 +168,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
   // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
   let ui: { appearance?: "light" | "dark" | "system" } = {};
+  // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
+  let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
   // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
   const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
@@ -642,6 +644,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
+      case "cli.path.get":
+        return cliPath;
+      case "cli.path.set":
+        cliPath = { ...cliPath, on: params.on === true, say: params.on === true ? "On. New terminal windows find moss; windows already open don't." : cliPath.say };
+        return cliPath;
       case "ui.settings":
         return ui;
       case "ui.set": {

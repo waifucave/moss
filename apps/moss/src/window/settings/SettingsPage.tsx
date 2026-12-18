@@ -122,6 +122,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   });
   const byId = (id: string) => signIns?.find((r) => `${r.pluginId}#${r.index}` === id);
   const sandboxCall = useMemo(() => (m: string): Promise<unknown> => (m === "sandbox.setup" ? bridge().setUpSandbox() : bridge().sandbox()).then(fail), []);
+  // "Use moss in the terminal": MOSS's own call (main lets the switch through only right after the person's press).
+  const terminalCall = useMemo(() => (m: string, p: unknown): Promise<unknown> => (m === "cli.path.set" ? bridge().setCliPath((p as { on: boolean }).on) : bridge().cliPath()).then(fail), []);
   // The look: the person's pick, shown at once, kept by the engine (MOSS Code's Settings sets the same one), put back if not.
   const [theme, setTheme] = useState<Theme | undefined>(undefined);
   useEffect(() => { void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined); }, []);
@@ -176,6 +178,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       onRequestLevel={(computer, level) => void bridge().setLevel(computer, level).then((ok) => { if (!ok) setFailure("The engine didn't take the change."); load(); })}
       {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})}
       sandboxCall={sandboxCall}
+      terminalCall={terminalCall}
       keys={keys}
       onKeySave={async (id, key) => {
         const r = byId(id);

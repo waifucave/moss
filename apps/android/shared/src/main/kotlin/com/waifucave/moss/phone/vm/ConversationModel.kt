@@ -26,8 +26,15 @@ class ConversationModel(
 
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
-    var statusLine by mutableStateOf<String?>(null)
+    /** The turn's own line ("Alpha is thinking"), as the computer says it. */
+    var turnLine by mutableStateOf<String?>(null)
         private set
+    /** The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it. */
+    var link: LinkKeeper? = null
+    /** The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top. */
+    val reconnecting: Boolean get() = link?.reconnecting == true
+    /** The turn's line, or "Reconnecting…" while the link comes back (the conversation draws the two apart). */
+    val statusLine: String? get() = turnLine ?: if (link?.reconnecting == true) RECONNECTING_TEXT else null
     var hasEarlier by mutableStateOf(false)
         private set
     var errorText by mutableStateOf<String?>(null)
@@ -52,6 +59,8 @@ class ConversationModel(
     var browserTab by mutableStateOf<ViewableTab?>(null)
         private set
     private var turnRunning = false
+    /** A read failed while the link was down: the conversation is read again when it is back. */
+    private var readAgain = false
 
     private var sessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
@@ -64,7 +73,7 @@ class ConversationModel(
         is Source.OfBot -> source.bot.name
         is Source.OfSession -> source.session.title ?: "Session"
     }
-    val isRunning: Boolean get() = statusLine != null
+    val isRunning: Boolean get() = turnLine != null
     val canSend: Boolean get() = draft.isNotBlank()
 
     /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
@@ -94,7 +103,8 @@ class ConversationModel(
             val s = source
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            errorText = UNREACHABLE_TEXT
+            // What it already shows stays, with no error under it: it is read again when the link is back.
+            if (messages.isEmpty()) errorText = UNREACHABLE_TEXT else readAgain = true
         }
     }
 
@@ -164,9 +174,14 @@ class ConversationModel(
                 }
             }
             is EngineEvent.EventsMissed -> reread()
+            // Back after a failed read: read now what was missed.
+            is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
+                readAgain = false
+                if (messages.isEmpty()) load() else reread()
+            }
             is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
-                statusLine = event.line
+                turnLine = event.line
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
                     turnRunning = event.line != null
