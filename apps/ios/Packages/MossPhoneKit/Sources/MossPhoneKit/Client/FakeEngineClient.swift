@@ -66,6 +66,9 @@ public actor FakeEngineClient: EngineClient {
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
+        /// Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and
+        /// one still thinking.
+        case thinking
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -208,6 +211,11 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList = SampleData.tabBarSessions + SampleData.manySessions(60)
             for r in sessionList where conversations[r.id] == nil { conversations[r.id] = SampleData.sessionMessages(for: r.id) }
+        case .thinking:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.thinkingConversation()
+            statusLines["c1"] = "Working"
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }

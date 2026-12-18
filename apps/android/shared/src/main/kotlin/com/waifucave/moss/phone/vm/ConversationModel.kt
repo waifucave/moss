@@ -177,7 +177,11 @@ class ConversationModel(
             is EngineEvent.Message -> if (event.subject == sessionID) {
                 val m = event.message
                 val held = messages.firstOrNull { it.id == m.id }
+                val newer = m.thinking
                 when {
+                    // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
+                    m.role == MessageRole.thinking && newer != null && held != null ->
+                        messages = messages.map { if (it.id == m.id) it.copy(thinking = it.thinking?.merged(newer) ?: newer) else it }
                     // Another record at a place this conversation holds: the computer's log was set back there (what it held was set
                     // aside for the computer running it). The page is read again; what is shown stays until then.
                     held != null -> if (held.at != m.at || held.device != m.device) reread()
