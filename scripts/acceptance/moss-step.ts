@@ -527,8 +527,10 @@ async function listRow(s: UnitState): Promise<string> {
   // The unit's home is its own fresh one (`mossRun(true)`), made by this engine: no plugin bot was ever in it, so
   // Alpha is the default bot (`default`); only a home that had the old plugin Alpha gets her by the move (`move`).
   if (a.madeBy.kind !== "default") s.x.fail(`Alpha's record says it was made by ${JSON.stringify(a.madeBy)}, not by default (a home this engine made, with no plugin bot in it)`);
-  // The default bot's record pins her face: the whole tile, the kit's coral, round eyes (the owner's ruling of 2026-11-20).
-  if (JSON.stringify(a.face) !== JSON.stringify({ shape: "tile", color: "coral", eyes: "round" })) s.x.fail(`MOSS's record pins ${JSON.stringify(a.face)}, not the tile, coral, round eyes`);
+  // The default bot's record pins her face: the whole tile, the kit's coral, round eyes (the owner's ruling of 2026-11-20),
+  // and the temper her name gives, stored as her own (every bot's look is kept in its record).
+  const pins = { shape: a.face?.shape, color: a.face?.color, eyes: a.face?.eyes };
+  if (JSON.stringify(pins) !== JSON.stringify({ shape: "tile", color: "coral", eyes: "round" }) || typeof a.face?.temper !== "string") s.x.fail(`MOSS's record pins ${JSON.stringify(a.face)}, not the tile, coral, round eyes with a temper`);
   if (nameOf(a.name) !== "MOSS") s.x.fail(`the default bot is named "${nameOf(a.name)}", not MOSS`);
   const row = await s.w.waitFor<{ name: string; mood: string; face: boolean; traits: string; n: number }>("MOSS's row in MOSS's list", `(() => {
     const r = document.querySelector('[data-bot-row="alpha"]');

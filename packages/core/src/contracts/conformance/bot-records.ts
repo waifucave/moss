@@ -4,6 +4,7 @@
 // rule, a bot made by a bot behind the person's OK, the archive, plugins' bot-scoped settings, and the one-time move.
 import { describe, expect, test } from "bun:test";
 import { isContractError } from "../common";
+import { completeFace } from "../../bots/face";
 import { FakeClock } from "../fakes/clock";
 import type { FakeBotRecords } from "../fakes/bot-records";
 
@@ -27,12 +28,17 @@ export function runBotRecordsConformance(make: BotRecordsFactory): void {
       expect(isContractError(await bots.create({ name: "  " }, user).catch((e: unknown) => e), "invalid")).toBe(true);
     });
 
-    test("a face pins any of the kit's four traits (shape, colour, eyes, temper); a value the kit doesn't have is refused", async () => {
+    test("a face holds the kit's four traits (shape, colour, eyes, temper), kept as the bot's own; a value the kit doesn't have is refused", async () => {
       const bots = setup();
       const pinned = await bots.create({ name: "Nova", face: { shape: "gem", color: "#12ab34", eyes: "dot", temper: "slow" } }, user);
       expect(pinned.face).toEqual({ shape: "gem", color: "#12ab34", eyes: "dot", temper: "slow" });
-      expect((await bots.edit("nova", { face: { eyes: "calm" } })).face).toEqual({ eyes: "calm" });
-      expect((await bots.edit("nova", { face: null })).face).toBeUndefined();
+      // A face that names one trait changes that one; the others stay the bot's.
+      expect((await bots.edit("nova", { face: { eyes: "calm" } })).face).toEqual({ shape: "gem", color: "#12ab34", eyes: "calm", temper: "slow" });
+      // A rename keeps the look; a face cleared takes the look the name gives now.
+      expect((await bots.edit("nova", { name: "Orbit" })).face).toEqual({ shape: "gem", color: "#12ab34", eyes: "calm", temper: "slow" });
+      expect((await bots.edit("nova", { face: null })).face).toEqual(completeFace("Orbit"));
+      // A bot made with no face holds the one its name gives, all four traits.
+      expect((await bots.create({ name: "Lumen" }, user)).face).toEqual(completeFace("Lumen"));
       for (const face of [{ color: "teal" }, { shape: "star" }, { eyes: "wide" }, { temper: "angry" }, { mood: "happy" }]) {
         expect(isContractError(await bots.create({ name: "Bad", face } as never, user).catch((e: unknown) => e), "invalid")).toBe(true);
       }

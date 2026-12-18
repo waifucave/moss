@@ -18,7 +18,7 @@ Say hello, or give her a job straight away.
 3. Pick the model it should use, from the ones you have set up.
 4. Press **Make**.
 
-The bot's face is made from its name when you make it: a shape, a colour, a pair of eyes and a temper. It keeps that face, on every computer, even if you rename it. If you'd like a different look, you can change any of the four in the bot's settings.
+The bot's face is made from its name when you make it: a shape, a colour, a pair of eyes and a temper. It keeps those four, on every computer, even if you rename it. If you'd like a different look, you can change any of the four in the bot's settings.
 
 A new bot uses your default model unless you pick another. If no model is set up yet, MOSS says so, and you add one in Settings first.
 
