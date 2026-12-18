@@ -921,6 +921,9 @@ export class PluginMcp {
           // Its plugin went while the listing was on (removed, switched off; the host closes its channels then): the server
           // isn't wanted any more, so nothing failed and there is nothing to say (refresh already dropped what it had).
           if (this.#want.get(key) === undefined) return;
+          // Stopped on purpose (being removed, switched off) while the listing was queued or opening: end quietly with no
+          // failure log (a crash-stop throws `plugin_stopped` and keeps its listing below).
+          if ((err as { code?: unknown } | null)?.code !== "plugin_stopped" && this.#stoppedOnPurpose(c.pluginId)) return;
           const said = err instanceof Error ? err.message : String(err);
           // A server whose command, arguments or environment name a key or setting the user hasn't set yet isn't broken:
           // it waits for the user (the re-list starts it once they set it, `relist`).
@@ -1259,12 +1262,24 @@ export class PluginMcp {
     return times === 1 ? found : undefined;
   }
 
+  /** Listed servers in the registry's deterministic wanted order (async listings may finish out of order). */
+  #orderedListed(): [string, Listed][] {
+    const out: [string, Listed][] = [];
+    const seen = new Set<string>();
+    for (const key of this.#want.keys()) {
+      const l = this.#listed.get(key);
+      if (l !== undefined) { out.push([key, l]); seen.add(key); }
+    }
+    for (const [key, l] of this.#listed) if (!seen.has(key)) out.push([key, l]);
+    return out;
+  }
+
   /** The servers a session of `kind` gets, as the driver lists them (`BotDriverDeps.mcp.servers`); an agent's or a
    *  coding session's only from plugins whose `onlyBackends` name its `backend` (default MOSS's own). */
   servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
-    for (const [key, l] of this.#listed) {
+    for (const [key, l] of this.#orderedListed()) {
       const serves = servesScope(this.#scopeOf(l.plugin, l.entry), { kind, ...(bot === undefined ? {} : { bot }) }, l.plugin);
       if (!serves || !servesBackend(this.#o.registry, l.plugin, kind, backend)) continue;
       const server = this.#exposed(key, l.bundled);
@@ -1397,7 +1412,7 @@ export class PluginMcp {
 
   /** Every server listed here with the tools it gives, local or not, by the key a bot sees it under: the Tools tab's list. */
   toolListing(): { server: string; plugin: string; name: string; tools: { name: string; title?: string; declared: "preload" | "on-demand" }[] }[] {
-    return [...this.#listed].map(([key, l]) => {
+    return this.#orderedListed().map(([key, l]) => {
       const loads = l.entry.tools ?? {};
       return {
         server: this.#exposed(key, l.bundled), plugin: l.plugin, name: l.name,
@@ -1411,7 +1426,7 @@ export class PluginMcp {
    *  keeps only what's ticked here). */
   listing(): PluginMcpListing[] {
     const out: PluginMcpListing[] = [];
-    for (const [server, l] of this.#listed) {
+    for (const [server, l] of this.#orderedListed()) {
       if (!isLocal(l.entry)) continue;
       const scope = this.#scopeOf(l.plugin, l.entry);
       // Scoped to its own bot: served here only (a listing can't carry whose bot it is).

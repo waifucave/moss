@@ -417,7 +417,9 @@ export class CorePluginHost implements PluginHost {
     if (h === undefined) throw new ContractError("not_installed", `${pluginId} isn't installed`);
     if (h.state === "stopped") throw this.#stoppedError(pluginId, h);
     const peer = await this.#peerOf(pluginId, h);
-    if (h.state === "stopped") throw this.#stoppedError(pluginId, h);
+    const after = this.#hostedOf(pluginId);
+    if (after === undefined) throw new ContractError("not_installed", `${pluginId} isn't installed`);
+    if (after.state === "stopped") throw this.#stoppedError(pluginId, after);
     const id = `mcp_${randomUUID()}`;
     const emit = new Listeners<Record<string, unknown>>();
     const pending = new Map<unknown, () => void>();
