@@ -174,7 +174,6 @@ describe("the window's title bar over the view", () => {
   });
   test("when the room cannot hold every card at its floor the later ones fold to their title and buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
     const rules = parseCss(css);
-    const folded = (count: number) => rules.find((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container")));
     // Whole cards need 842px (two), 1189, 1536, 1883 in a wide column (922, 1292, 1662, 2032 in a narrow one): the room for each, the bar and the conversation's 120px floor.
     for (const [count, wide, narrow] of [[2, 841, 921], [3, 1188, 1291], [4, 1535, 1661], [5, 1882, 2031]] as const) {
       const ctx = rules.filter((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container"))).map((r) => r.context.join(" "));
