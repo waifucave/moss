@@ -94,14 +94,18 @@ describe("no dialog over a waiting card (spec §5.5, review blocker)", () => {
     expect(screen.getByRole("status").textContent).toBe("Answer the waiting card first, then open it again.");
   });
 
-  test("a card arriving closes an open dialog through the host", () => {
+  test("a card arriving leaves an open dialog open, on the same page, and closes nothing", () => {
     const onClose = mock(() => undefined);
     const { rerender } = render(<Host cardPending={false} onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
     rerender(<Host cardPending onClose={onClose} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("");
+    // Answered: still open, and still the same page.
+    rerender(<Host cardPending={false} onClose={onClose} />);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
   });
 
   test("a host that keeps passing its dialog still never shows it over a card, and the note clears once the card is answered", () => {
@@ -139,12 +143,12 @@ function RaisingHost() {
   });
 }
 
-describe("a card raised from a dialog (review round 3, C)", () => {
-  test("closes the dialog that raised it, and the bar says why", () => {
+describe("a card raised from a dialog", () => {
+  test("leaves the dialog open (what the person started in Settings is confirmed there), with no note and no jump", () => {
     render(<RaisingHost />);
     fireEvent.click(screen.getByRole("button", { name: "Remove Laptop" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Answer the waiting card first, then open it again.");
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 });
 

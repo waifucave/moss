@@ -282,11 +282,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // from a dialog (a level change, removing a device), which has no session.
   const { cards } = useApprovals();
   const showing = new Set([tabSession, agent].filter((s): s is string => s !== undefined));
-  const cardPending = cards.some((c) => c.session === undefined || showing.has(c.session));
+  // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
+  // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
+  const ownChange = (c: (typeof cards)[number]) => c.kind === "change" && c.origin === "user" && c.subject !== undefined;
+  const cardPending = cards.some((c) => !ownChange(c) && (c.session === undefined || showing.has(c.session)));
   // A card waiting in the conversation (the tab's own, or one raised from a dialog, which the window draws there): the panel cannot fill
   // the area over it, since a hidden card cannot be answered. The split comes back while it waits and the panel fills the area again
-  // once it is answered (the choice is kept in the tab's panel state).
-  const conversationCard = cards.some((c) => c.session === undefined || c.session === tabSession);
+  // once it is answered (the choice is kept in the tab's panel state). A person's own change card is drawn by Settings or the window's
+  // strip, not in the conversation, so it never brings the split back.
+  const conversationCard = cards.some((c) => !ownChange(c) && (c.session === undefined || c.session === tabSession));
 
   const appButtons = useSpotEntries("sidebar.app").entries;
   // A page's own line and controls on the bar (`page.bar`, keyed by route as `main` is): only from the plugin whose `main`

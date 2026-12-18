@@ -1384,3 +1384,14 @@ describe("no draft without the sealed core's proof, on the bytes that ship (#243
     expect(proveShippedMacCore(b.dist, V, never, { ...b.openers, mountDmg: () => undefined })).toContain("could not be mounted");
   });
 });
+
+test("check-plugins-tarball says the tarball's size in one plain line: packed, unpacked, files and the room left under the bound", async () => {
+  const { sizeLine, tarballManifestSha256 } = await import("./check-plugins-tarball");
+  const { packTarball } = await import("../../packages/update-feed/src/index");
+  const gz = packTarball([{ path: "a/moss.json", bytes: new Uint8Array(3000), executable: false }, { path: "b/x", bytes: new Uint8Array(1000), executable: true }]);
+  const t = tarballManifestSha256(gz);
+  expect([t.files, t.unpacked]).toEqual([2, 4000]);
+  expect(sizeLine(2 * 1024 * 1024, 300 * 1024 * 1024, 4844)).toBe(
+    "check-plugins-tarball: size: packed 2.0 MiB (2097152 bytes), unpacked 300.0 MiB (314572800 bytes) in 4844 files; 724.0 MiB left under the 1024.0 MiB bound",
+  );
+});

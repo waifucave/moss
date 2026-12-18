@@ -3,8 +3,8 @@ import { MEDIA_STEPS, SAVE_GUARD_SENTENCE, compareEcproj, footageItems, compareP
 
 describe("the media unit's helpers", () => {
   test("eight rows, each named for the plugin, four for Video and four for Motion", () => {
-    expect(MEDIA_STEPS).toHaveLength(8);
-    expect(MEDIA_STEPS.slice(4).every((s) => /Motion/.test(s))).toBe(true);
+    expect(MEDIA_STEPS).toHaveLength(9);
+    expect(MEDIA_STEPS.slice(5).every((s) => /Motion/.test(s))).toBe(true);
     for (const s of MEDIA_STEPS) expect(s).toStartWith("media: ");
   });
 

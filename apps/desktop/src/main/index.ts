@@ -22,7 +22,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -65,12 +65,16 @@ import { Notifications } from "./notify";
 import { gateAnswer } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
 import { AppTray } from "./tray";
 // lane HS: start
 import { spawnSync as xvfbSpawn } from "node:child_process";
 import { visibleOnXvfb, visibleSurface, xServerOf } from "./xvfb-visible";
+import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stack";
+import { liveFrames } from "./live-frames";
+import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, mountPlan, type MountPlan } from "./mount-plan";
@@ -100,7 +104,7 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
-import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
@@ -298,9 +302,28 @@ let updater: Updater | undefined;
 const ownRelease = appRelease(app.getVersion(), (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_RELEASE : undefined);
 // A test build may name the bundle its record carries (the acceptance run's stand-in app folder); a release build never reads it.
 const ownBundle = ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_BUNDLE : undefined) ?? bundlePathOf(app.getPath("exe"), process.platform, process.env);
+/** Tells the engine how many panels hold unsaved work (a count only; the names stay here) so no planned restart cuts them (`unsaved-report.ts`). */
+const unsavedReport = new UnsavedReporter({
+  // The host (no window, no panel) holds nothing: it never reports.
+  enabled: program !== "host",
+  count: () => runtime?.heldTitles().length ?? 0,
+  after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  log: (line) => log(line),
+});
+/** An update that restarts the app or its engine (the catch-up's install, "Switch now") while a panel holds unsaved work: the one question
+ *  (`unsavedAllowed`, naming the files), asked once; on the yes the engine is told nothing is held. */
+const updateConsent = new UpdateConsent({
+  panels: () => runtime?.heldTitles().length ?? 0,
+  ask: () => unsavedAllowed("update"),
+  release: () => unsavedReport.release(),
+});
 const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (`updateMayGo`).
+  mayInstall: () => updateConsent.mayGo(),
+  // An install that did not start: the panels are held again for the engine.
+  installFailed: () => unsavedReport.resume(),
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
   resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000),
@@ -321,7 +344,9 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
 const installs = new InstallGate({
   status: async () => {
     const r = await pair?.client?.request<{ idle?: unknown; busy?: unknown }>("update.status", {}, 5_000);
-    return typeof r?.idle === "boolean" ? { idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] } : undefined;
+    if (typeof r?.idle !== "boolean") return undefined;
+    // The idle install never asks: a panel holding unsaved work is busy (`withLocalUnsaved`).
+    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, unsavedPanels().length);
   },
   apply: async () => {
     const r = await pair?.client?.request<{ at?: unknown }>("update.apply", {}, 15_000);
@@ -492,6 +517,7 @@ async function ready(): Promise<void> {
   runtime = new UiRuntime({
     os, platform: process.platform, safeMode, log,
     sealed,
+    onHoldChange: () => unsavedReport.changed(),
     windowChanged: (windowId, closed, document) => replacer.lost(windowId, closed, document === undefined ? undefined : `p:${document.processId}:${document.routingId}`),
     onGone: (mount) => {
       views.drop(mount);
@@ -1081,14 +1107,32 @@ async function ready(): Promise<void> {
   startFrontSeam();
   startViewportPressSeam();
   startWindowSeam();
+  // CI only (hang-stack.ts, lane CE12): the main thread's JavaScript stack written when its event loop stops. The guard is the
+  // compile-time expression itself, so a release build folds it and carries none of hang-stack.ts (TEST_ONLY_APP_STRINGS checks the name).
+  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && process.env.MOSS_TEST_HANG_STACK_FILE) {
+    startHangStack({ file: process.env.MOSS_TEST_HANG_STACK_FILE, Worker, log });
+    // Every event a page's contents, ipcMain and the theme emit, marked before and after (names only), so a stall names the call.
+    markEmits(ipcMain as unknown as Emitting, "ipcMain");
+    markEmits(nativeTheme as unknown as Emitting, "nativeTheme");
+    for (const wc of webContents.getAllWebContents()) markEmits(wc as unknown as Emitting, `wc${wc.id}`);
+    app.on("web-contents-created", (_e, wc) => markEmits(wc as unknown as Emitting, `wc${wc.id}`));
+    nativeMark = traceMark;
+  }
   syncAppearance();
   nativeTheme.on("updated", syncAppearance);
   // A card page's scheme is the app's word, told to every card page, shown or not (sealed-scheme.ts): a hidden or offscreen frame does
   // not re-read `prefers-color-scheme` when the Theme changes.
+  // A frame the page is removing (a panel just closed) is left out (live-frames.ts, lane CE12): reading it threw out of this listener,
+  // which froze a test build's window in Electron's error box and left the other windows' card pages untold in a release.
   nativeTheme.on("updated", () => {
     for (const wc of webContents.getAllWebContents()) {
-      if (wc.isDestroyed()) continue;
-      tellCardPages(wc.mainFrame.framesInSubtree.map((f) => ({ url: f.url, send: (channel, scheme) => f.send(channel, scheme) })), nativeTheme.shouldUseDarkColors);
+      nativeMark(`before card pages told the scheme, wc${wc.id}`);
+      try {
+        tellCardPages(liveFrames(wc, log).map(({ frame, url }) => ({ url, send: (channel, scheme) => frame.send(channel, scheme) })), nativeTheme.shouldUseDarkColors);
+      } catch (err) {
+        log(`appearance: telling wc${wc.id}'s card pages the scheme threw: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      nativeMark(`after card pages told the scheme, wc${wc.id}`);
     }
   });
   if (process.platform === "win32") systemPreferences.on("accent-color-changed", syncAppearance);
@@ -1330,9 +1374,9 @@ function startProcessDiag(): void {
     for (const win of BrowserWindow.getAllWindows()) {
       if (win.isDestroyed()) continue;
       const byPid = new Map<number, Set<string>>();
-      for (const f of win.webContents.mainFrame.framesInSubtree) {
+      for (const { frame: f, url } of liveFrames(win.webContents, log)) {
         const set = byPid.get(f.osProcessId) ?? new Set<string>();
-        set.add(origin(f.url));
+        set.add(origin(url));
         byPid.set(f.osProcessId, set);
       }
       const [w, h] = win.getContentSize();
@@ -1440,6 +1484,64 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
+/** A change the person made themselves (a device added from another computer, say) is drawn in this window's strip: the window comes
+ *  forward for it when it is not in front, so the person who has to compare the four words finds them (the island never draws it). */
+function bringForwardForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
+  if (mainWindowFront(mainState())) return;
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    log(`card: ${cardId} (a change the person made) brought the window forward`);
+    // The system may not let it come forward (another app has the focus): one notification says who wants to join, with no words; its click brings the window.
+    const notice = pairJoinNotice(card.fields);
+    if (notice !== undefined && Notification.isSupported()) {
+      const win = mainWindow;
+      setTimeout(() => {
+        if (win.isDestroyed() || win.isFocused() || !sealed.isPending(cardId)) return;
+        try {
+          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+          n.on("click", () => { if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+          n.show();
+          log(`card: ${cardId} the window did not come forward: a notification says a device wants to join`);
+        } catch { /* the desktop has no notifications */ }
+      }, 1_500).unref?.();
+    }
+  } catch { /* the system may not let it come forward: the card still waits in the window's strip */ }
+}
+/** A device added from another computer while no window of this program is open: the window opens for it (the router then places the card in its
+ *  strip), so the person who has to compare the four words finds them here. */
+function isOwnChange(cardId: string): boolean {
+  const card = sealed.get(cardId);
+  return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
+}
+/** The background host has no window: for a change the person made (a device added from another computer, say) it asks the engine to open MOSS Code's
+ *  window, and says it in one notification if no window took the card within a few seconds. The host's floating card stays for what an agent asks. */
+function askCodeWindowForOwnChange(cardId: string): void {
+  if (program !== "host" || headless || !isOwnChange(cardId)) return;
+  log(`card: ${cardId} (a change the person made) asks MOSS Code's window to open`);
+  void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
+  const notice = pairJoinNotice(sealed.get(cardId)?.fields ?? {});
+  if (notice === undefined || !Notification.isSupported()) return;
+  setTimeout(() => {
+    const placed = enginePlaces.get(cardId);
+    if (!sealed.isPending(cardId) || placed?.kind === "strip" || placed?.kind === "conversation") return;
+    try {
+      const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+      n.on("click", () => void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch(() => undefined));
+      n.show();
+      log(`card: ${cardId} no window took it: a notification says a device wants to join`);
+    } catch { /* the desktop has no notifications */ }
+  }, 3_000).unref?.();
+}
+function openWindowForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || program !== "code") return;
+  log(`card: ${cardId} (a change the person made) opens the window`);
+  // A window that is shut to the tray or minimised is as good as none: it comes back (or opens), and the router then places the card in its strip.
+  void openMainWindow();
+}
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
   const now = placeFromEngine(enginePlaces.get(cardId), { front: mainWindowFront(mainState()), drawnInWindow: windowDraws.has(cardId) });
@@ -1448,6 +1550,7 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
+  if (now === "window") bringForwardForOwnChange(cardId);
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
@@ -1487,6 +1590,8 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
+  openWindowForOwnChange(card.id);
+  askCodeWindowForOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -1701,6 +1806,8 @@ function makePair(): Pair {
     onConnected: (client, hello) => {
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
+      // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
+      unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
@@ -1747,6 +1854,8 @@ function makePair(): Pair {
     },
     onState: (s) => stateChanged(s),
     onStep: (step, ms) => startClock.took(`pair ${step}`, ms),
+    // A newer copy of this program took over: this one asks about unsaved work before it leaves (`unsavedAllowed`), and stays if kept open.
+    mayLeave: () => unsavedAllowed("update"),
     onDaemonQuit: (reason) => {
       log(`the daemon asked the app to quit (${reason})`);
       exitApp();
@@ -1939,6 +2048,10 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
+  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
+  // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
+  // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
+  if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, hostGaveUp));
 }
 
@@ -2229,7 +2342,8 @@ const pageDeps = {
   registryReady: () => registryReady,
   daemonDown: () => pair.stuck !== undefined,
   releaseNotice,
-  switchNow: () => void bringWatch.switchNow(),
+  // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
+  switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
   retryEngine: () => void bringWatch.retry(),
 };
 
@@ -2284,7 +2398,8 @@ function stateChanged(s: PairState): void {
   // Through a release switch the engine goes away and the new one comes up: watched (release.ts `BringWatch.connection`).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
-  if (s.kind !== "connected") layerLinks.closeAll();
+  updateConsent.reset();
+  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
     emptyAnswers = 0;
@@ -2398,6 +2513,7 @@ function exitApp(): void {
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  unsavedReport.stop();
   installs.stop();
   updater?.stop();
   try {
@@ -2428,6 +2544,8 @@ async function daemonGone(maxMs: number): Promise<void> {
 
 /** The core's last Theme choice (applied again when a render's override lets go). */
 let coreThemeSource: unknown;
+/** CI only (hang-stack.ts): a mark before and after a native call, set when a test build's hang watch starts; a no-op otherwise. */
+let nativeMark: (text: string) => void = () => {};
 /** A marked headless build's render scheme (MOSS_TEST_APPEARANCE_FILE), while it holds one; never set in a real build. */
 let testThemeOverride: "dark" | "light" | undefined;
 
@@ -2438,12 +2556,18 @@ function applyThemeSource(value: unknown): void {
   // The preview's command may pin the window to light or dark (its pictures); any other value follows the core's Theme choice as ever.
   const pinned = previewAppearance === "light" || previewAppearance === "dark" ? previewAppearance : undefined;
   const next = pinned ?? override ?? themeSourceOf(value);
-  if (nativeTheme.themeSource !== next) nativeTheme.themeSource = next;
+  if (nativeTheme.themeSource !== next) {
+    nativeMark(`before nativeTheme.themeSource = ${next}`);
+    nativeTheme.themeSource = next;
+    nativeMark(`after nativeTheme.themeSource = ${next}`);
+  }
 }
 
 function syncAppearance(): void {
+  nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
+  nativeMark("after syncAppearance");
 }
 
 /** macOS: a Dock icon only while a window shows (never in a headless run). */
@@ -3164,9 +3288,9 @@ async function noticeMissedPress(win: BrowserWindow, windowId: number): Promise<
   if (point === undefined || win.isDestroyed()) return;
   const within = <T,>(p: Promise<T>): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]);
   const buttons: { frame: Electron.WebFrameMain; token: string; option: string | undefined; box: Box }[] = [];
-  for (const f of win.webContents.mainFrame.framesInSubtree) {
+  for (const { frame: f, url: fUrl } of liveFrames(win.webContents, log)) {
     let token: string | null = null;
-    try { const u = new URL(f.url); token = u.protocol === "moss-sealed:" && u.host === "card" ? u.searchParams.get("token") : null; } catch { token = null; }
+    try { const u = new URL(fUrl); token = u.protocol === "moss-sealed:" && u.host === "card" ? u.searchParams.get("token") : null; } catch { token = null; }
     if (token === null || !sealed.isTokenVisible(token)) continue;
     const cardId = sealed.cardOf(token);
     if (cardId === undefined || !sealed.isPending(cardId)) continue;
@@ -3858,7 +3982,7 @@ async function smoke(): Promise<void> {
   type Probed = Probe & { url: string; osPid: number };
   const probeWindow = async (w: BrowserWindow): Promise<Probed[]> => {
     const out: Probed[] = [];
-    for (const f of w.webContents.mainFrame.framesInSubtree) {
+    for (const { frame: f } of liveFrames(w.webContents, log)) {
       try {
         // A hung frame never answers: it is left out of this look.
         const facts = await Promise.race([f.executeJavaScript(probe, true) as Promise<Probe>, new Promise<undefined>((r) => setTimeout(() => r(undefined), 1_000))]);
@@ -3934,7 +4058,7 @@ async function smoke(): Promise<void> {
     const targetFact = hangOn === undefined ? undefined : surfaceFacts.find((x) => x.id === hangOn);
     const targetLayer = targetFact?.frames.find((f) => f.url.startsWith("moss-plugin://"));
     if (drawn && !hung && target !== undefined && !target.isDestroyed() && targetLayer !== undefined && targetLayer.rendered) {
-      const layer = target.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith("moss-plugin://"));
+      const layer = liveFrames(target.webContents, log).find((f) => f.url.startsWith("moss-plugin://"))?.frame;
       if (layer !== undefined) {
         hung = true;
         void layer.executeJavaScript("document.querySelector('[data-fixture=spin]')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))", true).catch(() => undefined);
@@ -3979,10 +4103,10 @@ async function smoke(): Promise<void> {
           };
           // The sealed frame of this card as it is now: a redraw can hide and show its iframe, replace or reload it, so the
           // steps that depend on it look again instead of holding the one found first.
-          const findSealedFrame = (): Electron.WebFrameMain | undefined => win.webContents.mainFrame.framesInSubtree.find((f) =>
+          const findSealedFrame = (): Electron.WebFrameMain | undefined => liveFrames(win.webContents, log).find((f) =>
             f.url.startsWith("moss-sealed://") &&
             (cardId === undefined || f.url.includes(cardId)) &&
-            (element === undefined || f.url.includes(element) || (element !== undefined && f.url.includes(encodeURIComponent(element)))));
+            (element === undefined || f.url.includes(element) || (element !== undefined && f.url.includes(encodeURIComponent(element)))))?.frame;
           const firstFrame = findSealedFrame();
           if (firstFrame !== undefined) {
             let frame: Electron.WebFrameMain = firstFrame;
@@ -4165,7 +4289,7 @@ async function smoke(): Promise<void> {
               const hit = await win.webContents.executeJavaScript(
                 `(() => { const els = document.elementsFromPoint(${Math.round(centerX)}, ${Math.round(centerY)}); return JSON.stringify(els.slice(0, 5).map((el) => { const tag = el.tagName; const src = el.tagName === "IFRAME" ? el.src.split("?")[0].slice(0, 60) : (el.className !== undefined ? String(el.className).slice(0, 40) : null); const r = el.getBoundingClientRect(); const pe = getComputedStyle(el).pointerEvents; return { tag, src, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), pe }; })); })()`, true).catch(() => null) as string | null;
               log(`sealed-click: root hit-test: ${String(hit ?? "failed").slice(0, 600)}`);
-              const mossFrame = win.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith("moss-plugin://moss/"));
+              const mossFrame = liveFrames(win.webContents, log).find((f) => f.url.startsWith("moss-plugin://moss/"))?.frame;
               if (mossFrame !== undefined) {
                 const mossHit = await mossFrame.executeJavaScript(
                   `(() => { const els = document.elementsFromPoint(${Math.round(centerX)}, ${Math.round(centerY)}); return JSON.stringify(els.slice(0, 4).map((el) => ({ tag: el.tagName, src: el.tagName === "IFRAME" ? el.src.split("?")[0].slice(0, 60) : null }))); })()`, true).catch(() => null) as string | null;

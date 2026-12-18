@@ -9,7 +9,7 @@ import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/tes
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { SaveGuards } from "../host/files";
-import { Headless, OUTPUT_CAP, programPath, spawnProgram, spawnWith, type RunResult, type Runner } from "../host/headless";
+import { bundledProgramPath, Headless, OUTPUT_CAP, programPath, spawnProgram, spawnWith, type RunResult, type Runner } from "../host/headless";
 import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
 import { appById, CLI_SIZES, type AppId } from "../shared/apps";
 import type { PanelState } from "../shared/wire";
@@ -81,13 +81,13 @@ function runner(o: { dropPicture?: boolean } = {}) {
   return { ran, run };
 }
 
-function setup(app: AppId, o: { ready?: boolean; answer?: boolean; files?: Record<string, Uint8Array>; dropPicture?: boolean; frames?: Frames; run?: Runner; tmpRoot?: string; timeoutMs?: number } = {}) {
+function setup(app: AppId, o: { ready?: boolean; answer?: boolean; files?: Record<string, Uint8Array>; dropPicture?: boolean; frames?: Frames; run?: Runner; tmpRoot?: string; timeoutMs?: number; bundled?: string } = {}) {
   const files = fakeFiles(o.files ?? {});
   const downloads = fakeDownloads(app, o.ready === true);
   const cards: string[] = [];
   const r = runner({ dropPicture: o.dropPicture });
   const guards = new SaveGuards();
-  const headless = new Headless({ files, guards, downloads, confirm: async (t) => { cards.push(t); return o.answer !== false; }, run: o.run ?? r.run, tmpRoot: o.tmpRoot ?? temp(), platform: "linux", ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}) });
+  const headless = new Headless({ files, guards, downloads, confirm: async (t) => { cards.push(t); return o.answer !== false; }, run: o.run ?? r.run, tmpRoot: o.tmpRoot ?? temp(), platform: "linux", ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}), ...(o.bundled !== undefined ? { bundled: () => o.bundled } : {}) });
   const frames = o.frames ?? new Frames();
   const d: ToolDeps = { frames, files, guards, checkWaitMs: 0, downloads: { status: async () => ({ state: "absent", size: 1 }) }, headless };
   return { d, files, downloads, cards, ran: r.ran, headless, frames };
@@ -102,6 +102,25 @@ async function panel(frames: Frames, app: AppId, s: Partial<PanelState>) {
   await pair.ui.request({ op: "state", state: state(app, s) });
   return { asked, ui: pair.ui as Channel };
 }
+
+describe("MOSS's own GridCraft program, shipped in the plugin", () => {
+  test("with Sheets closed, OfficeOpen uses it as it is: no card, nothing downloaded, and OfficeStatus says it comes with MOSS", async () => {
+    const s = setup("gridcraft", { files: { "home/Budget.xlsx": await original() }, bundled: "/plugin/editors/gridcraft-cli/gridcraft-cli" });
+    expect(textOf(await runTool(s.d, "OfficeOpen", { path: "home/Budget.xlsx" }))).toContain("Opened Budget.xlsx");
+    expect(textOf(await runTool(s.d, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A1", input: "hi" } }))).toContain('{"ok":true}');
+    expect(s.cards).toEqual([]);
+    expect(s.downloads.calls.filter((c) => c.startsWith("fetch") || c.startsWith("program"))).toEqual([]);
+    expect(s.ran.every((r) => r.program === "/plugin/editors/gridcraft-cli/gridcraft-cli")).toBe(true);
+    expect(s.ran.length).toBeGreaterThan(0);
+    expect((await s.headless.status()).sheets).toMatchObject({ program: "comes with MOSS" });
+  });
+
+  test("where it ships: editors/gridcraft-cli, with .exe on Windows; the other apps ship none", () => {
+    expect(bundledProgramPath("gridcraft", "linux")).toBe("editors/gridcraft-cli/gridcraft-cli");
+    expect(bundledProgramPath("gridcraft", "win32")).toBe("editors/gridcraft-cli/gridcraft-cli.exe");
+    expect(bundledProgramPath("wordcraft", "darwin")).toBeUndefined();
+  });
+});
 
 describe("with Sheets closed, the program does the work (row a)", () => {
   test("OfficeOpen, OfficeExecute, OfficeSave on Budget.xlsx: the file changes on disk, the program is the gridcraft one, no panel is asked", async () => {

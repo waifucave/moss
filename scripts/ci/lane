@@ -2,7 +2,7 @@
 # lane: run CI on GitHub for the branch you are on, so many lanes can be checked at once without queuing on one Mac.
 #
 #   scripts/ci/lane start [--scoped | --all] [--why "<text>"] [--parked] [--areas a,b] [--units u,v]
-#                         [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe[,...]]
+#                         [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe|acceptance-upgrade[,...]] [--from <rev>]
 #                                               push this branch, start CI on it, print the run's number and address.
 #                                               The run is an OWN run (the default): YOUR checks for your branch's changes since its merge-base
 #                                               with origin/lane-int/moss (scripts/ci-changes.ts ownAreasFor): names and layout, typecheck,
@@ -62,7 +62,8 @@
 # Windows acceptance: only with `--only acceptance-windows`, until it is green; then it joins the ordinary run (the one condition to flip is on the
 # `acceptance-windows` job in .github/workflows/ci.yml). `--only computers-windows` runs the `computers` unit alone with both engines on one Windows
 # runner (lane XC, owed item 7), likewise. `--only win-peer-probe` runs the Windows peer folder's probe alone (lane XC,
-# docs/windows-peer-folder.md §5 test 0).
+# docs/windows-peer-folder.md §5 test 0). `--only acceptance-upgrade` runs the upgrade pair from source alone (scripts/acceptance/upgrade.ts,
+# one macOS job of up to 25 minutes); `--from <rev>` names its old build (default: ci.yml's, try 31). Nothing else starts that job.
 # `run` defaults to the newest run of this branch's HEAD commit. `--only acceptance` runs just the acceptance units (and the names and
 # layout checks), to run them again after a fix. What a lane reads is `lane gate`: every job but the Windows ones, plus the acceptance
 # run (a red Windows job shows in the table and does not fail the lane gate). The gate prints its scope: which areas ran and which were
@@ -146,7 +147,7 @@ gate_ran() {
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   start)
-    onlys=all; scope=own; parked=false; areas=""; units=""; why=""
+    onlys=all; scope=own; parked=false; areas=""; units=""; from=""; why=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --all) scope=all; shift ;;
@@ -155,15 +156,17 @@ case "$cmd" in
         --parked) parked=true; shift ;;
         --areas) areas="${2:-}"; [ -n "$areas" ] || die "--areas takes a comma list of area names"; shift 2 ;;
         --units) units="${2:-}"; [ -n "$units" ] || die "--units takes a comma list of acceptance units"; shift 2 ;;
+        --from) from="${2:-}"; [ -n "$from" ] || die "--from takes the old build's commit or tag (with --only acceptance-upgrade)"; shift 2 ;;
         --only) onlys="${2:-}"
-          [ -n "${onlys//,/}" ] || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows or win-peer-probe (a comma list: one run each)"
+          [ -n "${onlys//,/}" ] || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe or acceptance-upgrade (a comma list: one run each)"
           for o in ${onlys//,/ }; do
-            { [ "$o" = acceptance ] || [ "$o" = acceptance-linux ] || [ "$o" = acceptance-windows ] || [ "$o" = computers-windows ] || [ "$o" = win-peer-probe ]; } || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows or win-peer-probe (a comma list: one run each)"
+            { [ "$o" = acceptance ] || [ "$o" = acceptance-linux ] || [ "$o" = acceptance-windows ] || [ "$o" = computers-windows ] || [ "$o" = win-peer-probe ] || [ "$o" = acceptance-upgrade ]; } || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe or acceptance-upgrade (a comma list: one run each)"
           done
           shift 2 ;;
         *) die "unknown option $1 (scripts/ci/lane with no arguments prints the usage)" ;;
       esac
     done
+    case ",$onlys," in *,acceptance-upgrade,*) ;; *) [ -z "$from" ] || die "--from names the old build of --only acceptance-upgrade" ;; esac
     [ -z "$areas" ] || [ "$scope" = own ] || die "--areas names areas for an own run: --scoped and --all run their areas already"
     [ -z "$why" ] || [ "$scope" != own ] || die "--why gives the reason for --scoped or --all: an own run needs none"
     # What the workflow will decide (ci.yml, scripts/ci-changes.ts effectiveScope): on a lane/** branch a scoped or full run with no reason is an OWN run.
@@ -255,6 +258,7 @@ case "$cmd" in
           args+=(-f scope=all)
         fi
         [ -z "$units" ] || args+=(-f "units=$units")
+        [ "$only" != acceptance-upgrade ] || [ -z "$from" ] || args+=(-f "from=$from")
         before="$(find_run)"
         gh workflow run ci.yml --ref "$branch" "${args[@]}" >&2 || die "could not start ci.yml on $branch (only=$only)"
         run=""

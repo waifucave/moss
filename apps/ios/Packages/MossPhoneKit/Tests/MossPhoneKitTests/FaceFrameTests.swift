@@ -1,0 +1,77 @@
+import QuartzCore
+import XCTest
+@testable import MossPhoneKit
+
+/// A bot's living face (`BotFaceView`, `FaceEngine`): every face moves at 60 frames a second and asks for none while hidden, in
+/// the background or under Reduce Motion; a changed face is made again in place; and what one frame costs, printed
+/// (`MASCOT frame ms=…`).
+@MainActor
+final class FaceFrameTests: XCTestCase {
+    func testEveryFaceSizeAsksForSixtyFramesASecond() {
+        for size in [40, 48, 64, 76, 96, 120] as [CGFloat] {
+            XCTAssertEqual(BotFaceView.frameInterval(size: size), 1.0 / 60, accuracy: 1e-9, "a \(Int(size)) pt face asks for 60 frames a second")
+        }
+    }
+
+    func testNoFramesWhileHiddenInTheBackgroundOrUnderReduceMotion() {
+        XCTAssertFalse(BotFaceView.paused(reduceMotion: false, onScreen: true, active: true), "a face on screen in front moves")
+        XCTAssertTrue(BotFaceView.paused(reduceMotion: false, onScreen: false, active: true), "off screen: no frames")
+        XCTAssertTrue(BotFaceView.paused(reduceMotion: false, onScreen: true, active: false), "in the background: no frames")
+        XCTAssertTrue(BotFaceView.paused(reduceMotion: true, onScreen: true, active: true), "under Reduce Motion: no frames")
+    }
+
+    func testAChangedFaceIsMadeAgainInPlace() {
+        let box = TickBox()
+        let cup = BotFaceView.look(name: "MOSS", face: BotFaceSpec(shape: "cup", color: "coral"))
+        let drop = BotFaceView.look(name: "MOSS", face: BotFaceSpec(shape: "drop", color: "mint"))
+        XCTAssertTrue(box.needsMake(for: cup), "a face not made yet is made")
+        box.made(for: cup)
+        XCTAssertFalse(box.needsMake(for: cup), "the same face is not made again each frame")
+        XCTAssertTrue(box.needsMake(for: drop), "a changed face is made again without leaving the screen")
+        XCTAssertTrue(box.needsMake(for: BotFaceView.look(name: "MOSS", face: nil)), "a cleared face is made again")
+
+        // The kit draws the change: the fill follows the new colour.
+        let engine = FaceEngine.shared
+        XCTAssertTrue(engine.ready)
+        engine.make(key: "t-change", name: "MOSS", face: BotFaceSpec(shape: "cup", color: "coral"), mood: "idle")
+        let before = engine.pose(key: "t-change", dt: 0, px: 64, dark: false)?.fill
+        engine.make(key: "t-change", name: "MOSS", face: BotFaceSpec(shape: "drop", color: "mint"), mood: "idle")
+        let after = engine.pose(key: "t-change", dt: 0, px: 64, dark: false)?.fill
+        engine.drop(key: "t-change")
+        XCTAssertNotNil(before); XCTAssertNotNil(after)
+        XCTAssertNotEqual(before, after, "the new colour is drawn")
+    }
+
+    func testAFrameHasTheWholePose() throws {
+        let engine = FaceEngine.shared
+        engine.make(key: "t-whole", name: "MOSS", face: BotFaceSpec(shape: "cup", color: "coral"), mood: "idle")
+        defer { engine.drop(key: "t-whole") }
+        let fast = try XCTUnwrap(engine.pose(key: "t-whole", dt: 1.0 / 60, px: 64, dark: false))
+        let json = try XCTUnwrap(engine.poseByJSON(key: "t-whole", dt: 1.0 / 60, px: 64, dark: false))
+        XCTAssertEqual(fast.outline, json.outline, "the outline is the bot's own")
+        XCTAssertEqual(fast.foot, json.foot)
+        XCTAssertEqual(fast.eyes.count, json.eyes.count, "both eyes")
+        XCTAssertEqual(fast.eyes.map(\.count), json.eyes.map(\.count))
+        XCTAssertGreaterThan(fast.outline.count, 20)
+        XCTAssertFalse(fast.fill.isEmpty)
+    }
+
+    /// What a frame costs on the main actor, the step and the read: printed for the handover, bounded loosely.
+    func testWhatAFrameCosts() {
+        let engine = FaceEngine.shared
+        let sizes: [Double] = [48, 64, 76]
+        for i in sizes.indices { engine.make(key: "t-cost-\(i)", name: ["MOSS", "Alpha", "Pip"][i], face: BotFaceSpec(shape: "cup", color: "coral"), mood: "thinking") }
+        defer { for i in sizes.indices { engine.drop(key: "t-cost-\(i)") } }
+        func time(_ frame: (String, Double) -> FacePose?) -> Double {
+            for _ in 0..<30 { for (i, px) in sizes.enumerated() { _ = frame("t-cost-\(i)", px) } }
+            let n = 600
+            let t0 = CACurrentMediaTime()
+            for _ in 0..<n { for (i, px) in sizes.enumerated() { _ = frame("t-cost-\(i)", px) } }
+            return (CACurrentMediaTime() - t0) * 1000 / Double(n * sizes.count)
+        }
+        let fast = time { engine.pose(key: $0, dt: 1.0 / 60, px: $1, dark: false) }
+        let json = time { engine.poseByJSON(key: $0, dt: 1.0 / 60, px: $1, dark: false) }
+        print(String(format: "MASCOT frame ms=%.3f json_ms=%.3f (per face, step and read, %@)", fast, json, ProcessInfo.processInfo.operatingSystemVersionString))
+        XCTAssertLessThan(fast, 4, "a frame stays well inside 16.7 ms")
+    }
+}

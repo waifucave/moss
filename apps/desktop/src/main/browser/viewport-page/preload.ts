@@ -7,6 +7,7 @@
 // Main → here:  frame (meta, BGRA pixels), control (bool), cursor (type)
 // Here → main:  input (an Electron input event, or {kind}), ack (seq), size ({w, h})
 
+import { pictureOffset } from "../picture-offset";
 import { tabChord } from "../../shortcuts";
 
 export {};
@@ -32,6 +33,15 @@ function sizeCanvas(w: number, h: number): void {
   canvas.height = h;
   canvas.style.width = `${w}px`;
   canvas.style.height = `${h}px`;
+  centre();
+}
+
+/** A picture smaller than the view (the tab keeps another size: another viewer's, or an agent's own) is never stretched: it sits
+ *  in the middle of the view on the page's neutral ground. At the view's own size (a difference of a pixel or two is rounding) it is at 0, 0. */
+function centre(): void {
+  if (canvas === null) return;
+  canvas.style.left = `${pictureOffset(window.innerWidth, canvas.width)}px`;
+  canvas.style.top = `${pictureOffset(window.innerHeight, canvas.height)}px`;
 }
 
 // Frames: the changed rectangle in BGRA, drawn where it goes.
@@ -50,6 +60,11 @@ ipc.on(`${CH}:frame`, (_e, meta: FrameMeta, px: Uint8Array) => {
     ctx.putImageData(out, meta.x, meta.y);
   }
   ipc.send(`${CH}:ack`, meta.seq);
+});
+
+// The loading bar: shown while the tab loads, over the picture, gone when it stops.
+ipc.on(`${CH}:loading`, (_e, on: boolean) => {
+  document.getElementById("loading")?.toggleAttribute("hidden", on !== true);
 });
 
 ipc.on(`${CH}:control`, (_e, on: boolean) => {
@@ -160,7 +175,7 @@ function setup(): void {
     send({ kind: "paste" });
   });
   const tellSize = (): void => ipc.send(`${CH}:size`, { w: window.innerWidth, h: window.innerHeight });
-  window.addEventListener("resize", tellSize);
+  window.addEventListener("resize", () => { tellSize(); centre(); });
   tellSize();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup);

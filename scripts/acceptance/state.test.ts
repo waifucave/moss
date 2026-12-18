@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { symlinkSync } from "node:fs";
 import { OLD_INSTALL_HOME_DIR } from "../../packages/core/src/other-installs";
-import { DISTRUST, OLD_HALF_STATE_STEPS, OLD_TEST_SERVICE_PREFIX, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
+import { FULL_STEPS, UPGRADE_STEPS } from "./steps";
+import { DISTRUST, OLD_HALF_PLAN, OLD_HALF_STATE_STEPS, UPGRADE_READS, oldHalfMissed, OLD_TEST_SERVICE_PREFIX, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 
 const dirs: string[] = [];
 const temp = (): string => {
@@ -146,7 +147,50 @@ describe("the upgrade's old half", () => {
 
   test("every state step names a step of the full run (a renamed step can't silently drop out)", () => {
     // The step table lives in steps.ts; run.ts and the step modules hold the rest of the names.
-    const run = ["run.ts", "steps.ts"].map((f) => readFileSync(join(import.meta.dir, f), "utf8")).join("\n");
-    for (const name of OLD_HALF_STATE_STEPS) expect(run.includes(`"${name}`)).toBe(true);
+    const run = ["run.ts", "steps.ts", "ui-steps.ts", "upgrade-kept-step.ts"].map((f) => readFileSync(join(import.meta.dir, f), "utf8")).join("\n");
+    for (const name of OLD_HALF_STATE_STEPS) expect([name, run.includes(`"${name.replace(/^window: /, "")}`)]).toEqual([name, true]);
+    for (const name of OLD_HALF_STATE_STEPS) expect(FULL_STEPS as readonly string[]).toContain(name);
+  });
+
+  test("every row of the upgrade's new half reads only state a step of the old half makes", () => {
+    expect(Object.keys(UPGRADE_READS).sort()).toEqual([...UPGRADE_STEPS].sort());
+    const made = new Set(OLD_HALF_PLAN.flatMap((p) => p.makes));
+    for (const [row, reads] of Object.entries(UPGRADE_READS)) {
+      expect(reads.length).toBeGreaterThan(0);
+      for (const thing of reads) expect([row.slice(0, 60), thing, made.has(thing)]).toEqual([row.slice(0, 60), thing, true]);
+    }
+    // and nothing the old half makes goes unread (a step there costs the pair its time)
+    const read = new Set(Object.values(UPGRADE_READS).flat());
+    for (const p of OLD_HALF_PLAN) for (const thing of p.makes) expect([p.step.slice(0, 60), thing, read.has(thing)]).toEqual([p.step.slice(0, 60), thing, true]);
+    for (const p of OLD_HALF_PLAN) expect(p.why.length).toBeGreaterThan(10);
+    // the steps in the full run's order, each its own row
+    const at = OLD_HALF_PLAN.map((p) => FULL_STEPS.findIndex((s) => s.startsWith(p.step)));
+    expect(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!))).toBe(true);
+  });
+
+  test("a state row of the old half that didn't make its state fails the pair by its name; a part the old build lacks doesn't", () => {
+    const pass = OLD_HALF_STATE_STEPS.map((name) => ({ name, status: "PASS", detail: "ok" }));
+    expect(oldHalfMissed(pass)).toEqual([]);
+    const memory = OLD_HALF_PLAN.find((p) => p.makes.includes("memory"))!.step;
+    const failed = pass.map((r) => (r.name === memory ? { ...r, status: "FAIL", detail: "ENOENT" } : r));
+    expect(oldHalfMissed(failed)).toEqual([{ step: memory, status: "FAIL", detail: "ENOENT" }]);
+    const lacking = pass.map((r) => (r.name === memory ? { ...r, status: "BLOCKED", detail: "not run: the old build has no home/memory" } : r));
+    expect(oldHalfMissed(lacking)).toEqual([]);
+    const unreached = pass.map((r) => (r.name === memory ? { ...r, status: "BLOCKED", detail: "not reached" } : r));
+    expect(oldHalfMissed(unreached).map((m) => m.step)).toEqual([memory]);
+    expect(oldHalfMissed(pass.filter((r) => r.name !== memory)).map((m) => m.status)).toEqual(["MISSING"]);
+    expect(oldHalfMissed([]).length).toBe(OLD_HALF_STATE_STEPS.length);
+  });
+
+  test("the old half runs only its plan's rows, and the pair reads their verdicts", () => {
+    const run = readFileSync(join(import.meta.dir, "run.ts"), "utf8");
+    expect(run).toMatch(/finishTable\(rows, STEPS, [^\n]*oldHalf \? oldHalfRowNumbers\(\) :/);
+    expect(run).toContain("await uiPhase(app, restarted, session, pressing && pluginOk && turnsWork, new Set(OLD_HALF_UI_STEPS.map((x) => (UI_STEPS as readonly string[]).indexOf(x))), botSession);");
+    // the window rows of the plan are window rows the app knows
+    const ui = readFileSync(join(import.meta.dir, "ui-steps.ts"), "utf8");
+    for (const p of OLD_HALF_PLAN.filter((x) => x.step.startsWith("window: "))) expect(ui).toContain(`"${p.step.slice("window: ".length)}"`);
+    const pair = readFileSync(join(import.meta.dir, "upgrade.ts"), "utf8");
+    expect(pair).toContain('oldArgs.push("--rows-out", oldRows)');
+    expect(pair).toContain("oldHalfMissed(rows)");
   });
 });

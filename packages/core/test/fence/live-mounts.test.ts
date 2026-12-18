@@ -76,7 +76,7 @@ describe("live mounts", () => {
       },
       resolve: (p) => ({ computer: p.split("/")[1]!, path: `/real/${p}` }),
       mountTreePath: (p) => (p.startsWith("/s/bot/home/Studio/") ? `home/Studio/${p.slice("/s/bot/home/Studio/".length)}` : undefined),
-    }, { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" });
+    }, { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, { shell: "by-folder" });
     expect(r.route("Read", { file_path: "/s/bot/home/Studio/notes.md" })).toEqual({ kind: "other", computer: "Studio", online: true });
     expect(r.route("Read", { file_path: "/s/bot/mine.md" })).toEqual({ kind: "local" });
   });

@@ -253,6 +253,7 @@ import { forgetSdkFile, liveSdkGlobalConfig, liveSdkSettings, readSdkGlobalConfi
 import { ApprovalBroker } from "./agent/approvals";
 import { UpdateGate } from "./update/gate";
 import { acceptUpdateExit, updateHandlers, type SelfUpdate } from "./update/service";
+import { UnsavedHolds, unsavedHoldHandlers } from "./update/unsaved-hold";
 import { readInstallMarker } from "./update/install-marker";
 import { EngineReleaseHome } from "./update/release-home";
 import { ENGINE_BUILD } from "./engine-build";
@@ -260,7 +261,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { SemverVersion } from "@waifucave/moss-protocol";
+import { SemverVersion, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { deviceRelayMethods } from "./devices/relay";
 import { ElicitationBroker } from "./runtime-sdk/url-elicitation";
 import { QuestionBroker } from "./agent/questions";
@@ -3004,6 +3005,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   updateGate.register({ name: "questions", count: () => questions.pendingCount() });
   updateGate.register({ name: "elicitations", count: () => elicitationBroker.pendingCount() });
   updateGate.register({ name: "workflows", count: () => workflowRuntime?.runningCount() ?? 0 });
+  // Unsaved work in an app's panels (`app.unsavedHold`): one more busy reason, a count with no names. It holds every planned
+  // restart that asks this gate; each app's hold is its connection's (dropped when it closes) and lapses unrenewed.
+  const unsavedHolds = new UnsavedHolds();
+  updateGate.register(unsavedHolds.source());
   const childrenRpc = createChildrenRpc({
     registry: () => bgAgents,
     facetFor: (sid) => { const backend = runtime?.records.get(sid)?.backendSessionId; return backend === undefined || runtimeSdk === undefined ? undefined : attachedFacetFor(runtimeSdk, backend); },
@@ -4110,6 +4115,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     gate: updateGate, current: CORE_VERSION, self: () => selfUpdate, log: (line) => console.error(line),
     channel: () => readInstallMarker(dirs.home, process.execPath)?.channel ?? "latest",
   }));
+  Object.assign(mossLaneHandlers, unsavedHoldHandlers(unsavedHolds));
   // RL: one release for everything (spec §3.1). The engine's release, the apps' records, `release.status|bring|record`, and the
   // restart a swap ends in. A test build may stamp the engine's release (`MOSS_TEST_ENGINE_RELEASE`) so the acceptance can
   // run a "newer app" and an "older app" against it; a release build never reads it.
@@ -4225,6 +4231,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     tokens: mossTokens,
     processes: sessionProcesses,
     serverVersion: CORE_VERSION,
+    // What the engine serves that a client asks about before relying on it (`app.unsavedHold`): an older engine lists none.
+    features: [UNSAVED_HOLD_FEATURE],
     // `app.openIn` to a program that isn't running (lane CA, spec revision 20, §9.5): the way the engine already starts an app (the
     // home's app records, through the OS). A test's engine passes its own (`opts.launchProgram`: the acceptance run's leaves a marker
     // and starts its own app from source); a test never starts a real app.
@@ -4489,6 +4497,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // Whether a window is in front (the router's presence): the host's island hides its strip line then.
     windowFront: () => mossServer?.surfaces.router.front() ?? false,
   });
+  // A closed connection drops only its own unsaved-work hold.
+  mossServer.onClosed((conn) => unsavedHolds.drop(conn.connId));
   if (hostSupervision) {
     const hs = hostSupervision;
     Object.assign(mossLaneHandlers, hs.handlers);
@@ -5672,7 +5682,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           mountStatusSource.current = tracker;
           settingsChangeListeners.add(() => tracker.settingsChanged());
           node?.registry.watch(() => tracker.computersChanged());
-          // Windows with by-folder in effect (the default included) and WinFsp missing: asked once, at this first moment it is needed.
+          // Windows with by-folder stored (the default is attached) and WinFsp missing: asked once, at this first moment it is needed.
           void tracker.start().catch((e: unknown) => mountLog(`WinFsp start check: ${e instanceof Error ? e.message : String(e)}`));
         }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
@@ -6452,6 +6462,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pairSide?.dispose();
       hostSupervision?.dispose();
       mossServer?.dispose();
+      unsavedHolds.dispose();
       mark("the pair and the MOSS server");
       // The first thing in the bounded tail: every bot conversation and side thread lets its driver go, each running
       // turn's end recorded as its release starts (`endTurnsForStop`), so a stop cut off at its bound (`stopWithin`)
