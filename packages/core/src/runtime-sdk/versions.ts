@@ -5,7 +5,7 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.117";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.119";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,7 +47,7 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.117 (2026-12-15): all opt-in and none changes a session on its own: the `exec` script tool (off unless `execTool`), `apply_patch` and its exports (`applyPatchOps`, `applyHunks`), a Bash `workdir` for nested callers, `write_stdin` for a background Bash, and `runCommand`'s `stdin` pipe (`onSpawned`'s `writeStdin` and `closeStdin`). Before that, 0.0.116 (2026-12-13): a Bash or PowerShell call's live working folder reaches the host (`canUseTool` options `cwd`, PreToolUse input `tool_cwd`, both optional
+/** Bumped to 0.0.119 (2026-12-18): a folder's path keys (`compatibilityKeys`: the transcript, memory and temp keys) are read from git's own files, never by starting `git`, with the same strings as before and a 5 s memo per folder; `gitDiscover(cwd)` exported (the git dir, the common dir and the checkout's top folder, from the same walk). Before that, 0.0.118 (2026-12-18): the default mode's top level in Codex's names and groups, only when the host offers `exec` (MOSS sets no `execTool`, so its sessions keep today's tools); the shell-task kit for hosts (`createShellTasks`: the runtime's Bash run, background tasks and `write_stdin` on its one process table, a remote run fed through `remote()`), which `exec-tools/table.ts` keeps every command of the exec tools in. Before that, 0.0.117 (2026-12-15): all opt-in and none changes a session on its own: the `exec` script tool (off unless `execTool`), `apply_patch` and its exports (`applyPatchOps`, `applyHunks`), a Bash `workdir` for nested callers, `write_stdin` for a background Bash, and `runCommand`'s `stdin` pipe (`onSpawned`'s `writeStdin` and `closeStdin`). Before that, 0.0.116 (2026-12-13): a Bash or PowerShell call's live working folder reaches the host (`canUseTool` options `cwd`, PreToolUse input `tool_cwd`, both optional
  *  and ignored by older hosts; MOSS reads neither yet); a command that can change the folder (`cd`, `pushd`, `popd`) runs alone in its round. Before that, 0.0.115 (2026-12-13): a Bash command that exits nonzero, or dies by a signal, is a tool error (`isError: true`, `[exit N]` still in its text) and
  *  reaches the hooks as a failure, which may replace its text (`updatedToolOutput`); an interrupt ends the turn's provider request at once, on every transport;
  *  the read side of a command's macOS profile draws fewer path filters. Before that, 0.0.114 (2026-12-12): a session lease whose process is gone is taken over on macOS and Windows even when its pid was reused (the

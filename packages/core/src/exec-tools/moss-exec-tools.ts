@@ -21,6 +21,7 @@ import {
   type Clock, type CommandEnd, type CommandHandle, type ProcessTable, type ShellCommand, type StartContext,
 } from "./table";
 import type { LocalStarter } from "./local";
+import { findGitBash } from "../fence/git-bash";
 
 export interface MossExecToolsDeps {
   /** How a command is started on this computer (`runtimeLocalStarter`, or `fencedLocalStarter` on Windows). */
@@ -29,10 +30,15 @@ export interface MossExecToolsDeps {
   clock?: Clock;
   /** Tells this engine start's door call ids from an earlier one's (a holder may still hold an older call): `exec-<session>-<this>-<n>`. */
   engineStartId?: string;
-  /** The process table (default: `CommandTable`; the runtime's shell-task kit takes its place when MOSS moves to it). */
+  /** The process table (default: `CommandTable`, whose commands are rows of the runtime's shell-task kit). */
   table?: ProcessTable;
-  /** The platform `exec_command`'s first wait is floored for (Windows': 10 s). Default: this one. */
+  /** Where the default table's kits keep their output files: an engine-owned folder no command may write (`TablePlace.root`). */
+  tasksRoot?: string;
+  /** The platform `exec_command`'s first wait is floored for (Windows': 10 s), and whose shells a command here runs in. Default: this one. */
   platform?: NodeJS.Platform;
+  /** Windows: whether Git for Windows' bash is installed here (the fence's own lookup, `windowsShells`). Without it a command runs in
+   *  Windows PowerShell, and the answer says so. Default: `findGitBash` on Windows; elsewhere unused. */
+  gitBash?: () => boolean | Promise<boolean>;
   log?(line: string): void;
 }
 
@@ -40,14 +46,30 @@ export interface MossExecToolsDeps {
 export const DEFAULT_OUTPUT_TOKENS = 10_000;
 const CHARS_PER_TOKEN = 4;
 
-/** `tty`, `login` and `shell` are Codex's; this runs a command with `/bin/sh -c` (a shell on Windows' fence) and no terminal, and says so. */
+/** `tty`, `login` and `shell` are Codex's. A command runs with no terminal and not as a login shell, and the answer says so. Its shell, here:
+ *  `/bin/sh` on macOS and Linux; on Windows Git Bash by default and Windows PowerShell when `shell` asks for it (or when Git Bash isn't
+ *  installed, which the answer says). On another computer the command runs in that computer's own shell (`SHELL_NOTE` when one is named). */
 export const TTY_NOTE = "(tty isn't available here: the command ran without a terminal; run it with its non-interactive flag (-y, --no-input, CI=1) or pipe the input with write_stdin)";
 export const LOGIN_NOTE = "(login isn't available here: the command ran in a plain shell, not a login shell)";
 export const SHELL_NOTE = "(shell isn't selectable here: the command ran in this environment's own shell)";
-/** What a command that was still running is told when the call that started or polled it was interrupted. */
+/** A Windows command here asked for (or defaulting to) bash where Git Bash isn't installed. */
+export const POWERSHELL_FALLBACK_NOTE = "(Git Bash isn't installed in this environment: the command ran in Windows PowerShell)";
+/** `shell: "powershell"` for a command on macOS or Linux, in one line. */
+export const POWERSHELL_REFUSED = "exec_command: shell \"powershell\" runs only on Windows; leave shell out (or name \"bash\") to run the command in this environment's shell.";
+
+/** The shell a call names: "bash", "powershell" (any case), none, or a value that is neither. */
+export function shellOf(raw: unknown): "bash" | "powershell" | undefined | { bad: string } {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") return { bad: String(raw) };
+  const v = raw.trim().toLowerCase();
+  if (v === "") return undefined;
+  if (v === "bash" || v === "powershell") return v;
+  return { bad: raw.trim() };
+}
 /** Why the cap stops a command, in the lines the model reads. */
 const CAP_REASON = `this session had ${MAX_PROCESSES} commands; the oldest unused one is stopped first`;
 const prunedLine = (p: { id: number; command: string }): string => `session ${p.id} (${clip(p.command.replace(/\s+/g, " "), 60)}) was stopped: ${CAP_REASON}`;
+/** What a command that was still running is told when the call that started or polled it was interrupted. */
 const INTERRUPTED = "The call was interrupted; the command keeps running.";
 /** A link that dropped under a command on another computer (`TreeTools`): the plain line it ends with. */
 const LOST = /was lost; its command was stopped there$/;
@@ -62,7 +84,8 @@ export function execYieldMs(requested: number | undefined, platform: NodeJS.Plat
   return Math.min(Math.max(floored, MIN_YIELD_MS), MAX_YIELD_MS);
 }
 
-/** `write_stdin`'s wait in ms, as Codex bounds it: 250 ms when none is named; with input 250 ms to 30 s; an empty poll (no input) 5 s to 300 s. */
+/** `write_stdin`'s wait in ms, as Codex bounds it: 250 ms when none is named; with characters to write 250 ms to 30 s; a call that writes none
+ *  (a poll, or only an end of input) 5 s to 300 s, as Codex's empty write is. */
 export function writeYieldMs(requested: number | undefined, hasInput: boolean): number {
   const asked = requested === undefined || !Number.isFinite(requested) || requested < 0 ? DEFAULT_WRITE_YIELD_MS : Math.floor(requested);
   const atLeast = Math.max(asked, MIN_YIELD_MS);
@@ -100,12 +123,14 @@ class ExecTools implements MossExecTools {
   readonly #engine: string;
   #n = 0;
   readonly #platform: NodeJS.Platform;
+  readonly #gitBash: () => boolean | Promise<boolean>;
 
   constructor(d: MossExecToolsDeps) {
     this.#d = d;
     this.#clock = d.clock ?? REAL_CLOCK;
-    this.#table = d.table ?? new CommandTable(this.#clock);
+    this.#table = d.table ?? new CommandTable(this.#clock, d.tasksRoot === undefined ? {} : { root: d.tasksRoot });
     this.#platform = d.platform ?? process.platform;
+    this.#gitBash = d.gitBash ?? (() => findGitBash() !== null);
     this.#engine = d.engineStartId ?? Date.now().toString(36);
   }
 
@@ -115,26 +140,45 @@ class ExecTools implements MossExecTools {
     const notes: string[] = [];
     if (input.tty === true) notes.push(TTY_NOTE);
     if (input.login === true) notes.push(LOGIN_NOTE);
-    if (typeof input.shell === "string" && input.shell !== "") notes.push(SHELL_NOTE);
+    const asked = shellOf(input.shell);
+    if (typeof asked === "object") return err(`exec_command: shell is "bash" or "powershell", not "${clip(asked.bad, 40)}".`);
     const workdir = typeof input.workdir === "string" && input.workdir.trim() !== "" ? input.workdir.trim() : undefined;
     const started = this.#clock.now();
     let command: ShellCommand;
     let pruned: Array<{ id: number; command: string }>;
     const a = session.attached;
     if (a === undefined) {
+      let shell: "bash" | "powershell" | undefined;
+      if (this.#platform === "win32") {
+        // Git Bash by default; PowerShell when asked, or when Git Bash isn't installed (and the answer says which ran).
+        if (asked === "powershell") shell = "powershell";
+        else if (await this.#gitBash()) shell = "bash";
+        else { shell = "powershell"; notes.push(POWERSHELL_FALLBACK_NOTE); }
+      } else if (asked === "powershell") return err(POWERSHELL_REFUSED);
       const cwd = workdir === undefined ? session.folder : isAbsolute(workdir) ? workdir : resolve(session.folder, workdir);
       if (workdir !== undefined) {
         const isFolder = await stat(cwd).then((s) => s.isDirectory(), () => false);
         if (!isFolder) return err(`cd to '${cwd}' failed: no such folder`);
       }
-      ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "here" }, this.#d.local({ session: session.id, command: cmd, cwd })));
+      const starter = this.#d.local({ session: session.id, command: cmd, cwd, ...(shell === undefined ? {} : { shell }) });
+      try {
+        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "here" }, starter));
+      } catch (e) {
+        return err(`The command could not run: ${e instanceof Error ? e.message : String(e)}`);
+      }
     } else {
-      ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, ctx)));
+      // The shell isn't passed to another computer: its own shell runs the command.
+      if (asked !== undefined) notes.push(SHELL_NOTE);
+      try {
+        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, ctx)));
+      } catch (e) {
+        return err(`The command could not run: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
     // A command the cap stopped to make room for this one: the model is told which, in the answer to the call that caused it.
     for (const p of pruned) notes.push(prunedLine(p));
     await command.settle({ waitMs: execYieldMs(input.yield_time_ms, this.#platform), signal, clock: this.#clock });
-    return this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
+    return await this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
   }
 
   async write_stdin(session: ExecSession, input: WriteStdinInput, signal: AbortSignal): Promise<ExecToolResult> {
@@ -157,8 +201,9 @@ class ExecTools implements MossExecTools {
     } else if (!command.running && chars.length > 0) {
       notes.push("The command had already ended; nothing was written.");
     }
-    if (command.running) await command.settle({ waitMs: writeYieldMs(input.yield_time_ms, chars.length > 0 || eof), signal, clock: this.#clock });
-    return this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
+    // Only characters count as input for the wait: an end of input alone (`eof` with no `chars`) waits as a poll does, as Codex's empty write does.
+    if (command.running) await command.settle({ waitMs: writeYieldMs(input.yield_time_ms, chars.length > 0), signal, clock: this.#clock });
+    return await this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
   }
 
   apply_patch(session: ExecSession, input: ApplyPatchInput, signal: AbortSignal): Promise<ExecToolResult> {
@@ -205,9 +250,10 @@ class ExecTools implements MossExecTools {
   }
 
   /** What a call answers: the wall time, how the command stands, any notes, and the output since the last answer. */
-  #answer(c: ShellCommand, o: { started: number; maxTokens: number | undefined; notes: string[]; interrupted: boolean }): ExecToolResult {
-    const { text: printed, dropped } = c.take();
+  async #answer(c: ShellCommand, o: { started: number; maxTokens: number | undefined; notes: string[]; interrupted: boolean }): Promise<ExecToolResult> {
+    // How the command stands is read first: an end seen here comes after every piece of its output, which the read below then waits for.
     const end = c.end;
+    const { text: printed, dropped } = await c.take();
     const secs = ((this.#clock.now() - o.started) / 1000).toFixed(2);
     let status: string;
     let isError = false;

@@ -177,6 +177,9 @@ export interface AgentManagerOptions {
    *  Otherwise, and without this, every command a bot's agent asks to run asks on a card (the coordinator's ruling on
    *  stage 2's review: a child is never wider than its bot). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
+   *  (agents/bot-child.ts `hostShellHeldFolders`). */
+  pathFolders?: () => readonly string[];
   /** Whether a bot's agent's file change to `path` is a run-later place (agents/bot-child.ts `botChildRunsLater`):
    *  refused before any card, as the bot's own. Without it the run-later names alone are refused. */
   childRunsLater?: (child: { bot: string; rootPath: string; level: Level | undefined; fence: SandboxPolicy }, path: string) => boolean;
@@ -2240,7 +2243,7 @@ export class AgentManager {
       return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
     }
     const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
-    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e) }));
+    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e), ...(this.#o.pathFolders === undefined ? {} : { pathFolders: this.#o.pathFolders }) }));
   }
 
   /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_environment` sets. */

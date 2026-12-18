@@ -1,7 +1,10 @@
 // Desktop notifications, the app's port (lane G's notifier): shown unless the app is in front showing that session,
 // replaced by the same id, closed one by one or all, and a click opens the session.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
+import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -49,5 +52,192 @@ describe("desktop notifications", () => {
   test("where nothing can be shown (a headless run), it says so", () => {
     const n = new Notifications(() => undefined, () => {});
     expect(n.notify({ id: "a", title: "One" }, { focused: false })).toEqual({ shown: false });
+  });
+});
+
+const JOIN_NOTICE = { title: "Pixel wants to join", body: "Compare the words: open MOSS to answer." };
+
+function fakeWindow(state: { visible: boolean; minimized: boolean; focused: boolean; destroyed?: boolean }) {
+  const calls: string[] = [];
+  const win: ClickableWindow & { isVisible(): boolean; isFocused(): boolean } = {
+    isDestroyed: () => state.destroyed === true,
+    isVisible: () => state.visible,
+    isMinimized: () => state.minimized,
+    isFocused: () => state.focused,
+    restore: () => { calls.push("restore"); state.minimized = false; },
+    show: () => { calls.push("show"); state.visible = true; },
+    focus: () => { calls.push("focus"); state.focused = true; },
+  };
+  return { win, calls, state };
+}
+
+function ownChangeHarness(opts: {
+  window?: ReturnType<typeof fakeWindow>;
+  headless?: boolean;
+  supported?: boolean;
+  needsYou?: boolean;
+  host?: { front: boolean };
+} = {}) {
+  let current = opts.window;
+  let openCalls = 0;
+  let hostOpenCodeCalls = 0;
+  const shown: { payload: OwnChangeNotification; click: () => void }[] = [];
+  const logs: string[] = [];
+  const openWindow = async () => {
+    openCalls++;
+    const created = fakeWindow({ visible: false, minimized: false, focused: false });
+    current = created;
+    return created.win;
+  };
+  const notifier = new OwnChangeNotifier({
+    headless: opts.headless ?? false,
+    notificationsSupported: () => opts.supported ?? true,
+    needsYouOn: async () => opts.needsYou ?? true,
+    isFront: () => {
+      if (opts.host !== undefined) return opts.host.front;
+      const w = current?.win;
+      return w !== undefined && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused();
+    },
+    bringForward: () => {
+      if (opts.host !== undefined) { hostOpenCodeCalls++; return; }
+      bringWindowForward(() => current?.win, (w) => { w.show(); }, openWindow);
+    },
+    showNotification: (payload, onClick) => { shown.push({ payload, click: onClick }); },
+    log: (line) => { logs.push(line); },
+    appName: "MOSS Code",
+  });
+  return {
+    notifier,
+    shown,
+    logs,
+    openCalls: () => openCalls,
+    hostOpenCodeCalls: () => hostOpenCodeCalls,
+    current: () => current,
+  };
+}
+
+describe("MOSS Code never raises, restores, focuses or opens a window when a card arrives", () => {
+  test("needsYouSwitch follows moss/notifications and defaults on when unreadable", async () => {
+    expect(await needsYouSwitch(async () => ({ settings: [{ key: "needsYou", value: true }] }))).toBe(true);
+    expect(await needsYouSwitch(async () => ({ settings: [{ key: "needsYou", value: false }] }))).toBe(false);
+    expect(await needsYouSwitch(async () => ({ settings: [] }))).toBe(true);
+    expect(await needsYouSwitch(async () => undefined)).toBe(true);
+    expect(await needsYouSwitch(async () => { throw new Error("down"); })).toBe(true);
+    expect(isOwnChangeCard({ kind: "change", origin: "user", change: "device-add" })).toBe(true);
+    expect(isOwnChangeCard({ kind: "tool", origin: "agent" })).toBe(false);
+  });
+
+  test("(1) window hidden + card arrives: no show/restore/focus/open call, one silent notification", async () => {
+    const w = fakeWindow({ visible: false, minimized: false, focused: false });
+    const h = ownChangeHarness({ window: w });
+    expect(await h.notifier.notify({ id: "card_h1", notice: JOIN_NOTICE })).toBe(true);
+    expect(await h.notifier.notify({ id: "card_h1", notice: JOIN_NOTICE })).toBe(false);
+    expect(w.calls).toEqual([]);
+    expect(h.openCalls()).toBe(0);
+    expect(h.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
+    expect(h.logs).toEqual(["card: card_h1 (a change the person made) left the window as it was; notification shown"]);
+  });
+
+  test("(2) window minimized + card arrives: no show/restore/focus/open call, one silent notification", async () => {
+    const w = fakeWindow({ visible: true, minimized: true, focused: false });
+    const h = ownChangeHarness({ window: w });
+    expect(await h.notifier.notify({ id: "card_m1", notice: JOIN_NOTICE })).toBe(true);
+    expect(w.calls).toEqual([]);
+    expect(h.openCalls()).toBe(0);
+    expect(h.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
+  });
+
+  test("window behind + card arrives: no show/restore/focus/open call, one silent notification; non-join card uses MOSS Code needs-you wording", async () => {
+    const w = fakeWindow({ visible: true, minimized: false, focused: false });
+    const h = ownChangeHarness({ window: w });
+    expect(await h.notifier.notify({ id: "card_b1", botName: "Kite" })).toBe(true);
+    expect(await h.notifier.notify({ id: "card_b2" })).toBe(true);
+    expect(w.calls).toEqual([]);
+    expect(h.openCalls()).toBe(0);
+    expect(h.shown.map((s) => s.payload)).toEqual([
+      { title: "Kite needs you", body: "Open MOSS Code to answer.", silent: true },
+      { title: "MOSS Code needs you", body: "Open MOSS Code to answer.", silent: true },
+    ]);
+  });
+
+  test("(3) no window + card arrives: no window opened, one silent notification (and host does not open-code on arrival)", async () => {
+    const h = ownChangeHarness({ window: undefined });
+    expect(await h.notifier.notify({ id: "card_n1", notice: JOIN_NOTICE })).toBe(true);
+    expect(h.openCalls()).toBe(0);
+    expect(h.current()).toBeUndefined();
+    expect(h.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
+
+    const host = ownChangeHarness({ host: { front: false } });
+    expect(await host.notifier.notify({ id: "card_n2", notice: JOIN_NOTICE })).toBe(true);
+    expect(host.hostOpenCodeCalls()).toBe(0);
+    expect(host.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
+    host.shown[0]!.click();
+    expect(host.hostOpenCodeCalls()).toBe(1);
+  });
+
+  test("(4) window in front + card arrives: no notification and no window call", async () => {
+    const w = fakeWindow({ visible: true, minimized: false, focused: true });
+    const h = ownChangeHarness({ window: w });
+    expect(await h.notifier.notify({ id: "card_f1", notice: JOIN_NOTICE })).toBe(false);
+    expect(w.calls).toEqual([]);
+    expect(h.openCalls()).toBe(0);
+    expect(h.shown).toEqual([]);
+    expect(h.logs).toEqual([]);
+  });
+
+  test("(5) notification click restores (when minimized), shows and focuses the window, or opens it when closed", async () => {
+    const hidden = fakeWindow({ visible: false, minimized: false, focused: false });
+    const h1 = ownChangeHarness({ window: hidden });
+    await h1.notifier.notify({ id: "card_c1", notice: JOIN_NOTICE });
+    h1.shown[0]!.click();
+    expect(hidden.calls).toEqual(["show", "focus"]);
+
+    const minimized = fakeWindow({ visible: true, minimized: true, focused: false });
+    const h2 = ownChangeHarness({ window: minimized });
+    await h2.notifier.notify({ id: "card_c2", notice: JOIN_NOTICE });
+    h2.shown[0]!.click();
+    expect(minimized.calls).toEqual(["restore", "show", "focus"]);
+
+    const h3 = ownChangeHarness({ window: undefined });
+    await h3.notifier.notify({ id: "card_c3", notice: JOIN_NOTICE });
+    h3.shown[0]!.click();
+    await Promise.resolve();
+    expect(h3.openCalls()).toBe(1);
+    expect(h3.current()!.calls).toEqual(["show", "focus"]);
+  });
+
+  test("(6) headless: neither raises/opens the window nor shows a notification", async () => {
+    const w = fakeWindow({ visible: false, minimized: false, focused: false });
+    const h = ownChangeHarness({ window: w, headless: true });
+    expect(await h.notifier.notify({ id: "card_hl1", notice: JOIN_NOTICE })).toBe(false);
+    expect(w.calls).toEqual([]);
+    expect(h.openCalls()).toBe(0);
+    expect(h.shown).toEqual([]);
+    expect(h.logs).toEqual(["card: card_hl1 (a change the person made) left the window as it was; notification not shown (headless)"]);
+  });
+
+  test("needsYou switched off or notifications unsupported: leaves window as it is and logs truthfully", async () => {
+    const w1 = fakeWindow({ visible: false, minimized: false, focused: false });
+    const hOff = ownChangeHarness({ window: w1, needsYou: false });
+    expect(await hOff.notifier.notify({ id: "card_off", notice: JOIN_NOTICE })).toBe(false);
+    expect(w1.calls).toEqual([]);
+    expect(hOff.shown).toEqual([]);
+    expect(hOff.logs).toEqual(["card: card_off (a change the person made) left the window as it was; notification not shown (switched off)"]);
+
+    const w2 = fakeWindow({ visible: false, minimized: false, focused: false });
+    const hNo = ownChangeHarness({ window: w2, supported: false });
+    expect(await hNo.notifier.notify({ id: "card_no", notice: JOIN_NOTICE })).toBe(false);
+    expect(w2.calls).toEqual([]);
+    expect(hNo.shown).toEqual([]);
+    expect(hNo.logs).toEqual(["card: card_no (a change the person made) left the window as it was; notification not shown (no notifications)"]);
+  });
+
+  test("main's own-change path routes through OwnChangeNotifier and never raises or opens a window on card arrival", () => {
+    const src = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
+    expect(src).toContain("new OwnChangeNotifier(");
+    expect(src).not.toContain("bringForwardForOwnChange");
+    expect(src).not.toContain("openWindowForOwnChange");
+    expect(src).not.toContain("askCodeWindowForOwnChange");
+    expect(src).not.toContain("brought the window forward");
   });
 });
