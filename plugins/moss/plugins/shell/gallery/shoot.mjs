@@ -107,6 +107,31 @@ async function checkLayers(page, id) {
     const room = viewport.clientHeight - bar.getBoundingClientRect().height - 8;
     let straddled = 0;
     let buttonsChecked = 0;
+    // The three card stories are shot at a rest position where no line of the transcript is cut by the stack's bottom edge: a line the edge
+    // passes through is scrolled fully under the stack (a line cannot be scrolled further at the transcript's end: it then counts as a fault below).
+    const stackEl = viewport.querySelector(".cl-conv__stack");
+    const linesAtEdge = () => {
+      const edge = stackEl ? stackEl.getBoundingClientRect().bottom : 0;
+      const out = [];
+      for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
+        const walker = document.createTreeWalker(other, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const r of range.getClientRects()) if (r.height > 0 && r.top < edge - 0.5 && r.bottom > edge + 0.5) out.push(r.bottom - edge);
+        }
+      }
+      return out;
+    };
+    const restChecked = /^screen\/(cards-two|cards-three|card-long)-1024$/.test(id);
+    if (restChecked && stackEl) {
+      for (let i = 0; i < 6 && linesAtEdge().length > 0; i++) {
+        viewport.scrollTop += Math.max(...linesAtEdge()) + 1;
+        await settle();
+      }
+      const cutByStack = linesAtEdge().length;
+      if (cutByStack > 0) failures.push(`${cutByStack} line(s) of the conversation are partly covered by the card stack's bottom edge`);
+    }
     const at0 = viewport.scrollTop;
     // A card opens at the top of its words (the app never scrolls them): the checks before this one scrolled sealed frames into view, which moved
     // the words boxes; put them back, so what is checked and shot is the card as it opens.
