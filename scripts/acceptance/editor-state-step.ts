@@ -113,6 +113,35 @@ const enter = async (ctx: ExampleCtx, s: string): Promise<void> => {
   await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, s);
 };
 
+/** The file's editor closed as a person closes it, by the close button (X) in its title bar, then a click on the workbench's active
+ *  tab: settings.json and keybindings.json open in the editor's modal editor, over the workbench, and while it was open F1 opened no
+ *  command palette (run 50290546534). Before the close, one evidence line and no assertion: F1 pressed once in the modal, whether the
+ *  palette opened and whether the keydown reached the editor's page (a capture listener on its window), which says whether MOSS's
+ *  host or the editor drops it. */
+async function closeOwnFile(ctx: ExampleCtx, s: string, name: string): Promise<void> {
+  const shown = `[...document.querySelectorAll('.monaco-editor')].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && decodeURIComponent(e.getAttribute('data-uri') || '').endsWith('/' + ${JSON.stringify(name)}); })`;
+  const paletteOpen = "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')";
+  const tag = name.replace(/\W+/g, "_");
+  await ctx.cdp.evaluate(s, "(() => { window.__mossF1 = { seen: 0, target: '' }; window.__mossF1Listen = (e) => { if (e.key === 'F1') { window.__mossF1.seen++; const t = e.target; window.__mossF1.target = t && t.tagName ? t.tagName + '.' + String(t.className).slice(0, 40) : ''; } }; window.addEventListener('keydown', window.__mossF1Listen, true); return true; })()").catch(() => undefined);
+  await chord(ctx, s, "F1", "F1", 112, false);
+  await sleep(1_500);
+  const f1 = await ctx.cdp.evaluate(s, `JSON.stringify({ palette: ${paletteOpen}, keydown: window.__mossF1 ? window.__mossF1.seen : -1, target: window.__mossF1 ? window.__mossF1.target : '', focus: document.activeElement ? document.activeElement.tagName + '.' + String(document.activeElement.className).slice(0, 40) : '' })`).catch(() => "unreadable");
+  await ctx.cdp.evaluate(s, "(() => { if (window.__mossF1Listen) window.removeEventListener('keydown', window.__mossF1Listen, true); return true; })()").catch(() => undefined);
+  out(`state_${tag}_modal_f1=${String(f1).slice(0, 300)}`);
+  const v = await ctx.cdp.evaluate(s, `(() => { const ed = ${shown}; if (!ed) return JSON.stringify({ seen: 'no editor shows the file' }); const r = ed.getBoundingClientRect();
+    const near = [...document.querySelectorAll('.codicon-close, [aria-label^="Close"]')].map((e) => ({ e, c: e.getBoundingClientRect() })).filter(({ c }) => c.width > 0 && c.height > 0);
+    const b = near.find(({ c }) => c.left + c.width / 2 >= r.left && c.left + c.width / 2 <= r.right + 48 && c.top + c.height / 2 >= r.top - 80 && c.top + c.height / 2 <= r.top);
+    return JSON.stringify(b ? { x: b.c.left + b.c.width / 2, y: b.c.top + b.c.height / 2 } : { seen: 'editor at ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(',') + '; close buttons at ' + near.map(({ e, c }) => (e.getAttribute('aria-label') || e.className).slice(0, 30) + '@' + Math.round(c.left) + ',' + Math.round(c.top)).join(' | ').slice(0, 200) }); })()`).catch((e: unknown) => JSON.stringify({ seen: `unreadable: ${String(e).slice(0, 100)}` }));
+  const at = JSON.parse(String(v)) as { x?: number; y?: number; seen?: string };
+  if (at.x === undefined || at.y === undefined) fail(`${name}'s editor: no close button (X) in its title bar: ${at.seen}`);
+  await ctx.cdp.click(s, at.x!, at.y!);
+  await until(`${name}'s editor closed by its close button`, 10_000, async () => ((await ctx.cdp.evaluate(s, `!!(${shown})`).catch(() => true)) === false ? true : undefined));
+  out(`state_${tag}_closed_by=close_button`);
+  const tab = await until("the editor's active tab", 15_000, () => ctx.cdp.centerOf(s, ".tabs-container .tab.active"));
+  await ctx.cdp.click(s, tab.x, tab.y);
+  await sleep(500);
+}
+
 /** A command run from the editor's own command palette (F1, its name, Enter), as a person runs one. */
 async function palette(ctx: ExampleCtx, s: string, command: string): Promise<void> {
   await chord(ctx, s, "F1", "F1", 112, false);
@@ -161,6 +190,7 @@ async function writeOwnFile(ctx: ExampleCtx, s: string, command: string, text: s
   }
   out(`state_${command.replace(/\W+/g, "_").toLowerCase()}_on_disk=${saved()}`);
   if (!saved()) fail(`${command}: the saved file isn't in the server's user data (${onDisk}): ${existsSync(onDisk) ? JSON.stringify(readFileSync(onDisk, "utf8").slice(0, 200)) : "no file"}`);
+  await closeOwnFile(ctx, s, name);
 }
 
 /** The side bar's edge dragged right by `by` pixels, as a person drags it. */
