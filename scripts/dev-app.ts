@@ -129,6 +129,7 @@ export function devAppSignSteps(input: DevAppSignInput): string[][] {
     ["plutil", "-replace", "CFBundleIdentifier", "-string", identifier, plist],
     ["plutil", "-replace", "CFBundleName", "-string", name, plist],
     ["plutil", "-replace", "CFBundleDisplayName", "-string", name, plist],
+    looseLibraries(join(input.target, "Contents", "Frameworks"), input.identityHash, keychain),
     ...nested.map((n) => ["codesign", "--force", "--deep", "--sign", input.identityHash, "--options", "runtime", "--timestamp=none",
       ...(n.endsWith(".app") ? ["--entitlements", input.entitlements] : []), ...keychain, join(input.target, "Contents", "Frameworks", n)]),
     ...(input.host === undefined ? [] : devHostSteps(input, nested, keychain)),
@@ -137,11 +138,22 @@ export function devAppSignSteps(input: DevAppSignInput): string[][] {
   ];
 }
 
+/**
+ * Signs every loose library under a Frameworks folder (Electron Framework's `Libraries/libffmpeg.dylib` and its like) before
+ * the frameworks that hold them: `codesign --deep` leaves a library in a folder of its own with Electron's ad hoc signature,
+ * and the hardened runtime then refuses to load it into a process of the dev team ("different Team IDs").
+ */
+function looseLibraries(frameworks: string, identityHash: string, keychain: readonly string[]): string[] {
+  return ["find", frameworks, "-name", "*.dylib", "-type", "f", "-exec", "codesign", "--force", "--sign", identityHash, "--options", "runtime",
+    "--timestamp=none", ...keychain, "{}", "+"];
+}
+
 function devHostSteps(input: DevAppSignInput, nested: readonly string[], keychain: readonly string[]): string[][] {
   const helper = join(input.target, "Contents", "Frameworks", `${DEV_HOST_HELPER}.app`);
   const inside = nested.map((n) => (n.startsWith("Electron Helper") ? `${DEV_HOST_HELPER} Helper${n.slice("Electron Helper".length)}` : n));
   return [
     ["bun", input.host!.script, "make-dev", input.target, input.host!.desktop],
+    looseLibraries(join(helper, "Contents", "Frameworks"), input.identityHash, keychain),
     ...inside.map((n) => ["codesign", "--force", "--deep", "--sign", input.identityHash, "--options", "runtime", "--timestamp=none",
       ...(n.endsWith(".app") ? ["--entitlements", input.entitlements] : []), ...keychain, join(helper, "Contents", "Frameworks", n)]),
     codesignDevArgs(helper, input.identityHash, PROGRAM_IDENTIFIERS.host.dev, input.teamId, input.entitlements, input.keychain),
@@ -150,11 +162,11 @@ function devHostSteps(input: DevAppSignInput, nested: readonly string[], keychai
 }
 
 /** Whether the signed copy must be made again: none yet, or made from another Electron or with another identity. */
-export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number }): boolean {
+export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number; libs?: number }): boolean {
   if (stamp === null) return true;
   try {
-    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown };
-    return got.electron !== want.electron || got.identity !== want.identity || got.host !== want.host;
+    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown; libs?: unknown };
+    return got.electron !== want.electron || got.identity !== want.identity || got.host !== want.host || got.libs !== want.libs;
   } catch { return true; }
 }
 
@@ -200,7 +212,8 @@ export function ensureDevSignedApp(o: { root: string; electron: string; program:
   const run = (args: string[]) => spawnSync(args[0]!, args.slice(1), { encoding: "utf8" });
   const version = (JSON.parse(readFileSync(join(dirname(dirname(source)), "package.json"), "utf8")) as { version: string }).version;
   // `host`: the layout's version with the background host's dev helper inside (lane HS); a copy made before it is made again.
-  const want = { electron: version, identity: o.identity.hash, ...(o.host ? { host: 1 } : {}) };
+  // `libs`: the loose libraries are signed too; a copy made before that starts and ends at once, so it is made again.
+  const want = { electron: version, identity: o.identity.hash, libs: 1, ...(o.host ? { host: 1 } : {}) };
   const stamp = existsSync(stampPath) ? readFileSync(stampPath, "utf8") : null;
   const executable = join(target, DEV_APP_EXECUTABLE);
   if (!devAppStale(stamp, want) && existsSync(executable)
