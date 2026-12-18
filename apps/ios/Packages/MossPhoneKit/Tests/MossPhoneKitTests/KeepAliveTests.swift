@@ -68,6 +68,8 @@ final class KeepAliveTests: XCTestCase {
         let link = LinkKeeper(client: c, grace: grace, dial: { await bar.returnedToFront() })
         bar.link = link
         link.start()
+        // The sessions screen follows the list (it reads it again when the link is back), as the app's screen starts it.
+        list.start()
         let conversation = bar.conversation(for: bar.items[0].row)
         await barEventually("the conversation") { conversation.loaded && !conversation.messages.isEmpty }
         let sessions = list.sessions.map(\.id)
