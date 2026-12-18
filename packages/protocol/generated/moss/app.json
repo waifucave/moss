@@ -1831,7 +1831,7 @@
       }
     },
     "app.quit": {
-      "doc": "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update).",
+      "doc": "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update). For an update (a newer copy of the program took over) a window that holds unsaved work asks its person first; one kept open answers `kept`, and stays.",
       "owner": "E",
       "direction": "from-daemon",
       "roles": [
@@ -1858,6 +1858,10 @@
         "type": "object",
         "properties": {
           "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "kept": {
             "type": "boolean",
             "const": true
           }

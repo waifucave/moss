@@ -1767,6 +1767,8 @@ function makePair(): Pair {
     },
     onState: (s) => stateChanged(s),
     onStep: (step, ms) => startClock.took(`pair ${step}`, ms),
+    // A newer copy of this program took over: this one asks about unsaved work before it leaves (`unsavedAllowed`), and stays if kept open.
+    mayLeave: () => unsavedAllowed("update"),
     onDaemonQuit: (reason) => {
       log(`the daemon asked the app to quit (${reason})`);
       exitApp();

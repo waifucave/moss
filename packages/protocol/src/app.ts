@@ -367,8 +367,10 @@ export const APP_METHODS = {
   }),
   appQuit: defineMethod({
     name: "app.quit", owner: "E", roles: ["app"], direction: "from-daemon",
-    params: z.object({ reason: z.enum(["quit", "update"]) }), result: Ok,
-    doc: "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update).",
+    params: z.object({ reason: z.enum(["quit", "update"]) }),
+    /** `kept`: the person chose to keep the window open (unsaved work); a flag only, never a name. An older app answers plain `ok` and leaves. */
+    result: z.object({ ok: z.literal(true), kept: z.literal(true).optional() }),
+    doc: "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update). For an update (a newer copy of the program took over) a window that holds unsaved work asks its person first; one kept open answers `kept`, and stays.",
   }),
   layerToken: defineMethod({
     name: "layer.token", owner: "C", roles: ["app"],
