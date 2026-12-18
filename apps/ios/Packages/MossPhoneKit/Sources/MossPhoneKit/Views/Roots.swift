@@ -48,6 +48,7 @@ public struct AppLaunch {
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
             case "tabBarMany": l.scenario = .tabBarMany
+            case "thinking": l.scenario = .thinking
             default: break
             }
         }
@@ -69,7 +70,7 @@ public struct AppLaunch {
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -188,7 +189,7 @@ public struct MossRoot: View {
         _showNewBot = State(initialValue: launch.newBot)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .moss) : CardsModel(client: c, app: .moss, now: { Fake.now }))
         _pairing = State(initialValue: PairingModel(client: c, app: .moss))
-        let st = SettingsModel(client: c, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
+        let st = SettingsModel(client: c, app: .moss, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         _paired = State(initialValue: real || launch.unpaired ? nil : PairedComputer(name: Fake.computerName, deviceName: Fake.phoneName))
         _showCards = State(initialValue: launch.screen == .cards)
@@ -324,7 +325,7 @@ public struct MossCodeRoot: View {
         _showNotices = State(initialValue: launch.screen == .notices)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .code) : CardsModel(client: c, app: .code, now: { Fake.now }))
         _pairing = State(initialValue: PairingModel(client: c, app: .code))
-        let st = SettingsModel(client: c, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
+        let st = SettingsModel(client: c, app: .code, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         // On the real engine the client names the computer it is linked to.
         _newSession = State(initialValue: NewSessionModel(client: c, computer: real ? "" : Fake.computerName))
