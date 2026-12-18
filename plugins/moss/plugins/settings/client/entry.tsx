@@ -312,26 +312,24 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     return () => { live = false; };
   }, [section, core]);
   // How agents reach other environments (`computers.mode`): the one settings list's entry for this environment, as it
-  // stands (title, choices, help, value); a pick goes back through `settings.set`, and a `settings_changed` re-reads it.
+  // stands (title, choices, help, value); a pick goes back through `settings.set` and the entry is read again after it
+  // (a layer part hears no `settings_changed`, so a change made elsewhere shows when Settings is next opened).
   const [attach, setAttach] = useState<{ computer: string; entry: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } } | undefined>(undefined);
+  const [attachRev, setAttachRev] = useState(0);
   const selfName = computers.find((c) => c.link === "self")?.name;
   useEffect(() => {
     if (core === undefined) return;
     let live = true;
-    const load = (): void => {
-      void (core.call as (m: string, p: unknown) => Promise<{ computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>)("settings.list", {})
-        .then((r) => {
-          if (!live) return;
-          const mine = (r.computers ?? []).find((c) => c.self) ?? (r.computers ?? []).find((c) => c.computer === selfName);
-          const e = mine?.entries?.find((x) => x.id === "computers.mode");
-          if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
-          setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
-        }, () => undefined);
-    };
-    load();
-    const off = core.on?.("settings_changed", load);
-    return () => { live = false; (off as (() => void) | undefined)?.(); };
-  }, [core, selfName]);
+    void (core.call as (m: string, p: unknown) => Promise<{ computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>)("settings.list", {})
+      .then((r) => {
+        if (!live) return;
+        const mine = (r.computers ?? []).find((c) => c.self) ?? (r.computers ?? []).find((c) => c.computer === selfName);
+        const e = mine?.entries?.find((x) => x.id === "computers.mode");
+        if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
+        setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
+      }, () => undefined);
+    return () => { live = false; };
+  }, [core, selfName, attachRev]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
@@ -567,7 +565,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
             onSetAttach: (value: string) => {
               if (!beginSave("computers.mode")) return;
               void pairCall("settings.set", { computer: attach.computer, id: "computers.mode", value }).then(
-                () => endSave("computers.mode", true),
+                () => { endSave("computers.mode", true); setAttachRev((n) => n + 1); },
                 () => endSave("computers.mode", false),
               );
             },
