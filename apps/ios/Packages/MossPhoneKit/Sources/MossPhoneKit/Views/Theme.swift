@@ -26,6 +26,8 @@ public enum Theme {
     public static let botBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0xF0 / 255, green: 0xF0 / 255, blue: 0xF0 / 255, alpha: 1) })
     /// Buttons and marks: the text colour itself (ink on light, paper on dark).
     public static let accent = Color.primary
+    /// Neutral switch track when on: dark charcoal on light, mid-grey on dark so the white thumb keeps clear contrast without blue or green.
+    public static let switchTint = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.45, alpha: 1) : UIColor(white: 0.15, alpha: 1) })
     /// The two blues the owner allowed: the unread dot and a link.
     public static let unreadDot = Color(uiColor: .systemBlue)
     public static let link = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.30, green: 0.75, blue: 0.85, alpha: 1) : UIColor(red: 0.05, green: 0.52, blue: 0.64, alpha: 1) })

@@ -66,7 +66,7 @@ public actor FakeEngineClient: EngineClient {
         case tabBarMany
     }
 
-    public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
+    public struct Failure: Error, LocalizedError, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m }; public var errorDescription: String? { message } }
 
     private var paired: PairedComputer?
     private var botList: [Bot]

@@ -35,20 +35,20 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(codeIds.contains("future.widget"), "unknown kind must be skipped")
     }
 
-    func testEachEditableKindSendsTheRightSettingsSet() async {
+    func testEachEditableKindSendsTheRightSettingsSet() async throws {
         // Toggle + text + choice + choicesFrom + secret in MOSS
         let (client, moss) = make(app: .moss)
         await moss.load()
 
-        let toggle = try! XCTUnwrap(moss.entry(id: "plugin:moss/notifications.needsYou"))
+        let toggle = try XCTUnwrap(moss.entry(id: "plugin:moss/notifications.needsYou"))
         await moss.setToggle(toggle, to: false)
         XCTAssertEqual(moss.entry(id: "plugin:moss/notifications.needsYou")?.value, .bool(false))
 
-        let appearance = try! XCTUnwrap(moss.entry(id: "ui.appearance"))
+        let appearance = try XCTUnwrap(moss.entry(id: "ui.appearance"))
         await moss.choose(appearance, value: .text("dark"))
         XCTAssertEqual(moss.entry(id: "ui.appearance")?.value, .text("dark"))
 
-        let modelEntry = try! XCTUnwrap(moss.entry(id: "model.default"))
+        let modelEntry = try XCTUnwrap(moss.entry(id: "model.default"))
         await moss.loadChoices(for: modelEntry)
         let choicesCalls = await client.settingsChoicesCalls
         XCTAssertEqual(choicesCalls.count, 1)
@@ -58,16 +58,16 @@ final class SettingsTests: XCTestCase {
         await moss.choose(modelEntry, value: .text("anthropic/claude-sonnet"))
         XCTAssertEqual(moss.entry(id: "model.default")?.value, .text("anthropic/claude-sonnet"))
 
-        let botName = try! XCTUnwrap(moss.entry(id: "bot:alpha.name"))
+        let botName = try XCTUnwrap(moss.entry(id: "bot:alpha.name"))
         await moss.setText(botName, text: "Alpha Prime")
         XCTAssertEqual(moss.entry(id: "bot:alpha.name")?.value, .text("Alpha Prime"))
 
         // Secret: sent to engine, never kept in model after sending; null removes it.
-        let secret = try! XCTUnwrap(moss.entry(id: "key:anthropic#0"))
+        let secret = try XCTUnwrap(moss.entry(id: "key:anthropic#0"))
         XCTAssertEqual(secret.set, false)
         let secretValue = "sk-ant-never-keep-on-phone-999"
         await moss.setSecret(secret, value: secretValue)
-        let updatedSecret = try! XCTUnwrap(moss.entry(id: "key:anthropic#0"))
+        let updatedSecret = try XCTUnwrap(moss.entry(id: "key:anthropic#0"))
         XCTAssertEqual(updatedSecret.set, true)
         XCTAssertNil(updatedSecret.value)
         // Inspect every stored property on SettingsModel to ensure the secret is never retained.
@@ -97,7 +97,7 @@ final class SettingsTests: XCTestCase {
         // Number in MOSS Code
         let (codeClient, code) = make(app: .code)
         await code.load()
-        let textSize = try! XCTUnwrap(code.entry(id: "plugin:moss/settings.appearance.textSize"))
+        let textSize = try XCTUnwrap(code.entry(id: "plugin:moss/settings.appearance.textSize"))
         await code.setNumber(textSize, text: "16")
         XCTAssertEqual(code.entry(id: "plugin:moss/settings.appearance.textSize")?.value, .number(16))
         await code.setNumber(textSize, text: "not-a-number")
@@ -107,10 +107,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(codeCalls[0].value, .number(16))
     }
 
-    func testConfirmOptionSendsNothingUntilConfirmed() async {
+    func testConfirmOptionSendsNothingUntilConfirmed() async throws {
         let (client, model) = make(app: .moss)
         await model.load()
-        let level = try! XCTUnwrap(model.entry(id: "computer.level"))
+        let level = try XCTUnwrap(model.entry(id: "computer.level"))
         XCTAssertEqual(level.change, .confirm)
 
         // Lowering to a non-confirm option sends immediately without confirmation.
@@ -122,7 +122,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(calls[0].confirmed)
 
         // Choosing a confirm option sends NOTHING until confirmed.
-        let afterLower = try! XCTUnwrap(model.entry(id: "computer.level"))
+        let afterLower = try XCTUnwrap(model.entry(id: "computer.level"))
         await model.choose(afterLower, value: .text("automatic"))
         XCTAssertNotNil(model.pendingConfirmation)
         XCTAssertEqual(model.pendingConfirmation?.choice.title, "Fully automatic")
@@ -147,11 +147,11 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(model.entry(id: "computer.level")?.value, .text("automatic"))
     }
 
-    func testHereAndNoSendNothing() async {
+    func testHereAndNoSendNothing() async throws {
         let (client, model) = make(app: .moss)
         await model.load()
 
-        let here = try! XCTUnwrap(model.entry(id: "screen.permissions"))
+        let here = try XCTUnwrap(model.entry(id: "screen.permissions"))
         XCTAssertEqual(here.change, .here)
         XCTAssertEqual(here.hereLine, "Do this on Studio")
         XCTAssertFalse(model.canEdit(here))
@@ -159,7 +159,7 @@ final class SettingsTests: XCTestCase {
         await model.choose(here, value: .text("x"))
         await model.setToggle(here, to: true)
 
-        let readonly = try! XCTUnwrap(model.entry(id: "devices.main"))
+        let readonly = try XCTUnwrap(model.entry(id: "devices.main"))
         XCTAssertEqual(readonly.change, .no)
         XCTAssertFalse(model.canEdit(readonly))
         await model.setText(readonly, text: "Laptop")
@@ -169,10 +169,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty, "here and no entries must send nothing")
     }
 
-    func testEngineRefusalIsShownAsIsUnderTheRow() async {
+    func testEngineRefusalIsShownAsIsUnderTheRow() async throws {
         let (client, model) = make(app: .moss)
         await model.load()
-        let sounds = try! XCTUnwrap(model.entry(id: "plugin:moss/notifications.sounds"))
+        let sounds = try XCTUnwrap(model.entry(id: "plugin:moss/notifications.sounds"))
         await client.setNextSettingsRefusal("Sounds can't be changed right now on Studio")
         await model.setToggle(sounds, to: true)
         XCTAssertEqual(model.error(for: sounds), "Sounds can't be changed right now on Studio")
@@ -182,14 +182,14 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(model.error(for: sounds))
     }
 
-    func testOfflineEnvironmentShowsAsOfAndSendsNothing() async {
+    func testOfflineEnvironmentShowsAsOfAndSendsNothing() async throws {
         let (client, model) = make(app: .moss)
         await model.load()
         model.selectedEnvironment = "Laptop"
-        let status = try! XCTUnwrap(model.offlineAsOfText(now: SampleData.now))
+        let status = try XCTUnwrap(model.offlineAsOfText(now: SampleData.now))
         XCTAssertTrue(status.contains("as of "), "expected 'as of <time>', got: \(status)")
 
-        let appearance = try! XCTUnwrap(model.entry(id: "ui.appearance"))
+        let appearance = try XCTUnwrap(model.entry(id: "ui.appearance"))
         XCTAssertFalse(model.canEdit(appearance), "offline environment is read-only")
         await model.choose(appearance, value: .text("light"))
         let calls = await client.settingsSetCalls
