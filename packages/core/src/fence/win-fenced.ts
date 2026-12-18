@@ -3059,12 +3059,19 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
       stale++;
       guard.release();
     }
-    if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); }
+    // Points, so a block while a lease waits says the fence was waiting (the reset task, an account), not working.
+    if (stale > 0 && Date.now() - asked >= 3_000) {
+      asked = Date.now();
+      point("win fence: lease: the reset task asked");
+      await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 });
+      point("win fence: lease: the reset task answered");
+    }
     if (Date.now() >= deadline) {
       return { ok: false, reason: stale > 0
         ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); set Bash up again in MOSS's Settings"
         : `the sandbox pool is busy; all ${marker.members.length} accounts run a command` };
     }
+    point("win fence: lease: waiting for an account");
     await Bun.sleep(deps.leasePollMs ?? 500);
   }
 }
