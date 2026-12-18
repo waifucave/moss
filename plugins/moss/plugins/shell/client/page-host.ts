@@ -16,6 +16,8 @@ export interface PageInfo {
   url: string;
   loading: boolean;
   held: boolean;
+  /** The site's own icon, a data: URL (`TabView.icon`): the tab draws it in place of the type's icon (`SiteIcon`). */
+  icon?: string;
 }
 
 export interface PageControl {
@@ -86,6 +88,6 @@ function sameInfo(a: Readonly<Record<string, PageInfo>>, b: Readonly<Record<stri
   return ak.every((k) => {
     const x = a[k]!;
     const y = b[k];
-    return y !== undefined && x.title === y.title && x.url === y.url && x.loading === y.loading && x.held === y.held;
+    return y !== undefined && x.title === y.title && x.url === y.url && x.loading === y.loading && x.held === y.held && x.icon === y.icon;
   });
 }
