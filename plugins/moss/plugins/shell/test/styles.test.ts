@@ -156,7 +156,7 @@ describe("the session tabs in the title bar keep their place", () => {
   test("a split name's box clips only sideways, so its parts' descenders (g, p, y) are never cut", () => {
     expect(decl(".cl-tab__title--split", "overflow-x")).toBe("clip");
     expect(decl(".cl-tab__title--split", "overflow-y")).toBe("visible");
-    expect(decl(".cl-tab__stem", "padding-block")).toBe("0.3em");
+    expect(decl(".cl-tab__stem", "padding-block")).toBe("0.6em");
   });
 
   test("a tab's title takes the pill's room and fades when it does not fit, never an ellipsis; its status mark and close mark keep their size", () => {
@@ -167,8 +167,8 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tab__title", "white-space")).toBe("nowrap");
     // Centred by its capital letters; the descenders stay inside the clip (padding given back by an equal negative margin).
     expect(decl(".cl-tab__title", "text-box")).toBe("trim-both cap alphabetic");
-    expect(decl(".cl-tab__title", "padding-block")).toBe("0.3em");
-    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.3em");
+    expect(decl(".cl-tab__title", "padding-block")).toBe("0.6em");
+    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.6em");
     expect(decl(".cl-tab__dot", "flex")).toBe("none");
     expect(decl(".cl-tab__close", "flex")).toBe("none");
     // The close mark keeps its room when it is not shown, so the title does not move on hover.
