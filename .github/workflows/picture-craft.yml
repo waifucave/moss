@@ -172,19 +172,28 @@ jobs:
             cmp "plugins/creative/LICENSES/figcraft/$f" "$review/repo/LICENSES/figcraft/$f"
           done
           cd "$GITHUB_WORKSPACE"
-          bun -e '
-            const fs = require("node:fs"), path = require("node:path");
-            const pin = require("./plugins/creative/moss.build.json").fetch.all[0];
-            const out = process.env.RUNNER_TEMP + "/builds/craft-figcraft-web";
-            for (const f of Object.keys(pin.files)) {
-              fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
-              fs.copyFileSync(path.join("plugins/creative", pin.into, f), path.join(out, f));
-            }
-          '
-          bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/builds" --out "$review/release" | tee "$review/RELEASE-LIST.txt"
-          (cd "$review/release" && sha256sum --check SHA256SUMS)
+          # A CI-artifact pin is packaged as the release would be; a release pin (pin-release.ts) is already the published file,
+          # whose bytes the stage step checked against the pin: its staged files are compared with the release repository's.
+          source="$(bun -e 'const p=require("./plugins/creative/moss.build.json").fetch.all[0];console.log(p.source==="ci-artifact"?"ci-artifact":p.url)')"
+          if [ "$source" = ci-artifact ]; then
+            bun -e '
+              const fs = require("node:fs"), path = require("node:path");
+              const pin = require("./plugins/creative/moss.build.json").fetch.all[0];
+              const out = process.env.RUNNER_TEMP + "/builds/craft-figcraft-web";
+              for (const f of Object.keys(pin.files)) {
+                fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
+                fs.copyFileSync(path.join("plugins/creative", pin.into, f), path.join(out, f));
+              }
+            '
+            bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/builds" --out "$review/release" | tee "$review/RELEASE-LIST.txt"
+            (cd "$review/release" && sha256sum --check SHA256SUMS)
+            staged="$RUNNER_TEMP/builds/craft-figcraft-web"
+          else
+            echo "pinned to the release file $source (its SHA-256 checked when staged)" | tee "$review/RELEASE-LIST.txt"
+            staged="plugins/creative/editors/figcraft-web"
+          fi
           # The fonts' licence texts the build ships are the ones the release repository carries.
-          for f in "$RUNNER_TEMP/builds/craft-figcraft-web"/OFL-*.txt; do
+          for f in "$staged"/OFL-*.txt; do
             cmp "$f" "$review/repo/LICENSES/craft-fonts/$(basename "$f")"
           done
           (cd "$review/repo" && sha256sum LICENSES/figcraft/* LICENSES/egui-figcraft/* LICENSES/craft-libs-figcraft/* LICENSES/craft-fonts/*) | tee "$review/LICENCES-CHECK.txt"

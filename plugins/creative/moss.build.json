@@ -1,29 +1,13 @@
 {
-  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, MOSS's own FigCraft web build (vendor/craft), for review from a craft-build run. Once the controller publishes it in a release of github.com/waifucave/moss-craft, scripts/craft/pin-release.ts replaces this entry with the release's url and SHA-256 (no ci-artifact left). Read only by the release and build scripts.",
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, MOSS's own FigCraft web build (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
     "all": [
       {
-        "source": "ci-artifact",
-        "workflow": "craft-build.yml",
-        "run": 50313772545,
-        "artifact": "craft-figcraft-web",
-        "files": {
-          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
-          "LICENSE-MIT": "360c12b61568ef50808e731c98ae84110ea6f674dc34ac1ecb05d7abb9a6079a",
-          "MOSS-NOTICE.txt": "fe63b936469dd82265bc3a43e1f939c3b1115254cfab4313d23faf20080de77c",
-          "NOTICE": "8428a6db3f631b4fd4fbcf8c78e3d92095cefe7e741e6783865c65a940d85cb1",
-          "NOTICE-THIRD-PARTY.txt": "abe01a23560ab2818d83bd3131c2f952bc2f8bc211ee24978152225e1c8343fb",
-          "OFL-inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
-          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
-          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
-          "figcraft-web-c2d4555b80b9dc14.js": "3e2b334dda722c494be80fce9133510943370d4371a0a0691c3fe62dc68fdcf2",
-          "figcraft-web-c2d4555b80b9dc14_bg.wasm": "9c3e9df46252c5828ea9b23d8455bc87eeb50508371ff36624c095ba0e9258d3",
-          "index.html": "bd6dfa7ea5f6c9ccc9ab27bbb7d9663c4859310350a2a87406cddd6d6e59cf61",
-          "moss-boot.js": "72687cb095f5f0219437dfd5fdac2894da237aca81f95434e00896c697d8429d",
-          "moss-editor.json": "1e4f5b87c24b6e9bd767154d040f4138b166d1e2297abaff544b4d2c370cde62",
-          "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995"
-        },
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.1.0/figcraft-0.20.0-web.zip",
+        "sha256": "60776c9c37b8610f12acbc2787cd97a2ef404f1e1fd0564671d53cd69cd03995",
+        "format": "zip",
+        "strip": 0,
         "into": "editors/figcraft-web"
       }
     ]
