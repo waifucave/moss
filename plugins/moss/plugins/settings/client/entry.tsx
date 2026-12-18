@@ -313,7 +313,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   }, [section, core]);
   // How agents reach other environments (`computers.mode`): the one settings list's entry for this environment, as it
   // stands (title, choices, help, value); a pick goes back through `settings.set` and the entry is read again after it
-  // (a layer part hears no `settings_changed`, so a change made elsewhere shows when Settings is next opened).
+  // (a layer part hears no settings-changed event, so a change made elsewhere shows when Settings is next opened).
   const [attach, setAttach] = useState<{ computer: string; entry: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } } | undefined>(undefined);
   const [attachRev, setAttachRev] = useState(0);
   const selfName = computers.find((c) => c.link === "self")?.name;

@@ -1141,7 +1141,9 @@
 }
 
 .cl-conv-ui__range:focus-visible {
-  outline: 1.5px solid var(--moss-color-text);
+  outline-width: 1.5px;
+  outline-style: solid;
+  outline-color: var(--moss-color-text);
   outline-offset: 2px;
   border-radius: var(--moss-radius-round);
 }
