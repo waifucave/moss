@@ -211,7 +211,7 @@ interface Release { tag_name: string; draft: boolean; prerelease: boolean; asset
  * is streamed to `<staged>.download` and unpacked from there as it streams, so nothing is held whole. Never throws; on
  * any failure `staged` is removed, and the download always is.
  */
-export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`): Promise<{ files: number } | { why: string }> {
+export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`): Promise<{ files: number } | { why: string; final?: boolean }> {
   const download = `${staged}.download`;
   let fd: number | undefined, readFd: number | undefined;
   /** Whether `staged` is this call's own (made in step 3), and whether it is finished: one not finished is removed. */
@@ -249,14 +249,15 @@ export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`
     if (feedBytes === undefined) return { why: `${feedName} could not be read (or is over ${MAX_FEED_BYTES} bytes)` };
     const feedSig = asset(`${feedName}${SIGNATURE_SUFFIX}`);
     const feedVerdict = verify(feedName, feedBytes, feedSig === undefined ? undefined : await get(feedSig, MAX_FEED_BYTES));
-    if (!feedVerdict.ok) return { why: `${feedName}: ${feedVerdict.reason}` };
+    // What the release itself holds is refused `final`: the same version would be refused the same way again.
+    if (!feedVerdict.ok) return { why: `${feedName}: ${feedVerdict.reason}`, final: true };
     let feed: CoreFeed;
     try {
       feed = parsePluginsFeed(new TextDecoder().decode(feedBytes));
     } catch (err) {
-      return { why: `${feedName}: ${(err as Error).message}` };
+      return { why: `${feedName}: ${(err as Error).message}`, final: true };
     }
-    if (feed.version !== d.version || feed.file !== tarName) return { why: `${feedName} names ${feed.file}, not ${tarName}` };
+    if (feed.version !== d.version || feed.file !== tarName) return { why: `${feedName} names ${feed.file}, not ${tarName}`, final: true };
     // 2. The tarball, streamed to a file beside the folder (at most its signed size), hashed as it came: its
     //    signature, then its SHA-512 and size, before a byte of it is unpacked.
     mkdirSync(dirname(staged), { recursive: true });
@@ -267,8 +268,8 @@ export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`
     const sigBytes = tarSig === undefined ? undefined : await get(tarSig, MAX_FEED_BYTES);
     const sigText = sigBytes === undefined ? undefined : new TextDecoder().decode(sigBytes);
     const tarVerdict = d.publicKey === undefined ? verifyFeedDigest(tarName, got.sha512, sigText) : verifyFeedDigest(tarName, got.sha512, sigText, d.publicKey);
-    if (!tarVerdict.ok) return { why: `${tarName}: ${tarVerdict.reason}` };
-    if (got.sha512.toString("base64") !== feed.sha512 || got.size !== feed.size) return { why: `${tarName}'s sha512 or size doesn't match ${feedName}` };
+    if (!tarVerdict.ok) return { why: `${tarName}: ${tarVerdict.reason}`, final: true };
+    if (got.sha512.toString("base64") !== feed.sha512 || got.size !== feed.size) return { why: `${tarName}'s sha512 or size doesn't match ${feedName}`, final: true };
     // 3. Unpacked from that file as it streams, each file written into the staging folder, flushed and hashed on the
     //    way; then the whole measured against the core's manifest, and the bytes read against the bytes checked.
     unpacking = true;
@@ -304,10 +305,12 @@ export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`
         },
       });
     } catch (err) {
-      return { why: `${tarName}: ${(err as Error).message}` };
+      // The tarball's own rules (a path, a type, a duplicate, the bounds, the gzip stream) are the release's; a system
+      // error writing a file (a full disk: it carries a code) may pass.
+      return { why: `${tarName}: ${(err as Error).message}`, ...((err as { code?: unknown }).code === undefined ? { final: true } : {}) };
     }
     if (!reread.digest().equals(got.sha512)) return { why: `${tarName} changed on disk between its check and its unpacking` };
-    if (manifestSha256({ files: measured }) !== d.manifestSha256) return { why: `${tarName} isn't the tree this core's manifest names` };
+    if (manifestSha256({ files: measured }) !== d.manifestSha256) return { why: `${tarName} isn't the tree this core's manifest names`, final: true };
     // Each folder flushed (its entries), then the whole measured again from what is on disk.
     for (const p of [...dirs].sort((a, b) => b.length - a.length)) syncDir(p);
     if (treeManifestSha256(staged) !== d.manifestSha256) return { why: `${staged} doesn't measure to the core's manifest once written` };

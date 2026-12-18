@@ -187,14 +187,14 @@ describe("a bad tarball leaves the plugins in place, working, and says what was 
   test("one file damaged (its hash isn't the manifest's), in a tarball signed as it is: refused", async () => {
     const damaged = NEXT.map((f) => (f.path === "moss/bin/run.sh" ? { ...f, bytes: enc("#!/bin/sh\necho HI\n") } : f));
     const s = await installedThenOffered({ tree: damaged });
-    expect(await stageServerPlugins(s.deps("1.2.4", coreManifestSha(NEXT)))).toEqual({ why: "moss-plugins-1.2.4-linux-x64.tar.gz isn't the tree this core's manifest names" });
+    expect(await stageServerPlugins(s.deps("1.2.4", coreManifestSha(NEXT)))).toEqual({ why: "moss-plugins-1.2.4-linux-x64.tar.gz isn't the tree this core's manifest names", final: true });
     untouched(s);
   });
 
   test("a bad signature over the tarball, or its bytes changed on the way: refused before anything is unpacked", async () => {
     for (const spoil of ["tarball signature", "tarball"] as const) {
       const s = await installedThenOffered({ tree: NEXT, spoil });
-      expect(await stageServerPlugins(s.deps("1.2.4", coreManifestSha(NEXT)))).toEqual({ why: "moss-plugins-1.2.4-linux-x64.tar.gz: bad signature" });
+      expect(await stageServerPlugins(s.deps("1.2.4", coreManifestSha(NEXT)))).toEqual({ why: "moss-plugins-1.2.4-linux-x64.tar.gz: bad signature", final: true });
       untouched(s);
     }
   });
@@ -215,7 +215,7 @@ describe("a bad tarball leaves the plugins in place, working, and says what was 
     const raw = new Uint8Array(gzipSync(Buffer.concat([header("alpha/moss.json", 2), body("{}"), header("moss/moss.json", 2), body("{}"), header("../evil", 4), body("evil"), Buffer.alloc(1024)])));
     const s = await installedThenOffered({ raw });
     const r = await stageServerPlugins(s.deps("1.2.4", coreManifestSha(NEXT)));
-    expect(r).toEqual({ why: `moss-plugins-1.2.4-linux-x64.tar.gz: "../evil" is not a plain relative path` });
+    expect(r).toEqual({ why: `moss-plugins-1.2.4-linux-x64.tar.gz: "../evil" is not a plain relative path`, final: true });
     expect(existsSync(join(s.home, "bin", "evil"))).toBe(false);
     untouched(s);
   });
