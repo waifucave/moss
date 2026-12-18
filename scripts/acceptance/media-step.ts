@@ -21,6 +21,7 @@ import { recordsFootage } from "../../plugins/media/shared/ecproj";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (recorded by its relative name) opened from the Files panel's \"Open in Video\": the clip is loaded, not missing; a save with no change is the same project (only its name, which follows the file, and its id counter move; the clip still recorded by its relative name); the bot's one edit (MediaExecute) saved in place (MediaSave); the project reopened shows the edit and the clip file's sha256 is unchanged";
+export const MEDIA_DEFERRED_STEP = "media: a project opened from the Files panel while the Video panel is closed (the file waits for the editor and is handed over once it says ready), three times over: each time the clip is found beside the project, online, as the project's one item, and the open's own steps (what it imported, relinked and dropped, and anything that failed) are printed";
 export const MEDIA_FENCE_STEP = "media: a project recording one clip inside its folder and two outside (a .. path and an absolute path): the inside one loads, each outside one is reported missing with the Import… choice and its refusal text, and nothing outside the folder is read";
 export const MEDIA_EXPORT_STEP = "media: each offered export (MediaExport: GIF, the .mov and MXF video, the audio formats, and the EDL, OTIO, FCP7 XML and AAF interchange files) produces a file with bytes whose own beginning is that format's (format=bytes sniff=ok printed); MP4 (H.264, HEVC, AV1) is not offered and is refused with \"MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are\"";
 export const MEDIA_DISCARD_STEP = "media: an unsaved edit then discarded (a bot's MediaOpen with discard, and the panel closed with \"Close anyway\"): the .fcproj on disk is byte-identical both times, and the next open is clean";
@@ -28,7 +29,7 @@ export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel's \"Get the edito
 export const MEDIA_MOTION_GUARD_STEP = "media: the save guard: a Motion project that records footage (a still imported by the bot and saved as a copy, then opened again from Files, where the footage is missing): MediaSave with no path and MediaSave to its own path are each refused with \"This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.\" and the .ecproj on disk is byte-identical; a Save as to another path is written and still records the footage";
 export const MEDIA_MOTION_RENDER_STEP = "media: each render Motion offers (GIF and WebM) written through MOSS's files to a new path and sniffed by its own beginning (GIF8, 1A 45 DF A3); a PNG sequence not offered; MP4 (H.264, HEVC, AV1) refused with \"MP4 export isn't available in the panel yet; GIF and WebM are\" and no file written; the frame's isolation printed";
 export const MEDIA_MOTION_DISCARD_STEP = "media: opening B over an edited A in Motion refused (\"A.ecproj has unsaved changes. Save it first, or pass discard: true\"), the .ecproj on disk unchanged, then opened with discard: true: B is shown and clean";
-export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP] as const;
+export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_DEFERRED_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP] as const;
 
 export const PLUGIN_ID = "media";
 export const SKIPPED_OFF_GITHUB = "media: runs on GitHub's runners only (the engine downloads the editor)";
@@ -401,7 +402,7 @@ async function openFromFiles(ctx: ExampleCtx, name: string, p: PanelSel = VIDEO)
 interface Inspected {
   project?: { path?: string; name?: string; dirty?: boolean; revision?: number };
   media?: { item: number; name: string; path: string; status: string }[];
-  beside?: { loaded?: { file: string; editorPath: string }[]; missing?: { name: string; recorded: string; why: string }[] };
+  beside?: { loaded?: { file: string; editorPath: string }[]; missing?: { name: string; recorded: string; why: string }[]; steps?: string[] };
 }
 
 async function inspectProject(ctx: ExampleCtx): Promise<Inspected> {
@@ -494,12 +495,12 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     // source with no file of its own: it is thrown away, on the person's "Close anyway".)
     await freshEditor(ctx, true);
     const said = await openFromFiles(ctx, EDIT);
-    const opened = await inspectProject(ctx);
+    const opened = await sayOpened(ctx, "opened");
     const rows = opened.media ?? [];
     out(`opened_media=${JSON.stringify(rows).slice(0, 500)} beside_loaded=${JSON.stringify(opened.beside?.loaded ?? [])} beside_missing=${JSON.stringify(opened.beside?.missing ?? [])}`);
     const clipRow = rows.find((r) => r.name === CLIP || r.path.endsWith(CLIP));
     if (clipRow === undefined) fail(`the opened project lists no ${CLIP} (${JSON.stringify(rows).slice(0, 300)})`);
-    if (clipRow!.status !== "online") fail(`${CLIP} is ${clipRow!.status} in the opened project, not loaded (Files said: ${said})`);
+    if (clipRow!.status !== "online") fail(`${CLIP} is ${clipRow!.status} in the opened project, not loaded (Files said: ${said}; the open's steps: ${(opened.beside?.steps ?? []).join(" | ").slice(0, 600)})`);
     if ((opened.beside?.loaded ?? []).length !== 1 || (opened.beside?.missing ?? []).length !== 0) fail("the panel doesn't report the clip as loaded from beside the project");
     if (await dirtyDot(ctx, VIDEO)) fail("the panel shows unsaved changes just after opening (loading the clip is not an edit)");
     out("dirty_after_open=false");
@@ -534,15 +535,52 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     // Reopened: the edit is there.
     await freshEditor(ctx);
     await openFromFiles(ctx, EDIT);
-    const reopened = await inspectProject(ctx);
+    const reopened = await sayOpened(ctx, "reopened");
     const clipAgain = (reopened.media ?? []).find((r) => r.name === CLIP || r.path.endsWith(CLIP));
     const clips2 = await clipCount(ctx);
     const clipAfter = bytesOf(clipFile);
     out(`reopened clip_status=${clipAgain?.status} clips=${clips0}->${clips1}->${clips2} clip_after sha=${sha(clipAfter)}`);
-    if (clipAgain?.status !== "online") fail(`the reopened project shows ${CLIP} ${clipAgain?.status ?? "absent"}`);
+    if (clipAgain?.status !== "online") fail(`the reopened project shows ${CLIP} ${clipAgain?.status ?? "absent"} (the open's steps: ${(reopened.beside?.steps ?? []).join(" | ").slice(0, 600)})`);
     if (clips2 !== clips1 || clips2 <= clips0) fail(`the reopened project doesn't show the edit (clips ${clips0} before, ${clips1} after the edit, ${clips2} reopened)`);
     if (!same(clipBefore, clipAfter)) fail(`${CLIP} on disk changed: media files are read-only`);
     return `media ${osName()}: the editor fetched through the engine and started (ready in ${ms} ms); ${EDIT} built from ${CLIP} and saved with the clip recorded as "${CLIP}"; opened from Files with the clip loaded (online) and no unsaved dot; ${edit} then MediaSave in place said "${savedAgain.text.slice(0, 50)}" (${sha(unchanged)} → ${sha(projectAfter)}); reopened it shows the edit (${clips0} → ${clips2} clips) and ${CLIP} is byte-identical (${sha(clipAfter)})`;
+  })();
+}
+
+/** The open project's media as the person would see them, said in one line with the open's own steps (what was imported, relinked and
+ *  dropped, and what failed): printed whether or not the row then passes, so a run that ends with the clip missing says where the open stopped. */
+async function sayOpened(ctx: ExampleCtx, label: string): Promise<Inspected> {
+  const now = await inspectProject(ctx);
+  out(`${label} media=${JSON.stringify(now.media ?? []).slice(0, 400)} beside_loaded=${JSON.stringify(now.beside?.loaded ?? []).slice(0, 200)} beside_missing=${JSON.stringify(now.beside?.missing ?? [])}`);
+  for (const line of now.beside?.steps ?? []) out(`${label} step: ${line}`);
+  // How many panels (frames) the plugin's host half knows and which project each holds: a call can be answered by another one than the
+  // call before it, and then the lines above would be about two different editors.
+  const panels = await tool(ctx, "MediaStatus", { part: "panels" }).catch((e: unknown) => ({ text: `not readable: ${String(e).slice(0, 100)}` }));
+  out(`${label} panels=${panels.text.replace(/\s+/g, " ").slice(0, 700)}`);
+  return now;
+}
+
+/** The project opened from Files with its panel closed: the file waits for the editor (the host keeps it) and is handed over when the editor
+ *  is ready. Done three times in a row, so the order that went wrong once in a while happens every time here. */
+export async function mediaDeferredOpenStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("deferred", async () => {
+    need();
+    const said: string[] = [];
+    const rounds = process.platform === "darwin" ? 5 : 3;
+    for (let round = 1; round <= rounds; round++) {
+      await closePanel(ctx, VIDEO);
+      if (await isOpen(ctx, VIDEO)) fail("the Video panel wouldn't close");
+      const answer = await openFromFiles(ctx, EDIT);
+      said.push(answer.slice(0, 60));
+      const now = await sayOpened(ctx, `deferred round=${round} answer="${answer.slice(0, 60)}"`);
+      const rows = now.media ?? [];
+      const clipRows = rows.filter((r) => r.name === CLIP || r.path.endsWith(CLIP));
+      if (clipRows.length !== 1) fail(`round ${round}: the reopened project lists ${clipRows.length} ${CLIP} items, not one (${JSON.stringify(rows).slice(0, 300)}; the open's steps: ${(now.beside?.steps ?? []).join(" | ").slice(0, 600)})`);
+      if (clipRows[0]!.status !== "online") fail(`round ${round}: the reopened project shows ${CLIP} ${clipRows[0]!.status} (the open's steps: ${(now.beside?.steps ?? []).join(" | ").slice(0, 600)})`);
+      if (rows.length !== 1) fail(`round ${round}: the reopened project has ${rows.length} media items, not its one (${JSON.stringify(rows).slice(0, 300)})`);
+    }
+    return `media ${osName()}: ${EDIT} opened from Files with the Video panel closed, ${rounds} times over: each time the clip was found beside it, online, as the one item (the answers: ${said.join(" | ")})`;
   })();
 }
 
