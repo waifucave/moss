@@ -7,6 +7,7 @@
 //   ui.hello              what a panel calls before it opens its channel: it starts this half and waits until it accepts
 //   ui.open               the Files panel's preview press: reads the file and hands it to its editor's panel
 //   mcp.office            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
@@ -16,7 +17,7 @@ import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
 import { readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
-import { Headless } from "./headless";
+import { bundledProgramPath, Headless } from "./headless";
 import { runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
@@ -105,7 +106,19 @@ export const ui = {
 /** The tools without a panel: one per plugin process, so a document's copy outlives one tool call. */
 let headless: Headless | undefined;
 const headlessOf = (a: HostPluginApi): Headless =>
-  (headless ??= new Headless({ files: filesOf(a), guards, downloads: a.downloads, confirm: (text) => a.confirm(text), tmpRoot: join(tmpdir(), "office-headless") }));
+  (headless ??= new Headless({
+    files: filesOf(a),
+    guards,
+    downloads: a.downloads,
+    confirm: (text) => a.confirm(text),
+    tmpRoot: join(tmpdir(), "office-headless"),
+    // MOSS's own build of an app's program ships in this plugin's folder (the release stages it): used as it is.
+    bundled: (app) => {
+      const rel = bundledProgramPath(app.id, process.platform);
+      const path = rel === undefined ? undefined : join(import.meta.dir, "..", rel);
+      return path !== undefined && existsSync(path) ? path : undefined;
+    },
+  }));
 
 export const mcp = {
   office: (transport: McpServerTransport, a: HostPluginApi) =>

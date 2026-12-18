@@ -2370,6 +2370,10 @@ jobs:
           # the run's homes under it is not, and the engine then says the home is too deep. The unit's homes go under /private/tmp (its real path: /tmp is a link, and a live folder's point and the mount table name the real one).
           echo "TMPDIR=/private/tmp/" >> "$GITHUB_ENV"
 
+      - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
+        if: matrix.unit == 'office'
+        run: bun scripts/ci/stage-source-builds.ts plugins/office
+
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
         env:
@@ -2579,6 +2583,10 @@ jobs:
         run: |
           bash native/mount/ci/install-as-package.sh
           echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+
+      - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
+        if: matrix.unit == 'office'
+        run: bun scripts/ci/stage-source-builds.ts plugins/office
 
       - name: Acceptance on Linux · ${{ matrix.unit }}
         # No window manager on purpose: the window rows are written for a window that is not focused or shown (offscreen), and a manager
@@ -2794,6 +2802,10 @@ jobs:
         env:
           MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
+
+      - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
+        if: matrix.unit == 'office'
+        run: bun scripts/ci/stage-source-builds.ts plugins/office
 
       - name: Acceptance on Windows · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-windows-${{ matrix.unit }}"

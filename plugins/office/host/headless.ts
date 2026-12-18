@@ -7,7 +7,8 @@
 // result as the copy, and OfficeSave writes the copy back through `writeInPlace`, the same guarded write a panel's save uses
 // (a result that lacks content the original had is refused and the file is left as it was).
 //
-// The program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
+// A program MOSS builds itself and ships inside the plugin (Sheets' gridcraft-cli, `editors/gridcraft-cli`) is used as it is:
+// no card, no download. Another program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
 // engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing.
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,6 +47,13 @@ export interface HeadlessDeps {
   platform?: NodeJS.Platform;
   /** One program run's limit. */
   timeoutMs?: number;
+  /** The app's program as this plugin ships it (MOSS's own build), when it is there: used with no card and no download. */
+  bundled?: (app: OfficeApp) => string | undefined;
+}
+
+/** Where this plugin ships an app's own program (MOSS's build, `moss.build.json`), relative to the plugin's folder. */
+export function bundledProgramPath(app: AppId, platform: NodeJS.Platform): string | undefined {
+  return app === "gridcraft" ? `editors/gridcraft-cli/${platform === "win32" ? "gridcraft-cli.exe" : "gridcraft-cli"}` : undefined;
 }
 
 /** The program's download is named `<app id>-cli-<platform>`; its file in the download, by platform. */
@@ -154,6 +162,11 @@ export class Headless {
   async program(app: OfficeApp, mayAsk = true): Promise<string> {
     const cached = this.#ready.get(app.id);
     if (cached !== undefined) return cached;
+    const own = this.d.bundled?.(app);
+    if (own !== undefined) {
+      this.#ready.set(app.id, own);
+      return own;
+    }
     const name = await this.#nameOf(app);
     const st = await this.d.downloads.status(name);
     if (st.state !== "ready") {
@@ -339,7 +352,8 @@ export class Headless {
     const out: Record<string, unknown> = {};
     for (const app of APPS) {
       let program = "unknown";
-      try {
+      if (this.d.bundled?.(app) !== undefined) program = "comes with MOSS";
+      else try {
         program = (await this.d.downloads.status(await this.#nameOf(app))).state;
       } catch {
         program = "not offered for this computer";
