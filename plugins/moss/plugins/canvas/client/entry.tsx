@@ -109,6 +109,8 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       botNames={graph.botNames}
       botFaces={graph.botFaces}
       botStates={graph.botStates}
+      sessionStates={graph.sessionStates}
+      offlineComputers={graph.offlineComputers}
       rows={graph.rows}
       here={graph.here}
       loaded={graph.loaded}

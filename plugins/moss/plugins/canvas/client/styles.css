@@ -306,17 +306,26 @@
 }
 
 .cv-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   margin-top: 2px;
-  overflow: hidden;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   line-height: var(--moss-font-line-tight);
+}
+
+.cv-meta__text {
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: clip;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
 }
 
+.cv-shardwrap,
 .cv-markwrap {
   display: flex;
   flex: none;

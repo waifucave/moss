@@ -9,7 +9,7 @@
 // * A line from each block's parent to it (`child`, `bot`). Lines between two main sessions (`peer`) come from links
 //   (links.ts), not from here.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { botFaceLook } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, sessionShardState, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 import { brandOf, metaLine, modelLabel, motionOf, statusLine, strongest, type BackendLook, type BotState, type Motion } from "./look";
 import { S } from "./strings";
 
@@ -40,6 +40,9 @@ export interface Block {
   /** A bot's face pins from its record, for its face (the SDK's `BotFace`). */
   face?: BotFacePins;
   botState?: BotState;
+  /** A session block's shard mood and optional attention badge (from real session state). */
+  shardMood?: ShardMood;
+  shardAttention?: ShardAttention;
   backend?: string;
   /** When it started, for the layout's order. */
   startedAt: number;
@@ -80,6 +83,8 @@ export function buildModel(
   botNames: ReadonlyMap<string, string> = new Map(),
   botStates: ReadonlyMap<string, BotState> = new Map(),
   botFaces: ReadonlyMap<string, BotFacePins> = new Map(),
+  sessionStates: ReadonlyMap<string, BotState> = new Map(),
+  offlineComputers: ReadonlySet<string> = new Set(),
 ): CanvasModel {
   const all = Object.values(sessions).filter((s) => s.archived !== true);
   const byId = new Map<string, Block>();
@@ -155,12 +160,20 @@ export function buildModel(
     const motion = motionOf(s);
     const parent = parentOf(s);
     const agent = look?.name ?? s.backend;
+    const shard = sessionShardState({
+      status: s.status,
+      failure: s.failure,
+      needsYou: s.needsYou,
+      activity: sessionStates.get(s.id),
+      environmentOff: offlineComputers.has(s.computer),
+    });
     add({
       id: s.id, type: "main", session: s.id, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(parent !== undefined && parent !== s.id ? { parent } : {}),
       title: s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
       meta: metaLine([look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
       ...(agent !== undefined ? { agent } : {}),
       status: statusLine(s), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),
+      shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),
       startedAt: s.startedAt, messageable: motion !== "ended",
     });
   }
@@ -168,12 +181,15 @@ export function buildModel(
   for (const s of mains) {
     const parent = byId.get(s.id)!;
     for (const row of s.subagents ?? []) {
+      const subMood: ShardMood = row.state === "running" ? "working" : "asleep";
+      const subAttention: ShardAttention | undefined = row.state === "failed" ? "failed" : undefined;
       add({
         id: subBlockId(s.id, row.id), type: "sub", session: s.id, parent: s.id, title: row.name || S.subagent,
         meta: metaLine([modelLabel(row.model)]),
         ...(parent.agent !== undefined ? { agent: parent.agent } : {}),
         status: row.state === "running" ? S.running : row.state === "failed" ? S.failed : S.done,
         motion: row.state === "running" ? "running" : "ended",
+        shardMood: subMood, ...(subAttention !== undefined ? { shardAttention: subAttention } : {}),
         ...(parent.brand !== undefined ? { brand: parent.brand } : {}), ...(parent.brand2 !== undefined ? { brand2: parent.brand2 } : {}), ...(parent.backend !== undefined ? { backend: parent.backend } : {}),
         startedAt: row.startedAt, messageable: false,
       });
