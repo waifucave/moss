@@ -54,7 +54,7 @@ function fakeLauncher(home: string, opts: { startDelayMs?: number } = {}): Daemo
   return l;
 }
 
-function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { onDaemonQuit?: (r: string) => void; log?: (line: string) => void; prove?: boolean; onStep?: (step: string, ms: number) => void } = {}): { pair: Pair; states: PairState["kind"][] } {
+function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { onDaemonQuit?: (r: string) => void; mayLeave?: () => Promise<boolean>; log?: (line: string) => void; prove?: boolean; onStep?: (step: string, ms: number) => void } = {}): { pair: Pair; states: PairState["kind"][] } {
   const states: PairState["kind"][] = [];
   const pair = new Pair({
     endpoint: daemonEndpoint(home),
@@ -66,6 +66,7 @@ function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { on
     timing: FAST,
     onState: (s) => states.push(s.kind),
     ...(extra.onDaemonQuit ? { onDaemonQuit: extra.onDaemonQuit } : {}),
+    ...(extra.mayLeave ? { mayLeave: extra.mayLeave } : {}),
     ...(extra.log ? { log: extra.log } : {}),
     ...(extra.prove ? { prove: { pid: process.pid } } : {}),
     ...(extra.onStep ? { onStep: extra.onStep } : {}),
@@ -323,6 +324,65 @@ describe("the daemon's proof before the hello (lane C's protocol.prove, on the s
 
   test("the proof is lane C's: an HMAC under the app token over the nonce and the pid", () => {
     expect(daemonProof("token", "nonce", 42)).toBe(createHmac("sha256", "token").update("moss-daemon-proof\u0000nonce\u000042").digest("base64url"));
+  });
+});
+
+describe("an older copy told to leave for a newer one (app.quit{update}) asks about unsaved work first", () => {
+  /** The app's own question, as `unsavedAllowed` puts it: nothing held asks nothing. */
+  function pairAsking(titles: string[], answer: "quit" | "cancel", home: string, told: string[], asked: string[]) {
+    return pairFor(home, fakeLauncher(home), {
+      onDaemonQuit: (r) => told.push(r),
+      mayLeave: () => mayLeave({ shuttingDown: false, source: "update", titles, ask: async (q) => { asked.push(q.message); return answer; } }),
+    });
+  }
+
+  test("nothing unsaved: it leaves at once, with no question", async () => {
+    const home = tempHome();
+    const fake = await startFakeDaemon({ home });
+    fakes.push(fake);
+    const told: string[] = [], asked: string[] = [];
+    const { pair } = pairAsking([], "cancel", home, told, asked);
+    await pair.start();
+    const [answer] = await fake.request("app.quit", { reason: "update" });
+    expect(answer).toEqual({ ok: true });
+    await until(() => told.length > 0);
+    expect(told).toEqual(["update"]);
+    expect(asked).toEqual([]);
+  });
+
+  test("Quit anyway: it asks once, names the update, and leaves as before", async () => {
+    const home = tempHome();
+    const fake = await startFakeDaemon({ home });
+    fakes.push(fake);
+    const told: string[] = [], asked: string[] = [];
+    const { pair } = pairAsking(["Sheets"], "quit", home, told, asked);
+    await pair.start();
+    const [answer] = await fake.request("app.quit", { reason: "update" });
+    expect(answer).toEqual({ ok: true });
+    await until(() => told.length > 0);
+    expect(told).toEqual(["update"]);
+    expect(asked).toEqual(["Update MOSS now?"]);
+  });
+
+  test("Keep open: it stays up and connected, says so with a flag (no name), and is not asked to quit for a Quit's own reason differently", async () => {
+    const home = tempHome();
+    const fake = await startFakeDaemon({ home });
+    fakes.push(fake);
+    const told: string[] = [], asked: string[] = [];
+    const { pair } = pairAsking(["Sheets"], "cancel", home, told, asked);
+    await pair.start();
+    const [answer] = await fake.request("app.quit", { reason: "update" });
+    expect(answer).toEqual({ ok: true, kept: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(told).toEqual([]);
+    expect(pair.state.kind).toBe("connected");
+    expect(JSON.stringify(answer)).not.toContain("Sheets");
+    // The person's own Quit (reason quit) is not this question's: it still goes through.
+    const [quit] = await fake.request("app.quit", { reason: "quit" });
+    expect(quit).toEqual({ ok: true });
+    await until(() => told.length > 0);
+    expect(told).toEqual(["quit"]);
+    expect(asked).toHaveLength(1);
   });
 });
 

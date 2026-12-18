@@ -20,10 +20,12 @@
 // seam), so it can keep its state; a tree whose daemon has no fake web seam runs with --skip-web-turns, so nothing
 // reaches the real web. Both tables are printed; the exit code is the upgrade run's.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { holdMachine } from "./exclusive";
+import { copyHarness } from "./harness-copy";
+import { oldHalfMissed } from "./state";
 import { nameLeftovers, reap } from "./reaper";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -73,6 +75,8 @@ let tree: string | undefined;
 let fromLabel = "";
 let code = 2;
 const tables: string[] = [];
+/** The old half's state rows that didn't make their state (each fails the pair). */
+const oldMissed: string[] = [];
 /** Lane HV: whatever of the pair's is still running from its own temp folders (the old tree's app and engine, anything under
  *  the state dir) is ended, and named: each half's run reaps its own, but an old tree's harness may have no reaper. */
 async function reapPair(): Promise<string | undefined> {
@@ -91,6 +95,8 @@ try {
   const oldArgs: string[] = ["--keep-state", state];
   // A tree from before the rename knows the machine's hold by its own name: this run holds it, so it doesn't wait for it.
   let oldEnv: NodeJS.ProcessEnv = process.env;
+  // This checkout's harness runs the old half (a packaged pair, or a tree after the rename): its rows come back as JSON.
+  let ownHarness = true;
   if (packaged) {
     fromLabel = fromApp!;
     oldArgs.unshift("--app", fromApp!);
@@ -111,9 +117,19 @@ try {
       // install's home in the run's user home; this build's run then offers the copy (steps.ts COPY_UPGRADE_STEPS).
       console.error("upgrade: the old tree is from before the rename: its own harness makes the old install's home");
       oldEnv = { ...process.env, CLOVER_HEAVY_EXCLUSIVE: process.env.MOSS_HEAVY_EXCLUSIVE ?? "" };
+      ownHarness = false;
     } else {
-      // This checkout's harness over the old tree's, but the old core's own daemon seam.
-      for (const f of readdirSync(HARNESS)) if (f !== "daemon.ts") cpSync(join(HARNESS, f), join(into, f), { recursive: true });
+      // This checkout's harness over the old tree's, but the old core's own daemon seam: the scripts/acceptance folder and
+      // every other file under scripts/ that run.ts reaches through its imports, beside the old tree's own scripts/, which
+      // its builds read and the copy never writes (harness-copy.ts).
+      const copy = copyHarness(REPO, tree);
+      if (copy.outside.length > 0) console.error(`upgrade: the harness brings ${copy.outside.length} file(s) from outside scripts/acceptance, the old tree's scripts/ left as it is: ${copy.outside.join(", ")}`);
+      const notCarried = copy.missing.filter((e) => e.to.startsWith("scripts/"));
+      if (notCarried.length > 0) throw new Error(`the harness copy doesn't carry ${notCarried.map((e) => `${e.to} (imported by ${e.from})`).join(", ")}`);
+      for (const e of copy.missing) {
+        console.error(`upgrade: note: the old tree has no ${e.to}, which ${e.from} imports${e.dynamic ? " when it is used" : ""}: the old half fails there if it loads it`);
+      }
+      for (const u of copy.closure.unresolved) console.error(`upgrade: note: ${u.from} imports ${u.spec}, which resolves to no file in this checkout`);
       if (!readFileSync(join(into, "daemon.ts"), "utf8").includes("pluginFetch")) {
         console.error("upgrade: the old tree's daemon has no fake web seam: its run skips the web turns");
         oldArgs.push("--skip-web-turns");
@@ -128,20 +144,34 @@ try {
     oldCwd = tree;
   }
   if (keepLogs !== undefined) oldArgs.push("--keep-logs", join(keepLogs, "old"));
+  const oldRows = join(state, "old-rows.json");
+  if (ownHarness) oldArgs.push("--rows-out", oldRows);
   const old = run(`the old build (${fromLabel}) keeps its state`, oldScript, oldArgs, oldCwd, oldEnv);
   tables.push(`== the old build: ${fromLabel}, --keep-state (exit ${old.code})\n${old.table}`);
+  // The old half runs only the rows that make state (state.ts OLD_HALF_PLAN): each that didn't make it fails the pair, by name.
+  if (ownHarness) {
+    let rows: { name: string; status: string; detail: string }[] = [];
+    try { rows = JSON.parse(readFileSync(oldRows, "utf8")) as typeof rows; } catch { /* no rows: every state step is missing */ }
+    for (const m of oldHalfMissed(rows)) {
+      oldMissed.push(`the old half didn't make its state: ${m.step}: ${m.status}: ${m.detail.slice(0, 300)}`);
+    }
+  }
   if (!existsSync(join(state, "state.json"))) throw new Error("the old run left no state.json (its table above says why)");
 
   const newArgs = ["--upgrade-from", state, ...(packaged ? ["--app", toApp!] : []), ...(keepLogs !== undefined ? ["--keep-logs", join(keepLogs, "upgrade")] : [])];
   const head = packaged ? toApp! : git(["rev-parse", "--short=9", "HEAD"]);
   const up = run(`this build (${head}) over it`, join(HARNESS, "run.ts"), newArgs, REPO);
   tables.push(`== the upgrade: ${head} over ${fromLabel}, --upgrade-from (exit ${up.code})\n${up.table}`);
-  code = up.code;
+  code = up.code !== 0 ? up.code : oldMissed.length > 0 ? 1 : 0;
 } catch (err) {
   console.error(`upgrade: ${err instanceof Error ? err.message : String(err)}`);
   code = 2;
 } finally {
   console.log(tables.join("\n\n"));
+  for (const m of oldMissed) {
+    console.error(`upgrade: FAIL: ${m}`);
+    if (process.env.GITHUB_ACTIONS === "true") console.log(`::error title=upgrade old half::${m.replace(/[\r\n]+/g, " ")}`);
+  }
   const left = await reapPair();
   if (left !== undefined) { console.error(`upgrade: FAIL: ${left}`); code = code === 0 ? 1 : code; }
   if (keep) {
