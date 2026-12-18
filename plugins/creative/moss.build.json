@@ -6,19 +6,19 @@
       {
         "source": "ci-artifact",
         "workflow": "craft-build.yml",
-        "run": 49861034692,
+        "run": 50295589533,
         "artifact": "craft-figcraft-web",
         "files": {
           "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "LICENSE-MIT": "360c12b61568ef50808e731c98ae84110ea6f674dc34ac1ecb05d7abb9a6079a",
-          "MOSS-NOTICE.txt": "0634d0605957f70e403d79dad89b9da50386d6993f18fff6ecef18262bc069ab",
+          "MOSS-NOTICE.txt": "18142fd687c09240098365ae5aa5fd6880ddeb5a959dce819a67be90b77cf400",
           "NOTICE": "8428a6db3f631b4fd4fbcf8c78e3d92095cefe7e741e6783865c65a940d85cb1",
           "NOTICE-THIRD-PARTY.txt": "abe01a23560ab2818d83bd3131c2f952bc2f8bc211ee24978152225e1c8343fb",
-          "figcraft-web-ce4a43f6e26ae48d.js": "f79dc8a5062374d530766c9046cdb022f53372f452bc6d3dc4e9971bf23933bb",
-          "figcraft-web-ce4a43f6e26ae48d_bg.wasm": "0d9c824635e540a871657a317d4e7d619b10f68231e29111eaee405ac5f43ee2",
-          "index.html": "986d49a07b64e83cc1f68ade584ca83333409931fcf5f3c34ea28b072f01d70a",
-          "moss-boot.js": "25694a8a6a85fdf47871ce408731a7e8a34e628fd835a82056bc7651accc3a5e",
-          "moss-editor.json": "8c86d9141d0a893ae81715a4945e6a96940049b38f7fd4ff29fae7e1a6505c3b",
+          "figcraft-web-bde6d7a39c51a8c6.js": "a0fbd1466dbe0376f11c743da0eca09498213aa1214ca69b43cf72feece130d1",
+          "figcraft-web-bde6d7a39c51a8c6_bg.wasm": "e274a841bb099f9d006d7435fc9c9a95b325c3b4674d8df51cb2f7a520fe1470",
+          "index.html": "3f642ccf5b47bebaac7672450fc5195018ad197394e42097eb83aa9b75316a0f",
+          "moss-boot.js": "fa189e6a5a8d2b6df6382874f40b0034dd2cbdd786d34cea81518539f78a8938",
+          "moss-editor.json": "71fbed5099e69f2c2aaff9b6bbd2c81f3c5d6e22a6b9a2d001a2a4ed079b4f9f",
           "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995"
         },
         "into": "editors/figcraft-web"
