@@ -28,11 +28,6 @@
   font: inherit;
 }
 
-.cl-conv :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 2px;
-}
-
 /* Its own stacking context: the pending card's z-index below lifts it over the rest of the transcript,
    never over the window's title bar. */
 .cl-conv__viewport {
@@ -52,10 +47,6 @@
   contain-intrinsic-block-size: 50vh;
   /* The view is the container a pinned card measures its largest height against (`cqh`, below). */
   container-type: size;
-}
-
-.cl-conv__viewport:focus-visible {
-  outline-offset: -2px;
 }
 
 /* The reading column: at most 728 px of text, at least 36 px from each side. */

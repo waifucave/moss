@@ -16,6 +16,7 @@
   --hover: rgba(0, 0, 0, 0.04);
   --selected: rgba(0, 0, 0, 0.075);
   --ring: rgba(0, 0, 0, 0.14);
+  --focus-ring: #7A7A7A;
   --primary: #0A0A0A;
   --on-primary: #FFFFFF;
   --user-bg: #0A0A0A;
@@ -76,6 +77,7 @@
     --hover: rgba(255, 255, 255, 0.05);
     --selected: rgba(255, 255, 255, 0.1);
     --ring: rgba(255, 255, 255, 0.2);
+    --focus-ring: #8C8C8C;
     --primary: #F2F2F2;
     --on-primary: #111111;
     --user-bg: #F2F2F2;
@@ -109,9 +111,11 @@
 html, body, #moss { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
 /* Native controls (radio, checkbox, range, select) and the keyboard focus ring take the plain neutral, never the system's blue. An
-   open select's list is the OS's own menu: its highlight is not ours to style. */
+   open select's list is the OS's own menu: its highlight is not ours to style. The ring is thin, soft grey, just inside the control's
+   edge (the base theme's); a text field draws none, its caret shows. */
 :root { accent-color: var(--primary); }
-:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+:focus-visible { outline: 1.5px solid var(--focus-ring); outline-offset: -2px; }
+:where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible { outline: none; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2em; }
@@ -146,7 +150,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .cl-divider:hover .cl-divider__knob, .cl-divider[data-active] .cl-divider__knob { display: inline-flex; }
 .cl-divider__chevron { flex: none; margin: 0 -2px; }
 .cl-divider:focus-visible { outline: none; }
-.cl-divider:focus-visible::before { background: var(--primary); }
+.cl-divider:focus-visible::before { background: var(--focus-ring); }
 
 /* A name or a line cut by its box fades at its end, never "…" (the owner's point 7): the fade shows only while the text is cut,
    as the shell's does (a scroll-driven mask: no scroll room, no fade). */

@@ -139,6 +139,8 @@ function setup(): void {
     const k = e.key.toLowerCase();
     if (cmd && k === "v") return; // the textarea's paste event carries it
     e.preventDefault();
+    // A plain Escape also tells the shell (it puts the split back while the panel fills the window); the page still gets it.
+    if (e.key === "Escape" && !e.repeat && !cmd && !e.altKey && !e.shiftKey) ipc.send(`${CH}:chord`, "escape");
     // The window's own tab chords (new, close, next and previous tab) go up to the shell; the page never sees them.
     const chord = tabChord({ type: "keyDown", key: e.key, control: e.ctrlKey, meta: e.metaKey, alt: e.altKey, shift: e.shiftKey }, process.platform);
     if (chord !== undefined) { if (!e.repeat) ipc.send(`${CH}:chord`, chord); return; }

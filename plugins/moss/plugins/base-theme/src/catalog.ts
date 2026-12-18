@@ -289,7 +289,7 @@ export const CATALOG_ACCENTS: Readonly<Record<string, { readonly light: string; 
   // The owner's plain neutral theme (no blue): black in light, near-white in dark, the same as MOSS's `--primary`.
   "color.accent": { light: "#0A0A0A", dark: "#F2F2F2" },
   "color.accent.fill": { light: "#0A0A0A", dark: "#F2F2F2" },
-  "color.focus": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "color.focus": { light: "#7A7A7A", dark: "#8C8C8C" },
   "card.approve.background": { light: "#0A0A0A", dark: "#F2F2F2" },
   "island.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
   "pill.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
