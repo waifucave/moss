@@ -28,8 +28,8 @@ public enum Theme {
     public static let accent = Color.primary
     /// The unread dot: ink (MOSS is plain neutral; only a bot's own face has colour).
     public static let unreadDot = Color.primary
-    /// A link: a deep teal, the one coloured text.
-    public static let link = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.30, green: 0.75, blue: 0.85, alpha: 1) : UIColor(red: 0.05, green: 0.52, blue: 0.64, alpha: 1) })
+    /// A link: the text colour, set apart by an underline (as on the desktop; MOSS has no blue).
+    public static let link = Color.primary
     /// The inverse of the canvas: the Send, Stop and voice circles (black on light, near white on dark).
     public static let inverse = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.93, alpha: 1) : UIColor(white: 0.07, alpha: 1) })
     /// "Needs you": the dot.
