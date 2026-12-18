@@ -165,6 +165,84 @@ edit("crates/engine/src/commands.rs", [
   ['"About PdfCraft"', '"About PDF"'],
 ]);
 
+// --- 0003: the text-ink tests (the browser has no system fonts; the built-in faces draw) ---
+writeFileSync(join(root, "crates/fonts/src/moss_text_ink_tests.rs"), `//! MOSS: the browser has no system fonts, so PdfCraft's web build draws text only with the
+//! craft-fonts faces built into it (CRAFT_FONTS_DIR, which MOSS's build always sets with
+//! CRAFT_FONTS_REQUIRED=1; on wasm32 its fonts crate embeds BIZ UDPGothic Regular and the
+//! Arab/Telu/Hebr/Thai/Deva faces). These tests run without the system's fonts: the faces are
+//! built in, a glyph drawn from one has ink, and the fallback face the editor picks for a
+//! character the document's fonts lack draws it too.
+
+use crate::{CRAFT_FONTS, GlyphOutline, craft_glyph, document_latin_fonts};
+
+/// Inside the outline's bounding box on a coarse grid, how many cells a contour covers (even-odd).
+fn inked(outline: &GlyphOutline) -> usize {
+    let [x0, y0, x1, y1] = outline.bbox;
+    if !(x1 > x0 && y1 > y0) || outline.contours.iter().all(|c| c.len() < 3) {
+        return 0;
+    }
+    let inside = |px: f64, py: f64| -> bool {
+        let mut crossings = 0usize;
+        for contour in &outline.contours {
+            for w in contour.windows(2) {
+                let ([ax, ay], [bx, by]) = (w[0], w[1]);
+                if (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax {
+                    crossings += 1;
+                }
+            }
+        }
+        crossings % 2 == 1
+    };
+    let step = ((x1 - x0).max(y1 - y0)) / 40.0;
+    let mut n = 0;
+    let mut y = y0 + step / 2.0;
+    while y < y1 {
+        let mut x = x0 + step / 2.0;
+        while x < x1 {
+            if inside(x, y) {
+                n += 1;
+            }
+            x += step;
+        }
+        y += step;
+    }
+    n
+}
+
+#[test]
+fn the_build_has_its_web_faces_built_in() {
+    assert!(
+        CRAFT_FONTS.iter().any(|f| f.family == "BIZ UDPGothic" && f.style == "Regular"),
+        "no BIZ UDPGothic Regular among the built-in faces"
+    );
+}
+
+#[test]
+fn a_persons_text_draws_ink_without_system_fonts() {
+    let face = CRAFT_FONTS
+        .iter()
+        .find(|f| f.family == "BIZ UDPGothic" && f.style == "Regular")
+        .expect("the built-in Japanese face");
+    for ch in ['A', 'g', '\\u{3042}'] {
+        let outline = craft_glyph(face, ch).unwrap_or_else(|e| panic!("{ch:?}: {e:?}"));
+        let ink = inked(&outline);
+        assert!(ink > 20, "{ch:?} drew {ink} cells of ink");
+    }
+}
+
+#[test]
+fn the_fallback_face_for_a_missing_family_draws_the_character() {
+    let face = document_latin_fonts()
+        .into_iter()
+        .find_map(|f| craft_glyph(f, 'A').ok().map(|outline| (f, outline)))
+        .expect("a built-in fallback face draws A");
+    let ink = inked(&face.1);
+    assert!(ink > 20, "the fallback face ({}) drew {ink} cells of ink", face.0.family);
+}
+`);
+
+edit("crates/fonts/src/lib.rs", [["\nmod script;\n", "\nmod script;\n#[cfg(test)]\nmod moss_text_ink_tests;\n"]]);
+
 edit("crates/ui-egui/src/home.rs", [
   ["Join the ArtCraft community", "Community"],
   ["follow development on Discord", "follow development"],

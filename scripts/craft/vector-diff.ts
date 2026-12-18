@@ -106,6 +106,10 @@ edit("crates/engine/src/cmd/help.rs", [
   ["the ArtCraft community Discord", "the community"],
 ]);
 
+edit("apps/vectorcraft-web/Cargo.toml", [
+  ['"CustomEventInit", "ErrorEvent",', '"CustomEvent", "CustomEventInit", "ErrorEvent",'],
+]);
+
 edit("apps/vectorcraft-web/src/web.rs", [
   [`    let Some(canvas) = element(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
         log::error!("missing <canvas id=\\"{CANVAS_ID}\\">");
