@@ -257,11 +257,11 @@ async function shoot(s: ScrollBarsCtx, app: "code" | "moss", rootSession: string
   const inner = await doc.eval<number>("innerWidth").catch(() => 0);
   let png: Buffer;
   if (app === "code") {
-    if (s.x.appCli === undefined) return "this run has no `moss-core app` command";
+    if (s.x.appCli === undefined) return "this run has no app CLI";
     const dir = mkdtempSync(join(s.x.root, "bars-shot-"));
     const r = await s.x.appCli(["screenshot", "--window", "main", "--out", dir]);
     const file = join(dir, "main.png");
-    if (r.code !== 0 || !existsSync(file)) return `moss-core app screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 200)})`;
+    if (r.code !== 0 || !existsSync(file)) return `the app CLI's screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 200)})`;
     png = readFileSync(file);
   } else {
     if (process.platform !== "darwin") await cdp.send("Page.bringToFront", {}, rootSession).catch(() => undefined);
