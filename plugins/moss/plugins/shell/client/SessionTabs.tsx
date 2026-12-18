@@ -146,7 +146,9 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
                   draggable: true,
                   onDragStart: (e) => { e.dataTransfer?.setData("text/plain", t.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; },
                   onDragEnd: (e) => {
-                    if (e.dataTransfer !== null && e.dataTransfer.dropEffect !== "none") return;
+                    // A drop something took (a move or copy) is that target's; no transfer at all (some test DOMs) is a drop nothing took.
+                    const effect = e.dataTransfer?.dropEffect;
+                    if (effect !== undefined && effect !== "none") return;
                     onDropOut(t.id, dropEndedOutside({ x: e.clientX, y: e.clientY, screenX: e.screenX, screenY: e.screenY }, { width: window.innerWidth, height: window.innerHeight }));
                   },
                 } : {}),

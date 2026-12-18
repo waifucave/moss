@@ -77,6 +77,8 @@ describe("a session window (app.root's `session`)", () => {
 
   test("going to another session or the start page is the main window's: an ask, and the window stays on its session", async () => {
     const { asks } = await mount({ session: "code-0" });
+    // A session window starts with its sidebar put away; the person shows it to reach the list.
+    await press("Show the sidebar");
     await press("go code");
     await press("go start");
     expect(asks).toContainEqual({ op: "main", session: "code-1" });
@@ -86,6 +88,7 @@ describe("a session window (app.root's `session`)", () => {
 
   test("Settings opens over it, and closing Settings shows its session again", async () => {
     await mount({ session: "code-0" });
+    await press("Show the sidebar");
     await press("go settings");
     expect(document.querySelector('[data-stub="main:settings"]')).not.toBeNull();
     expect(selected()).toBe("code-0");
