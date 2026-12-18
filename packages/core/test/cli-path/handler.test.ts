@@ -91,7 +91,7 @@ describe.skipIf(process.platform === "win32")("macOS and Linux", () => {
     expect(existsSync(join(w.home, ".bashrc")) || existsSync(join(w.home, ".profile"))).toBe(false);
   });
 
-  test("fish: its own conf.d file, made and removed; also beside zsh when fish's config folder is there", async () => {
+  test("fish: its own conf.d file, only when fish is the account's shell; off removes one MOSS made, whatever the shell is now", async () => {
     const w = world();
     const h = cliPathHandler(deps(w, "/usr/bin/fish"));
     await h.set(true);
@@ -100,12 +100,48 @@ describe.skipIf(process.platform === "win32")("macOS and Linux", () => {
     await h.set(false);
     expect(existsSync(f)).toBe(false);
     expect(existsSync(join(w.home, ".config", "fish", "conf.d"))).toBe(true);
+    // zsh with fish's config folder there: no fish file.
     const z = cliPathHandler(deps(w, "/bin/zsh"));
     expect((await z.set(true)).on).toBe(true);
-    expect(existsSync(f)).toBe(true);
+    expect(existsSync(f)).toBe(false);
     expect(existsSync(join(w.home, ".zshrc"))).toBe(true);
     await z.set(false);
+    // A fish file MOSS made while fish was the shell goes at off from zsh.
+    await h.set(true);
+    expect(existsSync(f)).toBe(true);
+    await z.set(false);
     expect(existsSync(f) || existsSync(join(w.home, ".zshrc"))).toBe(false);
+  });
+
+  test.skipIf(process.getuid?.() === 0)("a startup file that can't be read (mode 000) keeps its bytes: on writes nothing, off leaves it, and the result names it", async () => {
+    const w = world();
+    mkdirSync(w.home, { recursive: true });
+    const rc = join(w.home, ".zshrc");
+    writeFileSync(rc, "export SECRET_ALIAS=1\n");
+    chmodSync(rc, 0o000);
+    try {
+      const h = cliPathHandler(deps(w, "/bin/zsh"));
+      const on = await h.set(true);
+      expect(on.on).toBe(false);
+      expect(on.say).toBe(`${rc} couldn't be read, so MOSS left it as it is.`);
+      expect(existsSync(join(w.moss, "bin", "moss"))).toBe(false);
+      expect((await h.set(false)).say).toBe(`${rc} couldn't be read, so MOSS left it as it is.`);
+    } finally { chmodSync(rc, 0o644); }
+    expect(read(rc)).toBe("export SECRET_ALIAS=1\n");
+  });
+
+  test("a .zshrc that is a symbolic link to nothing is left as it is, on and off, and the result names it", async () => {
+    const w = world();
+    mkdirSync(w.home, { recursive: true });
+    const rc = join(w.home, ".zshrc");
+    symlinkSync(join(w.home, "dotfiles", "zshrc-not-there"), rc);
+    const h = cliPathHandler(deps(w, "/bin/zsh"));
+    expect((await h.set(true)).say).toBe(`${rc} couldn't be read, so MOSS left it as it is.`);
+    expect(readlinkSync(rc)).toBe(join(w.home, "dotfiles", "zshrc-not-there"));
+    expect(existsSync(join(w.home, "dotfiles"))).toBe(false);
+    await h.set(false);
+    expect(lstatSync(rc).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(rc)).toBe(join(w.home, "dotfiles", "zshrc-not-there"));
   });
 
   test("the shell comes from the account (the password database) before $SHELL", async () => {
@@ -218,6 +254,12 @@ describe("Windows (the registry behind a fake)", () => {
     expect(broadcasts).toBe(1);
     expect((await h.set(false)).on).toBe(false);
     expect(reg?.value).toBe("%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps");
+    expect(existsSync(join(moss, "bin", "moss.cmd"))).toBe(false);
+    // Off when the registry refuses: the link still goes, and the result says the Path wasn't changed.
+    await h.set(true);
+    store.write = async () => { throw new Error("refused"); };
+    const off = await h.set(false);
+    expect(off.say).toBe("Your Path couldn't be changed. Try again in a moment.");
     expect(existsSync(join(moss, "bin", "moss.cmd"))).toBe(false);
   });
 

@@ -9,11 +9,11 @@
 //     it, and so does every Linux terminal). bash: on macOS the login file it reads (the first of `.bash_profile`,
 //     `.bash_login`, `.profile` that exists, else a new `.bash_profile`); on Linux `.bashrc`, and the login file that
 //     exists (else a new `.profile`, never a `.bash_profile` beside a `.profile`) for a login shell. sh and its kin:
-//     `.profile`. fish: its own file in `conf.d` (also when fish's config folder is there and fish isn't the account's
-//     shell).
+//     `.profile`. fish (the account's shell): its own file in `conf.d`.
+//     A startup file that can't be read (no permission, a symbolic link to nothing) is never written: the result names it.
 //   - Windows: `<MOSS home>\bin` on the user's own `Path` (windows-path.ts), no admin, with the broadcast.
-// Off: the line comes out of every file it is in, a file MOSS made goes when nothing else is left in it, the `Path` entry
-// goes, and the link goes. The state is read from the files and the registry every time, never kept.
+// Off: the line comes out of every file it is in (fish's too, whatever the shell is now), a file MOSS made goes when nothing else
+// is left in it, the `Path` entry goes, and the link goes (also when the registry refuses, which the result says). The state is read from the files and the registry every time, never kept.
 //
 // The engine's own start only keeps an existing link pointing at the engine (an update that moved it): it never writes a
 // startup file or the registry.
@@ -57,6 +57,8 @@ const SAY = {
   noEngine: "Not available on this environment yet: there is no MOSS engine here to run.",
   shell: (name: string, bin: string) => `Your shell (${name}) isn't one MOSS adds a line for. Add ${bin} to its PATH yourself.`,
   taken: (at: string) => `${at} is a file that isn't MOSS's, so MOSS leaves it as it is.`,
+  unreadable: (at: string) => `${at} couldn't be read, so MOSS left it as it is.`,
+  pathFailed: "Your Path couldn't be changed. Try again in a moment.",
 };
 
 /** The account's shell from the password database (never `$SHELL`, which Bun's `userInfo()` follows too): macOS through
@@ -94,8 +96,6 @@ function fishFile(d: CliPathDeps): LineFile {
   return { path: posix.join(config, "fish", "conf.d", "moss.fish"), kind: "fish" };
 }
 
-const fishPresent = (d: CliPathDeps): boolean => existsSync(posix.dirname(posix.dirname(fishFile(d).path)));
-
 /** The files a new terminal of this shell reads, which get the line. */
 export function lineFiles(kind: ShellKind, d: Pick<CliPathDeps, "os" | "home" | "env">): LineFile[] {
   const u = (f: string): LineFile => ({ path: posix.join(d.home, f), kind: "posix" });
@@ -119,20 +119,24 @@ function everyLineFile(d: CliPathDeps): LineFile[] {
   return [...out.values()];
 }
 
-/** The files to hold the line: the person's shell's, and fish's when fish is set up here. Undefined: a shell MOSS has no line for. */
+/** The files to hold the line: the person's shell's. Undefined: a shell MOSS has no line for. */
 function wantedFiles(d: CliPathDeps): { files: LineFile[]; shell: string } | { files: undefined; shell: string } {
   const shell = personShell(d) ?? (d.os === "macos" ? "/bin/zsh" : "/bin/bash");
   const kind = shellKind(shell);
   if (kind === undefined) return { files: undefined, shell: posix.basename(shell) };
-  const files = lineFiles(kind, d);
-  if (kind !== "fish" && fishPresent(d)) files.push(fishFile(d));
-  return { files, shell };
+  return { files: lineFiles(kind, d), shell };
 }
 
 const commandOf = (f: LineFile, d: CliPathDeps): string => commandFor(f.kind === "fish" ? "fish" : "sh", binDir(d.mossHome, d.os), d.home);
 
-function readOr(path: string): Buffer | undefined {
-  try { return readFileSync(path); } catch { return undefined; }
+/** A startup file as it stands: missing (nothing at its place), its bytes, or unreadable (no permission, a symbolic link to nothing,
+ *  anything else), which MOSS then leaves as it is. */
+type Startup = { kind: "missing" } | { kind: "file"; data: Buffer } | { kind: "unreadable" };
+
+function readStartup(path: string): Startup {
+  const code = (e: unknown): unknown => (e as NodeJS.ErrnoException | undefined)?.code;
+  try { lstatSync(path); } catch (e) { return code(e) === "ENOENT" ? { kind: "missing" } : { kind: "unreadable" }; }
+  try { return { kind: "file", data: readFileSync(path) }; } catch { return { kind: "unreadable" }; }
 }
 
 /** Writes a startup file in one rename, through a symbolic link to the file it names, keeping its mode. */
@@ -185,45 +189,64 @@ export function cliPathHandler(d: CliPathDeps): CliPathHandler {
     }
     const want = wantedFiles(d);
     if (want.files === undefined) return { available: false, on: false, say: SAY.shell(want.shell, binDir(d.mossHome, d.os)) };
-    const on = linked && want.files.every((f) => { const b = readOr(f.path); return b !== undefined && hasLine(b, commandOf(f, d)); });
-    return { available: true, on, say: on ? SAY.on : SAY.off };
+    const read = want.files.map((f) => ({ f, now: readStartup(f.path) }));
+    const unreadable = read.find((r) => r.now.kind === "unreadable");
+    const on = linked && read.every((r) => r.now.kind === "file" && hasLine(r.now.data, commandOf(r.f, d)));
+    return { available: true, on, say: unreadable !== undefined ? SAY.unreadable(unreadable.f.path) : on ? SAY.on : SAY.off };
   };
 
-  const turnOn = async (): Promise<void> => {
+  // Each answers the one line the result says instead of the usual one (a file it left alone, the Path it couldn't change), or undefined.
+  const turnOn = async (): Promise<string | undefined> => {
     const t = target();
-    if (!d.servesDefaultHome || t === undefined) return;
-    if (d.os !== "windows" && wantedFiles(d).files === undefined) return;
-    if (!placeLink(d.mossHome, t, d.os)) return;
+    if (!d.servesDefaultHome || t === undefined) return undefined;
+    const want = d.os === "windows" ? [] : wantedFiles(d).files;
+    if (want === undefined) return undefined;
+    // A file that can't be read is never replaced: nothing is written until every file is known.
+    const read = want.map((f) => ({ f, now: readStartup(f.path) }));
+    const unreadable = read.find((r) => r.now.kind === "unreadable");
+    if (unreadable !== undefined) return SAY.unreadable(unreadable.f.path);
+    if (!placeLink(d.mossHome, t, d.os)) return undefined;
     if (d.os === "windows") {
-      if (d.userPath !== undefined) await setUserPath(d.userPath, binDir(d.mossHome, d.os), true);
-      return;
+      if (d.userPath === undefined) return undefined;
+      try { await setUserPath(d.userPath, binDir(d.mossHome, d.os), true); } catch { return SAY.pathFailed; }
+      return undefined;
     }
-    for (const f of wantedFiles(d).files ?? []) {
-      const now = readOr(f.path);
-      const next = addLine(now ?? Buffer.alloc(0), commandOf(f, d), now === undefined);
+    for (const { f, now } of read) {
+      const next = addLine(now.kind === "file" ? now.data : Buffer.alloc(0), commandOf(f, d), now.kind === "missing");
       if (next !== undefined) writeStartupFile(f.path, next, d.home);
     }
+    return undefined;
   };
 
-  const turnOff = async (): Promise<void> => {
+  const turnOff = async (): Promise<string | undefined> => {
+    let say: string | undefined;
     if (d.os === "windows") {
-      if (d.userPath !== undefined) await setUserPath(d.userPath, binDir(d.mossHome, d.os), false);
+      // The link goes whatever the registry answers.
+      if (d.userPath !== undefined) {
+        try { await setUserPath(d.userPath, binDir(d.mossHome, d.os), false); } catch { say = SAY.pathFailed; }
+      }
     } else {
       for (const f of everyLineFile(d)) {
-        const now = readOr(f.path);
-        if (now === undefined) continue;
-        const r = removeLine(now, commandOf(f, d));
+        const now = readStartup(f.path);
+        if (now.kind === "missing") continue;
+        if (now.kind === "unreadable") { say ??= SAY.unreadable(f.path); continue; }
+        const r = removeLine(now.data, commandOf(f, d));
         if (!r.removed) continue;
         if (r.emptyMade) removeStartupFile(f.path, d.home);
         else writeStartupFile(f.path, r.file, d.home);
       }
     }
     removeLink(d.mossHome, d.os);
+    return say;
   };
 
   return {
     get: () => serial(get),
-    set: (on) => serial(async () => { await (on ? turnOn() : turnOff()); return get(); }),
+    set: (on) => serial(async () => {
+      const say = await (on ? turnOn() : turnOff());
+      const now = await get().catch(() => ({ available: true, on, say: SAY.pathFailed }));
+      return say === undefined ? now : { ...now, say };
+    }),
     refreshLink() {
       if (!d.servesDefaultHome || readLink(d.mossHome, d.os).kind !== "ours") return;
       const t = target();
