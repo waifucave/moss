@@ -108,11 +108,11 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.setIcon`: the icon the person gives a session (an id of the icon set), or `nil` for none. A change comes back
     /// to every device as that session's `sessionChanged`.
     func setSessionIcon(session: String, icon: String?) async throws
-    /// `session.setPolicy`: the session's approval level, the same call the computer's own app makes. Throws `PolicyNotOffered` when the
+    /// `session.setLevel`: the session's approval level, the same call the computer's own app makes. Throws `LevelNotOffered` when the
     /// computer's engine is older and refuses it from a phone. `replacedAtIdle`: a running turn keeps the old level until it ends.
     /// `confirmed`: the person confirmed fully automatic on the phone; the call carries `confirmed: true` for that level only, and the
     /// engine refuses it from a phone without.
-    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange
     /// The phone came back to the front (or the network changed): dial the computer again now. The core then follows every
     /// session it was following again from the last event it saw in each, in one pass. A client with no link does nothing.
     func networkChanged() async
@@ -122,13 +122,13 @@ public protocol EngineClient: AnyObject, Sendable {
     func stopFollowing(session: String) async
 }
 
-/// What `session.setPolicy` said: the level is in force now, or (a running turn crossing the fully automatic boundary) at the turn's end.
-public struct PolicyChange: Equatable, Sendable {
+/// What `session.setLevel` said: the level is in force now, or (a running turn crossing the fully automatic boundary) at the turn's end.
+public struct LevelChange: Equatable, Sendable {
     public var appliesWhenTurnEnds: Bool
     public init(appliesWhenTurnEnds: Bool = false) { self.appliesWhenTurnEnds = appliesWhenTurnEnds }
 }
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
-public struct PolicyNotOffered: Error, LocalizedError, Equatable, Sendable {
+public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
     public init() {}
     public var errorDescription: String? { "Update MOSS on the computer to change this here." }
 }
@@ -141,7 +141,7 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 
 public extension EngineClient {
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
-    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange { throw PolicyNotOffered() }
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
     func networkChanged() async {}
     func keepFollowing(_ sessions: [String]) async {}
     func stopFollowing(session: String) async {}

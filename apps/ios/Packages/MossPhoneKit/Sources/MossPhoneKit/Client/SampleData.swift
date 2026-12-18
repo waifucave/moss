@@ -94,9 +94,9 @@ public enum SampleData {
     }
 
     // Sessions, shaped as `session.list` serves them; root is `home/<Computer>/<project>`.
-    /// The approval policy each sample session stores (`session.list`'s `policy`).
-    static let policies: [String: String] = ["c1": "accept-edits", "c2": "auto", "c3": "ask", "c4": "plan"]
-    public static var sessions: [SessionRow] { baseSessions.map { var r = $0; r.policy = policies[r.id]; return r } }
+    /// The approval level each sample session stores (`session.list`'s `level`).
+    static let levels: [String: String] = ["c1": "accept-edits", "c2": "ask-risky", "c3": "ask", "c4": "read-only"]
+    public static var sessions: [SessionRow] { baseSessions.map { var r = $0; r.level = levels[r.id]; return r } }
     static let baseSessions: [SessionRow] = [
         SessionRow(id: "c1", computer: computerName, title: "Fix the flaky pairing test", status: .prompting, startedAt: ago(1800), updatedAt: ago(20),
                    backend: "claude-code", model: "claude-opus", root: "home/Studio/moss", branch: "lane/pairing", changes: 4),

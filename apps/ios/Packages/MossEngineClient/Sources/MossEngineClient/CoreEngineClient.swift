@@ -667,12 +667,12 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         do { try await c.setSessionIcon(session: session, icon: icon) } catch let e as LinkError where e.isNotOffered { throw IconsNotKept() }
     }
-    /// `session.setPolicy`: the session's approval level. An engine that does not let a phone call it (an older one) is refused, which
-    /// reads as `PolicyNotOffered`: the screen says so plainly.
-    public func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange {
+    /// `session.setLevel`: the session's approval level. An engine that does not let a phone call it (an older one) is refused, which
+    /// reads as `LevelNotOffered`: the screen says so plainly.
+    public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
         let c = try await link()
-        do { return PolicyChange(appliesWhenTurnEnds: try await c.setSessionPolicy(session: session, policy: policy, confirmed: confirmed)) }
-        catch let e as LinkError where e.isNotOffered || e.isNotConfirmed { throw PolicyNotOffered() }
+        do { return LevelChange(appliesWhenTurnEnds: try await c.setSessionLevel(session: session, level: level, confirmed: confirmed)) }
+        catch let e as LinkError where e.isNotOffered { throw LevelNotOffered() }
     }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()

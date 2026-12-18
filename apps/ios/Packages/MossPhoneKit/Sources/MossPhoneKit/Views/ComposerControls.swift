@@ -35,31 +35,22 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .automatic: "bolt.shield"
         }
     }
-    /// The policy string `session.setPolicy` takes for this level.
-    var policy: String {
+    /// The level id `session.setLevel` takes and `SessionView.level` carries for this level (the desktop's own ids).
+    var level: String {
         switch self {
-        case .readOnly: "plan"
+        case .readOnly: "read-only"
         case .ask: "ask"
-        case .askRisky: "auto"
+        case .askRisky: "ask-risky"
         case .acceptEdits: "accept-edits"
-        case .automatic: "bypass"
+        case .automatic: "automatic"
         }
     }
     /// The one level that asks once, plainly, before it applies.
     var needsConfirmation: Bool { self == .automatic }
 
-    /// The level a stored policy string means (`session.list`'s `policy`); `nil` for any other, the internal "chat" among them:
-    /// no level is shown then. (To be confirmed against the Mac's own mapping of policy to level before it ships.)
-    static func of(policy: String?) -> PermissionLevel? {
-        switch policy {
-        case "plan": .readOnly
-        case "ask": .ask
-        case "auto": .askRisky
-        case "accept-edits": .acceptEdits
-        case "bypass": .automatic
-        default: nil
-        }
-    }
+    /// The level a session's `level` names; `nil` when it is absent or a value this phone does not know (a newer engine's): the
+    /// session then follows its computer's level, shown read only.
+    static func of(level: String?) -> PermissionLevel? { allCases.first { $0.level == level } }
 }
 
 enum ComposerControls {

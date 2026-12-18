@@ -74,7 +74,7 @@ struct ComposerView: View {
     /// A coding session's composer always carries its second row (the model, the approval level): they are seen without the plus.
     private var twoRow: Bool { model.kind == .codingSession }
     private var wide: Bool { isExpanded || twoRow }
-    private var permission: PermissionLevel? { PermissionLevel.of(policy: model.policy) }
+    private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     private var modelName: String? { ModelGroup.summary(of: offers.model, in: offers.models) }
     private var hasControls: Bool { twoRow && (modelName != nil || !offers.efforts.isEmpty) }
     private var isStreaming: Bool { model.isRunning }
@@ -140,7 +140,7 @@ struct ComposerView: View {
         .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model, onDone: { showModelSheet = false }) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission, canChange: ComposerControls.phoneMaySetPermission,
+            PermissionSheet(current: permission, canChange: ComposerControls.phoneMaySetPermission && permission != nil,
                             onPick: { level, confirmed in Task { await model.setPermission(level, confirmed: confirmed) } }, note: model.permissionNote,
                             onDone: { showPermissionSheet = false })
         }

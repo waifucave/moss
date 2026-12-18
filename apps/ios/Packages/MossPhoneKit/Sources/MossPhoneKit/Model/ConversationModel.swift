@@ -30,8 +30,8 @@ public final class ConversationModel {
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
     public private(set) var gone = false
-    /// The session's approval policy as the computer last said it (`session.list`), read only; `nil` until known.
-    public private(set) var policy: String?
+    /// The session's approval level as the computer last said it (`session.list`), read only; `nil` until known.
+    public private(set) var level: String?
     /// What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one.
     public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
@@ -49,7 +49,7 @@ public final class ConversationModel {
         self.source = source; self.client = client; self.makeID = makeID
         switch source {
         case .bot(let b): sessionID = b.mainSession
-        case .session(let s): sessionID = s.id; policy = s.policy
+        case .session(let s): sessionID = s.id; level = s.level
         }
     }
 
@@ -167,7 +167,7 @@ public final class ConversationModel {
             if let i = messages.firstIndex(where: { $0.question?.callId == callId }) { messages[i].question?.state = state }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
-            policy = row.policy
+            level = row.level
             if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
@@ -292,17 +292,17 @@ public final class ConversationModel {
     /// What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next.
     public private(set) var permissionNote: String?
 
-    /// The phone sets the session's approval level (`session.setPolicy`). The computer's row comes back as `sessionChanged`; until it does
+    /// The phone sets the session's approval level (`session.setLevel`). The computer's row comes back as `sessionChanged`; until it does
     /// the level is shown as chosen. An older engine says so plainly and nothing changes. `automatic` is confirmed by the sheet first
     /// (`confirmed`): without the confirmation it is not sent at all, and with it the call carries `confirmed: true`; no other level does.
-    public func setPermission(_ level: PermissionLevel, confirmed: Bool = false) async {
+    public func setPermission(_ chosen: PermissionLevel, confirmed: Bool = false) async {
         permissionNote = nil
-        if level.needsConfirmation && !confirmed { return }
+        if chosen.needsConfirmation && !confirmed { return }
         do {
-            let result = try await client.setSessionPolicy(session: sessionID, policy: level.policy, confirmed: level.needsConfirmation && confirmed)
-            policy = level.policy
+            let result = try await client.setSessionLevel(session: sessionID, level: chosen.level, confirmed: chosen.needsConfirmation && confirmed)
+            level = chosen.level
             if result.appliesWhenTurnEnds { permissionNote = "Applies when this turn ends." }
-        } catch let e as PolicyNotOffered {
+        } catch let e as LevelNotOffered {
             permissionNote = e.errorDescription
         } catch {
             permissionNote = "That didn't work."

@@ -121,11 +121,6 @@ public enum LinkError: Error, Sendable, Equatable {
     case tamperedCard(String)
 
     /// The engine has no such door, or doesn't open it to a phone (an older engine, or a door not merged yet).
-    /// A refusal of fully automatic for want of the phone's confirmation (the engine's own words name it).
-    public var isNotConfirmed: Bool {
-        if case .rpc(_, let words, _) = self { return words.lowercased().contains("confirm") }
-        return false
-    }
     public var isNotOffered: Bool {
         if case .rpc(let code, let words, _) = self { return code == -32601 || (code == -32001 && words.contains("may not call")) }
         return false
@@ -168,8 +163,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func setModel(session: String, model: String, effort: String?) async throws
     /// `session.setIcon`: the person's icon for a session (an id of the icon set); `nil` clears it.
     func setSessionIcon(session: String, icon: String?) async throws
-    /// `session.setPolicy`: the session's approval level; true when a running turn keeps the old level until it ends.
-    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> Bool
+    /// `session.setLevel`: the session's approval level; true when a running turn keeps the old level until it ends.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool
     func composerOffers(session: String) async throws -> ComposerOffers
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
@@ -209,7 +204,7 @@ public extension ConnectionLink {
     /// A link that doesn't know icons can't keep one.
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     /// A link that doesn't know the call can't set a level.
-    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> Bool { throw PolicyNotOffered() }
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool { throw LevelNotOffered() }
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     /// A link that doesn't know the notices has none.
     func notices() async throws -> [EngineNotice] { [] }

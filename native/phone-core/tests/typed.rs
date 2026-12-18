@@ -282,18 +282,20 @@ fn the_kind_of_computer_in_a_display_list_is_one_of_three_or_nothing() {
 }
 
 #[test]
-fn a_sessions_stored_policy_is_read_as_a_bare_string() {
+fn a_sessions_level_is_read_when_it_is_one_the_core_knows() {
     let base = fixture("session_changed")["session"].clone();
-    assert_eq!(engine::session_row(&base).expect("the session").policy, None);
+    assert_eq!(engine::session_row(&base).expect("the session").level, None, "an older engine never sends it");
     let with = |p: Value| {
         let mut v = base.clone();
-        v["policy"] = p;
-        engine::session_row(&v).expect("the session").policy
+        v["level"] = p;
+        engine::session_row(&v).expect("the session").level
     };
-    assert_eq!(with(json!("auto")).as_deref(), Some("auto"));
-    assert_eq!(with(json!("chat")).as_deref(), Some("chat"), "the internal value is read as it is; the app never shows it as a level");
+    for l in engine::SESSION_LEVELS {
+        assert_eq!(with(json!(l)).as_deref(), Some(l));
+    }
+    assert_eq!(with(json!("from-a-newer-engine")), None, "an unknown value is treated as absent");
+    assert_eq!(with(json!("bypass")), None, "the old policy names are not levels");
     assert_eq!(with(json!(5)), None);
-    assert!(engine::APPROVAL_POLICIES.contains(&"bypass") && !engine::APPROVAL_POLICIES.contains(&"chat"));
 }
 
 #[test]

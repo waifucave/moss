@@ -115,7 +115,7 @@ enum Records {
                                        startedAt: r.startedAt, updatedAt: r.updatedAt, backend: r.backend, model: r.model, root: r.root, branch: r.branch,
                                        changes: r.changes.map { Int($0) }, needsYou: r.needsYou.map { MossPhoneKit.NeedsYou(cards: Int($0.cards), questions: Int($0.questions)) },
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children)) }, archived: r.archived,
-                                       icon: r.icon, policy: r.policy)
+                                       icon: r.icon, level: r.level)
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -319,8 +319,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func stop(session: String) async throws { try await mapped { try await c.stop(session: session) } }
     func setModel(session: String, model: String, effort: String?) async throws { try await mapped { try await c.setModel(session: session, model: model, effort: effort) } }
     func setSessionIcon(session: String, icon: String?) async throws { try await mapped { try await c.setSessionIcon(session: session, icon: icon) } }
-    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> Bool {
-        try await mapped { try await c.setSessionPolicy(session: session, policy: policy, confirmed: confirmed).appliesWhenTurnEnds }
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool {
+        try await mapped { try await c.setSessionLevel(session: session, level: level, confirmed: confirmed).appliesWhenTurnEnds }
     }
     func composerOffers(session: String) async throws -> MossPhoneKit.ComposerOffers { try await mapped { Records.offers(try await c.composerOffers(session: session)) } }
     func pendingQuestion(session: String) async throws -> MossPhoneKit.AskQuestion? {

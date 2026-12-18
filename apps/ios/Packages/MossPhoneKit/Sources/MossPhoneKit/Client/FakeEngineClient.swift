@@ -627,20 +627,23 @@ public actor FakeEngineClient: EngineClient {
         followedSeq[session] = nil
     }
 
-    /// The calls to `setSessionPolicy`, in order; and whether this fake plays an older engine that refuses it from a phone.
-    public private(set) var policyCalls: [(session: String, policy: String, confirmed: Bool)] = []
+    /// The calls to `setSessionLevel`, in order; and whether this fake plays an older engine that refuses it from a phone.
+    public private(set) var levelCalls: [(session: String, level: String, confirmed: Bool)] = []
     public private(set) var olderEngine = false
+    public struct FakeRefusal: Error {}
     public func setOlderEngine(_ on: Bool) { olderEngine = on }
-    public func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange {
+    public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
         try await maybeFail()
-        if olderEngine { throw PolicyNotOffered() }
-        if policy == "bypass" && !confirmed { throw PolicyNotOffered() }   // the engine refuses fully automatic from a phone without the confirmation
-        policyCalls.append((session, policy, confirmed))
-        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return PolicyChange() }
-        let crossesBypass = (sessionList[i].policy == "bypass") != (policy == "bypass")
-        sessionList[i].policy = policy
+        if olderEngine { throw LevelNotOffered() }
+        if level == "automatic" && !confirmed { throw FakeRefusal() }   // the engine refuses fully automatic without the phone's confirmation
+        levelCalls.append((session, level, confirmed))
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return LevelChange() }
+        // Lowering applies at once; raising, while a turn runs, at the turn's end (the engine's `applies`).
+        let order = PermissionLevel.allCases.map(\.level)
+        let raised = (order.firstIndex(of: level) ?? 0) > (order.firstIndex(of: sessionList[i].level ?? "") ?? 0)
+        sessionList[i].level = level
         emit(.sessionChanged(sessionList[i]))
-        return PolicyChange(appliesWhenTurnEnds: crossesBypass && statusLines[session] != nil)
+        return LevelChange(appliesWhenTurnEnds: raised && statusLines[session] != nil)
     }
 
     public func setSessionIcon(session: String, icon: String?) async throws {

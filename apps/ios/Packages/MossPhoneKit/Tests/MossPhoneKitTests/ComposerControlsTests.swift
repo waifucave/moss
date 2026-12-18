@@ -3,15 +3,28 @@ import XCTest
 
 @MainActor
 final class ComposerControlsTests: XCTestCase {
-    func testAStoredPolicyIsTheLevelItMeansAndTheInternalChatValueIsNeverALevel() {
-        XCTAssertEqual(PermissionLevel.of(policy: "plan"), .readOnly)
-        XCTAssertEqual(PermissionLevel.of(policy: "ask"), .ask)
-        XCTAssertEqual(PermissionLevel.of(policy: "auto"), .askRisky)
-        XCTAssertEqual(PermissionLevel.of(policy: "accept-edits"), .acceptEdits)
-        XCTAssertEqual(PermissionLevel.of(policy: "bypass"), .automatic)
-        XCTAssertNil(PermissionLevel.of(policy: "chat"), "a chat session's internal policy is not a level")
-        XCTAssertNil(PermissionLevel.of(policy: nil))
-        XCTAssertNil(PermissionLevel.of(policy: "something-newer"))
+    func testASessionsLevelIsTheLevelItNamesAndAnAbsentOrUnknownOneIsNone() {
+        XCTAssertEqual(PermissionLevel.of(level: "read-only"), .readOnly)
+        XCTAssertEqual(PermissionLevel.of(level: "ask"), .ask)
+        XCTAssertEqual(PermissionLevel.of(level: "ask-risky"), .askRisky)
+        XCTAssertEqual(PermissionLevel.of(level: "accept-edits"), .acceptEdits)
+        XCTAssertEqual(PermissionLevel.of(level: "automatic"), .automatic)
+        XCTAssertNil(PermissionLevel.of(level: nil), "absent: the session follows its computer's level, shown read only")
+        XCTAssertNil(PermissionLevel.of(level: "something-newer"), "an unknown value is treated as absent")
+        XCTAssertNil(PermissionLevel.of(level: "bypass"), "the old policy names are not levels")
+    }
+
+    /// A session with no level (an older engine) draws no level and the sheet cannot change it; with one, it can.
+    func testWithoutALevelTheSheetShowsTheComputersLevelReadOnly() {
+        var row = SampleData.sessions.first { $0.id == "c2" }!
+        row.level = nil
+        let m = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
+        XCTAssertNil(PermissionLevel.of(level: m.level))
+        XCTAssertFalse(ComposerControls.phoneMaySetPermission && PermissionLevel.of(level: m.level) != nil)
+        XCTAssertFalse(ComposerControls.permissionReadOnlyLine.isEmpty)
+        row.level = "ask"
+        let known = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
+        XCTAssertEqual(PermissionLevel.of(level: known.level), .ask)
     }
 
     func testThePhoneMaySetTheApprovalLevel() {
@@ -33,14 +46,14 @@ final class ComposerControlsTests: XCTestCase {
         let c = FakeEngineClient(scenario: .composerControls)
         let row = SampleData.sessions.first { $0.id == "c2" }!
         let m = ConversationModel(source: .session(row), client: c)
-        XCTAssertEqual(m.policy, "auto")
+        XCTAssertEqual(m.level, "ask-risky")
         await m.loadComposer()
         XCTAssertEqual(m.offers?.model, "astra-6-3")
         XCTAssertEqual(m.offers?.efforts, ["none", "low", "medium", "high", "xhigh", "persistent"], "the stops are the model's own, in its own order")
         // Another device switched the session to a model with two levels and raised its level: the computer's row says so.
-        var changed = row; changed.policy = "bypass"; changed.model = "kimi-k3"
+        var changed = row; changed.level = "automatic"; changed.model = "kimi-k3"
         m.apply(.sessionChanged(changed))
-        XCTAssertEqual(m.policy, "bypass")
+        XCTAssertEqual(m.level, "automatic")
         XCTAssertEqual(m.offers?.model, "kimi-k3")
         XCTAssertEqual(m.offers?.efforts, ["medium", "high"], "a model with other levels has other stops")
         changed.model = "astra-6-3"
@@ -62,8 +75,8 @@ final class PermissionChangeTests: XCTestCase {
     }
 
     func testEveryLevelHasItsPolicyAndOnlyFullyAutomaticAsksFirst() {
-        XCTAssertEqual(PermissionLevel.allCases.map(\.policy), ["plan", "ask", "auto", "accept-edits", "bypass"])
-        for level in PermissionLevel.allCases { XCTAssertEqual(PermissionLevel.of(policy: level.policy), level) }
+        XCTAssertEqual(PermissionLevel.allCases.map(\.level), ["read-only", "ask", "ask-risky", "accept-edits", "automatic"])
+        for level in PermissionLevel.allCases { XCTAssertEqual(PermissionLevel.of(level: level.level), level) }
         XCTAssertEqual(PermissionLevel.allCases.filter(\.needsConfirmation), [.automatic])
     }
 
@@ -71,20 +84,30 @@ final class PermissionChangeTests: XCTestCase {
         let c = FakeEngineClient(scenario: .composerControls)
         let m = model(c)
         await m.setPermission(.acceptEdits)
-        let calls = await c.policyCalls
-        XCTAssertEqual(calls.first?.session, "c2"); XCTAssertEqual(calls.first?.policy, "accept-edits")
-        XCTAssertEqual(m.policy, "accept-edits")
+        let calls = await c.levelCalls
+        XCTAssertEqual(calls.first?.session, "c2"); XCTAssertEqual(calls.first?.level, "accept-edits")
+        XCTAssertEqual(m.level, "accept-edits")
         let row = try? await c.sessions().first { $0.id == "c2" }
-        XCTAssertEqual(row?.policy, "accept-edits", "the computer's own row says the same")
+        XCTAssertEqual(row?.level, "accept-edits", "the computer's own row says the same")
         XCTAssertNil(m.permissionNote)
     }
 
-    func testALevelChangedWhileATurnRunsSaysItAppliesWhenTheTurnEnds() async {
+    /// Raising during a turn applies at the turn's end and says so; lowering applies at once and says nothing.
+    func testRaisingDuringATurnSaysItAppliesWhenTheTurnEnds() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)                                         // c2 is at ask-risky
+        try? await c.send(session: "c2", text: "go", clientMessageId: "x")      // a turn starts (status line)
+        await m.setPermission(.acceptEdits)
+        XCTAssertEqual(m.permissionNote, "Applies when this turn ends.")
+    }
+
+    func testLoweringDuringATurnSaysNothingAboutTheTurnsEnd() async {
         let c = FakeEngineClient(scenario: .composerControls)
         let m = model(c)
-        try? await c.send(session: "c2", text: "go", clientMessageId: "x")      // a turn starts (status line)
-        await m.setPermission(.automatic, confirmed: true)
-        XCTAssertEqual(m.permissionNote, "Applies when this turn ends.")
+        try? await c.send(session: "c2", text: "go", clientMessageId: "x")
+        await m.setPermission(.ask)
+        XCTAssertNil(m.permissionNote)
+        XCTAssertEqual(m.level, "ask")
     }
 
     /// Fully automatic goes with `confirmed: true` only after the confirmation; without it nothing is sent; no other level carries it.
@@ -92,23 +115,23 @@ final class PermissionChangeTests: XCTestCase {
         let c = FakeEngineClient(scenario: .composerControls)
         let m = model(c)
         await m.setPermission(.automatic)                       // no confirmation yet
-        var calls = await c.policyCalls
+        var calls = await c.levelCalls
         XCTAssertTrue(calls.isEmpty, "not sent before the person confirmed")
         await m.setPermission(.automatic, confirmed: true)      // after the confirmation
-        calls = await c.policyCalls
-        XCTAssertEqual(calls.map(\.policy), ["bypass"]); XCTAssertEqual(calls.map(\.confirmed), [true])
+        calls = await c.levelCalls
+        XCTAssertEqual(calls.map(\.level), ["automatic"]); XCTAssertEqual(calls.map(\.confirmed), [true])
         await m.setPermission(.ask, confirmed: true)            // a level that needs none never carries it
-        calls = await c.policyCalls
-        XCTAssertEqual(calls.last?.policy, "ask"); XCTAssertEqual(calls.last?.confirmed, false)
+        calls = await c.levelCalls
+        XCTAssertEqual(calls.last?.level, "ask"); XCTAssertEqual(calls.last?.confirmed, false)
     }
 
     func testAnOlderEngineSaysSoPlainlyAndNothingChanges() async {
         let c = FakeEngineClient(scenario: .composerControls)
         await c.setOlderEngine(true)
         let m = model(c)
-        let before = m.policy
+        let before = m.level
         await m.setPermission(.readOnly)
         XCTAssertEqual(m.permissionNote, "Update MOSS on the computer to change this here.")
-        XCTAssertEqual(m.policy, before, "the level shown is still the one in force")
+        XCTAssertEqual(m.level, before, "the level shown is still the one in force")
     }
 }
