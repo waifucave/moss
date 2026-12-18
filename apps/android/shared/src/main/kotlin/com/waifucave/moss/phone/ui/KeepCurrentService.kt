@@ -1,4 +1,4 @@
-package com.waifucave.moss.code.android
+package com.waifucave.moss.phone.ui
 
 import android.app.Notification
 import android.app.NotificationManager
@@ -12,25 +12,28 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
-import com.waifucave.moss.phone.model.BarCount
+import com.waifucave.moss.phone.model.KeepCount
 import com.waifucave.moss.phone.model.KeepCurrent
-import com.waifucave.moss.phone.ui.KeepNotification
+import com.waifucave.moss.phone.model.PhoneApp
 
 /**
- * Keeps the link to the person's computer and the tab bar's sessions current for up to 10 minutes after the app leaves the front.
- * A foreground service of type `remoteMessaging` (the app keeps a live connection to the person's own computer to receive the
- * messages of the coding sessions they follow), with a low-importance notification "Keeping N sessions current". It starts
- * while the app is still visible (the activity's `onStop`, see [BackgroundKeeper]) and stops at 10 minutes, when the person is
- * back in front, or when the bar is empty. Its decisions are [KeepCurrent]'s, with the tests.
+ * Keeps the link to the person's computer current for up to 10 minutes after the app leaves the front: MOSS Code's tab bar
+ * sessions, MOSS's bots. A foreground service of type `remoteMessaging` (the app keeps a live connection to the person's own
+ * computer to receive the messages of the sessions and bots they follow), with a low-importance notification ("Keeping N
+ * sessions current", "Keeping N bots current"). It starts while the app is still visible (the activity's `onStop`, see
+ * [BackgroundKeeper]) and stops at 10 minutes, when the person is back in front, or when there is nothing to keep. Its decisions
+ * are [KeepCurrent]'s, with the tests. Each app declares it in its own manifest.
  */
 class KeepCurrentService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val plan = KeepCurrent { System.currentTimeMillis() }
+    private var app = PhoneApp.code
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val count = BarCount.value
+        app = if (intent?.getStringExtra(EXTRA_APP) == PhoneApp.moss.name) PhoneApp.moss else PhoneApp.code
+        val count = KeepCount.value
         if (plan.left(count) == KeepCurrent.Decision.Nothing) { stopSelf(); return START_NOT_STICKY }
         try {
             startForegroundNow(notification(count))
@@ -40,17 +43,17 @@ class KeepCurrentService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        BarCount.listener = { n -> handler.post { counted(n) } }
+        KeepCount.listener = { n -> handler.post { counted(n) } }
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, plan.remainingMs())
         return START_NOT_STICKY
     }
 
     private val tick = object : Runnable {
-        override fun run() { counted(BarCount.value) }
+        override fun run() { counted(KeepCount.value) }
     }
 
-    /** The bar changed size, or the timer fired: keep going (with the new count in the line), or stop. */
+    /** The count changed, or the timer fired: keep going (with the new count in the line), or stop. */
     private fun counted(n: Int) {
         when (plan.check(n)) {
             KeepCurrent.Decision.Stop, KeepCurrent.Decision.Nothing -> { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
@@ -64,7 +67,7 @@ class KeepCurrentService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
-        BarCount.listener = null
+        KeepCount.listener = null
         super.onDestroy()
     }
 
@@ -75,25 +78,27 @@ class KeepCurrentService : Service() {
     }
 
     private fun notification(count: Int): Notification {
-        getSystemService(NotificationManager::class.java)?.createNotificationChannel(KeepNotification.channel())
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return KeepNotification.builder(this, count, open).build()
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(KeepNotification.channel(app))
+        // A tap opens the app where the person left it (its launcher activity, brought to the front).
+        val launch = packageManager.getLaunchIntentForPackage(packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val open = launch?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+        return KeepNotification.builder(this, count, open, app).build()
     }
 
     companion object {
         const val ID = 41
+        const val EXTRA_APP = "app"
     }
 }
 
 /**
- * The activity's part: when it stops (and it is not being recreated) with something on the bar, the service starts, while the
- * app is still visible, as Android 12 and newer require; when it starts again, the service is stopped. The activity tells the
- * app too, so it dials the computer at once when it comes back.
+ * The activity's part: when it stops (and it is not being recreated) with something to keep, the service starts, while the app
+ * is still visible, as Android 12 and newer require; when it starts again, the service is stopped. The activity tells the app
+ * too ([Foreground]), so it dials the computer at once when it comes back.
  */
-class BackgroundKeeper(private val context: Context, private val foreground: com.waifucave.moss.phone.ui.Foreground) {
+class BackgroundKeeper(private val context: Context, private val foreground: Foreground, private val app: PhoneApp) {
     private val plan = KeepCurrent { System.currentTimeMillis() }
-    private val intent get() = Intent(context, KeepCurrentService::class.java)
+    private val intent get() = Intent(context, KeepCurrentService::class.java).putExtra(KeepCurrentService.EXTRA_APP, app.name)
 
     fun onStart() {
         foreground.inFront = true
@@ -103,7 +108,7 @@ class BackgroundKeeper(private val context: Context, private val foreground: com
     fun onStop(changingConfigurations: Boolean) {
         if (changingConfigurations) return
         foreground.inFront = false
-        if (plan.left(BarCount.value) != KeepCurrent.Decision.Start) return
+        if (plan.left(KeepCount.value) != KeepCurrent.Decision.Start) return
         try {
             context.startForegroundService(intent)
         } catch (e: RuntimeException) {

@@ -21,6 +21,7 @@ uniffi::setup_scaffolding!();
 pub mod bytes;
 pub mod cards;
 pub mod cbor;
+pub mod clock;
 pub mod computers;
 pub mod engine;
 pub mod error;
