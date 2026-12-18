@@ -98,6 +98,7 @@ struct PermissionButton: View {
         Button(action: action) {
             Image(systemName: level == .automatic ? "exclamationmark.shield" : "shield")
                 .font(.body.weight(.medium)).foregroundStyle(.primary)
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
                 .frame(width: 44, height: 44).contentShape(.circle)
         }
         .buttonStyle(.plain)
