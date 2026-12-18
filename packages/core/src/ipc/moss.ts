@@ -194,6 +194,9 @@ export interface MossServerDeps {
   hostOwnsScreen?(): boolean;
   /** lane HS: the engine gave up starting the host (`host_changed`'s `gaveUp`): no island anywhere. */
   hostGaveUp?(): boolean;
+  /** A window of MOSS or MOSS Code said hello (`isWindowConn`): this computer is a desktop for agents (`computers/environment-kind.ts`).
+   *  Told after the connection is registered; it must not throw or wait. */
+  windowConnected?(): void;
   /** Settles once the daemon's late doors are in: the parts that start after the socket listens (the plugin registry's
    *  `plugin.auth.*`, the links' `devices.*`, the computer node's and the bot side's methods) have each finished their
    *  first start or are waiting on something only the user can give (a locked secret store). A call to a method with no
@@ -816,6 +819,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       const hostImageId = hostImage.id;
       const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}), ...(peer.pid !== null ? { peerPid: peer.pid } : {}), ...(hostImageId !== null ? { peerImageId: hostImageId } : {}), ...(hostImage.name !== undefined ? { peerImageName: hostImage.name } : {}) }, signed, verdict);
       if (end) ends.set(connId, end);
+      if (isWindowConn(r.conn)) { try { deps.windowConnected?.(); } catch { /* the kind is a fact for agents, never a reason a hello fails */ } }
       // The pair (`pair.*`, the heartbeat and the kill of a hung app) is today's one app, MOSS Code's window: a `moss` or
       // `host` connection is never taken for it (lanes RT, then HS and RL, retire the pair).
       // lane HS: start. A window that says hello while a background host owns the screen is no half of the pair: its

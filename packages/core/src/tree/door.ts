@@ -10,7 +10,7 @@ import { strictestLevel } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
-import { type AttachmentBook, computerTools, runtimeComputerHints, type RuntimeComputerHintsSink } from "./computer-tools";
+import { type AttachmentBook, computerTools, environmentIdOf, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink } from "./computer-tools";
 import type { HereJudge } from "./here-judge";
 import { treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
 import { ContractError } from "../contracts/common";
@@ -42,13 +42,14 @@ export type DoorTreeDeps = TreeRouteDeps & {
   onCard?: CardNoticeHook;
 };
 
-/** A call through THE DOOR: one of the tree's tools (Bash, Read, Write, Edit, Glob, Grep) with its input; `computer`, for this
- *  call alone, a computer's name that wins over the attached one. */
+/** A call through THE DOOR: one of the tree's tools (Bash, Read, Write, Edit, Glob, Grep) with its input; `environment_id`, for
+ *  this call alone, the environment that wins over the attached one, matched as `attach_environment` matches without
+ *  `strict_match` (its environment_id, a longer start of its device's id, or its name). */
 export interface RoutedCall {
   name: string;
   input: unknown;
   callId: string;
-  computer?: string;
+  environment_id?: string;
 }
 
 /** What the door answers. */
@@ -275,7 +276,7 @@ export class TreeDoor {
 
   /** THE DOOR for a call that is not the runtime's own hook: one entry for a direct call and for a nested one (a script
    *  tool's), with what the hook path gives a call to another computer: the plugins' `tool.before` (a deny refuses, a
-   *  rewrite is what runs, an ask raises this computer's card), the router (the attached computer, or `call.computer`
+   *  rewrite is what runs, an ask raises this computer's card), the router (the attached computer, or `call.environment_id`
    *  for this call alone), this computer's floor, the pause and the lease, the level, the holder's own judgement and
    *  cards, the person's read rules (on the holder), and the plugins' `tool.after`.
    *
@@ -288,7 +289,9 @@ export class TreeDoor {
     const before = await this.#h.hooks.toolBefore(this.#h.hookSession, { name, callId }, call.input, signal);
     if (before.deny !== undefined) return { kind: "denied", reason: before.deny };
     const input = before.input;
-    const route = this.#router.route(name, input, call.computer === undefined ? {} : { computer: call.computer });
+    const own = call.environment_id === undefined ? undefined : this.#environmentName(call.environment_id);
+    if (own !== undefined && "refused" in own) return { kind: "denied", reason: own.refused };
+    const route = this.#router.route(name, input, own === undefined ? {} : { computer: own.name });
     if (route.kind === "refused") return { kind: "denied", reason: route.reason };
     if (route.kind === "local") return { kind: "local", input };
     if (route.kind === "here") return { kind: "local", input: route.input };
@@ -320,7 +323,7 @@ export class TreeDoor {
       done,
       input: async (data, eof = false, callSignal) => {
         if (closed || settled) throw new ContractError("refused", TOOL_INPUT_CLOSED);
-        if (tools?.input === undefined) throw new ContractError("refused", "this computer can't send input to a command on another computer");
+        if (tools?.input === undefined) throw new ContractError("refused", "this environment can't send input to a command in another environment");
         // The command registers with its link a moment after it starts: the hooks, the connection and, when that computer asks the person first,
         // the person's answer come before. Input sent in that time waits for it, as long as the command is still on its way: until it
         // ends, or the command's own signal or this call's `callSignal` aborts (then it says it is only waiting).
@@ -333,7 +336,7 @@ export class TreeDoor {
             const notYet = e instanceof ContractError && e.code === "refused" && e.message === TOOL_INPUT_CLOSED && !settled;
             if (!notYet) throw e;
             if (callSignal?.aborted === true || opts.signal.aborted) {
-              throw new ContractError("refused", `${call.computer ?? this.#router.attachedTo ?? "the other computer"} hasn't started this command yet (it may be waiting for the person's answer); send the input again after it runs`);
+              throw new ContractError("refused", `${call.environment_id ?? this.#router.attachedTo ?? "the other environment"} hasn't started this command yet (it may be waiting for the person's answer); send the input again after it runs`);
             }
             await new Promise<void>((r) => setTimeout(r, 50));
           }
@@ -347,11 +350,11 @@ export class TreeDoor {
    *  pause and the lease, and the level. `denied`: why nothing may go there; `local`: that computer is this one. */
   async patchFiles(spec: { callId: string; computer: string; folder: string }, signal: AbortSignal): Promise<RoutedFiles> {
     const tools = this.#tree.tools;
-    if (tools?.files === undefined) return { kind: "denied", reason: "this computer can't reach another's files here" };
+    if (tools?.files === undefined) return { kind: "denied", reason: "this environment can't reach another's files here" };
     const route = this.#router.route("Write", { file_path: `${spec.folder.replace(/\/+$/, "")}/.patch`, content: "" }, { computer: spec.computer });
     if (route.kind === "refused") return { kind: "denied", reason: route.reason };
     if (route.kind === "local" || route.kind === "here") return { kind: "local" };
-    if (!route.online) return { kind: "denied", reason: `Error: computer offline: ${route.computer} is offline` };
+    if (!route.online) return { kind: "denied", reason: `Error: environment offline: ${route.computer} is offline` };
     const held = await this.#h.gate(signal);
     if (held !== undefined) return { kind: "denied", reason: held };
     const ctx = this.#treeCtxFor({ callId: spec.callId, judged: "apply_patch", cwd: spec.folder, level: this.#levelFor([route.computer]), signal });
@@ -380,7 +383,7 @@ export class TreeDoor {
     const resolve = (cwd: string, path: string): string => {
       const at = this.#router.route("Write", { file_path: path, content: "" }, { computer: route.computer });
       if (at.kind === "refused") throw new Error(at.reason);
-      if (at.kind !== "other") throw new Error(`this patch is for ${route.computer}; ${path} is on this computer: to patch it, pass computer: "${this.#tree.directory.self()}" for that call`);
+      if (at.kind !== "other") throw new Error(`this patch is for ${route.computer}; ${path} is where this session runs: to patch it, pass environment_id: "${this.#selfEnvironmentId()}" for that call`);
       if (typeof at.input?.file_path === "string") return posix.normalize(at.input.file_path);
       return at.cwd === undefined ? posix.normalize(path) : posix.normalize(posix.join(cwd, path));
     };
@@ -390,7 +393,26 @@ export class TreeDoor {
     };
   }
 
-  /** An attached session's own tools (`list_computers`, `attach_computer`, `transfer_files`): none in a by-folder one. */
+
+  /** A call's own `environment_id` as the computer's name: one environment it fits (`matchEnvironment`, not strict), refused when
+   *  it fits two; one it fits none of goes on as it was given, for the router's own refusal that names the environments. */
+  #environmentName(id: string): { name: string } | { refused: string } {
+    const tree = this.#tree;
+    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()] });
+    const m = matchEnvironment(all, id, false);
+    if ("found" in m) return { name: m.found.entry.name };
+    if ("ambiguous" in m) return { refused: `environment_id ${id} fits ${m.ambiguous.length} environments: ${m.ambiguous.map((e) => `${e.entry.name} (environment_id ${e.entry.environment_id})`).join(", ")}; name one by its environment_id` };
+    return { name: id };
+  }
+
+  /** The environment_id of where this session runs. */
+  #selfEnvironmentId(): string {
+    const self = this.#tree.directory.self();
+    const device = this.#tree.directory.get(self)?.device;
+    return environmentIdOf({ name: self, ...(device === undefined ? {} : { device }) });
+  }
+
+  /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one. */
   computerTools(o: { builtIns?: true } = {}): readonly CoreToolDef[] {
     const router = this.#router;
     const tree = this.#tree;
@@ -399,8 +421,9 @@ export class TreeDoor {
       router, directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()],
       transfer: (input, signal) => this.#transferFiles(input, signal),
       attached: async (computer) => {
-        tree.attachments?.set(this.#h.sessionId, computer);
-        const device = tree.deviceOf?.(computer);
+        // By device id, so a rename or a restart keeps it; by name only where no device is known.
+        const device = router.attachedDevice ?? tree.deviceOf?.(computer);
+        tree.attachments?.set(this.#h.sessionId, device ?? computer);
         if (device !== undefined) this.#h.attachedChanged?.(device);
         await this.applyRuntimeHints();
       },
@@ -448,7 +471,7 @@ export class TreeDoor {
     try { await sink.apply(this.#h.sessionId, runtimeComputerHints(this.#h.computer, this.#router.attachedTo)); } catch (e) { this.#h.log(`bot driver ${this.#h.sessionId}: the runtime's computer hints weren't applied: ${e instanceof Error ? e.message : String(e)}`); }
   }
 
-  /** `attach_computer`'s folder: the tree's own look (`TreeTools.checkFolder`), through the same context as any call. */
+  /** `attach_environment`'s folder: the tree's own look (`TreeTools.checkFolder`), through the same context as any call. */
   async #checkAttachFolder(folder: string): Promise<string | undefined> {
     const tools = this.#tree.tools;
     if (tools?.checkFolder === undefined) return undefined;
@@ -456,17 +479,18 @@ export class TreeDoor {
     const held = await this.#h.gate(stop.signal);
     if (held !== undefined) return held;
     const computer = this.#tree.directory.get(folder.split("/")[1] ?? "")?.name ?? "";
-    return tools.checkFolder(folder, this.#treeCtxFor({ callId: crypto.randomUUID(), judged: `attach_computer ${folder}`, cwd: folder, level: this.#levelFor(computer === "" ? [] : [computer]), signal: stop.signal }));
+    return tools.checkFolder(folder, this.#treeCtxFor({ callId: crypto.randomUUID(), judged: `attach_environment ${folder}`, cwd: folder, level: this.#levelFor(computer === "" ? [] : [computer]), signal: stop.signal }));
   }
 
   /** THE LOCK KEY: the device id of the computer a call runs on, for G4's script tool's lock (one per computer). Pure: the
    *  directory, the attach state and the call's own text, no change to the router and no I/O; the same routing
-   *  `dispatchRoutedCall` uses (`TreeRouter.computerOf` asks `route` of a copy). Order: the call's own `computer`, the
+   *  `dispatchRoutedCall` uses (`TreeRouter.computerOf` asks `route` of a copy). Order: the call's own `environment_id`, the
    *  attached computer, this computer; by-folder: the computer the paths or the leading `cd` name. A `cp`/`mv` between
    *  computers and `transfer_files` take the destination's. A paired computer that is off still answers its own id. */
-  computerFor(call: { name: string; input: unknown; computer?: string }): string {
+  computerFor(call: { name: string; input: unknown; environment_id?: string }): string {
     const tree = this.#tree;
-    const name = this.#router.computerOf(call.name, call.input, call.computer === undefined ? {} : { computer: call.computer });
+    const own = call.environment_id === undefined ? undefined : this.#environmentName(call.environment_id);
+    const name = this.#router.computerOf(call.name, call.input, own === undefined || "refused" in own ? {} : { computer: own.name });
     return tree?.deviceOf?.(name) ?? tree?.deviceOf?.(this.#h.computer) ?? name;
   }
 
@@ -474,7 +498,7 @@ export class TreeDoor {
    *  lease, the level, this computer's judgement of what leaves or lands on its disk, the holders' cards. */
   async #transferFiles(input: { from: string | string[]; to: string; move?: boolean }, signal: AbortSignal | undefined): Promise<{ text: string; isError: boolean }> {
     const tools = this.#tree.tools;
-    if (tools?.transferFiles === undefined) return { text: "this computer can't carry files to another computer here", isError: true };
+    if (tools?.transferFiles === undefined) return { text: "files can't be carried between environments from here", isError: true };
     const stop = new AbortController();
     const signals = signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]);
     const held = await this.#h.gate(signals);

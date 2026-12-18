@@ -33,6 +33,10 @@ export interface TreeComputer {
   os?: Os;
   /** Where the bots it runs keep their folders (`<MOSS home>/bots`). */
   botsRoot?: string;
+  /** Its paired device's id (`deviceIdFor`): what stays the same across a rename. Absent in a directory that knows none. */
+  device?: string;
+  /** What kind of environment it is for agents, as it said in its hello (`computers/environment-kind.ts`); absent: unknown. */
+  kind?: "desktop" | "headless";
 }
 
 export interface TreeDirectory {
@@ -40,6 +44,8 @@ export interface TreeDirectory {
   self(): string;
   /** By name or an old name. */
   get(nameOrAlias: string): TreeComputer | undefined;
+  /** By its device id (`TreeComputer.device`), whatever it is called now. */
+  byDevice?(device: string): TreeComputer | undefined;
 }
 
 export interface CoreTreeOptions {

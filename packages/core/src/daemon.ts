@@ -4104,6 +4104,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
+  /** A MOSS or MOSS Code window said hello this run: this computer is a desktop for agents (`computers/environment-kind.ts`), told to
+   *  the computer node once it is up. */
+  let windowSeen = false;
   /** Takes the screen's viewer doors away again (the stop of the parts). */
   let offScreenDoors: (() => void) | undefined;
   // Lane J (J-M2, on B's #376): the user's yes to a plugin's OK card here ticks its local MCP servers on this computer.
@@ -4239,6 +4242,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // lane HS: a code window mounts the screen too only while no background host owns it.
     hostOwnsScreen: () => hostOwnsScreen(hostSupervision?.supervisor.status().state),
     hostGaveUp: () => hostSupervision?.supervisor.status().gaveUp === true,
+    windowConnected: () => { windowSeen = true; daemonParts?.node?.appConnected(); },
     lateDoors,
     codeAgent: agentDoors.codeAgent,
     bridge: agentDoors.bridge,
@@ -6258,6 +6262,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(line),
       });
       console.error("[parts] the computer node, the browser and the agents are up");
+      if (windowSeen) daemonParts.node?.appConnected();
       // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
       // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
       {

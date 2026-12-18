@@ -586,7 +586,7 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
     expect(await call("AgentModels", { agent: "codex" })).toMatchObject({ effect: "read" });
     // write_stdin gives more input to a command exec_command already started and judged, one of this session's own: never a new command.
     for (const t of ["TaskStop", "Agent", "write_stdin"]) expect([t, await call(t, { id: "x" })]).toMatchObject([t, { effect: "other", contained: true }]);
-    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBotInstructions", "Glossary", "ListAgents", "MakeBot", "PluginInstall", "PluginStatus", "PluginValidate", "RequestAccess", "SendMessage", "TaskStop", "attach_computer", "list_computers", "transfer_files", "write_stdin"]);
+    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBotInstructions", "Glossary", "ListAgents", "MakeBot", "PluginInstall", "PluginStatus", "PluginValidate", "RequestAccess", "SendMessage", "TaskStop", "attach_environment", "list_environments", "transfer_files", "write_stdin"]);
     // Loading an on-demand tool is a read: its own call is judged after (the 14c workshop row's red was Glossary's card).
     expect(await call("Glossary", { load: "mcp__builder__PluginNew" })).toMatchObject({ effect: "read" });
     expect(await call("Glossary", { query: "build a plugin" })).toMatchObject({ effect: "read" });

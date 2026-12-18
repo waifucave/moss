@@ -163,7 +163,7 @@ describeWithEmbeddedRuntime("a bot's file tools on home/memory/ (lane XC)", (spa
         `CALL Write ${JSON.stringify({ file_path: "home/Studoi/plan.txt", content: "x" })}`,
         `CALL Write ${JSON.stringify({ file_path: "home/Memory/cased.md", content: "cased" })}`,
       ].join("\n")), control()));
-      expect(r[0]?.content).toContain("no computer is called Studoi (the computers: Studio)");
+      expect(r[0]?.content).toContain("no environment is called Studoi (the environments: Studio)");
       expect(existsSync(join(ctx.paths.scratch, "home"))).toBe(false);
       expect(readFileSync(join(ctx.paths.memory, "cased.md"), "utf8")).toBe("cased");
     } finally {
