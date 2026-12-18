@@ -76,6 +76,7 @@ const KEPT: string[] = [
   "release: the engine wasn't put under the home; this app starts its own copy",
   "release: the engine starts from the home's copy (release 0.125.0, the login item re-registered from it)",
   "release: the update downloaded but did not start installing; checking again later",
+  "release: the update waits: a panel holds work that isn't saved and the person kept the app open",
   "release: no engine answers after the switch; starting it through the OS",
   "release: no notice",
   ipcLine({ seconds: 5, in: new Map([["moss:ui.open", 40], ["size", 20]]), out: new Map([["props", 15]]) } as never, [{ type: "Browser", percent: 4.1 }, { type: "Sandbox helper", percent: 2 }, { type: "Pepper Plugin Broker", percent: 0.1 }]),
@@ -172,6 +173,13 @@ const KEPT: string[] = [
   "layers: props for m4 were too large and were dropped",
   "layers: m3 (moss/shell): refused a load of an address it replaced (its frame has the newer one)",
   "layers: m3 (core) reported a height of 480",
+  "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
+  "test: quit seam asks for a Quit (cancel)",
+  "quit (menu): unsaved work in 2 panel(s), kept open",
+  "quit (os): unsaved work in 1 panel(s), quit anyway",
+  "unsaved: the engine does not take the report; not sent on this connection",
+  "unsaved: the report did not reach the engine; trying again",
+  "unsaved: the engine could not be told nothing is held",
   "layers: m3 (moss/shell) already holds 8 parts, the most it may: a sidebar instance of it gets no part placed and shows its fallback",
   "layers: refused moss/shell: its layer is shell, not sidebar",
   "layers: moss/pill may not place the browser view (it needs the browser capability)",
@@ -211,6 +219,9 @@ const KEPT: string[] = [
 
 /** Lines that carry someone else's text, as logged with the planted words, and what the file gets instead. */
 const REDUCED: [string, string][] = [
+  ["hang-stack: the watch could not start: PRIVATE", "hang-stack: (text not kept in the file)"],
+  ["hang-stack: the main thread's JavaScript stack is written on a stall (test build)", "hang-stack: (text not kept in the file)"],
+  ["appearance: telling wc3's card pages the scheme threw: PRIVATE", "appearance: (text not kept in the file)"],
   [`main: uncaught exception: Error: ${SECRET} for ${BOT}\nat run (/Users/someone/${SECRET}.ts:1:1)`, "main: uncaught exception (text not kept in the file)"],
   [`main: unhandled rejection: ${SECRET}`, "main: unhandled rejection (text not kept in the file)"],
   [`updater: ${SECRET}; quitting`, "updater: recovering (reason not kept); quitting"],
@@ -231,6 +242,7 @@ const REDUCED: [string, string][] = [
   [`pair: setting up the connection failed: ${SECRET}; asking again in 500 ms`, "pair: setting up the connection failed; asking again in 500 ms"],
   [`pair: pair.quit failed: ${SECRET}`, "pair: pair.quit failed"],
   [`pair: reloading the registry failed: ${SECRET}`, "pair: reloading the registry failed"],
+  [`pair: transferring notification settings failed: ${SECRET}`, "pair: transferring notification settings failed"],
   [`pair: usage.list failed: ${SECRET}`, "pair: usage.list failed"],
   [`updater: the daemon was still answering after 15000 ms; ${SECRET}`, "updater: the daemon was still answering; installing anyway"],
   [`release: this app's record was not written: ${SECRET}`, "release: this copy of MOSS Code was not recorded"],
@@ -439,13 +451,13 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 188, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 197, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
-      "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
+      "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 9, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 10, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
@@ -456,7 +468,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

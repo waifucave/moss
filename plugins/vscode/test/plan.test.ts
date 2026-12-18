@@ -1,14 +1,14 @@
 // What this computer runs and how: the server entry for each system, the arguments and environment it is given, the
 // session's folder on this computer's disk and the address the panel frames. Pure functions; nothing starts.
 import { describe, expect, test } from "bun:test";
-import { nativeFolder, panelUrl, SERVE_ENV, serveArgs, SERVER_ENTRIES, serverEntryFor } from "../shared/plan";
+import { nativeFolder, pageUrl, panelUrl, SERVE_ENV, serveArgs, SERVER_ENTRIES, serverEntryFor } from "../shared/plan";
 
 describe("the server entry for this computer's system", () => {
   test("each system the editor is built for picks its own entry; Windows is windows-x64 in MOSS's names and win32 in Node's", () => {
-    expect(serverEntryFor("darwin", "arm64")).toEqual({ platform: "darwin-arm64", name: "editor-darwin-arm64", program: "download:editor-darwin-arm64/node", node: "node" });
-    expect(serverEntryFor("linux", "x64")?.program).toBe("download:editor-linux-x64/node");
-    expect(serverEntryFor("linux", "arm64")?.program).toBe("download:editor-linux-arm64/node");
-    expect(serverEntryFor("win32", "x64")).toEqual({ platform: "windows-x64", name: "editor-windows-x64", program: "download:editor-windows-x64/node.exe", node: "node.exe" });
+    expect(serverEntryFor("darwin", "arm64")).toEqual({ platform: "darwin-arm64", name: "editor", program: "staged:server/node", node: "node" });
+    expect(serverEntryFor("linux", "x64")?.program).toBe("staged:server/node");
+    expect(serverEntryFor("linux", "arm64")?.program).toBe("staged:server/node");
+    expect(serverEntryFor("win32", "x64")).toEqual({ platform: "windows-x64", name: "editor", program: "staged:server/node", node: "node.exe" });
   });
 
   test("macOS on Intel and a system with no build have no entry", () => {
@@ -23,9 +23,9 @@ describe("the server entry for this computer's system", () => {
 });
 
 describe("the server's arguments and environment", () => {
-  test("it runs the archive's server-main on the host, port and token file the engine fills in, with no telemetry and its data in the plugin's folder", () => {
+  test("it runs the staged server's server-main, named from its folder (the engine's working directory), on the host, port and token file the engine fills in, with no telemetry and its data in the plugin's folder", () => {
     expect(serveArgs("/Users/me/.moss/plugin-data/vscode")).toEqual([
-      "${downloadDir}/out/server-main.js",
+      "out/server-main.js",
       "--host", "${host}",
       "--port", "${port}",
       "--connection-token-file", "${tokenFile}",
@@ -77,5 +77,14 @@ describe("the page the panel frames", () => {
 
   test("with no folder it opens the editor with none", () => {
     expect(panelUrl("http://127.0.0.1:5000", "t")).toBe("http://127.0.0.1:5000/?tkn=t");
+  });
+});
+
+describe("the page the frame shows once the token cookie is set", () => {
+  test("it is the server's address and the folder, with no token", () => {
+    expect(pageUrl("http://127.0.0.1:41234", "/Users/me/my proj")).toBe("http://127.0.0.1:41234/?folder=%2FUsers%2Fme%2Fmy%20proj");
+    expect(pageUrl("http://127.0.0.1:41234/")).toBe("http://127.0.0.1:41234/");
+    expect(pageUrl("http://127.0.0.1:5000", "C:\\Users\\me\\proj")).toBe("http://127.0.0.1:5000/?folder=%2Fc%3A%2FUsers%2Fme%2Fproj");
+    expect(pageUrl("http://127.0.0.1:5000", "/p")).not.toContain("tkn");
   });
 });

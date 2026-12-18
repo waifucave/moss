@@ -1,0 +1,4 @@
+{
+  "$comment": "The folders of this tree its build stages (moss.build.json) that MOSS uses where its copy of the build keeps them (packages/core/src/registry/placed.ts). None: the helpers under bin/ are run by this tree's own processes inside their fence, from the tree's staged copy.",
+  "placed": []
+}

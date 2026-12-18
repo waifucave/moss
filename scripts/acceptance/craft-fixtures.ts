@@ -36,10 +36,13 @@ export function richDocx(): Uint8Array {
 }
 
 /** A workbook with a styled header row, five typed rows (text, numbers, a date-like number), formulas with their results and a total, a styles part and shared strings. */
+/** The words of richXlsx's style samples (rows 9 to 12 of column A: regular, bold, italic, bold italic). */
+export const SAMPLE = "Weight sample";
+
 export function richXlsx(): Uint8Array {
   const S = `${NS}/spreadsheetml/2006/main`;
   const items: [string, number, number][] = [["Hosting", 12, 49.5], ["Support seats", 8, 29], ["Storage (TB)", 4, 120], ["Design licences", 6, 15.75], ["Training days", 2, 600]];
-  const strings = ["Item", "Quantity", "Unit price", "Total", ...items.map((i) => i[0]), "Grand total"];
+  const strings = ["Item", "Quantity", "Unit price", "Total", ...items.map((i) => i[0]), "Grand total", SAMPLE];
   const sst = (t: string) => strings.indexOf(t);
   let rows = `<row r="1">${["A", "B", "C", "D"].map((c, i) => `<c r="${c}1" s="1" t="s"><v>${sst(strings[i]!)}</v></c>`).join("")}</row>`;
   let sum = 0;
@@ -50,20 +53,25 @@ export function richXlsx(): Uint8Array {
   });
   const last = items.length + 2;
   rows += `<row r="${last}"><c r="A${last}" s="1" t="s"><v>${sst("Grand total")}</v></c><c r="D${last}" s="3"><f>SUM(D2:D${last - 1})</f><v>${sum}</v></c></row>`;
+  // The style samples, after an empty row: the same words regular, bold, italic and bold italic (the picture job compares their ink).
+  const samples = [0, 4, 5, 6].map((style, i) => `<row r="${last + 2 + i}"><c r="A${last + 2 + i}" s="${style}" t="s"><v>${sst(SAMPLE)}</v></c></row>`).join("");
+  rows += samples;
+  const end = last + 5;
   return storedZip({
     "[Content_Types].xml": `${XML}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>`,
     "_rels/.rels": `${XML}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml": `${XML}<workbook xmlns="${S}" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `${XML}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="${NS}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
     "xl/styles.xml": `${XML}<styleSheet xmlns="${S}"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts>`
-      + `<fonts count="2"><font><sz val="11"/><name val="${FONT}"/></font><font><b/><sz val="11"/><name val="${FONT}"/></font></fonts>`
+      + `<fonts count="4"><font><sz val="11"/><name val="${FONT}"/></font><font><b/><sz val="11"/><name val="${FONT}"/></font><font><i/><sz val="11"/><name val="${FONT}"/></font><font><b/><i/><sz val="11"/><name val="${FONT}"/></font></fonts>`
       + `<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF7"/><bgColor indexed="64"/></patternFill></fill></fills>`
       + `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>`
       + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
-      + `<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/></cellXfs>`
+      + `<cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>`
+      + `<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>`
       + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     "xl/sharedStrings.xml": `${XML}<sst xmlns="${S}" count="${strings.length}" uniqueCount="${strings.length}">${strings.map((t) => `<si><t>${esc(t)}</t></si>`).join("")}</sst>`,
-    "xl/worksheets/sheet1.xml": `${XML}<worksheet xmlns="${S}"><dimension ref="A1:D${last}"/><cols><col min="1" max="1" width="22" customWidth="1"/><col min="2" max="4" width="14" customWidth="1"/></cols><sheetData>${rows}</sheetData></worksheet>`,
+    "xl/worksheets/sheet1.xml": `${XML}<worksheet xmlns="${S}"><dimension ref="A1:D${end}"/><cols><col min="1" max="1" width="22" customWidth="1"/><col min="2" max="4" width="14" customWidth="1"/></cols><sheetData>${rows}</sheetData></worksheet>`,
   });
 }
 

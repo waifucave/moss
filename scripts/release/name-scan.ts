@@ -150,7 +150,10 @@ export function magicOf(head: Uint8Array, tail: Uint8Array = new Uint8Array(0)):
   if (at(head, 0, ascii("Rar!\x1a\x07"))) return "rar";
   if (at(head, 0, [0x04, 0x22, 0x4d, 0x18]) || at(head, 0, [0x02, 0x21, 0x4c, 0x18])) return "lz4";
   if (at(head, 0, ascii("LZIP"))) return "lzip";
-  if (at(head, 257, ascii("ustar"))) return "tar";
+  // tar: "ustar" at 257 and then the byte the format puts there, NUL (POSIX: "ustar\0" + "00") or a space (GNU:
+  // "ustar  \0"). The five letters alone also sit there by chance in program text (tar-stream's headers.js has
+  // `'ustar\x20'` in its source at exactly that offset): such a file is no archive and is read raw, whole.
+  if (at(head, 257, ascii("ustar")) && (head[262] === 0 || head[262] === 0x20)) return "tar";
   // asar: a pickle of the header's size (4), then the header, JSON starting {"files":
   if (at(head, 0, [4, 0, 0, 0]) && at(head, 16, ascii('{"files":'))) return "asar";
   // .lzma (LZMA-alone): properties 0x5d, a dictionary of 2^n or 3·2^(n-1) bytes, then a size that is unknown (all

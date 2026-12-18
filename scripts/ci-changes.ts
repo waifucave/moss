@@ -302,10 +302,10 @@ export function alsoDispatchFor(changed: readonly string[] | undefined, root = r
   });
 }
 
-function changedSince(base: string): string[] | undefined {
+function changedSince(base: string, head = "HEAD"): string[] | undefined {
   try {
     // No rename detection: a file moved out of one area into another counts in BOTH (the old path is a change too).
-    return execFileSync("git", ["diff", "--name-only", "--no-renames", base, "HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean);
+    return execFileSync("git", ["diff", "--name-only", "--no-renames", base, head], { encoding: "utf8" }).split("\n").filter(Boolean);
   } catch {
     return undefined; // no such revision here: run everything rather than guess
   }
@@ -382,6 +382,9 @@ export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity", readonly Pa
 // (the installers' list, CI_AREAS.installers, is already only what makes them; the Windows fence's own sources are the `windows` area and the
 // fence guard's are `fenceguard`; the mount's are `mount`; the parked areas take only their own sources in every run)
 
+/** The sources the `moss` unit presses on: the shell plugin's code and the base theme (not their tests, nor the shell's gallery). */
+const MOSS_UNIT_PATHS: readonly Pattern[] = ["plugins/moss/plugins/shell/", "plugins/moss/plugins/base-theme/", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/", "!plugins/moss/plugins/base-theme/test/"];
+
 /** The acceptance units an own run starts for a source that is not a step file (rule 4's "the unit's own sources"), beside what
  *  acceptance-scope.ts maps (a step file starts its unit; the harness every unit): MOSS Code's window (the shell plugin's own code, not
  *  its tests or gallery) is what the window units press on, and the cards unit approves in a frame of it. Lane g5-bar-buttons'
@@ -390,7 +393,21 @@ export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readon
   // (and the bundled plugins' manifests and panel pictures: the bar's buttons come from them, and that run's diff changed both)
   { paths: ["plugins/moss/plugins/shell/", "plugins/*/moss.json", "plugins/*/plugins/*/moss.json", "plugins/**/assets/panel.svg", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/"],
     units: ["window-1", "window-2", "window-3", "cards"] },
+  // The `moss` unit presses on the shell's bar and the base theme's colours (its glass-bar row reads the bar; lane g5-top-layers changed the shell's bar,
+  // its own run left this unit out, and row 121 went red on the integration branch). The unit runs wherever the acceptance matrix does (macOS and Linux).
+  { paths: MOSS_UNIT_PATHS, units: ["moss"] },
 ];
+
+/** The acceptance units a lane's own scope also starts on WINDOWS (`acceptance-windows`, which a run starts only when asked: `scripts/ci/lane start` asks for
+ *  these after the own run, `--only acceptance-windows --units <these>`): row 121 went red on `acceptance-windows · moss` as well. */
+export const OWN_WINDOWS_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [{ paths: MOSS_UNIT_PATHS, units: ["moss"] }];
+
+/** The units of OWN_WINDOWS_UNITS a diff needs on Windows (test files never count), in ON_GITHUB's order. */
+export function windowsUnitsFor(changed: readonly string[] | undefined): string[] {
+  const units = new Set<string>();
+  for (const m of OWN_WINDOWS_UNITS) if ((changed ?? []).some((p) => !TEST_FILE.test(p) && matchesAny(p, m.paths))) for (const u of m.units) units.add(u);
+  return ON_GITHUB.filter((u) => units.has(u));
+}
 
 /** What only the acceptance run reads of the scripts: its harness and step files, and its driver and pins (ACCEPTANCE_ALL's scripts). */
 const ACCEPTANCE_OWN: readonly Pattern[] = ["scripts/acceptance/", "scripts/ci/acceptance-unit.ts", "scripts/heavy", "scripts/pinned-bun", "scripts/with-private-secret-service.sh"];
@@ -713,6 +730,13 @@ if (import.meta.main) {
     console.log(`lowered=${r.lowered ?? ""}`);
     process.exit(0);
   }
+  // `--windows-units --base <rev> [--head <rev>]`: the acceptance units the diff also needs on Windows (OWN_WINDOWS_UNITS), as a JSON list; nothing else printed.
+  if (argv.includes("--windows-units")) {
+    const diff = flag("--base") === undefined ? undefined : changedSince(flag("--base")!, flag("--head"));
+    if (diff === undefined) { console.log("null"); process.exit(0); }
+    console.log(JSON.stringify(windowsUnitsFor(diff)));
+    process.exit(0);
+  }
   const onlyAcceptance = argv.includes("--only-acceptance");
   const tip = argv.includes("--tip");
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
@@ -722,7 +746,9 @@ if (import.meta.main) {
   const onlyNone = argv.includes("--only-none");
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
-  let changed = onlyAcceptance || tip || onlyArea !== undefined || onlyNone ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
+  // `--head <rev>`: the diff's other end (default HEAD): `scripts/ci/lane gate <branch>` asks what a scoped run of a branch's head would pick.
+  const head = flag("--head");
+  let changed = onlyAcceptance || tip || onlyArea !== undefined || onlyNone ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base, head);
   // `--refuse-empty` (a lane's scoped run): a base that counts NO changed file is not a scope, it is a mistake (the base is HEAD, or the lane has
   // nothing of its own): the run starts every job (the parked ones too: not knowing is not a reason to skip) rather than a green over nothing.
   const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && !onlyNone && changed.length === 0 && argv.includes("--refuse-empty");

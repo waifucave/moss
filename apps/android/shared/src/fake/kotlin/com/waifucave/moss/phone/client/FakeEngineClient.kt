@@ -70,6 +70,10 @@ class FakeEngineClient(
         tabBar,
         /** Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers. */
         tabBarMany,
+        /** Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends). */
+        longNames,
+        /** Paired; Alpha's conversation and the coding session c3's hold two messages each (a short conversation starts at the top). */
+        shortChat,
     }
 
     class Failure(message: String) : Exception(message)
@@ -154,8 +158,19 @@ class FakeEngineClient(
                 conversations["c2"] = SampleData.deliveryConversation(MessageRole.agent).toMutableList()
             }
             Scenario.notices -> noticeList = SampleData.notices
-            Scenario.tabBar -> { cardList = mutableListOf(); setSessions(SampleData.tabBarSessions) }
-            Scenario.tabBarMany -> { cardList = mutableListOf(); setSessions(SampleData.tabBarSessions + SampleData.manySessions(60)) }
+            Scenario.tabBar -> { setSessions(SampleData.tabBarSessions) }
+            Scenario.tabBarMany -> { setSessions(SampleData.tabBarSessions + SampleData.manySessions(60)) }
+            Scenario.longNames -> {
+                botList = (SampleData.longNameBots + botList).toMutableList()
+                summaryList = (SampleData.longNameSummaries + summaryList).toMutableList()
+                sessionList.addAll(0, SampleData.longNameSessions)
+                for (b in SampleData.longNameBots) conversations[b.mainSession] = SampleData.conversation(b.id).toMutableList()
+                for (s in SampleData.longNameSessions) conversations[s.id] = SampleData.sessionMessages(s.id).toMutableList()
+            }
+            Scenario.shortChat -> {
+                conversations["s_alpha"] = SampleData.shortChat(MessageRole.bot).toMutableList()
+                conversations["c3"] = SampleData.shortChat(MessageRole.agent).toMutableList()
+            }
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }
@@ -175,6 +190,13 @@ class FakeEngineClient(
     }
 
     private fun emit(e: EngineEvent) { for (c in subscribers.toList()) c.trySend(e) }
+
+    /** Tests: a conversation's records as the computer shows them now, told to no one: the next page read gives these. */
+    fun setConversation(session: String, messages: List<ChatMessage>) { conversations[session] = messages.toMutableList() }
+    /** Tests: a live record as the engine sends it, changing nothing stored. */
+    fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
+    /** Tests: events went past before they were read (the core's `Lagged`). */
+    fun missEvents() = emit(EngineEvent.EventsMissed)
 
     // Pairing
 

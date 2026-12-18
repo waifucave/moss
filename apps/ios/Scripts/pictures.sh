@@ -56,6 +56,8 @@ for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP"
   # MOSS
   shoot $AP moss $MOSS home -screen home
+  # The top row stays at the top while the list scrolls under it.
+  shoot $AP moss $MOSS home-scrolled -screen home -scrollTo pip
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
@@ -82,6 +84,14 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
+  # A user's bubble (black in light, white in dark) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
+  shoot $AP moss $MOSS under-top-176 -screen conversation -scenario visualReply -scrollTo v2
+  shoot $AP moss $MOSS under-top-150 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 26
+  shoot $AP moss $MOSS under-top-120 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 56
+  shoot $AP moss $MOSS under-top-60 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 116
+  shoot $AP moss $MOSS under-composer-above -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -560
+  shoot $AP moss $MOSS under-composer-half -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -600
+  shoot $AP moss $MOSS under-composer-behind -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -640
   shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
   # Cards in colour: the trip card for three bots (coral, sky, violet), a chart in a bot's colours, a text card with formatted words.
   shoot $AP moss $MOSS colours-trip-coral -screen conversation -scenario cardColours -scrollTo t2
@@ -98,6 +108,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS notices -screen notices -scenario notices
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
+  shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3
@@ -116,6 +127,7 @@ for AP in light dark; do
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
+  shoot $AP code $CODE under-composer-half -screen session -scenario visualReply -scrollTo v5 -scrollBy -600
   shoot $AP code $CODE colours-lines-picked -screen session -scenario cardColours -open c2 -scrollTo l2
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
@@ -129,6 +141,13 @@ for AP in light dark; do
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
   # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
+  shoot $AP moss $MOSS names-home -screen home -scenario longNames
+  shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
+  shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1
+  shoot $AP code $CODE names-edit -screen barEdit -scenario longNames -open ln1
   # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
   shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
   shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8

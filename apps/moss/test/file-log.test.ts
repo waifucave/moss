@@ -69,6 +69,8 @@ const KEPT: string[] = [
 
 /** Lines that carry someone else's text: [as logged (with the planted words), what the file gets]. */
 const REDUCED: [string, string][] = [
+  ["render: pair-card-long: nothing to press at PRIVATE", "render: (text not kept in the file)"],
+  ["render: pair-card-long script failed: PRIVATE", "render: (text not kept in the file)"],
   // A kept source word is not a kept line: only the whole fixed line is, never one that carries someone's text after the prefix.
   [`send: the engine took nothing (${SECRET}, 12 ms after the call)`, "send: (text not kept in the file)"],
   [`send: ${SECRET} for ${BOT}`, "send: (text not kept in the file)"],
@@ -143,7 +145,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 23, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 5, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 26, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 10, "voice.ts": 2 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {

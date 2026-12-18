@@ -33,12 +33,12 @@ data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scen
         fun of(
             screen: Screen = Screen.home,
             scenario: FakeEngineClient.Scenario = FakeEngineClient.Scenario.idle,
-            startNew: Boolean = false, confirmUnpair: Boolean = false, scrollTop: Boolean = false, scrollTo: String? = null, openID: String? = null,
+            startNew: Boolean = false, confirmUnpair: Boolean = false, scrollTop: Boolean = false, scrollTo: String? = null, openID: String? = null, scrollBy: Int = 0,
             composer: FakeComposer = FakeComposer(), newBotName: String? = null,
         ): FakeLaunch {
             val sample = SampleComputer(scenario, screen)
             return FakeLaunch(
-                AppLaunch(screen, startNew, confirmUnpair, scrollTop, scrollTo, openID, composer.preset(), newBotName = newBotName, sample = sample),
+                AppLaunch(screen, startNew, confirmUnpair, scrollTop, scrollTo, openID = openID, composer = composer.preset(), newBotName = newBotName, sample = sample, scrollBy = scrollBy),
                 scenario,
             )
         }
@@ -68,11 +68,11 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
     override val now: Long = SampleData.now
     override val computerName: String = SampleData.computerName
     override val pinned: List<String> = SampleData.pinned
-    override val bots: List<Bot> = SampleData.bots
+    override val bots: List<Bot> = SampleData.bots + SampleData.longNameBots
     override val sessions: List<SessionRow> = when (scenario) {
         FakeEngineClient.Scenario.tabBar -> SampleData.tabBarSessions
         FakeEngineClient.Scenario.tabBarMany -> SampleData.tabBarSessions + SampleData.manySessions(60)
-        else -> SampleData.sessions
+        else -> SampleData.sessions + SampleData.longNameSessions
     }
     override val barSeed: List<String>? = if (scenario == FakeEngineClient.Scenario.tabBarMany) listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2") else null
     override val pairCode: String = "moss-pair:sample"

@@ -11,13 +11,13 @@ import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "no
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
-  encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
+  ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, sealedCard, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -62,8 +62,13 @@ export interface FakeEngineOptions {
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
+  /** A pairing that reaches its four words right after `device.pair.begin`: the other device's name, and the engine's add card raised for it
+   *  (the renders' pairing scenes: the card, then Settings with the device paired once the card is answered yes). */
+  pairCard?: boolean;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
+  names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
@@ -151,6 +156,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const log: { method: string; params: unknown; conn: number }[] = [];
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
+  let pairedName: string | undefined;
+  let pairCardId: string | undefined;
+  let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
@@ -201,6 +209,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
   for (const b of readme ? README_BOTS : BOTS) {
     const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
+    if (o.names?.[v.id] !== undefined) await bots.edit(v.id, { name: o.names[v.id]! });
     const session = v.mainSession;
     const events: Record<string, unknown>[] = [];
     const start = now - b.ago * 60_000 - b.talk.length * 90_000;
@@ -233,7 +242,39 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pictureId = pub.id;
   }
   const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now)).map((c) => [c.id, c]));
-  for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
+  const routedOf = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.kind === "change" && c.origin === "user" ? { own: true as const } : {}) });
+  for (const c of cards.values()) router.pending(routedOf(c));
+  const raiseCard = (card: Card): void => {
+    cards.set(card.id, card);
+    router.pending(routedOf(card));
+    event("approvals", { type: "card_requested", card });
+  };
+  /** The renders' pairing (`pairCard`): the other device is in and the engine's add card is raised, or (`done`) the device is already paired. */
+  const pairSteps = (pairingId: string, name: string, done = false): void => {
+    // The last pairing's card and device are put away, so each scene starts from the same Settings.
+    if (pairCardId !== undefined && cards.has(pairCardId)) { cards.delete(pairCardId); router.resolved(pairCardId); event("approvals", { type: "card_resolved", id: pairCardId, outcome: "denied", option: "deny" }); }
+    pairCardId = `card_pair_${++pairCount}`;
+    const cardId = pairCardId;
+    pairedName = undefined;
+    setTimeout(() => {
+      if (done) {
+        pairedName = name;
+        event("devices", { type: "pairing_changed", pairingId, step: "done" });
+        event("devices", { type: "device_changed", device: { id: "devphone000000000002", name, kind: "phone" } });
+        return;
+      }
+      event("devices", { type: "pairing_changed", pairingId, step: "words", peerName: name });
+      raiseCard(sealedCard({
+        id: cardId, kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
+        fields: {
+          title: { type: "text", text: "Add this device?" },
+          what: { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` },
+          detail: { type: "rows", rows: [{ label: ADD_CARD_ROW_LABELS.name, value: name, name: true }, { label: ADD_CARD_ROW_LABELS.kind, value: "phone" }, { label: ADD_CARD_ROW_LABELS.joins, value: "Studio", name: true }] },
+        },
+        options: [{ id: "deny", kind: "deny", label: "Don't add" }, { id: "approve", kind: "approve", label: "Add" }],
+      } as never));
+    }, 150);
+  };
 
   const conns = new Map<number, Conn>();
   let nextConn = 1;
@@ -583,7 +624,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         event("devices", { type: "account_changed", account });
         return { ok: true };
       case "device.list":
-        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }] };
+        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
         return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
@@ -595,9 +636,14 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         relay = { mode: params.mode as "n0" | "off" | "custom", ...(params.mode === "custom" ? { url: String(params.url) } : {}) };
         return relay;
       case "device.pair.begin":
+        if (o.pairCard === true) pairSteps("pair_host", "Pixel");
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
         // The engine gives an app no words (its sealed card draws them): the fake sends none either.
+        if (o.pairCard === true) {
+          const code = String(params.code ?? "");
+          pairSteps("pair_join", code.startsWith("LONG") ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel", code === "PAIRED");
+        }
         return { pairingId: "pair_join", expiresAt: now + 600_000 };
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };
@@ -674,11 +720,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     answered: () => [...answered],
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
-    raise: (card) => {
-      cards.set(card.id, card);
-      router.pending({ id: card.id, ...(card.session !== undefined ? { session: card.session } : {}), ...(card.bot !== undefined ? { bot: card.bot } : {}) });
-      event("approvals", { type: "card_requested", card });
-    },
+    raise: raiseCard,
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),

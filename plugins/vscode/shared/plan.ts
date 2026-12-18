@@ -8,15 +8,20 @@ export type MossPlatform = "darwin-arm64" | "linux-x64" | "linux-arm64" | "windo
 
 export interface ServerEntry {
   platform: MossPlatform;
-  /** The server's name in the manifest's `host.outside.servers`, and the download it runs from. */
+  /** The server's name in the manifest's `host.outside.servers`. */
   name: string;
-  /** The program, as the manifest names it: a file of the download. */
+  /** The program, as the manifest names it: a file the release staged in the plugin's own `server/` folder (moss.build.json). */
   program: string;
-  /** The bundled Node's file name in the archive's top folder. */
+  /** The bundled Node's file name in that folder. */
   node: string;
 }
 
-const entry = (platform: MossPlatform, node: string): ServerEntry => ({ platform, name: `editor-${platform}`, program: `download:editor-${platform}/${node}`, node });
+/** The folder the release unpacks the server into, from the plugin's top folder. */
+export const SERVER_FOLDER = "server";
+
+// The program is named without an extension on every system (`staged:server/node`: on Windows the engine takes the `node.exe` the build staged
+// under that name), so one server entry serves them all.
+const entry = (platform: MossPlatform, node: string): ServerEntry => ({ platform, name: "editor", program: `staged:${SERVER_FOLDER}/node`, node });
 
 /** One entry for each system the editor is built for. */
 export const SERVER_ENTRIES: readonly ServerEntry[] = [
@@ -26,18 +31,22 @@ export const SERVER_ENTRIES: readonly ServerEntry[] = [
   entry("windows-x64", "node.exe"),
 ];
 
+/** The servers the manifest lists, once each (the systems that share a program share its entry). */
+export const MANIFEST_SERVERS: readonly { name: string; program: string }[] = [...new Map(SERVER_ENTRIES.map((e) => [e.name, { name: e.name, program: e.program }])).values()];
+
 /** This computer's entry: from Node's `process.platform` and `process.arch`, or undefined where the editor has none. */
 export function serverEntryFor(platform: string, arch: string): ServerEntry | undefined {
   const id = `${platform === "win32" ? "windows" : platform}-${arch}`;
   return SERVER_ENTRIES.find((e) => e.platform === id);
 }
 
-/** The arguments of the editor's server, as `outside.serve` takes them (the engine fills `${…}`): listening on the host the
- *  engine names, the port it picked, the token in the file it wrote, nothing sent to a telemetry service, and its own data
- *  in the plugin's data folder. */
+/** The arguments of the editor's server, as `outside.serve` takes them (the engine fills `${…}`): its main file, named from
+ *  the folder it runs in (a staged program's own, the engine's working directory), listening on the host the engine names, the
+ *  port it picked, the token in the file it wrote, nothing sent to a telemetry service, and ALL of its own data (settings,
+ *  extensions, logs, caches) in the plugin's data folder: the server's folder is the signed app's and is written to by no one. */
 export function serveArgs(dataFolder: string, join: (...parts: string[]) => string = posix.join): string[] {
   return [
-    "${downloadDir}/out/server-main.js",
+    "out/server-main.js",
     "--host", "${host}",
     "--port", "${port}",
     "--connection-token-file", "${tokenFile}",
@@ -77,4 +86,12 @@ export function panelUrl(server: string, token: string, folder?: string): string
   const q = [`tkn=${encodeURIComponent(token)}`];
   if (folder !== undefined) q.push(`folder=${encodeURIComponent(folderParam(folder))}`);
   return `${base}?${q.join("&")}`;
+}
+
+/** The page the frame shows once the server has sent its token cookie: the same address with no token and no redirect (a token in the
+ *  address makes the server send the person on to this one, which the app's frames cannot follow; the cookie does the rest, and the
+ *  server still answers nothing without it). */
+export function pageUrl(server: string, folder?: string): string {
+  const base = server.endsWith("/") ? server : `${server}/`;
+  return folder === undefined ? base : `${base}?folder=${encodeURIComponent(folderParam(folder))}`;
 }

@@ -14,6 +14,7 @@ import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
+import { useEdges } from "./edges";
 import type { MossView, ShowWhat } from "../shared/view";
 
 declare const __MOSS_TEST_BUILD__: string | false;
@@ -48,6 +49,7 @@ export function App() {
   }, [guide, view.setup?.ready, view.setup?.dismissed]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [stripShown, setStripShown] = useState(true);
+  const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
     void bridge().view().then(setView);
@@ -94,8 +96,10 @@ export function App() {
   const guideAside = view.cards.length > 0 || view.setupWaits === true;
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
   const banner = CONNECTION_WORDS[view.connection.kind];
+  const panelShown = watching !== undefined || (bot !== undefined && panel);
   return (
-    <div className={`window${watching !== undefined || (bot !== undefined && panel) ? " has-panel" : ""}`}>
+    <div className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+      {edges.handles(panelShown)}
       <BotList view={view} page={shown ?? { page: "plugins" }} onPage={(p) => { setSettingsBot(undefined); setPage(p); }} />
       <div className="middle">
         {banner !== "" ? <p className="banner" role="status">{view.connection.reason ?? banner}</p> : null}

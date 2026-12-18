@@ -60,6 +60,8 @@ public actor FakeEngineClient: EngineClient {
         case notices
         /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
         case tabBar
+        /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
+        case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
     }
@@ -184,12 +186,19 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
         case .tabBar:
+            // The cards stay: c2's approval card is what the bar's "needs you" mark refers to.
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.tabBarSessions
+        case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            sessionList = SampleData.tabBarSessions
+            botList = SampleData.longNameBots + SampleData.bots
+            summaryList = SampleData.longNameSummaries + SampleData.summaries
+            sessionList = SampleData.longNameSessions + SampleData.sessions
+            for b in SampleData.longNameBots { conversations[b.mainSession] = SampleData.conversation(for: b.id) }
+            for s in SampleData.longNameSessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
         case .tabBarMany:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-            cardList = []
             sessionList = SampleData.tabBarSessions + SampleData.manySessions(60)
             for r in sessionList where conversations[r.id] == nil { conversations[r.id] = SampleData.sessionMessages(for: r.id) }
         }
@@ -203,6 +212,13 @@ public actor FakeEngineClient: EngineClient {
         if case .unreachable = connection { throw Failure("unreachable") }
         if let f = failNext { failNext = nil; throw f }
     }
+
+    /// Tests: a conversation's records as the computer shows them now, told to no one: the next page read gives these.
+    public func setConversation(_ session: String, _ messages: [ChatMessage]) { conversations[session] = messages }
+    /// Tests: a live record as the engine sends it, changing nothing stored.
+    public func hear(_ session: String, _ m: ChatMessage) { emit(.message(subject: session, m)) }
+    /// Tests: events went past before they were read (the core's `Lagged`).
+    public func missEvents() { emit(.eventsMissed) }
 
     private var muted = false
     /// While muted the fake changes its data without telling the stream: the gap a reconnect has to close by listing again.

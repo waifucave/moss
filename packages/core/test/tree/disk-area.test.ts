@@ -250,4 +250,26 @@ describe("a holder too old for disk paths", () => {
       cluster.close();
     }
   });
+
+  test("a command whose folder is a disk path, asked of an older holder: `tool.run` refused for the path's shape says the same, and a refusal that isn't about the path's shape keeps its own words", async () => {
+    const cluster = new Cluster();
+    try {
+      const studio = await cluster.add("Studio");
+      const laptop = await cluster.add("Laptop1");
+      for (const n of ["Studio", "Laptop1"]) await cluster.get(n).node.registry.setLevel(n, "automatic", { via: "terminal" });
+      await cluster.join();
+      let answer = `tool.run: Invalid string: must match pattern /^(home|bots)(\\/|$)/`;
+      cluster.net.endpoint(laptop.device).handle("tool.run", () => { throw new ContractError("invalid", answer); });
+      const folder = hostOs() === "windows" ? "disk/Laptop1/C/srv" : "disk/Laptop1/srv";
+      const r = await studio.node.tools.run("Bash", { command: "ls" }, { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: folder });
+      expect(r.isError).toBe(true);
+      expect((r.output as { message: string }).message).toBe(OLDER_HOLDER_DISK("Laptop1"));
+      // Any other `invalid` for the same command keeps its own message.
+      answer = "tool.run: the command is empty";
+      const other = await studio.node.tools.run("Bash", { command: "ls" }, { session: "s_alpha", sessionKind: "bot" as const, callId: "c2", cwd: folder });
+      expect((other.output as { message: string }).message).toBe("tool.run: the command is empty");
+    } finally {
+      cluster.close();
+    }
+  });
 });

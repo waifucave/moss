@@ -87,6 +87,14 @@ describe("the environment allow-list", () => {
   });
 });
 
+describe("Claude Code's thinking display", () => {
+  test("its launch env asks for summarized thinking; a person's own setting stays", () => {
+    const { envAllow, envSet } = QUIRKS["claude-code"]!.launch;
+    expect(buildAgentEnv(envAllow, envSet, { PATH: "/bin" })["CLAUDE_CODE_THINKING_DISPLAY"]).toBe("summarized");
+    expect(buildAgentEnv(envAllow, envSet, { PATH: "/bin", CLAUDE_CODE_THINKING_DISPLAY: "omitted" })["CLAUDE_CODE_THINKING_DISPLAY"]).toBe("omitted");
+  });
+});
+
 describe("the process table", () => {
   test("ps's elapsed times and rows parse", () => {
     expect(parseElapsed("05:03")).toBe(303);

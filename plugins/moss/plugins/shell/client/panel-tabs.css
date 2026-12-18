@@ -37,16 +37,17 @@
   background: var(--moss-color-text-muted);
 }
 
+/* + stands beside the tabs: as high as a tab, square, with a tab's corner. */
 .cl-panel-tabs__new {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--moss-control-tab-height);
+  height: var(--moss-control-tab-height);
   padding: 0;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--moss-control-tab-radius);
   background: transparent;
   color: var(--moss-color-text-secondary);
   cursor: pointer;
@@ -120,19 +121,20 @@
   color: var(--moss-color-text-secondary);
 }
 
-/* Too narrow for readable titles: each tab is its icon alone (its name is on hover and for a screen reader). */
-.cl-panel-tabs[data-compact] .cl-tab {
+/* A tab with no room left for a readable name (layoutFor): its icon alone (its name is on hover and for a screen reader). */
+.cl-panel-tabs .cl-tab[data-compact] {
   flex: 0 0 auto;
   min-width: 44px;
 }
 
-.cl-panel-tabs[data-compact] .cl-tab__close {
+.cl-panel-tabs .cl-tab[data-compact] .cl-tab__close {
   margin: 0 2px 0 0;
   width: 14px;
 }
 
 .cl-panel-tabs__new-wrap {
   position: relative;
+  display: flex;
   flex: none;
 }
 

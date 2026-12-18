@@ -74,6 +74,24 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(["plugins/preview/host/index.ts"]).jobs.map((j) => j.id)).toContain("preview-device");
   });
 
+  test("acceptance-upgrade runs only when named", () => {
+    const has = (p: { jobs: { id: string }[] }): boolean => p.jobs.some((j) => j.id === "acceptance-upgrade");
+    // Named: one macOS runner, and none of the acceptance matrices beside it.
+    const named = planForFiles(undefined, "workflow_dispatch", "acceptance-upgrade");
+    expect(named.jobs.find((j) => j.id === "acceptance-upgrade")).toMatchObject({ checks: 1, macos: 1 });
+    for (const id of ["acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows"]) expect([id, named.jobs.some((j) => j.id === id)]).toEqual([id, false]);
+    // Not named: every other `only`, a full, scoped or own run, a push, a pull request and a merge-queue group never start it.
+    const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ci.yml"), "utf8")) as { on: { workflow_dispatch: { inputs: { only: { options: string[] } } } } };
+    const others = ci.on.workflow_dispatch.inputs.only.options.filter((o) => o !== "acceptance-upgrade");
+    expect(others).toContain("all");
+    for (const only of others) expect([only, has(planForFiles(undefined, "workflow_dispatch", only, undefined, "all"))]).toEqual([only, false]);
+    expect(has(planForFiles(["scripts/acceptance/upgrade-kept-step.ts"], "workflow_dispatch"))).toBe(false);
+    expect(has(planForOwn(["scripts/acceptance/upgrade-kept-step.ts"], { parked: "all" }))).toBe(false);
+    for (const event of ["push", "pull_request", "merge_group"] as const) expect([event, has(planForFiles(undefined, event))]).toEqual([event, false]);
+    // The twice-a-day workflow dispatches its own list of runs, and this is not one of them.
+    expect(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8")).not.toContain("acceptance-upgrade");
+  });
+
   test("a document starts the names-and-layout check and the gates, and no runner but Linux's", () => {
     const p = planForFiles(["docs/moss-spec.md"]);
     expect(p.jobs.map((j) => j.id)).toEqual(["changes", "names", "lane-gate", "gate"]);
@@ -97,10 +115,10 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(["scripts/ci/weston.sh"]).macos).toBe(0);
     expect(planForFiles(["scripts/acceptance/sealed-press.test.ts"]).macos).toBe(0);
     // ...except the one file the workspaces' file-log test loads (the evidence list, which the driver loads too): the workspaces' macOS leg
-    // and every acceptance unit's (the 29 units, the computers unit's packaged form and that one leg)
+    // and every acceptance unit's (the 30 units, the computers unit's packaged form and that one leg)
     const evidence = planForFiles(["scripts/acceptance/evidence-lines.ts"]);
-    expect(evidence.units.length).toBe(29);
-    expect(evidence.macos).toBe(31);
+    expect(evidence.units.length).toBe(30);
+    expect(evidence.macos).toBe(32);
     const p = planForFiles(["scripts/acceptance/canvas-step.ts"]);
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(1);
     expect(p.macos).toBe(1);
@@ -273,7 +291,14 @@ describe("own: a lane's own checks", () => {
   test("own: builds, packages and acceptance only for their own sources; the window's own code starts the units that press on it", () => {
     // The shell plugin's code (MOSS Code's window): the window units and the cards unit, on macOS and Linux; its test or gallery alone: none.
     const shell = own(["plugins/moss/plugins/shell/client/own-bar.ts"]);
-    expect(shell.units).toEqual(["window-1", "window-2", "window-3", "cards"]);
+    expect(shell.units).toEqual(["window-1", "window-2", "window-3", "cards", "moss"]);
+    // The base theme's colours and the shell's bar start the `moss` unit, on macOS and on Linux (`acceptance` and `acceptance-linux` take one list); a test or the gallery of either alone: none
+    for (const f of ["plugins/moss/plugins/base-theme/theme.css", "plugins/moss/plugins/base-theme/theme.json"]) {
+      const theme = own([f]);
+      expect([f, theme.units]).toEqual([f, ["moss"]]);
+      expect(jobIds(theme)).toEqual(expect.arrayContaining(["acceptance", "acceptance-linux"]));
+    }
+    expect(own(["plugins/moss/plugins/base-theme/test/theme.test.ts"]).units).toEqual([]);
     expect(jobIds(shell)).toEqual(expect.arrayContaining(["workspaces-pr", "gallery", "acceptance", "acceptance-linux"]));
     for (const id of ["machine", "machine-windows", "packages", "installers", "parity", "macos", "computers-windows"]) expect([id, jobIds(shell).includes(id)]).toEqual([id, false]);
     expect(own(["plugins/moss/plugins/shell/gallery/screens.tsx"]).units).toEqual([]);

@@ -26,6 +26,15 @@ server or any tool with a web front end.
 download's SHA-256 matched and the file is still the one the engine checked (its size and modification time); the path
 is a plain relative path inside the download, reached through no link. A server the manifest doesn't list doesn't start.
 
+A plugin that MOSS ships may also name `staged:<path>`, a file the release put inside its own folder (a plain path from
+the plugin's top folder, in a folder of its own). The engine checks every file of that folder against the digests the
+release measured, once per engine run for each file (kept in memory, keyed by size and modification time), and starts the
+program with that folder as its working directory, so its args can name the files beside it with relative paths. The
+folder is the signed app's own: the program is given nothing to write there, and keeps its data, logs and caches in the
+plugin's own data folder. `servers` and `spawns` take the same form `programs` does.
+A plugin that isn't one of MOSS's own and names `staged:` in `servers` or `spawns` is refused as it is in `programs`:
+"names a file MOSS's build stages, which only the plugins MOSS ships have".
+
 The OK card says that the plugin runs a program as the person, outside MOSS's sandbox, kept running as a server on this
 computer, and that its panel shows pages its own servers serve on this computer. A server run from a download meant for
 another platform (the download's `platform`) is not named on a computer it isn't for, as that download's own line isn't. A

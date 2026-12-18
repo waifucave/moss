@@ -1,5 +1,5 @@
-// The Office plugin (plugins/office) in the real headless app, on a coding session's tab: its Sheets panel's editor
-// fetched by the engine from its pinned GitHub release on the person's press; a .xlsx opened from the Files panel's
+// The Office plugin (plugins/office) in the real headless app, on a coding session's tab: its Sheets panel's editor,
+// MOSS's own GridCraft build staged into the plugin (CI fills plugins/office/editors/ first), started with no press; a .xlsx opened from the Files panel's
 // preview, which opens the panel itself; a bot in that coding session editing the open workbook with the office tools
 // and saving it through MOSS's files (the cell's value read back from the file on disk); an export held for Save as…
 // and saved where the person picks, the workbook unchanged; the panel's own Save; and a .docx in the Documents panel,
@@ -19,7 +19,7 @@ import { entryData, listEntries } from "../../packages/core/src/browser/headless
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
-export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
+export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own GridCraft build from the plugin's folder with no \"Get the editor\" and no download, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
 export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the editor is held, not written over the open file; the held file's Save as… writes it where the person picks, and the .xlsx on disk is unchanged";
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
@@ -34,7 +34,8 @@ export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leav
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP] as const;
+export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel shows the unsaved mark, Quit asks first and Keep open keeps it, and closing that panel asks first (what came of the cell, on disk and on reopening, is printed as evidence)";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -42,6 +43,8 @@ export const WORKBOOK = "Budget.xlsx";
 export const DOCUMENT = "Report.docx";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
 export const UNIT_FILE_PICKS = "unit-files.pick";
+/** The file the unit's app reads one Quit's answer from (`cancel` or `quit`), in the run's folder (run.ts sets MOSS_TEST_QUIT_FILE). */
+export const UNIT_QUIT_FILE = "unit-quit-answer";
 const MARK = "OFFICE-ROW-42";
 const MARK2 = "OFFICE-ROW-43";
 const DOC_MARK = "OFFICE-DOC-44";
@@ -373,14 +376,22 @@ async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promis
   });
 }
 
-/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started. */
+/** The panels whose editor comes with MOSS (OfficeApp.bundled): they never show "Get the editor". */
+const BUNDLED_APPS = new Set(["gridcraft"]);
+
+/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started; a bundled one starts with no press. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   const opened = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
   out(`${p.key} graphics=${await graphicsFacts(ctx, p)}`);
-  if (first === "download-absent" || first === "download-failed") {
+  if (BUNDLED_APPS.has(p.app)) {
+    const button = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} button.office__primary')`))?.value === true;
+    out(`${p.key} bundled get_the_editor_button=${button}`);
+    if (first === "download-unbundled") fail(`the ${p.title} panel says this MOSS has no build of its editor: plugins/office/editors/ wasn't staged`);
+    if (button) fail(`the ${p.title} panel shows "Get the editor", though its editor comes with MOSS`);
+  } else if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.office__primary`);
     out(`${p.key} pressed=Get the editor`);
   }
@@ -477,7 +488,7 @@ export function pictureOf(ctx: Pick<ExampleCtx, "home">, r: { text: string; imag
   return png && w > 0 && h > 0 ? `file ${m[1]} png ${w}x${h} bytes=${b.length}` : `none: ${m[1]} isn't a PNG`;
 }
 
-/** Row 1: "Get the editor" pressed, the engine's fetch, the editor ready; the bot's OfficeScreenshot answers a picture. */
+/** Row 1: Sheets' bundled editor starts with no press and no download; the bot's OfficeScreenshot answers a picture. */
 export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   try {
@@ -495,7 +506,7 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
     const picture = pictureOf(ctx, shot);
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`OfficeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
-    return `office ${osName()}: the Sheets panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
+    return `office ${osName()}: the Sheets panel started MOSS's own GridCraft build with no "Get the editor" (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
   } catch (e) {
     run.failed = "fetch";
     throw e;
@@ -1534,4 +1545,39 @@ export async function officeHeadlessDocsDeckStep(ctx: ExampleCtx): Promise<strin
   out(`editor_processes=${apps.join(",") || "none"}`);
   if (apps.length > 0) fail(`an editor application is running: ${apps.join(", ")}`);
   return `office ${osName()}: with Documents and Slides closed, WordCraft's and DeckCraft's command-line programs did the work: the .docx holds ${DOC_MARK} (${line}) and exported to a ${pdf.length}-byte PDF, the .pptx went from ${slidesOf(deckBefore)} to ${slidesOf(deckAfter)} slide parts; no editor application was running`;
+}
+
+/** The last row: unsaved work and closing. A cell is set in the open Sheets panel and not saved; the panel says so (the mark the window's
+ *  hold follows); closing the panel asks first, and what came of the cell is printed: after "Close anyway" the cell is gone, from the file
+ *  and from the panel reopened. (A bundled plugin's folder is read once at start and an update of it is an update of MOSS itself, so the
+ *  row cannot change its tree hash here; a live update of an installed plugin is the window runtime's unit row.) */
+export async function officeUpdateStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.workbook === undefined || run.session === undefined) fail("needs the rows before");
+  const UNSAVED = "OFFICE-UNSAVED-46";
+  await closePanel(ctx, SHEETS);
+  await openFromPreview(ctx);
+  await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A5", input: UNSAVED } });
+  const dirty = () => inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root} [data-office-dirty]')`);
+  await until("the panel's unsaved mark", 30_000, async () => ((await dirty())?.value === true ? true : undefined));
+  out("unsaved mark_shown=true");
+  // Quit with the edit unsaved: the app asks (answered Keep open by the seam), and nothing goes: the app is still there, the panel still open and unsaved, the cell in the editor.
+  const quitFile = join(ctx.root, UNIT_QUIT_FILE);
+  writeFileSync(quitFile, "cancel");
+  await until("the quit question, answered Keep open", 30_000, async () => (/unsaved work in \d+ panel\(s\), kept open/.test(ctx.appLog()) ? true : undefined));
+  const stillThere = (await dirty())?.value === true && (await isOpen(ctx, SHEETS));
+  const cellKept = (await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A5" } })).text.includes(UNSAVED);
+  out(`quit asked_and_kept_open=true panel_open_and_unsaved=${stillThere} cell_kept=${cellKept}`);
+  if (!stillThere || !cellKept) fail("after Keep open on the Quit question the panel or its unsaved edit was gone");
+  let asked = false;
+  const origOut = console.error;
+  console.error = (...a: unknown[]) => { if (String(a[0]).includes("close_asked_to_confirm")) asked = true; origOut(...a); };
+  try { await closePanel(ctx, SHEETS, { dirty: true }); } finally { console.error = origOut; }
+  out(`close asked_to_confirm=${asked}`);
+  if (!asked) fail("closing the Sheets panel with an unsaved edit did not ask first");
+  out(`close unsaved_cell_on_disk=${new TextDecoder("latin1").decode(readFileSync(run.workbook!)).includes(UNSAVED)}`);
+  await openFromPreview(ctx);
+  const back = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A5" } });
+  out(`reopen unsaved_cell_back=${back.text.includes(UNSAVED)}`);
+  return `office ${osName()}: an unsaved A5 in Sheets showed the unsaved mark; Quit asked first and Keep open kept the edit; closing the panel asked first (answered Close anyway); the cell is ${back.text.includes(UNSAVED) ? "back after reopening" : "gone after reopening"}`;
 }

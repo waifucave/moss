@@ -45,6 +45,7 @@ public struct AppLaunch {
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
             case "tabBar": l.scenario = .tabBar
+            case "longNames": l.scenario = .longNames
             case "tabBarMany": l.scenario = .tabBarMany
             default: break
             }
@@ -61,9 +62,11 @@ public struct AppLaunch {
         l.composer.file = args.contains("-file")
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
         if let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count { l.scrollTo = args[i + 1] }
+        if let i = args.firstIndex(of: "-scrollBy"), i + 1 < args.count, let by = Double(args[i + 1]) { l.scrollBy = CGFloat(by) }
+        l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-pairLink", "-pairLinkOther"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -80,6 +83,10 @@ public struct AppLaunch {
     public var scrollTop = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
+    /// For pictures and tests: then the content moves up by this many points (negative: down).
+    public var scrollBy: CGFloat?
+    /// For tests: draws the app in the dark look whatever the system's (a simulator driven by a UI test cannot be switched).
+    public var dark = false
     /// For pictures: which bot or session to open, and what the composer starts with.
     public var openID: String?
     /// For pictures: open the new-bot sheet with a name typed.
@@ -92,9 +99,11 @@ public struct AppLaunch {
     #if DEBUG
     var sendsOnOpen: String? { scenario == .sendFails ? "Can you also look at the invoice?" : nil }
     /// The bar the person already made (for the picture of a long bar).
-    var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : nil }
+    var barQuery: String { screen == .barEdit && scenario != .longNames ? "test" : "" }
+    var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : (scenario == .longNames ? SampleData.longNameBar : nil) }
     #else
     var sendsOnOpen: String? { nil }
+    var barQuery: String { "" }
     var barSeed: [String]? { nil }
     #endif
 }
@@ -108,8 +117,8 @@ enum Fake {
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
-    static var bots: [Bot] { SampleData.bots }
-    static var sessions: [SessionRow] { SampleData.sessions + SampleData.manySessions(60) }
+    static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
@@ -209,10 +218,12 @@ public struct MossRoot: View {
             }
         }
         .tint(Theme.accent)
+        .preferredColorScheme(launch.dark ? .dark : nil)
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
@@ -348,7 +359,7 @@ public struct MossCodeRoot: View {
                                 onDone: { iconRow = nil })
             }
             .sheet(isPresented: $showEditor) {
-                BarEditorSheet(model: bar, query: launch.screen == .barEdit ? "test" : "", onDone: { showEditor = false })
+                BarEditorSheet(model: bar, query: launch.barQuery, onDone: { showEditor = false })
             }
     }
 
@@ -387,6 +398,7 @@ public struct MossCodeRoot: View {
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
@@ -430,8 +442,30 @@ struct SessionConversationView: View {
     let session: SessionRow
     var body: some View {
         ConversationScreen(model: model, cards: cards)
+            // The title is the bar's own principal item (not the system's title): a long name fades out at its end like the Mac's,
+            // never ending in "…". The stack still carries the name (the back button's label, VoiceOver's heading).
             .navigationTitle(session.title ?? "Session")
-            .navigationSubtitle([AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · "))
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { AgentMarkView(backend: session.backend, size: 28) } }
+            .toolbar {
+                ToolbarItem(placement: .principal) { SessionTitle(title: session.title ?? "Session", subtitle: subtitle) }
+                ToolbarItem(placement: .topBarTrailing) { AgentMarkView(backend: session.backend, size: 28) }
+            }
+    }
+    private var subtitle: String { [AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · ") }
+}
+
+/// A coding session's name over the agent and model it runs, in the bar: each on one line, faded at its end when too long.
+struct SessionTitle: View {
+    let title: String
+    let subtitle: String
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(title).font(.headline).fadesWhenLong(wrapLines: 1)
+            if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(subtitle)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("session-title")
     }
 }

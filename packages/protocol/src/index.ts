@@ -18,6 +18,7 @@ export * from "./plugins";
 export * from "./approvals";
 export * from "./sessions";
 export * from "./devices";
+export * from "./pair-words-card";
 export * from "./computers";
 export * from "./mount";
 export * from "./agents";

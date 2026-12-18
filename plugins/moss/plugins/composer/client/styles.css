@@ -21,7 +21,8 @@
   line-height: var(--moss-font-line-body);
 }
 
-.cl-composer button {
+/* `:where` so a button's own class keeps its size: as `.cl-composer button` this outranked it, and the model read larger than the level. */
+:where(.cl-composer) button {
   font: inherit;
 }
 

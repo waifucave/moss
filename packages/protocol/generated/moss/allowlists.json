@@ -12,6 +12,7 @@
       "agent.recent",
       "agent.start",
       "app.openIn",
+      "app.unsavedHold",
       "archive.history",
       "archive.list",
       "bot.archived",

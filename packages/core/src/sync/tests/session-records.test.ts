@@ -200,6 +200,10 @@ describe("sessions' records across computers", () => {
     // And live again after that.
     studio.record("b_alpha", { type: "turn_ended", end: { reason: "end_turn" } });
     await waitFor(() => w.h("Laptop").head("b_alpha") === 1204);
+    // The log says so once: the first catch-up from that computer, its records and seconds (names and counts only).
+    const lines = syncLogs.filter((l) => l.startsWith("Laptop ") && l.includes("first sync with"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^Laptop \[sync\] first sync with Studio done \(\d+ records, \d+\.\d s\)$/);
   });
 
   test("only the computer running a session gives its records places", async () => {

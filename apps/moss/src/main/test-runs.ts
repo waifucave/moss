@@ -84,17 +84,46 @@ export async function runSmoke(o: { win: BrowserWindow; engine: MossEngine; file
   app.exit(0);
 }
 
+/** The pairing scenes' checks, after the real press that starts the pairing: the page's one line and the card's frame, then (`line`) the pairing block in view
+ *  or (otherwise) the card at the top of the window. */
+const PAIR_WAIT = (line: boolean): string => `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 80 && !document.querySelector("[data-pair-checking]"); i++) await sleep(100);
+  if (!document.querySelector("[data-pair-checking]")) throw new Error("no line for the card on the Devices page");
+  for (let i = 0; i < 80 && !document.querySelector("iframe[data-card-frame]"); i++) await sleep(100);
+  if (!document.querySelector("iframe[data-card-frame]")) throw new Error("the card's frame is not in the window");
+  await sleep(1500);
+  ${line ? `document.querySelector("[data-pairing]").scrollIntoView({ block: "center" });` : `document.querySelector("iframe[data-card-frame]").scrollIntoView({ block: "start" });`}
+  await sleep(300);
+})()`;
+/** Types a code into the Join field (the page's own input event). */
+const PAIR_CODE = (code: string): string => `(async () => { await new Promise((r) => setTimeout(r, 600)); const i = document.querySelector("[data-pair-code]"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, ${JSON.stringify(code)}); i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 200)); })()`;
+/** Settings once a device is paired: the page says so and the list holds the device. */
+const PAIR_DONE = `(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  document.querySelector("[data-pairing]").scrollIntoView({ block: "center" });
+  await new Promise((r) => setTimeout(r, 300));
+})()`;
+
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
   /** Page script run once the scene has loaded (a press on Edit, a folder opened), then a beat for it to draw. */
   run?: string;
+  /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
+  press?: string;
+  after?: string;
+  /** Pressed first, when it is there (a pairing the last scene left is cancelled or closed). */
+  clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
   account?: "signed-out";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
   /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
   barProbe?: boolean;
+  /** The pointer rests on this handle (real input from main) and drags it 48 px; the picture is taken mid-drag, then the drag ends and
+   *  a double click puts the default back (see POINTER). Skipped, with a line in the log, where the handle is not drawn (narrow). */
+  pointer?: "sidebar" | "panel";
 }
 
 /** The scenes for the owner's renders (the brief's list). */
@@ -155,7 +184,7 @@ const STRIP_CHECK = `(async () => {
   if (list && list.getBoundingClientRect().top < box.bottom - 1) throw new Error("the strip covers the conversation under it: its bottom is " + box.bottom + ", the list starts at " + list.getBoundingClientRect().top);
   const cs = getComputedStyle(strip);
   const probe = document.createElement("i");
-  probe.style.cssText = "position:absolute;visibility:hidden;border-bottom:1px solid var(--line-strong)";
+  probe.style.cssText = "position:absolute;visibility:hidden;border-bottom:1px solid var(--line)";
   document.body.append(probe);
   const rule = getComputedStyle(probe).borderBottomColor;
   probe.remove();
@@ -192,6 +221,77 @@ export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; 
   return n === 0 ? [0, 0, 0] : [c0 / n, c1 / n, c2 / n];
 }
 
+/** The owner's points 3, 7 and 8, read off the drawn window (they throw, and the render fails, when one breaks). */
+// 3: every dividing line (a 1 px border on one to three sides, drawn in a colour that is not the ground's) is the line token.
+const POLISH_LINES = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:absolute;visibility:hidden;border-top:1px solid var(--line)";
+  document.body.append(probe);
+  const line = getComputedStyle(probe).borderTopColor;
+  probe.remove();
+  const ground = (e) => { for (let n = e; n; n = n.parentElement) { const b = getComputedStyle(n).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return getComputedStyle(document.body).backgroundColor; };
+  const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/).join(".") : "");
+  const bad = [];
+  let lines = 0;
+  for (const e of document.querySelectorAll("*")) {
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const cs = getComputedStyle(e);
+    const sides = ["Top", "Right", "Bottom", "Left"].filter((s) => cs["border" + s + "Style"] !== "none" && cs["border" + s + "Width"] !== "0px" && cs["border" + s + "Color"] !== "rgba(0, 0, 0, 0)");
+    if (sides.length === 0 || sides.length === 4) continue;
+    for (const s of sides) {
+      const c = cs["border" + s + "Color"], w = cs["border" + s + "Width"];
+      if (c === ground(e.parentElement || e)) continue;
+      lines++;
+      if (w !== "1px" || c !== line) bad.push(name(e) + " " + s.toLowerCase() + ": " + w + " " + c);
+    }
+  }
+  if (lines === 0) throw new Error("no dividing line drawn");
+  if (bad.length > 0) throw new Error("dividing lines that are not the one line (1px " + line + "): " + [...new Set(bad)].slice(0, 12).join("; "));
+})()`;
+// 7: every name or line the list cuts fades at its end (a mask, its overflow clipped), never an ellipsis; at the usual size one is cut.
+const POLISH_NAMES = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const narrow = window.innerWidth <= 900;
+  const cut = [...document.querySelectorAll(".list .row__name, .list .row__last")].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1);
+  if (!narrow && cut.length === 0) throw new Error("no name or line in the list is cut at this width");
+  for (const e of cut) {
+    const cs = getComputedStyle(e);
+    const mask = cs.webkitMaskImage || cs.maskImage;
+    if (cs.textOverflow !== "clip") throw new Error("a cut line ends in " + cs.textOverflow + ": " + e.textContent);
+    if (!mask || mask === "none") throw new Error("a cut line has no fade: " + e.textContent);
+  }
+})()`;
+// 8: the list starts at its default width (LIST_DEFAULT, 300 px: wider than the shell's 264 already); folded to faces when narrow.
+const POLISH_WIDTH = `(async () => {
+  await new Promise((r) => setTimeout(r, 300));
+  const w = Math.round(document.querySelector(".list").getBoundingClientRect().width);
+  const want = window.innerWidth <= 900 ? 84 : 300;
+  if (w !== want) throw new Error("the list is " + w + " px wide, not its default " + want + " px");
+})()`;
+
+/** The handle under the pointer, for main's input events: its middle column, and a height 40% down the window. Null when not drawn. */
+const HANDLE_AT = (which: string) => `(() => {
+  const h = document.querySelector('[data-divider="${which}"]');
+  if (!h || h.getClientRects().length === 0 || getComputedStyle(h).display === "none") return null;
+  const r = h.getBoundingClientRect();
+  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.4), width: Math.round(col.getBoundingClientRect().width) };
+})()`;
+/** Mid-drag: the circle is drawn, its centre at the pointer's height, and the column has followed the pointer. */
+const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `(() => {
+  const h = document.querySelector('[data-divider="${which}"]');
+  const knob = h && h.querySelector(".cl-divider__knob");
+  if (!knob || getComputedStyle(knob).display === "none") throw new Error("no circle on the ${which} handle under the pointer");
+  const k = knob.getBoundingClientRect();
+  if (Math.abs(k.top + k.height / 2 - ${y}) > 2) throw new Error("the circle's centre is at " + (k.top + k.height / 2) + ", the pointer at ${y}");
+  if (knob.querySelectorAll("svg").length !== 2) throw new Error("the circle holds " + knob.querySelectorAll("svg").length + " chevrons, not two");
+  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  const w = Math.round(col.getBoundingClientRect().width);
+  if (Math.abs(w - ${from + by}) > 1) throw new Error("dragging the ${which} handle ${by} px made the column " + w + " px, not ${from + by}");
+})()`;
+
 export const SCENES: readonly Scene[] = [
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
@@ -219,6 +319,12 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },
   // The Screen card (MOSS Screen's two macOS grants) in view, as a Mac that has allowed neither shows it: "Screen Recording is off" and Allow….
   { name: "settings-screen", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=screen]"); if (!c) throw new Error("no Screen card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  // A device's add card (MOSS_RENDER_SCENES=pair-, the fake engine's pairing): Settings stays open on the page that began it, with one
+  // line saying what to do, and the engine's card with the four words stands in the window's strip over it; then Settings once the device is paired.
+  { name: "pair-card-short", clear: "[data-pair-cancel]", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
+  { name: "pair-card-long", clear: "[data-pair-cancel]", go: { page: "settings" }, run: PAIR_CODE("LONG-1"), press: "[data-pair-join]", after: PAIR_WAIT(false) },
+  { name: "pair-settings-line", clear: "[data-pair-cancel]", go: { page: "settings" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
+  { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
@@ -231,6 +337,15 @@ export const SCENES: readonly Scene[] = [
   { name: "memory", go: { page: "settings", bot: "juniper", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
+  // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
+  // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
+  // or line fades; 8, the list's default width.
+  { name: "polish-lines", go: { bot: "juniper", panel: true }, run: POLISH_LINES },
+  { name: "polish-lines-settings", go: { page: "settings", strip: false }, run: POLISH_LINES },
+  { name: "polish-drag-list", go: { bot: "maple", panel: true, strip: false }, pointer: "sidebar" },
+  { name: "polish-drag-panel", go: { bot: "maple", panel: true, strip: false }, pointer: "panel" },
+  { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
+  { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
@@ -239,9 +354,9 @@ export const SCENES: readonly Scene[] = [
   { name: "readme-approval", go: { bot: "juniper", panel: false, strip: false }, run: README_APPROVAL },
 ];
 
-/** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's. */
+/** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
-  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-")) : SCENES.filter((x) => x.name.startsWith(only));
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
 /** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,
@@ -314,6 +429,18 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
+    /** A real press (the window's own input events, as a person's click) on the first element that matches `selector`, brought into view; false when there is none. */
+    const pressOn = async (selector: string): Promise<boolean> => {
+      const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
+      if (at === null) return false;
+      await sleep(200);
+      win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+      await sleep(100);
+      win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      win.webContents.sendInputEvent({ type: "mouseUp", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      await sleep(300);
+      return true;
+    };
     // Layout does not depend on the colours: the measure looks at the light theme only.
     for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || readme ? ["light" as const] : ["light", "dark"] as const) {
       nativeTheme.themeSource = theme;
@@ -330,7 +457,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.
           await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
+          if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
+          if (scene.press !== undefined) {
+            if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
+            else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
+          }
           if (scene.said !== undefined) { win.webContents.send("moss:card-said", scene.said.card, scene.said.words); await sleep(500); }
           if (process.env.MOSS_RENDER_MEASURE === "1") {
             // Layout, not a picture: with classic (always shown, space-taking) scroll bars styled onto this page only (never a
@@ -340,11 +473,46 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await reset(scene);
             continue;
           }
+          // The pointer on a handle: real input events, so the page's :hover and pointer handlers run as a person's would.
+          let held: { x: number; y: number; by: number } | undefined;
+          if (scene.pointer !== undefined) {
+            const at = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { x: number; y: number; width: number } | null;
+            if (at === null) o.log(`render: ${scene.name} ${theme} ${size.name}: no ${scene.pointer} handle at this width (the list is folded, the panel lies over)`);
+            else {
+              const by = 48;
+              const dx = scene.pointer === "sidebar" ? by : -by;
+              win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+              await sleep(200);
+              win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+              for (let i = 1; i <= 6; i++) { win.webContents.sendInputEvent({ type: "mouseMove", x: at.x + Math.round((dx * i) / 6), y: at.y, button: "left", modifiers: ["leftbuttondown"] }); await sleep(40); }
+              await sleep(300);
+              held = { x: at.x + dx, y: at.y, by };
+              await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
+            }
+          }
           const image = await win.webContents.capturePage();
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
           o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
+          if (held !== undefined && scene.pointer !== undefined) {
+            // The drag ends; a double click puts the default back (the check reads it), and the pointer leaves for the next scene.
+            win.webContents.sendInputEvent({ type: "mouseUp", x: held.x, y: held.y, button: "left", clickCount: 1 });
+            await sleep(200);
+            const back = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { x: number; y: number; width: number } | null;
+            if (back !== null) {
+              win.webContents.sendInputEvent({ type: "mouseDown", x: back.x, y: back.y, button: "left", clickCount: 1 });
+              win.webContents.sendInputEvent({ type: "mouseUp", x: back.x, y: back.y, button: "left", clickCount: 1 });
+              win.webContents.sendInputEvent({ type: "mouseDown", x: back.x, y: back.y, button: "left", clickCount: 2 });
+              win.webContents.sendInputEvent({ type: "mouseUp", x: back.x, y: back.y, button: "left", clickCount: 2 });
+              await sleep(300);
+            }
+            win.webContents.sendInputEvent({ type: "mouseMove", x: Math.round(size.width / 2), y: Math.round(size.height / 2) });
+            const reset = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { width: number } | null;
+            const want = scene.pointer === "sidebar" ? 300 : 340;
+            if (reset === null || Math.abs(reset.width - want) > 1) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: a double click left the ${scene.pointer} at ${reset?.width} px, not its default ${want}`); }
+            await win.webContents.executeJavaScript(`(() => { try { localStorage.removeItem("moss.listWidth"); localStorage.removeItem("moss.panelWidth"); } catch {} })()`).catch(() => undefined);
+          }
           // The probe comes after the scene's own picture is taken: the line it lays under the bar is never in a picture.
           if (scene.barProbe === true) {
             // The line under the bar and the bar's pixels there, against the bar's own fill beside it.
