@@ -117,7 +117,8 @@ final class BotTopEdgeUITests: XCTestCase {
 
     /// A user's bubble put right below the top (`-scrollTo v2`): its first rows below the top's frame are the bubble's own colour.
     private func bubbleBelowTheTop(dark: Bool) {
-        let app = launch(["-scenario", "visualReply", "-scrollTo", "v2"], dark: dark)
+        // v3 is the person's "And split the dinner bill?": scrolled to the top it sits right below the bar (v2 is the bot's reply).
+        let app = launch(["-scenario", "visualReply", "-scrollTo", "v3"], dark: dark)
         let bar = element(app, "bot-top")
         XCTAssertTrue(bar.waitForExistence(timeout: 30), "the bot's top is drawn")
         sleep(5)
@@ -126,7 +127,11 @@ final class BotTopEdgeUITests: XCTestCase {
         // first one).
         let bubbles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'"))
             .allElementsBoundByIndex.map(\.frame).filter { $0.maxY > edge + 14 && $0.minY < edge + 40 }
-        guard let b = bubbles.min(by: { abs($0.minY - edge) < abs($1.minY - edge) }) else { return XCTFail("a bubble sits right below the top") }
+        guard let b = bubbles.min(by: { abs($0.minY - edge) < abs($1.minY - edge) }) else {
+            let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'")).allElementsBoundByIndex.map(\.frame)
+            print("IW EDGES bubble-below-top \(dark ? "dark" : "light"): top ends \(edge), the person's bubbles \(all.map { "\(Int($0.minY))-\(Int($0.maxY))" })")
+            return XCTFail("a bubble sits right below the top")
+        }
         guard let shot = Pixels(XCUIScreen.main.screenshot().image) else { return XCTFail("a screenshot was not readable") }
         let k = Double(shot.w) / Double(app.windows.firstMatch.frame.width)
         let fill = dark ? 1.0 : 0.0
