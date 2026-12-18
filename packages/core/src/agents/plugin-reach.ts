@@ -40,7 +40,7 @@ import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement"
 import { followPlace, type PhoneEnvironment } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
-  RUN_TOOL_DESCRIPTION, RUN_TOOL_NAME, RUN_TOOL_SCHEMA, environmentNameIn, hasOtherEngine, namedEnvironment, otherToolItems, otherToolsOf, prepareRunTool,
+  RUN_TOOL_DESCRIPTION, RUN_TOOL_NAME, RUN_TOOL_SCHEMA, environmentNameIn, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, prepareRunTool,
   type OtherTool,
 } from "../tree/run-tool";
 
@@ -473,14 +473,17 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       // 120 s: builder-examples row 91, chain row 72) is told apart by the stage it was in, never by its input or any value.
       let stage = "received";
       const began = Date.now();
-      d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${c.tool} received`);
-      const slow = setInterval(() => d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${c.tool} still waiting after ${Math.round((Date.now() - began) / 1000)} s, in: ${stage}`), 30_000);
+      // `run_tool`: the log names the INNER tool and where it runs.
+      const inner = c.tool === RUN_TOOL_NAME ? innerOfRunTool(c.input) : undefined;
+      const named = inner === undefined ? c.tool : `${inner.tool} on ${inner.environment} (run_tool)`;
+      d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${named} received`);
+      const slow = setInterval(() => d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${named} still waiting after ${Math.round((Date.now() - began) / 1000)} s, in: ${stage}`), 30_000);
       slow.unref?.();
       try {
         return await callBody(c, ctx, (x) => { stage = x; });
       } finally {
         clearInterval(slow);
-        d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${c.tool} ended after ${Date.now() - began} ms (last stage: ${stage})`);
+        d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${named} ended after ${Date.now() - began} ms (last stage: ${stage})`);
       }
     },
   };
