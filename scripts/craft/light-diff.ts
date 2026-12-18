@@ -1,0 +1,260 @@
+// Derive the LightCraft MOSS patches on the runner at the pinned revision (deleted once the patches are saved).
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = process.argv[2] ?? ".craft-work/lightcraft";
+const misses: string[] = [];
+
+function edit(rel: string, pairs: [string | RegExp, string][], global = false): void {
+  const file = join(root, rel);
+  let s = readFileSync(file, "utf8");
+  for (const [pattern, value] of pairs) {
+    const re = pattern instanceof RegExp ? (global ? new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`) : pattern) : pattern;
+    const changed = typeof re === "string" ? s.replace(re, value) : s.replace(re, value);
+    if (changed === s) misses.push(`${rel}: missed ${String(pattern).slice(0, 90)}`);
+    s = changed;
+  }
+  writeFileSync(file, s);
+}
+
+// --- 0001: the host theme message, the palette painted over LightCraft's tokens, the page name ---
+writeFileSync(join(root, "crates/ui-egui/src/moss.rs"), `//! MOSS's embedded page: the host's theme, appearance and command modifier. The palette is drawn
+//! over LightCraft's own tokens (theme::apply_kind); the photo's surround keeps the light pins in
+//! both appearances, as a document area does.
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use egui::Color32;
+
+use crate::theme::Tokens;
+
+struct HostTheme {
+    light: Vec<(String, Color32)>,
+    dark: Vec<(String, Color32)>,
+    /// shape.radius: control, surface, window.
+    radius: Option<[u8; 3]>,
+    dark_mode: bool,
+}
+
+thread_local! {
+    static HOST: RefCell<Option<Arc<HostTheme>>> = const { RefCell::new(None) };
+    static COMMAND: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Called once when the web page supplies the document bar.
+pub fn embed(command: &'static str) {
+    COMMAND.set(Some(command));
+}
+
+pub fn embedded() -> bool {
+    COMMAND.get().is_some()
+}
+
+pub fn command() -> Option<&'static str> {
+    COMMAND.get()
+}
+
+pub fn dark() -> Option<bool> {
+    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.dark_mode))
+}
+
+pub fn radius() -> Option<[u8; 3]> {
+    HOST.with_borrow(|slot| slot.as_ref().and_then(|h| h.radius))
+}
+
+pub fn host_theme() -> Option<Arc<HostTheme>> {
+    HOST.with_borrow(|slot| slot.as_ref().cloned())
+}
+
+fn colour(text: &str) -> Option<Color32> {
+    let hex = text.strip_prefix('#')?;
+    if !matches!(hex.len(), 6 | 8) || !hex.is_ascii() {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
+    Some(Color32::from_rgba_unmultiplied(byte(0)?, byte(2)?, byte(4)?, if hex.len() == 8 { byte(6)? } else { 255 }))
+}
+
+/// Keep the last complete theme until a new message has parsed successfully.
+pub fn receive(json: &str, dark: bool) -> Option<()> {
+    let parsed = HostTheme::parse(json, dark)?;
+    HOST.with_borrow_mut(|slot| *slot = Some(Arc::new(parsed)));
+    Some(())
+}
+
+impl HostTheme {
+    fn parse(json: &str, dark_mode: bool) -> Option<HostTheme> {
+        let file: serde_json::Value = serde_json::from_str(json).ok()?;
+        if file.get("schema")?.as_str()? != "craft-design-theme" {
+            return None;
+        }
+        let pins = |mode: &str| -> Vec<(String, Color32)> {
+            let Some(map) = file.get(mode).and_then(|v| v.as_object()) else { return Vec::new() };
+            map.iter().filter_map(|(k, v)| Some((k.clone(), colour(v.as_str()?)?))).collect()
+        };
+        let radius = file.get("shape").and_then(|s| s.get("radius")).and_then(|r| {
+            let n = |k: &str| r.get(k).and_then(|v| v.as_f64()).map(|v| v.clamp(0.0, 32.0) as u8);
+            Some([n("control")?, n("surface")?, n("window")?])
+        });
+        Some(HostTheme { light: pins("light"), dark: pins("dark"), radius, dark_mode })
+    }
+
+    fn pin(list: &[(String, Color32)], key: &str) -> Option<Color32> {
+        list.iter().find(|(k, _)| k == key).map(|(_, c)| *c)
+    }
+
+    /// Draws the pins over the tokens of `kind`'s appearance: chrome takes this appearance's pins,
+    /// the photo's surround (canvas, grid and cells) takes the light pins in both, so the document
+    /// area stays light in dark mode. A token the theme doesn't pin keeps LightCraft's value.
+    pub fn paint(&self, t: &mut Tokens, dark: bool) {
+        let own = if dark { &self.dark } else { &self.light };
+        let c = |key: &str| HostTheme::pin(own, key);
+        let light = |key: &str| HostTheme::pin(&self.light, key);
+        fn set(slot: &mut Color32, v: Option<Color32>) {
+            if let Some(v) = v {
+                *slot = v;
+            }
+        }
+        set(&mut t.chrome, c("surface.panel"));
+        set(&mut t.inset, c("surface.raised"));
+        set(&mut t.field, c("surface.control"));
+        set(&mut t.field_border, c("line.control_edge"));
+        set(&mut t.button, c("surface.control"));
+        set(&mut t.button_border, c("line.control_edge"));
+        set(&mut t.divider, c("line.divider"));
+        set(&mut t.hover, c("state.hover"));
+        set(&mut t.pressed, c("state.pressed"));
+        set(&mut t.tool_active, c("state.selected"));
+        set(&mut t.text, c("text.normal"));
+        set(&mut t.text_label, c("text.normal"));
+        set(&mut t.text_dim, c("text.muted"));
+        set(&mut t.text_disabled, c("text.disabled"));
+        set(&mut t.icon, c("text.normal"));
+        set(&mut t.track, c("line.divider"));
+        set(&mut t.thumb, c("text.muted"));
+        set(&mut t.thumb_hover, c("text.normal"));
+        set(&mut t.accent, c("accent.solid"));
+        set(&mut t.caution, c("status.warn.border"));
+        set(&mut t.reject, c("status.bad.fg"));
+        // The photo's surround: light in both appearances.
+        set(&mut t.canvas, light("surface.background"));
+        set(&mut t.grid_bg, light("surface.background"));
+        set(&mut t.cell, light("surface.background"));
+        set(&mut t.cell_selected, light("state.selected"));
+    }
+}
+`);
+
+edit("crates/ui-egui/src/lib.rs", [["\npub mod theme;\n", "\npub mod moss;\npub mod theme;\n"]]);
+
+edit("crates/ui-egui/src/theme.rs", [
+  ["pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {",
+   `pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {
+    let kind = crate::moss::dark().map_or(kind, |dark| if dark { ThemeKind::Charcoal } else { ThemeKind::Silver });`],
+  ["    let t = Tokens::for_kind(kind);",
+   `    let mut t = Tokens::for_kind(kind);
+    if let Some(host) = crate::moss::host_theme() {
+        host.paint(&mut t, kind.is_dark());
+    }
+    let t = t;`],
+  ["    v.window_corner_radius = CornerRadius::same(6);", "    v.window_corner_radius = CornerRadius::same(crate::moss::radius().map_or(6, |r| r[2]));"],
+  ["    v.menu_corner_radius = CornerRadius::same(6);", "    v.menu_corner_radius = CornerRadius::same(crate::moss::radius().map_or(6, |r| r[1]));"],
+]);
+
+edit("apps/lightcraft-web/src/host.rs", [
+  [`    pub oversize: Option<u64>,
+}`, `    pub oversize: Option<u64>,
+    /// `lightcraft:theme`: the theme file as JSON text.
+    pub theme: Option<String>,
+    /// `lightcraft:theme`: `light` or `dark`.
+    pub appearance: Option<String>,
+}`],
+  [`    /// `lightcraft:cmd`: run this command (params as JSON text).
+    Cmd { id: String, params: String },`,
+   `    /// `lightcraft:cmd`: run this command (params as JSON text).
+    Cmd { id: String, params: String },
+    /// `lightcraft:theme`: draw with this theme in this appearance until the next one.
+    Theme { theme: String, dark: bool },`],
+  [`            Some("lightcraft:cmd") => {`,
+   `            Some("lightcraft:theme") => {
+                let theme = raw.theme?;
+                if theme.len() > 256 * 1024 {
+                    return None;
+                }
+                let dark = match raw.appearance.as_deref() {
+                    Some("dark") => true,
+                    Some("light") => false,
+                    _ => return None,
+                };
+                Some(Incoming::Theme { theme, dark })
+            }
+            Some("lightcraft:cmd") => {`],
+  [`            oversize,
+        };`, `            oversize,
+            theme: string(data, "theme"),
+            appearance: string(data, "appearance"),
+        };`],
+]);
+
+edit("apps/lightcraft-web/src/web.rs", [
+  ["    let bridge = mode.and_then(|m| crate::host::Bridge::for_mode(m, canvas.as_ref()));",
+   `    if let Some(canvas) = canvas.as_ref()
+        && canvas.get_attribute("data-host").as_deref() == Some("page")
+        && canvas.get_attribute("data-chrome").as_deref() == Some("none")
+    {
+        let key = match canvas.get_attribute("data-command-key").as_deref() {
+            Some("Cmd") => "Cmd",
+            _ => "Ctrl",
+        };
+        lightcraft_ui_egui::moss::embed(key);
+    }
+    let bridge = mode.and_then(|m| crate::host::Bridge::for_mode(m, canvas.as_ref()));`],
+  ["                Incoming::Cmd { id, params } => {",
+   `                Incoming::Theme { theme, dark } => {
+                    if lightcraft_ui_egui::moss::receive(&theme, dark).is_some() {
+                        ctx.request_repaint();
+                    }
+                }
+                Incoming::Cmd { id, params } => {`],
+]);
+
+edit("apps/lightcraft-web/index.html", [
+  ["<title>LightCraft</title>", "<title>Photo library</title>"],
+  ["LightCraft: open-source photo library and raw developer, running in your browser (WASM).", "Photo library, running in your browser (WASM)."],
+  ["Loading LightCraft…", "Loading Photo library…"],
+  ['content="LightCraft failed to load: " + e', 'content="Photo library failed to load: " + e'],
+]);
+
+// --- 0002: no second top bar of its own in the hosted page, and no upstream names anywhere ---
+edit("crates/ui-egui/src/links.rs", [
+  ['pub const DISCORD: &str = "https://discord.gg/artcraft";', 'pub const DISCORD: &str = "";'],
+  ['pub const WEBSITE: &str = "https://getartcraft.com";', 'pub const WEBSITE: &str = "";'],
+  ['pub const APP_PAGE: &str = "https://getartcraft.com/apps/lightcraft";', 'pub const APP_PAGE: &str = "";'],
+  ["Join the ArtCraft Discord…", "Community"],
+  ['"ArtCraft Website"', '"Website"'],
+]);
+
+edit("crates/ui-egui/src/menus/ui_commands.rs", [
+  ["Join the ArtCraft Discord…", "Community"],
+  ['"ArtCraft Website"', '"Website"'],
+]);
+
+edit("crates/ui-egui/src/panels/topbar.rs", [
+  ["Join the ArtCraft community on Discord", "Community"],
+]);
+
+edit("crates/ui-egui/src/dialogs.rs", [
+  ['Button::new("Join the ArtCraft Discord")', 'Button::new("Community")'],
+  ["ArtCraft — more creative apps", "More apps"],
+]);
+
+edit("crates/ui-egui/src/dialogs/updates_ui.rs", [
+  ["ArtCraft Launcher", "the launcher"],
+]);
+
+if (misses.length > 0) {
+  console.log("[light-diff] MISSES:");
+  for (const m of misses) console.log(`[light-diff] ${m}`);
+} else {
+  console.log("[light-diff] every edit landed");
+}

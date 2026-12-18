@@ -285,6 +285,7 @@ jobs:
         if: inputs.targets == 'b2-inputs'
         run: |
           set -uo pipefail
+          set +e
           bun scripts/craft/prepare.ts fetch --editor vectorcraft --into .craft-work
           echo "--vector-web-start"; grep -n 'pub fn start\|fn start\|async fn run\|fn run' .craft-work/vectorcraft/apps/vectorcraft-web/src/web.rs | head
           echo "--vector-web-580"; nl -ba .craft-work/vectorcraft/apps/vectorcraft-web/src/web.rs | sed -n '580,615p'
@@ -297,13 +298,33 @@ jobs:
           echo "--vector-help"; nl -ba .craft-work/vectorcraft/crates/engine/src/cmd/help.rs | sed -n '1,60p'
           echo "--vector-engine-text"; grep -rn 'tool\.text\|"text\.' .craft-work/vectorcraft/crates/engine/src/lib.rs .craft-work/vectorcraft/crates/engine/src/cmd/*.rs 2>/dev/null | head -20 || true
           echo "--vector-bottom-controls"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/toolbar.rs | sed -n '790,835p'
-          echo "--libs9888-tokens"; rm -rf wl9888; git init -q wl9888; (cd wl9888 && git fetch -q --depth 1 https://github.com/storytold/craft-libs 9888a585552d872ec94734daf064f96a0a25c41e && git checkout -q FETCH_HEAD && grep -rn 'unknown token' crates/theme/src | head -5 && grep -rhn '"surface\.[a-z_]*"' crates/theme/src | sort -u | head -40 && grep -rn 'pub fn parse' crates/theme/src/format.rs | head -3)
+          echo "--libs9888-tokens"; rm -rf wl9888; git init -q wl9888; (cd wl9888 && git fetch -q --depth 1 https://github.com/storytold/craft-libs 9888a585552d872ec94734daf064f96a0a25c41e && git checkout -q FETCH_HEAD && grep -rn 'unknown token' crates/theme/src | head -5 && grep -rh '"surface\.[a-z_]*"' crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40; grep -rln 'pub fn parse' crates/theme/src | head -5; grep -rn 'unknown token' crates/theme/src | head -5)
           bun scripts/craft/vector-diff.ts .craft-work/vectorcraft
           echo "==PATCH-BEGIN"
           git -C .craft-work/vectorcraft add -A
           git -C .craft-work/vectorcraft diff --cached
           echo "==PATCH-END"
           (cd .craft-work/vectorcraft && cargo check -p vectorcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
+      - name: Derive the LightCraft patch on CI and check it
+        if: inputs.targets == 'b2-inputs-light'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          echo "--light-demo-context"; nl -ba .craft-work/lightcraft/crates/engine/src/library.rs | sed -n '640,675p'
+          echo "--light-fonts-fns"; grep -n 'pub fn\|pub struct\|pub const' .craft-work/lightcraft/crates/engine/src/fonts.rs | head -35
+          echo "--light-topbar"; grep -n 'pub fn\|pub(crate) fn\|^fn ' .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | head -25; nl -ba .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | sed -n '180,215p'
+          echo "--light-bottombar"; grep -n 'pub fn\|pub(crate) fn\|^fn ' .craft-work/lightcraft/crates/ui-egui/src/panels/bottombar.rs | head -25
+          echo "--light-draw-window"; grep -rn 'fn draw_window\|fn sync_theme' -A 22 .craft-work/lightcraft/crates/ui-egui/src/app.rs .craft-work/lightcraft/crates/ui-egui/src/app/*.rs 2>/dev/null | head -60 || true
+          echo "--light-links"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/links.rs | sed -n '1,40p'
+          echo "--light-about-lines"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/dialogs.rs | sed -n '2105,2145p'
+          echo "--light-edit-layout"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/tests/edit_layout.rs | sed -n '1,80p'
+          bun scripts/craft/light-diff.ts .craft-work/lightcraft
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/lightcraft add -A
+          git -C .craft-work/lightcraft diff --cached
+          echo "==PATCH-END"
+          (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
 
   prepare:
     if: inputs.targets != 'b2-inputs'
