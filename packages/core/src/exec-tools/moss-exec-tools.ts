@@ -38,7 +38,7 @@ export interface MossExecToolsDeps {
   platform?: NodeJS.Platform;
   /** Windows: whether Git for Windows' bash is installed here (the fence's own lookup, `windowsShells`). Without it a command runs in
    *  Windows PowerShell, and the answer says so. Default: `findGitBash` on Windows; elsewhere unused. */
-  gitBash?: () => boolean;
+  gitBash?: () => boolean | Promise<boolean>;
   log?(line: string): void;
 }
 
@@ -123,7 +123,7 @@ class ExecTools implements MossExecTools {
   readonly #engine: string;
   #n = 0;
   readonly #platform: NodeJS.Platform;
-  readonly #gitBash: () => boolean;
+  readonly #gitBash: () => boolean | Promise<boolean>;
 
   constructor(d: MossExecToolsDeps) {
     this.#d = d;
@@ -152,7 +152,7 @@ class ExecTools implements MossExecTools {
       if (this.#platform === "win32") {
         // Git Bash by default; PowerShell when asked, or when Git Bash isn't installed (and the answer says which ran).
         if (asked === "powershell") shell = "powershell";
-        else if (this.#gitBash()) shell = "bash";
+        else if (await this.#gitBash()) shell = "bash";
         else { shell = "powershell"; notes.push(POWERSHELL_FALLBACK_NOTE); }
       } else if (asked === "powershell") return err(POWERSHELL_REFUSED);
       const cwd = workdir === undefined ? session.folder : isAbsolute(workdir) ? workdir : resolve(session.folder, workdir);

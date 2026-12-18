@@ -11,8 +11,7 @@
 // `write_stdin` waits 10 s at most. `moss-exec-tools.ts` talks to the table only through `ProcessTable` and `ShellCommand` below,
 // and its answers are the texts they were (`exec-tools-bounds.test.ts` holds them word for word).
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readSync, statSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { open, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createShellTasks, type RemoteTask, type ShellTasks } from "@waifucave/clover-agent-runtime";
@@ -122,28 +121,28 @@ export interface ProcessTable {
 /** How long a read waits, at most, for the output file to hold every piece already fed to it (its writes are asynchronous). */
 const FILE_CATCH_UP_MS = 2_000;
 
-/** The size of `path`, or 0. */
-function sizeOf(path: string): number {
+/** The size of `path`, or 0. Asynchronous, as is every read of a row's file: reading output back never holds the engine's main thread. */
+async function sizeOf(path: string): Promise<number> {
   try {
-    return statSync(path).size;
+    return (await stat(path)).size;
   } catch {
     return 0;
   }
 }
 
 /** The bytes of `path` from `from` to `to`. */
-function readRange(path: string, from: number, to: number): Uint8Array {
+async function readRange(path: string, from: number, to: number): Promise<Uint8Array> {
   if (to <= from) return new Uint8Array(0);
-  let fd: number | undefined;
+  let file: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    fd = openSync(path, "r");
+    file = await open(path, "r");
     const buf = Buffer.alloc(to - from);
-    const n = readSync(fd, buf, 0, buf.length, from);
-    return buf.subarray(0, n);
+    const { bytesRead } = await file.read(buf, 0, buf.length, from);
+    return buf.subarray(0, bytesRead);
   } catch {
     return new Uint8Array(0);
   } finally {
-    if (fd !== undefined) try { closeSync(fd); } catch { /* closed */ }
+    await file?.close().catch(() => { /* closed */ });
   }
 }
 
@@ -240,7 +239,7 @@ export class TableCommand implements ShellCommand {
   async #caughtUp(): Promise<number> {
     const until = Date.now() + FILE_CATCH_UP_MS;
     for (;;) {
-      const size = sizeOf(this.#task.output_file);
+      const size = await sizeOf(this.#task.output_file);
       if (size >= this.#fed || Date.now() >= until) return size;
       await new Promise<void>((done) => setTimeout(done, 5));
     }
@@ -279,7 +278,7 @@ export class TableCommand implements ShellCommand {
       from = size - OUTPUT_KEEP;
       this.#decoder = new TextDecoder();
     }
-    const raw = readRange(this.#task.output_file, from, size);
+    const raw = await readRange(this.#task.output_file, from, size);
     this.#read = from + raw.byteLength;
     const bytes = dropped > 0 ? fromWholeCharacter(raw) : raw;
     let text = this.#decoder.decode(bytes, { stream: true });
@@ -353,13 +352,9 @@ export class CommandTable implements ProcessTable {
   #kitOf(session: string): ShellTasks {
     const have = this.#kits.get(session);
     if (have !== undefined) return have.kit;
-    if (this.#root === undefined) {
-      if (this.#place.root !== undefined) {
-        mkdirSync(this.#place.root, { recursive: true, mode: 0o700 });
-        this.#root = this.#place.root;
-      } else this.#root = mkdtempSync(join(tmpdir(), "moss-exec-tasks-"));
-    }
-    const dir = mkdtempSync(join(this.#root, "s-"));
+    // A new folder by an unguessable name; the kit makes it (and `root`, when missing), owner-only, as it starts.
+    this.#root ??= this.#place.root ?? join(tmpdir(), `moss-exec-tasks-${randomUUID()}`);
+    const dir = join(this.#root, `s-${randomUUID()}`);
     // Its own name in the runtime's table (never the bare session id, which a runtime session of the same id could hold), and a cap
     // above this table's own, which stops a command first and says so.
     const kit = createShellTasks({ cwd: dir, outputDir: dir, sessionId: `moss-exec:${session}:${randomUUID()}`, maxStreamedBytes: MAX_STREAMED + OUTPUT_KEEP });

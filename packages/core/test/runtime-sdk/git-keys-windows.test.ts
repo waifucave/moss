@@ -83,7 +83,8 @@ function gitSays(cwd: string): Folders {
   };
 }
 
-type Folders = { gitDir: string; commonDir: string; worktreeRoot: string };
+/** A bare repository has no top folder: `gitDiscover` names it null. */
+type Folders = { gitDir: string; commonDir: string; worktreeRoot: string | null };
 
 /** Each path in its long form, through kernel32's GetLongPathName in one Windows PowerShell call; a path it can't expand is kept as given. */
 function longForms(paths: readonly string[]): string[] {
@@ -102,8 +103,8 @@ function longForms(paths: readonly string[]): string[] {
   return long.map(String);
 }
 function longFolders(f: Folders): Folders {
-  const [gitDir, commonDir, worktreeRoot] = longForms([f.gitDir, f.commonDir, f.worktreeRoot]);
-  return { gitDir: gitDir!, commonDir: commonDir!, worktreeRoot: worktreeRoot! };
+  const [gitDir, commonDir, worktreeRoot] = longForms(f.worktreeRoot === null ? [f.gitDir, f.commonDir] : [f.gitDir, f.commonDir, f.worktreeRoot]);
+  return { gitDir: gitDir!, commonDir: commonDir!, worktreeRoot: f.worktreeRoot === null ? null : worktreeRoot! };
 }
 
 describe.skipIf(process.platform !== "win32")("the runtime's path keys against real git on Windows", () => {

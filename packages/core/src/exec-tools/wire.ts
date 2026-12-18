@@ -4,16 +4,15 @@
 // which spawn is used:
 //   * macOS and Linux: the agent runtime's own sandboxed run (`runtimeLocalStarter`);
 //   * Windows: MOSS's fenced spawner (`fencedLocalStarter`), the one a MOSS Code session's Bash uses there.
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
+import { mkdtempSync, rmSync } from "node:fs";
+import { access, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { MossExecTools } from "../contracts/exec-tools";
-import { gitBashSourcesFor } from "../fence/git-bash";
+import { findGitBash, gitBashSourcesFor } from "../fence/git-bash";
 import type { FencedSpawner } from "../fence/spawn";
-import { windowsShells } from "../fence/win-fenced";
 import { fencedLocalStarter, runtimeLocalStarter, type LocalStarter } from "./local";
 import { createMossExecTools } from "./moss-exec-tools";
 
@@ -61,7 +60,7 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
   const tools = createMossExecTools({
     local, tasksRoot,
     // Windows: Git Bash by the fenced spawner's own lookup (the setting `gitBashPath` in the MOSS home included); without it, PowerShell.
-    ...(w.windows === undefined ? {} : { gitBash: () => windowsShells(process.env, existsSync, gitBashSourcesFor(w.mossHome)).bash !== null }),
+    ...(w.windows === undefined ? {} : { gitBash: () => gitBashInstalled(w.mossHome) }),
     patch: { sandbox: (session) => { const s = w.sandboxOf(session.id); return s === undefined ? undefined : { filesystem: { allowWrite: [...(s.filesystem?.allowWrite ?? []), tempOf(session.id)], denyWrite: [...(s.filesystem?.denyWrite ?? [])], denyRead: [...(s.filesystem?.denyRead ?? [])] } }; }, tempDir: tempOf, home: w.userHome },
     ...(w.log === undefined ? {} : { log: w.log }),
   });
@@ -76,4 +75,15 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
       if (dir !== undefined) try { rmSync(dir, { recursive: true, force: true }); } catch { /* left for the OS's temp sweep */ }
     },
   };
+}
+
+/** Whether `findGitBash` finds Git Bash, with the files it looks for checked asynchronously (the engine's main thread never waits on a
+ *  folder): the places it would look at are listed first, then checked, then the lookup runs again on what is there. */
+async function gitBashInstalled(mossHome: string): Promise<boolean> {
+  const sources = gitBashSourcesFor(mossHome);
+  const asked: string[] = [];
+  findGitBash(process.env, (p) => { asked.push(p); return false; }, sources);
+  const there = new Set<string>();
+  await Promise.all(asked.map((p) => access(p).then(() => { there.add(p); }, () => {})));
+  return findGitBash(process.env, (p) => there.has(p), sources) !== null;
 }
