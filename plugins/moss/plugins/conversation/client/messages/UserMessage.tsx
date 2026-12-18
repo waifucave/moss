@@ -36,7 +36,6 @@ function withChips(text: string, attachments: readonly Attachment[]): ReactNode[
 export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext }) {
   const attachments = item.attachments ?? [];
   const images = attachments.filter((a) => a.kind === "image");
-  const otherDevice = item.device !== undefined && item.device.id !== ctx.device?.id;
   const time = formatTime(item.at, ctx.format);
   // Plugins' buttons for the user's own messages (`on: "user"` or `"both"`), when the message is in the log.
   const plugged = item.seq !== undefined ? actionsFor(ctx, "user") : [];
@@ -70,9 +69,8 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
         </div>
       )}
       <div className="cl-conv-user__bubble">{withChips(item.text, attachments)}</div>
-      <div className="cl-conv-user__meta" data-always={otherDevice || item.late || undefined}>
+      <div className="cl-conv-user__meta" data-always={item.late || undefined}>
         <time dateTime={new Date(item.at).toISOString()}>{time}</time>
-        {otherDevice && <span>{S.fromDevice(item.device?.name ?? "")}</span>}
         {item.late && <span>{S.arrivedLate}</span>}
       </div>
       <DeliveryMark delivery={item.delivery} />
