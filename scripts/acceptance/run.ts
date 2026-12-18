@@ -4280,7 +4280,7 @@ async function setupRun(app: { exe: string; args: string[] }): Promise<void> {
         ...baseEnv(), MOSS_USER_DATA: join(root, "setup-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "setup-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
       });
     },
-    freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
+    freePort, endChild: (p) => endChild(p), alive, readLog, until, fail, appCli: (words) => appCli(words),
     record: (name, status, detail) => record(stepNumber(FULL_STEPS, name), status, detail),
     statusOf, why,
   });

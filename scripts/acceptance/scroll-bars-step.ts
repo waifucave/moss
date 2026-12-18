@@ -20,7 +20,7 @@
 //
 // On macOS the system's own overlay bars stay: the row checks that no document carries the mark, and nothing else.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
@@ -242,8 +242,36 @@ export function printPicture(name: string, bytes: Buffer): void {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The window's picture size (the owner's own pictures are 1440 x 900). */
+/** MOSS's picture size (the owner's own pictures are 1440 x 900); MOSS Code's window is pictured at its own size by its own capture. */
 const SIZE = { width: 1440, height: 900 } as const;
+
+/** A picture of the window after a frame drawn: MOSS Code's by its own capture (`moss-core app screenshot --window main`, Electron's
+ *  capturePage: a DevTools picture of its headless window does not answer on Linux), MOSS's by DevTools. Its scale: PNG px per CSS px. */
+async function shoot(s: ScrollBarsCtx, app: "code" | "moss", rootSession: string): Promise<{ png: Buffer; scale: number } | string> {
+  const doc = app === "code" ? s.code : s.moss;
+  const cdp = doc.cdp;
+  for (const d of await cdp.documents()) {
+    if (OWN_DOCUMENT.test(d.url)) await cdp.evaluate(d.session, "(() => { const b = document.body; if (!b) return true; b.style.outline = '1px solid transparent'; return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { b.style.outline = ''; r(true); }))); })()").catch(() => undefined);
+  }
+  await sleep(1_200);
+  const inner = await doc.eval<number>("innerWidth").catch(() => 0);
+  let png: Buffer;
+  if (app === "code") {
+    if (s.x.appCli === undefined) return "this run has no `moss-core app` command";
+    const dir = mkdtempSync(join(s.x.root, "bars-shot-"));
+    const r = await s.x.appCli(["screenshot", "--window", "main", "--out", dir]);
+    const file = join(dir, "main.png");
+    if (r.code !== 0 || !existsSync(file)) return `moss-core app screenshot ended ${r.code} (${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 200)})`;
+    png = readFileSync(file);
+  } else {
+    if (process.platform !== "darwin") await cdp.send("Page.bringToFront", {}, rootSession).catch(() => undefined);
+    const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, rootSession).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+    if (typeof shot === "string") return `Page.captureScreenshot: ${shot}`;
+    png = Buffer.from(shot.data, "base64");
+  }
+  const width = png.readUInt32BE(16);
+  return { png, scale: inner > 0 ? Math.round((width / inner) * 100) / 100 : 1 };
+}
 
 async function readApp(cdp: Cdp): Promise<{ reads: DocRead[]; skipped: Map<string, number> }> {
   const reads: DocRead[] = [];
@@ -267,7 +295,8 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
   const doc = app === "code" ? s.code : s.moss;
   const cdp = doc.cdp;
   const rootSession = await doc.session();
-  await cdp.send("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1, mobile: false }, rootSession).catch(() => undefined);
+  if (app === "moss") await cdp.send("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1, mobile: false }, rootSession).catch(() => undefined);
+  const view = app === "moss" ? SIZE : { width: await s.code.eval<number>("innerWidth").catch(() => SIZE.width), height: await s.code.eval<number>("innerHeight").catch(() => SIZE.height) };
   const setScheme = async (scheme: "light" | "dark") => {
     if (app === "code") writeFileSync(s.appearance, scheme);
     for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }, d.session).catch(() => undefined);
@@ -288,37 +317,35 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
     const offsets = frameOffsets(reads, rootUrl);
     const target = reads.flatMap((r) => r.bars.filter((b) => b.kind === "thin" && b.axis === "y" && offsets.has(r.url)).map((b) => ({ b, o: offsets.get(r.url)! })))
       .map(({ b, o }) => ({ ...b, x: b.x + o.x, y: b.y + o.y }))
-      .filter((b) => b.x + b.w <= SIZE.width + 1 && b.y >= -1 && b.h >= 120)
+      .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120)
       .sort((a, b) => b.h - a.h)[0];
     for (const scheme of ["light", "dark"] as const) {
       if (scheme === "dark") await setScheme("dark");
-      if (process.platform !== "darwin") await cdp.send("Page.bringToFront", {}, rootSession).catch(() => undefined);
-      await doc.eval("(() => { const b = document.body; b.style.outline = '1px solid transparent'; return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { b.style.outline = ''; r(true); }))); })()").catch(() => undefined);
-      const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, rootSession).catch((e: unknown) => { samples.push(`${scheme}: no picture (${e instanceof Error ? e.message : String(e)})`); return undefined; });
-      if (shot === undefined) continue;
-      const png = Buffer.from(shot.data, "base64");
+      const shot = await shoot(s, app, rootSession);
+      if (typeof shot === "string") { samples.push(`${scheme}: no picture (${shot})`); continue; }
+      const { png, scale } = shot;
       const file = `${app === "code" ? "moss-code" : "moss"}-bars-${name}-${scheme}.png`;
       if (s.renders !== undefined) { mkdirSync(s.renders, { recursive: true }); writeFileSync(join(s.renders, file), png); }
       printPicture(file, png);
       if (target === undefined) { samples.push(`${scheme}: no thin vertical bar in the window's page to sample`); continue; }
-      const sample = sampleBar(png, target);
+      const sample = sampleBar(png, target, scale);
       if (sample === undefined) { problems.push(`${name} ${scheme}: no thumb drawn on ${target.what}'s bar at x ${Math.round(target.x + target.w - target.br - THIN_BAR_PX / 2)}`); continue; }
       problems.push(...sampleProblems(scheme, sample).map((p) => `${name}: ${p}`));
       // Under the pointer: the same thumb, a little stronger.
       await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: sample.mid.x, y: sample.mid.y, button: "none", buttons: 0 }, rootSession).catch(() => undefined);
       await sleep(500);
-      const hovered = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, rootSession).catch(() => undefined);
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: SIZE.height - 2, button: "none", buttons: 0 }, rootSession).catch(() => undefined);
-      const hover = hovered === undefined ? undefined : sampleBar(Buffer.from(hovered.data, "base64"), target);
+      const hovered = await shoot(s, app, rootSession);
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: view.height - 2, button: "none", buttons: 0 }, rootSession).catch(() => undefined);
+      const hover = typeof hovered === "string" ? undefined : sampleBar(hovered.png, target, hovered.scale);
       const stronger = hover === undefined ? "not read" : (scheme === "light" ? lum(hover.thumbRgb) < lum(sample.thumbRgb) - 4 : lum(hover.thumbRgb) > lum(sample.thumbRgb) + 4) ? `${hover.thumb}, stronger` : `${hover.thumb}, not stronger`;
-      samples.push(`${scheme}: ${target.what} thumb ${sample.thumb} (${sample.run} px long) on track ${sample.track}, under the pointer ${stronger}`);
+      samples.push(`${scheme}${scale === 1 ? "" : ` (x${scale})`}: ${target.what} thumb ${sample.thumb} (${sample.run} px long) on track ${sample.track}, under the pointer ${stronger}`);
     }
     return { name: `${app === "code" ? "MOSS Code" : "MOSS"} ${name}`, verdict, samples, problems };
   } finally {
     await setScheme("light").catch(() => undefined);
     if (app === "code") writeFileSync(s.appearance, "system");
     for (const d of await cdp.documents().catch(() => [])) await cdp.send("Emulation.setEmulatedMedia", { features: [] }, d.session).catch(() => undefined);
-    await cdp.send("Emulation.clearDeviceMetricsOverride", {}, rootSession).catch(() => undefined);
+    if (app === "moss") await cdp.send("Emulation.clearDeviceMetricsOverride", {}, rootSession).catch(() => undefined);
   }
 }
 

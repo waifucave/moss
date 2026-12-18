@@ -51,6 +51,8 @@ export interface SetupUnitCtx {
   startCodeApp(port: number, appearance: string): { proc: ChildProcess; log: string };
   startMossApp(port: number): { proc: ChildProcess; log: string };
   freePort(): number;
+  /** `moss-core app <words>` as the user runs it (run.ts `appCli`): MOSS Code's own picture of its window on Linux, where a DevTools picture of the headless window may not answer. */
+  appCli?(words: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
   endChild(proc: ChildProcess): Promise<boolean>;
   alive(proc: ChildProcess): boolean;
   readLog(path: string): string;
