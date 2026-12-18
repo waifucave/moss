@@ -73,7 +73,7 @@ import { embeddedSessionOptions, fillProvider } from "./embedded-session";
 import { mergedHooks } from "./hook-merge";
 import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
-import { RUN_TOOL_NAME, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
+import { isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput } from "../../approvals/bot-check";
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
@@ -1212,7 +1212,7 @@ export class BotSessionDriver implements SessionDriver {
       point("bot driver: permission check asked");
       // `run_tool`: judged as the INNER tool with its own arguments (its card, the Tools tab's rule, the read-only class), and
       // what the check allows is put back into the call.
-      const wrapped = name === RUN_TOOL_NAME ? innerOfRunTool(input) : undefined;
+      const wrapped = isRunTool(name) ? innerOfRunTool(input) : undefined;
       const judged = wrapped === undefined ? await inner(name, input, opts) : await inner(wrapped.tool, wrapped.arguments, opts);
       const r = wrapped === undefined || judged === null || judged.behavior !== "allow" ? judged
         : { ...judged, updatedInput: withInnerArguments(input, (judged.updatedInput ?? wrapped.arguments) as Record<string, unknown>) };
@@ -1572,6 +1572,13 @@ export class BotSessionDriver implements SessionDriver {
     computerTools: () => readonly CoreToolDef[];
     /** The one plain line the prompt gives when the computer recorded as attached is no longer paired. */
     attachedNote: () => string | undefined;
+    /** The session's tools as a runtime opened now would get them, serialized (the core tools with the computer tools, then
+     *  the plugin servers' tools, each with its name, description and input schema): the same before and after an attach. */
+    toolList: () => string;
+    /** What `Glossary` finds and loads, as the model calls it. */
+    glossary: (input: { query?: string | string[]; load?: string | string[] }) => Promise<{ text: string; isError: boolean }>;
+    /** A plugin server as a runtime opened now would get it (`routedMcpServer`, with the session's say on where each call runs). */
+    pluginServer: (server: BotMcpServer) => ReturnType<typeof routedMcpServer>;
   } {
     if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("treeHooksForTest isn't in a release build");
     const hook = this.#treeHandOff().hooks[0]!;
@@ -1580,6 +1587,23 @@ export class BotSessionDriver implements SessionDriver {
       postToolFailure: (raw, id, signal) => this.#postToolFailure(raw, id, signal),
       computerTools: () => this.#computerTools(),
       attachedNote: () => this.#attachedNoteLine(),
+      toolList: () => JSON.stringify([
+        ...[...(this.#d.coreTools?.(this.#ctx, () => this.#origin) ?? []), ...this.#computerTools()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
+        ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((sv) => sv.tools.map((t) => ({ name: `mcp__${sv.server}__${t.name}`, description: t.description, inputSchema: t.inputSchema }))),
+      ]),
+      pluginServer: (server) => routedMcpServer({
+        server, runner: this.#d.mcp!.runner, session: this.#ctx.sessionId, as: this.#ctx.caller,
+        place: (tool) => this.#placeFor(server, tool),
+      }),
+      glossary: async (input) => {
+        const g = glossaryTool({
+          tools: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((sv) => sv.tools.map((t) => ({ name: `mcp__${sv.server}__${t.name}`, ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema }))),
+          servers: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
+          others: () => this.#otherToolItems(),
+        });
+        const r = await g.run(input);
+        return { text: r.text, isError: r.isError === true };
+      },
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       handOff: (raw, id, signal) => Promise.resolve(hook(raw as never, id, { signal } as never)),
       canUse: (inner) => this.#gatedCanUseTool(inner),
@@ -1747,7 +1771,7 @@ export class BotSessionDriver implements SessionDriver {
     const stop = await this.#gate(signal);
     if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
     // `run_tool`: the plugins' hooks meet the INNER tool and its arguments; a rewrite of them goes back into the call.
-    const wrapped = name === RUN_TOOL_NAME ? innerOfRunTool(input.tool_input) : undefined;
+    const wrapped = isRunTool(name) ? innerOfRunTool(input.tool_input) : undefined;
     let r = wrapped === undefined
       ? await this.#hooks.toolBefore(this.#hookSession, { name, callId }, input.tool_input, signal)
       : await this.#hooks.toolBefore(this.#hookSession, { name: wrapped.tool, callId }, wrapped.arguments, signal);
@@ -1892,7 +1916,7 @@ export class BotSessionDriver implements SessionDriver {
     if (!remote && name === "Bash") this.#logWriteRootNotes(input.tool_response);
     point("bot driver: plugins' tool.after");
     // `run_tool`: the plugins' `tool.after` and the observer see the INNER tool and its arguments.
-    const wrapped = name === RUN_TOOL_NAME ? innerOfRunTool(input.tool_input) : undefined;
+    const wrapped = isRunTool(name) ? innerOfRunTool(input.tool_input) : undefined;
     const seenName = wrapped?.tool ?? name;
     const seenInput = wrapped !== undefined ? wrapped.arguments : copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original };
     const result = await this.#hooks.toolAfter(this.#hookSession, { name: seenName, callId: input.tool_use_id ?? toolUseId ?? "" }, seenInput, noted ?? fenced ?? response, signal);

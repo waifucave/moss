@@ -2,7 +2,7 @@ import { takeFileDiff } from "../runtime-sdk/diff-attach";
 import { siteIconsForResult } from "../runtime-sdk/site-icons";
 import type { ToolApp, ToolDisplay } from "@waifucave/moss-protocol";
 import type { ProjectedEvent, ProtocolSdkMessage } from "./types";
-import { RUN_TOOL_NAME, innerOfRunTool } from "../tree/run-tool";
+import { innerOfRunTool, isRunTool } from "../tree/run-tool";
 import { toolDisplayTitle } from "../runtime-sdk/tool-display";
 
 /**
@@ -152,7 +152,7 @@ export function toolCalls(
     // A plugin tool's own title (`ProjectorDeps.toolDisplayTitle`), looked up by the runtime's name, beside it: display
     // only, never the name anything is decided by.
     // `run_tool` (`tree/run-tool.ts`): the row is the INNER tool's, with its own arguments, and says where it ran.
-    const wrapped = name === RUN_TOOL_NAME ? innerOfRunTool(b.input) : undefined;
+    const wrapped = isRunTool(name) ? innerOfRunTool(b.input) : undefined;
     if (wrapped !== undefined) {
       const where = toolDisplayTitle(`${displayTitle?.(wrapped.tool) ?? wrapped.tool.replace(/^mcp__[^_]+__/, "")} on ${wrapped.environment}`);
       out.push({ type: "tool_call", sessionId, threadId, callId, name: wrapped.tool, argsJson: JSON.stringify(wrapped.arguments), ...(where === undefined ? {} : { displayTitle: where }) });

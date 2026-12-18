@@ -256,12 +256,12 @@ export class TreeRouter {
     return this.#shell;
   }
 
-  /** Attached mode: the computer the session acts on now. */
   /** Attached mode: the computers this session has been attached to (names as attached), its first included. */
   get visited(): readonly string[] {
     return [...this.#visited];
   }
 
+  /** Attached mode: the computer the session acts on now. */
   get attachedTo(): string {
     return this.#attached;
   }

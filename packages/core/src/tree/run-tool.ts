@@ -21,6 +21,11 @@ import { environmentsOf, matchEnvironment } from "./computer-tools";
 
 export const RUN_TOOL_NAME = "run_tool";
 
+/** Whether a call's name is `run_tool`: its plain name, as the model sees it, or its full one on the core tools' server. */
+export function isRunTool(name: string): boolean {
+  return name === RUN_TOOL_NAME || name === `mcp__moss_core__${RUN_TOOL_NAME}`;
+}
+
 /** Its schema: the same for every session, whatever it is attached to. */
 export const RUN_TOOL_SCHEMA = {
   type: "object",
