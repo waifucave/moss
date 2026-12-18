@@ -19,6 +19,7 @@
     "./plain": "./src/plain-text.ts",
     "./session-words": "./src/session-words.ts",
     "./sealed-look": "./src/sealed-look.ts",
+    "./scroll-bars": "./src/scroll-bars.ts",
     "./qr": "./src/qr.ts",
     "./templates": "./src/templates/index.ts",
     "./schemas/*": "./generated/*"

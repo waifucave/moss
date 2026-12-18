@@ -40,7 +40,8 @@ import { watchSealedDraw, type RedrawDeps } from "./sealed-redraw";
 import { coverOfPress, loadWindowList, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { OWN_ELEMENT, SealedFrames } from "./sealed";
 import { parsePressRef } from "./press-bound";
-import { FRESH_LIMIT_MS, ownCardPage } from "./sealed-pages";
+import { FRESH_LIMIT_MS, SEALED_BARS, ownCardPage } from "./sealed-pages";
+import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
@@ -409,6 +410,8 @@ const SEALED_CSP = [
 ].join("; ");
 
 async function hardenSession(ses: Session): Promise<void> {
+  // MOSS's thin scroll bars on every OS but macOS (scroll-bars.ts): the window's sealed card pages carry them as the window does.
+  SEALED_BARS.on = thinBarsOn(process.platform);
   ses.setSpellCheckerEnabled(false);
   if (process.platform !== "darwin") {
     ses.setSpellCheckerLanguages([]);

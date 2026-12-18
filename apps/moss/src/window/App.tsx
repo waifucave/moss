@@ -16,6 +16,7 @@ import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
 import { useEdges } from "./edges";
 import type { MossView, ShowWhat } from "../shared/view";
+import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -134,4 +135,6 @@ export function App() {
 }
 
 const root = document.getElementById("moss");
+// MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; window.css holds the rule): every list, page and panel here.
+markThinBars(document.documentElement, navigator.platform);
 if (root !== null) createRoot(root).render(<App />);

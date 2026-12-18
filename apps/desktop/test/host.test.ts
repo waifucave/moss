@@ -23,6 +23,12 @@ describe("documents and headers (S9, decision 94)", () => {
     expect(html).toContain('<script type="module" src="/_moss/boot.js"></script>');
   });
 
+  test("a layer document carries the thin scroll bars' mark only when its OS draws classic bars (never on macOS)", () => {
+    expect(layerDocument({ css: [], title: "x" })).toContain('\n<html lang="en">\n');
+    expect(layerDocument({ css: [], title: "x", bars: false })).toContain('\n<html lang="en">\n');
+    expect(layerDocument({ css: [], title: "x", bars: true })).toContain('\n<html lang="en" data-moss-bars="thin">\n');
+  });
+
   test("a plugin can't add an import map of its own: the document carries exactly the core's, and CSP runs no other inline script", () => {
     // A title (a plugin's id) that tries to bring its own map in is text.
     const html = layerDocument({ css: [], title: '"><script type="importmap">{"imports":{"react":"https://evil.example/r.js"}}</script>' });
