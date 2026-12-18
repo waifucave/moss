@@ -166,6 +166,10 @@ enum Records {
             case .closed: state = .closed
             }
             return .questionResolved(callId: callId, state: state)
+        // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place).
+        case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
+            return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
+                                        thinking: ThinkingBlock(blockId: blockId, live: live, title: title, text: text, hidden: hidden, truncated: truncated, durationMs: durationMs)))
         case .other: return .other
         }
     }

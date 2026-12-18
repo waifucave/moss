@@ -277,6 +277,26 @@ public enum SampleData {
         ]
     }
 
+    /// A coding session's reasoning rows (`-scenario thinking`): one titled by the provider's action and done, one done with
+    /// no title, one the provider kept hidden, and one still running with a title longer than its row.
+    public static func thinkingConversation() -> [ChatMessage] {
+        func row(_ id: String, _ at: Int64, _ block: ThinkingBlock) -> ChatMessage {
+            ChatMessage(id: ThinkingBlock.messageID(session: "c1", block: id), role: .thinking, text: "", at: at, thinking: block)
+        }
+        return [
+            ChatMessage(id: "t1", role: .user, text: "The pairing test fails about one run in five. Find out why.", at: ago(1790)),
+            row("th1", ago(1700), ThinkingBlock(blockId: "th1", live: false, title: "Reading the pairing test and its fixtures",
+                                                text: "The test sends the pairing words and then waits 200 ms before it checks them.\n\nOn a busy runner the words can arrive later than that, which would explain one failure in five.",
+                                                durationMs: 6_200)),
+            ChatMessage(id: "t2", role: .agent, text: "The test waits a fixed 200 ms for the words to arrive. On a busy runner they come later. I will wait for the event instead.", at: ago(1500)),
+            row("th2", ago(1000), ThinkingBlock(blockId: "th2", live: false, hidden: true, durationMs: 3_000)),
+            ChatMessage(id: "t3", role: .note, text: "Edited pairing.test.ts", at: ago(900)),
+            row("th3", ago(300), ThinkingBlock(blockId: "th3", live: false, text: "Fifty runs should be enough to see a one-in-five failure if it is still there.", durationMs: 41_000)),
+            ChatMessage(id: "t4", role: .agent, text: "Fixed in the test; running it fifty times now.", at: ago(120)),
+            row("th4", ago(60), ThinkingBlock(blockId: "th4", live: true, title: "Checking that all fifty runs pass before the timeout and the retry budget run out")),
+        ]
+    }
+
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
         case "c1":

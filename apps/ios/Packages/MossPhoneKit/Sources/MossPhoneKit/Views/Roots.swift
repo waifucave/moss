@@ -47,6 +47,7 @@ public struct AppLaunch {
             case "tabBar": l.scenario = .tabBar
             case "longNames": l.scenario = .longNames
             case "tabBarMany": l.scenario = .tabBarMany
+            case "thinking": l.scenario = .thinking
             default: break
             }
         }
@@ -66,7 +67,7 @@ public struct AppLaunch {
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-thinkingOpen"].contains($0) }
         return l
         #else
         return AppLaunch()
