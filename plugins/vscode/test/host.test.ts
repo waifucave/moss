@@ -299,9 +299,10 @@ describe("the editor's look", () => {
       const machine = join(data, "server", "data", "Machine", "settings.json");
       const userDir = join(data, "server", "data", "User");
       mkdirSync(userDir, { recursive: true });
-      writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": true }`);
       const read = () => JSON.parse(readFileSync(machine, "utf8")) as Record<string, unknown>;
-      for (let i = 0; i < 100 && Object.hasOwn(read(), "editor.minimap.enabled"); i++) {
+      // The person saves; a system's file watch can start a moment after it is asked for, so a save it missed is saved again (up to 10 s).
+      for (let i = 0; i < 500 && Object.hasOwn(read(), "editor.minimap.enabled"); i++) {
+        if (i % 25 === 0) writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": true }`);
         await new Promise((r) => setTimeout(r, 20));
         t.clock.advance(200);
       }
