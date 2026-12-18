@@ -109,13 +109,14 @@ class BotTopEdgeTest(private val dark: Boolean) {
         val px = compose.onRoot().captureToImage().toPixelMap()
         val page = px[px.width - 3, last.center.y.toInt()].luminance()
         var far = 0f
-        var y = maxOf(last.bottom - 14 * density, last.top).toInt()
+        // Its lower 60 dp (a card ends in its own padding below its last button).
+        var y = maxOf(last.bottom - 60 * density, last.top).toInt()
         while (y < last.bottom.toInt()) {
             var x = last.left.toInt()
             while (x < last.right.toInt()) { far = maxOf(far, abs(px[x, y].luminance() - page)); x += 2 }
             y += 1
         }
         println("EDGES last-contrast ${if (dark) "dark" else "light"}: page ${"%.3f".format(page)}, farthest from the page ${"%.3f".format(far)}")
-        assertTrue("the last message's lowest lines read at full contrast ($far)", far >= 0.6f)
+        assertTrue("the last message's lower part reads at full contrast ($far)", far >= 0.6f)
     }
 }
