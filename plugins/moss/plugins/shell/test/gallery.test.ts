@@ -119,7 +119,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(127); // with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
+    expect(screenStories.length).toBe(129); // with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
     expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
@@ -135,6 +135,19 @@ describe("the gallery", () => {
       expect(frame?.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
+    }
+  });
+
+  test("the tab-titles screen: tabs named after what they show, a site's icon, and the sheet's document light", () => {
+    for (const width of [1024, 1440]) {
+      const frame = root!.querySelector(`[data-story="screen/tab-titles-${width}"]`)!;
+      const tabs = [...frame.querySelectorAll<HTMLElement>(".cl-window__panel [data-panel-tab]")];
+      const names = tabs.map((t) => t.querySelector("[role=tab]")!.getAttribute("aria-label") ?? t.querySelector("[role=tab]")!.textContent);
+      // The terminal is named after the session's folder; the page the session's browser holds joins the row with its title.
+      expect([width, names]).toEqual([width, ["moss", "MOSS Editor", "Spring campaign poster.design", "Budget.xlsx", "Example Domain"]]);
+      const page = tabs.find((t) => t.textContent?.includes("Example Domain") || t.querySelector("[role=tab]")?.getAttribute("aria-label") === "Example Domain")!;
+      expect(page.querySelector("img[data-site-icon]")?.getAttribute("src")).toStartWith("data:image/svg+xml;base64,");
+      expect(frame.querySelector('[data-doc-area="Sheets"]')).toBeTruthy();
     }
   });
 
@@ -196,7 +209,7 @@ describe("the gallery", () => {
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 118]); // with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 120]); // with the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {

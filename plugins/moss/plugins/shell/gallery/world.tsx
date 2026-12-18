@@ -300,6 +300,8 @@ export interface WorldOptions {
   settings?: Record<string, unknown>;
   /** The signed-in person's name, instead of the usual short one (the sidebar's account row). */
   accountName?: string;
+  /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
+  browserTabs?: Parameters<typeof tabView>[1][];
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -438,7 +440,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
       ...base,
       settings: { get: <T,>(key: string) => later(options.settings?.[key] as T | undefined), set: () => later(undefined), watch: () => () => undefined },
       // The Browser panel's plugin: a browser that holds one empty tab and never draws a live view (the panel shows its placeholder).
-      ...(caps.has("browser") ? { browser: fakeBrowser([tabView("b1", { owner: { kind: "session", session: "session-panels" } })], { shows: false }) as never } : {}),
+      ...(caps.has("browser") ? { browser: fakeBrowser(options.browserTabs !== undefined ? options.browserTabs.map((t, i) => tabView(`b${i + 1}`, { owner: { kind: "session", session: "session-panels" }, ...t })) : [tabView("b1", { owner: { kind: "session", session: "session-panels" } })], { shows: false }) as never } : {}),
       points: { ...base.points, entries: <T,>(point: string) => later((points[point] ?? []) as PointEntry<T>[]) },
       ...(has("bots.read") ? { bots: { list: () => later(BOTS), get: (id: string) => (BOTS.find((b) => b.id === id) ? later(BOTS.find((b) => b.id === id)!) : fail("no bot")), watch: () => () => undefined } } : {}),
       ...(has("conversation.read")

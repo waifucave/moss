@@ -229,6 +229,8 @@ interface Part {
 }
 
 const PartContext = createContext<Part | null>(null);
+/** The props the part's component was given (inline as they are, in a frame decoded): what a hook reads a host's callback from (`useTabTitle`). */
+const PartPropsContext = createContext<Readonly<Record<string, unknown>> | undefined>(undefined);
 
 /** The document's strings, as the core last sent them. */
 const StringsContext = createContext<StringTable>(EMPTY_STRINGS);
@@ -282,9 +284,11 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   }, [pluginId, mount]);
   return (
     <PartContext.Provider value={part}>
-      <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
-        <C props={(props ?? {}) as Record<string, unknown>} tokens={part.tokens} entry={part.entry} />
-      </PartBoundary>
+      <PartPropsContext.Provider value={(props ?? undefined) as Record<string, unknown> | undefined}>
+        <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
+          <C props={(props ?? {}) as Record<string, unknown>} tokens={part.tokens} entry={part.entry} />
+        </PartBoundary>
+      </PartPropsContext.Provider>
     </PartContext.Provider>
   );
 }
@@ -1954,6 +1958,25 @@ export function onDragRegion(target: EventTarget | null, style: (el: Element) =>
     if (v === "no-drag") return false;
   }
   return false;
+}
+
+/** The title of the panel tab this part fills: what it shows, such as the document's name ("Budget.xlsx"), its working
+ *  name while it is new and unsaved, or the folder a terminal is in. Call it again when that changes (a rename, a Save As,
+ *  another file opened). `undefined` or a blank title, or the part gone, gives the tab back its manifest `title`.
+ *  It is text only: MOSS folds control characters to spaces, keeps at most 256 characters and draws it as plain text,
+ *  never as markup. The tab's icon stays the entry's own (`icon` in the manifest). Only a `panel` entry's part has a tab:
+ *  anywhere else it does nothing. It calls the `setTitle` the shell hands each panel part in its props, which a part may
+ *  also call itself (`null` gives the manifest's title back). */
+export function useTabTitle(title: string | undefined): void {
+  const props = useContext(PartPropsContext);
+  const set = typeof props?.setTitle === "function" ? (props.setTitle as (title: string | null) => void) : undefined;
+  const latest = useRef(set);
+  latest.current = set;
+  const told = title !== undefined && title.trim() !== "" ? title : null;
+  useEffect(() => {
+    latest.current?.(told);
+  }, [told]);
+  useEffect(() => () => latest.current?.(null), []);
 }
 
 /** How many parts of this document hold unsaved work now, and how many of those are to be asked about (no `survivesQuit`):

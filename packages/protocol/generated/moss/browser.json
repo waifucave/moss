@@ -238,6 +238,10 @@
                 "view": {
                   "type": "string",
                   "maxLength": 256
+                },
+                "icon": {
+                  "type": "string",
+                  "maxLength": 16384
                 }
               },
               "required": [
@@ -536,6 +540,10 @@
               "view": {
                 "type": "string",
                 "maxLength": 256
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 16384
               }
             },
             "required": [
@@ -768,6 +776,10 @@
               "view": {
                 "type": "string",
                 "maxLength": 256
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 16384
               }
             },
             "required": [
@@ -982,6 +994,10 @@
               "view": {
                 "type": "string",
                 "maxLength": 256
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 16384
               }
             },
             "required": [
@@ -1170,6 +1186,10 @@
               "view": {
                 "type": "string",
                 "maxLength": 256
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 16384
               }
             },
             "required": [
@@ -1624,6 +1644,10 @@
                 "view": {
                   "type": "string",
                   "maxLength": 256
+                },
+                "icon": {
+                  "type": "string",
+                  "maxLength": 16384
                 }
               },
               "required": [
@@ -2102,6 +2126,10 @@
               "view": {
                 "type": "string",
                 "maxLength": 256
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 16384
               }
             },
             "required": [
@@ -2444,6 +2472,10 @@
                 "view": {
                   "type": "string",
                   "maxLength": 256
+                },
+                "icon": {
+                  "type": "string",
+                  "maxLength": 16384
                 }
               },
               "required": [
@@ -2624,6 +2656,10 @@
                         "view": {
                           "type": "string",
                           "maxLength": 256
+                        },
+                        "icon": {
+                          "type": "string",
+                          "maxLength": 16384
                         }
                       },
                       "required": [
@@ -2900,6 +2936,10 @@
               "view": {
                 "type": "string",
                 "maxLength": 256
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 16384
               }
             },
             "required": [

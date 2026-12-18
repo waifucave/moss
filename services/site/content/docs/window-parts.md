@@ -112,6 +112,10 @@ A frame that has been away from the screen for a minute goes to sleep: its page 
 
 While a part holds, MOSS asks before its panel closes, its tab is left, or the app quits or restarts. Pass `useHoldAwake(true, { survivesQuit: true })` when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything: the frame still stays awake, and nothing is asked.
 
+### A panel's tab title
+
+Each part a `panel` entry fills is a tab in the panel's row, titled with the entry's `title` until the part says what it shows. Call `useTabTitle("Budget.xlsx")` with the document's name (its working name while it is new), and again after a rename, a Save As or another file opened; `undefined` gives the tab the entry's title back. The title is plain text that MOSS draws itself, never markup, at most 256 characters. The tab's icon stays the entry's `icon`. A long name is cut in the middle, so its ending stays readable.
+
 ### Big downloads
 
 Files your pages need that are too big for the plugin's folder, such as a web build or a WebAssembly engine, go in the manifest's `downloads` field ([The manifest](/docs/manifest/)): each with its https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), and how to unpack it (`zip`, `tar.gz` or `none`). At most 8.
