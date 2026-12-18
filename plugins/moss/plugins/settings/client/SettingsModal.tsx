@@ -573,14 +573,14 @@ function Page({ props }: { props: SettingsModalProps }) {
           <SandboxRow call={props.sandboxCall} />
           <TerminalRow call={props.terminalCall} />
           {props.onDeleteAccount ? (
-            <Row label={S.deleteAccount} detail={S.deleteAccountDetail} help={S.deleteAccountHelp}>
+            <Row label={S.deleteAccount} help={`${S.deleteAccountDetail} ${S.deleteAccountHelp}`}>
               <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>
                 {S.deleteAccountButton}
               </button>
             </Row>
           ) : null}
           {props.onEraseEverything ? (
-            <Row label={S.eraseEverything} detail={S.eraseEverythingDetail} help={S.eraseEverythingHelp}>
+            <Row label={S.eraseEverything} help={`${S.eraseEverythingDetail} ${S.eraseEverythingHelp}`}>
               <button type="button" className="cl-settings__button" data-erase-everything onClick={props.onEraseEverything}>
                 {S.eraseEverythingButton}
               </button>

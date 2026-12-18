@@ -162,7 +162,10 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     const row = document.querySelector("[data-terminal]") as HTMLElement;
     expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Use moss in the terminal");
-    expect(row.querySelector("[data-terminal-say]")?.textContent).toBe("New terminal windows see the change; windows already open don't.");
+    expect(row.querySelector("[data-terminal-say]")).toBeNull();
+    fireEvent.mouseEnter(row.querySelector(".cl-settings__label [data-help-mark]")!);
+    expect(row.querySelector("[data-help-text]")?.textContent).toBe("New terminal windows see the change; windows already open don't.");
+    fireEvent.mouseLeave(row.querySelector(".cl-settings__label [data-help-mark]")!);
     const sw = row.querySelector("[data-terminal-switch]") as HTMLElement;
     expect(sw.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(sw);
