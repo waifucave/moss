@@ -123,9 +123,20 @@ extension EnvironmentValues {
 /// no space at all while the link is up (it is drawn only while the link comes back).
 struct ReconnectingBar: View {
     var body: some View {
-        StatusLineView(reconnectingText)
+        ReconnectingLine()
             .padding(.horizontal, 20).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("reconnecting")
+    }
+}
+
+/// The words themselves: the status line's size in the timestamps' colour (`Theme.subtle`, which holds its contrast on the page
+/// and on the system's soft edge alike), still, and read out when they appear.
+struct ReconnectingLine: View {
+    var body: some View {
+        Text(reconnectingText)
+            .font(.subheadline)
+            .foregroundStyle(Theme.subtle)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 }

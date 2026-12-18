@@ -47,7 +47,7 @@ public struct BotsScreen: View {
             switch LinkNotice.of(connection: model.connection, loadFailed: model.loadFailed, reconnecting: reconnecting) {
             case .none: EmptyView()
             // Coming back: the rows as they were, with one quiet line.
-            case .reconnecting: StatusLineView(reconnectingText).padding(.horizontal, 4).listRow(top: 10, bottom: 10)
+            case .reconnecting: ReconnectingLine().padding(.horizontal, 4).listRow(top: 10, bottom: 10)
             case .unreachable: UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
             }
             if !searchingNow, !model.pinned.isEmpty {
