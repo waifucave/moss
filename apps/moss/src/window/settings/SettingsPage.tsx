@@ -132,8 +132,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     setTheme(next);
     void bridge().setAppearance(next).then((ok) => { if (!ok) { setTheme(was); setFailure("The look wasn't saved."); } });
   };
-  // The notifier's switches: shown once the engine answers for them (no notifier, no tab); a flip shows at once, is kept in
-  // the notifier's own field, and goes back with the engine's why when it isn't.
+  // The notifier's switches: the tab is listed from the first paint (the list never moves under a press) and reads until the
+  // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
   const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
   useEffect(() => { void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined); }, []);
   const flip = (key: NotificationKey, on: boolean): void => {
@@ -142,7 +142,6 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     setNotices({ ...notices, [key]: on });
     void bridge().setNotification(key, on).then((r) => { if (!r.ok) { setNotices(was); setFailure(r.why); } }, () => { setNotices(was); setFailure("The setting wasn't saved."); });
   };
-  const sections = notices === undefined ? MOSS_SECTIONS.filter((x) => x !== "notifications") : MOSS_SECTIONS;
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const values: SettingsValues = {
     ...EMPTY_VALUES,
@@ -154,11 +153,12 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const extraSections: ExtraSection[] = [
     { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} /> },
     { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
+    ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
   return (
     <SettingsModal
       {...(failure !== undefined ? { failure } : {})}
-      sections={sections}
+      sections={MOSS_SECTIONS}
       hideRows={["main", "themePlugin", "textSize"]}
       section={section}
       onSection={(x) => { setSection(x); setItem(undefined); setFailure(undefined); }}

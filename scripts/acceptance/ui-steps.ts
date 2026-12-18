@@ -290,6 +290,9 @@ export async function failureShot(cdp: Cdp, n: number | string): Promise<string>
     writeFileSync(join(dir, `failed-step-${n}.txt`), `${lines.join("\n")}\n`);
     kept.push(`failed-step-${n}.txt`);
     // The same lines in the job's log, so a failure reads without the run's files (a grouped block, cut to 40 KB).
+    // A page that threw names the throw: its uncaught errors and console errors, the latest 30 (each cut to 600 characters).
+    const errors = cdp.console.filter((e) => e.level === "exception" || e.level === "error" || e.level === "log.error").slice(-30);
+    if (errors.length > 0) lines.push("errors (latest last):", ...errors.map((e) => `  ${e.level} ${e.url.slice(0, 80)}: ${e.text.slice(0, 600)}`));
     const text = lines.join("\n").slice(0, 40_000);
     console.error(`::group::failed-step-${n}.txt\n${text}\n::endgroup::`);
   } catch { /* the window is gone */ }

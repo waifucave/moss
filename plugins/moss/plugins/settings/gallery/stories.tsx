@@ -17,6 +17,10 @@ const TOOLS: ToolsView = {
       { name: "Trim", permission: "allow", availability: "always", declared: "on-demand", isNew: true, cardRules: [] },
       { name: "Cut", permission: "deny", availability: "off", declared: "preload", cardRules: [] },
     ] },
+    // A tool only a Mac has (computer use): preloaded, with a titled name and a kept card rule.
+    { pluginId: "moss/computer-use", name: "Computer use", server: "computer-use", tools: [
+      { name: "computer", title: "Computer", permission: "ask", availability: "always", declared: "preload", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
+    ] },
   ],
 };
 

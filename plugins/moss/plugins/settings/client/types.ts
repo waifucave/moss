@@ -145,6 +145,8 @@ export interface SettingsModalProps {
   /** Which of MOSS's own sections this app shows, in their order (an app that has no theme or plugin page leaves them out); none:
    *  all of them, Keys and sign-ins when `keys` is given. An added section with a section's id draws that section's page. */
   sections?: readonly SettingsSection[];
+  /** Keys and sign-ins is listed from the first paint (its page reads until the rows arrive), so the list never moves under a press. */
+  keysListed?: boolean;
   /** Keys and sign-ins: every one a plugin asks for, connected or not, undefined while they are read. */
   keys?: KeyRow[] | undefined;
   /** A key pasted for a row (the field is emptied as it is sent and never drawn back), a browser sign-in started, or a key removed

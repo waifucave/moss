@@ -45,7 +45,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -92,11 +92,12 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
     "cli.path.get": () => { if (terminalNow === undefined) throw new Error("not served"); return terminalNow; },
     "cli.path.set": (p) => { const on = (p as { on: boolean }).on; terminalSets.push(on); terminalNow = { available: true, on, say: on ? "On. New terminal windows find moss; windows already open don't." : "New terminal windows see the change; windows already open don't." }; return terminalNow; },
+    ...(extra.tools !== undefined ? { "tool.permissions": () => extra.tools } : {}),
     "account.delete": () => ({ applied: false, card: "card-5" }),
     "home.erase": () => ({ applied: false, card: "card-6" }),
     // A core that serves the sign-ins to Settings (`keys`); without it the method is not served, as for a plugin today.
     ...(extra.keys ? {
-      "plugin.auth.list": ({ id }: { id: string }) => ({ auth: id === "moss" ? [{ index: 0, method: "api-key", state: "signed-in" }, { index: 1, method: "api-key", state: "signed-out" }] : [] }),
+      "plugin.auth.list": async ({ id }: { id: string }) => { await extra.holdKeys; return { auth: id === "moss" ? [{ index: 0, method: "api-key", state: "signed-in" }, { index: 1, method: "api-key", state: "signed-out" }] : [] }; },
       "plugin.auth.signIn": () => ({ state: "signed-in" }),
       "ui.secret": () => ({ opened: true }),
     } : {}),
@@ -721,9 +722,11 @@ describe("the Wayland lines", () => {
 });
 
 describe("Keys and sign-ins on the runtime", () => {
-  test("listed only where the core serves the sign-ins to Settings; a key's press opens MOSS's own key dialog, and no field takes a key here", async () => {
-    const off = await mount({ section: "account" });
-    expect(screen.queryByRole("button", { name: "Keys and sign-ins" })).toBeNull();
+  test("listed from the first paint; where the core doesn't serve the sign-ins the page has no rows and no buttons; a key's press opens MOSS's own key dialog, and no field takes a key here", async () => {
+    const off = await mount({ section: "keys" });
+    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    expect(document.querySelectorAll("[data-key-row]").length).toBe(0);
+    expect(document.querySelector("[data-key-edit]")).toBeNull();
     expect(off.core.calls.filter((c) => c.method === "ui.secret")).toEqual([]);
     cleanup();
     const on = await mount({ section: "keys" }, { keys: true });
@@ -741,5 +744,26 @@ describe("Keys and sign-ins on the runtime", () => {
     const reads = on.core.calls.length;
     await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
+  });
+  test("Keys answering after Tools is chosen leaves Tools open with its controls; the section list never moves; a Mac's own tools draw", async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((r) => { answer = r; });
+    // Tools only a Mac has (computer use): preloaded, a kept card rule, one new and always allowed.
+    const tools = { plugins: [{ pluginId: "moss/computer-use", name: "Computer use", server: "computer-use", tools: [
+      { name: "computer", title: "Computer", permission: "ask", declared: "preload", availability: "always", cardRules: [{ bot: "alpha", computers: ["Studio"] }] },
+      { name: "screenshot", permission: "allow", declared: "on-demand", availability: "on-demand", isNew: true, cardRules: [] },
+    ] }] };
+    await mount({ section: "appearance" }, { keys: true, holdKeys: held, tools });
+    const listed = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent);
+    const first = listed();
+    expect(first).toContain("Keys and sign-ins");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Tools" })); await settle(); });
+    await act(async () => { answer(); await settle(); await settle(); });
+    expect(listed()).toEqual(first);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Tools");
+    expect(document.querySelector("[data-page-failed]")).toBeNull();
+    const group = document.querySelector('section[data-item="moss/computer-use"] [role=radiogroup][aria-label$="computer may do"]');
+    expect(group?.querySelector("button[data-value=allow]")).toBeTruthy();
+    expect(screen.getByText("screenshot")).toBeTruthy();
   });
 });

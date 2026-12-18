@@ -4,7 +4,7 @@
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
-import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Component, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
 import { OpenSourceRow } from "./OpenSource";
@@ -735,8 +735,26 @@ function Page({ props }: { props: SettingsModalProps }) {
   }
 }
 
+/** A section page that throws draws one plain line in its place, never an empty dialog; choosing another section draws afresh. */
+class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown): void {
+    console.error("settings: a section page could not be drawn:", error instanceof Error ? (error.stack ?? error.message) : String(error));
+  }
+  override render(): ReactNode {
+    return this.state.failed ? <p className="cl-settings__note" role="alert" data-page-failed>{S.pageFailed}</p> : this.props.children;
+  }
+}
+
 export function SettingsModal(props: SettingsModalProps) {
-  const { section, onSection, onClose } = props;
+  const { section: asked, onSection, onClose } = props;
+  // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
+  const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
+  // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
+  const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -757,8 +775,6 @@ export function SettingsModal(props: SettingsModalProps) {
     shownItem.current = key;
     row.scrollIntoView?.({ block: "center" });
   });
-  // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
-  const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   const q = query.trim().toLowerCase();
   const replaced = new Map((props.extraSections ?? []).filter((x) => (SECTIONS as readonly string[]).includes(x.id)).map((x) => [x.id, x]));
   const shown = sectionsMatching(query, among.filter((s) => !replaced.has(s))).concat(among.filter((s) => replaced.has(s) && (q.length === 0 || S.section[s].toLowerCase().includes(q) || (replaced.get(s)!.index ?? []).some((w) => w.toLowerCase().includes(q)))));
@@ -824,7 +840,9 @@ export function SettingsModal(props: SettingsModalProps) {
           </h3>
           {props.failure !== undefined && <p role="alert" className="cl-settings__failure">{props.failure}</p>}
           <Saves.Provider value={props.saves ?? { busy: new Set(), failed: new Set() }}>
-            <Page props={props} />
+            <PageBoundary key={section}>
+              <Page props={section === asked ? props : { ...props, section }} />
+            </PageBoundary>
           </Saves.Provider>
         </section>
       </div>

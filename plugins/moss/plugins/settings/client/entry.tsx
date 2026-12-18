@@ -229,8 +229,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
     return () => { live = false; };
   }, [section, core, loaded, keysRev]);
-  // Whether this host lets Settings reach the sign-ins at all: the tab is listed only once one read has answered, so a
-  // host whose core keeps `plugin.auth.*` to the app's own window shows no tab that could only fail.
+  // Whether this host lets Settings reach the sign-ins: the tab is listed from the first paint (the list never moves under a
+  // press), and its buttons come once one read has answered, so a host whose core keeps `plugin.auth.*` to the app's own
+  // window shows no button that could only fail.
   const [keysReachable, setKeysReachable] = useState(false);
   useEffect(() => {
     if (core === undefined || loaded === undefined || keysReachable) return;
@@ -525,6 +526,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(sandboxCall ? { sandboxCall } : {})}
       {...(terminalCall ? { terminalCall } : {})}
       keys={keys}
+      keysListed={core !== undefined}
       {...(core && keysReachable
         ? {
             // A key is never typed into this page here: MOSS's own key dialog takes it (`ui.secret`, the app's door), and

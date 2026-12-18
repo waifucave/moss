@@ -409,6 +409,29 @@ describe("the Account section", () => {
   });
 });
 
+describe("a page that can't be drawn", () => {
+  test("a section page that throws draws one plain line and the dialog stays; another section draws afresh", () => {
+    const quiet = console.error;
+    console.error = () => undefined;
+    try {
+      const Boom = (): never => { throw new Error("boom"); };
+      const h = setup({ section: "account", sections: ["account", "appearance"], extraSections: [{ id: "account", title: "Account", render: () => <Boom /> }] });
+      expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+      expect(screen.getByText("This page couldn't be shown.")).toBeTruthy();
+      h.rerender(<SettingsModal {...h.props} section="appearance" />);
+      expect(screen.queryByText("This page couldn't be shown.")).toBeNull();
+    } finally {
+      console.error = quiet;
+    }
+  });
+  test("a chosen section this app doesn't list shows the first section, and the id is kept for when it is listed", () => {
+    const h = setup({ section: "keys", sections: ["account", "appearance"] });
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Account");
+    h.rerender(<SettingsModal {...h.props} sections={["account", "keys", "appearance"]} keys={[]} />);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Keys and sign-ins");
+  });
+});
+
 describe("the question mark", () => {
   test("opens on hover, on focus and on a press, is a button with a name, and its text is tied to it", () => {
     setup({ section: "account", onOpenSetup: () => undefined });

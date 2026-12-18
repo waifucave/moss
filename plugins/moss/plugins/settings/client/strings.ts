@@ -17,6 +17,7 @@ export const S = {
     levels: "Approval level",
   } satisfies Record<SettingsSection, string>,
   later: "Nothing to set here yet.",
+  pageFailed: "This page couldn't be shown.",
   noMatch: "No setting matches",
   // Account.
   main: "Main computer",
