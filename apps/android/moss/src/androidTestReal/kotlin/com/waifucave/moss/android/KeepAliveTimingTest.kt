@@ -64,7 +64,7 @@ class KeepAliveTimingTest {
         Log.i(TAG, "KEEPALIVE summary android path=$path $what n=${s.size} min=${s.first()} median=$median max=${s.last()} samples=${ms.joinToString(",")}")
     }
 
-    private fun measure(port: Int, path: String, relay: RelayChoice, samples: Int, baseline: Int) = runBlocking {
+    private fun measure(port: Int, path: String, relay: RelayChoice, samples: Int, baseline: Int, awayMs: Long) = runBlocking {
         withTimeout(900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             val client = CoreEngineClient(ctx, PhoneApp.moss, CoreEngineClient.Config(
@@ -83,20 +83,31 @@ class KeepAliveTimingTest {
             val link = LinkKeeper(client, scope)
             val withDial = ArrayList<Long>()
             val without = ArrayList<Long>()
+            var discarded = 0
             for (i in 1..(samples + baseline)) {
                 val dials = i <= samples
-                get(port, "/halt")
-                until("the phone sees the link gone", 30_000, 50) { client.connectionState() != ConnectionState.Connected }
-                // The phone dials with backoff, failing, as it did while the app was away.
-                delay(12_000)
-                get(port, "/resume")
-                val t0 = SystemClock.elapsedRealtime()
+                // The computer is back before the phone returns; the clock starts when the phone returns, with the link still
+                // down. A try where the phone's own backoff dial already brought it up is not a sample: it is logged and tried
+                // again (three tries, then the row fails).
+                var t0 = 0L
+                for (attempt in 1..3) {
+                    get(port, "/halt")
+                    until("the phone sees the link gone", 30_000, 50) { client.connectionState() != ConnectionState.Connected }
+                    // The phone dials with backoff, failing, as it did while the app was away: long enough to be in a long step.
+                    delay(awayMs)
+                    get(port, "/resume")
+                    if (client.connectionState() != ConnectionState.Connected) { t0 = SystemClock.elapsedRealtime(); break }
+                    discarded++
+                    Log.i(TAG, "KEEPALIVE discarded: up before the return path=$path phone=android sample=$i try=$attempt")
+                }
+                assertTrue("the link was up before the return on every try (sample $i, $path)", t0 != 0L)
                 if (dials) link.returnedToFront()
                 until("live again", 120_000) { live(client) }
                 val ms = SystemClock.elapsedRealtime() - t0
                 if (dials) withDial.add(ms) else without.add(ms)
                 Log.i(TAG, if (dials) "KEEPALIVE return→live ms=$ms path=$path phone=android sample=$i" else "KEEPALIVE no-dial baseline ms=$ms path=$path phone=android sample=${i - samples}")
             }
+            Log.i(TAG, "KEEPALIVE discarded tries path=$path phone=android n=$discarded")
             summary(path, "return→live", withDial)
             if (without.isNotEmpty()) summary(path, "no-dial baseline", without)
             scope.cancel()
@@ -105,7 +116,7 @@ class KeepAliveTimingTest {
         }
     }
 
-    @Test fun returnToLiveOnTheDirectPath() = measure(8790, "direct", RelayChoice.Disabled, samples = 6, baseline = 2)
+    @Test fun returnToLiveOnTheDirectPath() = measure(8790, "direct", RelayChoice.Disabled, samples = 6, baseline = 2, awayMs = 12_000)
 
-    @Test fun returnToLiveThroughTheRelay() = measure(8791, "relay", RelayChoice.Default, samples = 4, baseline = 0)
+    @Test fun returnToLiveThroughTheRelay() = measure(8791, "relay", RelayChoice.Default, samples = 4, baseline = 0, awayMs = 40_000)
 }
