@@ -192,11 +192,11 @@ export const FULL_STEPS = [
   COLD_START_STEP,
   // Lane MR1's live-folder write rows (the `computers` unit, mount-step.ts): here so no row before them changes its number.
   ...MOUNT_WRITES_STEPS,
-  // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
-  // chain's, recorded "not run" in any run but --keep-state): here so no row before them changes its number.
-  ...KEEP_STEPS,
   // Both apps' own scroll bars (scroll-bars-step.ts; the `setup` unit's last row): here so no row before it changes its number.
   SCROLL_BARS_STEP,
+  // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
+  // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
+  ...KEEP_STEPS,
   IDLE_STEP,
 ] as const;
 
