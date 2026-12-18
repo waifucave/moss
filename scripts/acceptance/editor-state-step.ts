@@ -298,7 +298,14 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
     const f0 = await facts(ctx, s);
     out(`state_before restricted_badge=${f0.restrictedBadge} banner=${f0.restrictedBanner} breadcrumbs=${f0.breadcrumbs} minimap=${f0.minimap} panel=${f0.panel} sidebar=${f0.sidebar}`);
-    if (!f0.restrictedBadge) fail("the folder wasn't in Restricted Mode before it was trusted (no Restricted Mode in the status bar): the row can't show trust coming back");
+    if (!f0.restrictedBadge) {
+      // What the editor itself says of the folder's trust: its trust page's header and its trusted-folders list (a parent folder
+      // trusted, or trust turned off, both show there).
+      const header = await trustPage(ctx, s).catch(() => "unreadable");
+      const page = await ctx.cdp.evaluate(s, "(() => { const e = document.querySelector('.workspace-trust-editor'); return e ? (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 800) : 'no trust page'; })()").catch(() => "unreadable");
+      out(`state_before_trust_page header=${JSON.stringify(header)} says=${trustPageSays(String(header))} page=${JSON.stringify(page)}`);
+      fail(`the folder wasn't in Restricted Mode before it was trusted (no Restricted Mode in the status bar; the editor's trust page says ${trustPageSays(String(header))}: ${String(header).slice(0, 160)}): the row can't show trust coming back`);
+    }
     if (!f0.breadcrumbs) fail("the file showed no breadcrumbs before the setting");
     await pressStateKey(ctx, s);
     const f0k = await facts(ctx, s);
