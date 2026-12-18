@@ -9,6 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
+import { pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
@@ -22,7 +23,7 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The pauses before the tries that follow a setup read which got no answer in time (a read already waited 10 s): four more tries. */
@@ -323,7 +324,7 @@ export class MossEngine {
   private summaries = new Map<string, BotSummary>();
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -431,7 +432,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -453,6 +454,13 @@ export class MossEngine {
   }
 
   /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
+  /** A change the person made themselves (a device added from another computer, say) was placed in MOSS's window: the window comes
+   *  forward for it, so the words on it are found; the island never draws it. */
+  onOwnChange(fn: (id: string, notice?: { title: string; body: string }) => void): () => void {
+    this.ownChangeListeners.add(fn);
+    return () => this.ownChangeListeners.delete(fn);
+  }
+  private ownChangeListeners = new Set<(id: string, notice?: { title: string; body: string }) => void>();
   onElsewhere(fn: (card: { id: string; bot?: string; botName?: string }) => void): () => void {
     this.elsewhereListeners.add(fn);
     return () => this.elsewhereListeners.delete(fn);
@@ -460,6 +468,23 @@ export class MossEngine {
 
   /** A placement heard (an event or a snapshot): an `elsewhere` card of MOSS's is said once. */
   private placedAt(id: string, place: CardPlacement): void {
+    if (place.kind === "strip" && place.program === "moss") {
+      const own = this.cards.get(id);
+      if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        for (const l of this.ownChangeListeners) l(id, notice);
+      }
+      return;
+    }
+    if (place.kind === "elsewhere") {
+      // A change the person made themselves (a device added from another computer) waits for a window: MOSS opens one, and the router places the card in its strip.
+      const own = this.cards.get(id);
+      if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        for (const l of this.ownChangeListeners) l(id, notice);
+        return;
+      }
+    }
     if (place.kind !== "elsewhere") return;
     if (this.elsewhereSaid.has(id) || !this.sealed.isPending(id)) return;
     MossEngine.remember(this.elsewhereSaid, id);
@@ -840,9 +865,9 @@ export class MossEngine {
 
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown };
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
   }
 
   /** The engine's notifications on MOSS's connection: core events and picture frames. */
@@ -1680,6 +1705,22 @@ export class MossEngine {
   /** The person's press on Allow…: the engine asks macOS for the two grants (`screen.ask`). */
   async askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
     return this.screenCall("screen.ask");
+  }
+
+  /** "Use moss in the terminal": where it stands (the engine reads the shell startup file, or the user's Path). An engine without the call is "waiting". */
+  async cliPath(): Promise<CliPathRow | { waiting: true }> {
+    return this.cliPathCall("cli.path.get", {});
+  }
+
+  /** The person's press on the switch: the engine adds or removes its one line (and the link to itself). */
+  async setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }> {
+    return this.cliPathCall("cli.path.set", { on });
+  }
+
+  private async cliPathCall(method: string, params: Record<string, unknown>): Promise<CliPathRow | { waiting: true }> {
+    const client = this.client;
+    if (client === undefined) return { waiting: true };
+    try { return await client.request<CliPathRow>(method, params, 30_000); } catch { return { waiting: true }; }
   }
 
   private async screenCall(method: string): Promise<ScreenGrantsRow | { waiting: true }> {

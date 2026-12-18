@@ -13,7 +13,7 @@
  * where a parsable page sees only its own). */
 
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
-import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
+import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
 
@@ -520,6 +520,10 @@ export function ownCardPage(input: {
     ? `<details class="all"><summary>Show everything this approves</summary>\n${bits}\n</details>`
     : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n")}\n</details>`;
   const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
+  // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
+  // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
+  const pair = pairCardOf(input.fields);
+  const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(REVIEW_BUTTON_TEXT)}</button><span class="review-note">${esc(REVIEW_NOTE_TEXT)}</span></div><h3 class="review-head" hidden>${esc(REVIEW_HEAD_TEXT)}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
@@ -539,8 +543,10 @@ export function ownCardPage(input: {
   window.addEventListener("resize", moved);
   document.addEventListener("pointerover", () => { pointerEntered = true; }, { passive: true });
   document.addEventListener("mouseover", () => { pointerEntered = true; }, { passive: true });
-  // The page's own height, for the window that holds it (numbers only).
-  const size = () => { try { b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
+  // The page's own height, for the window that holds it (numbers only). A reading made while the frame has no width is no reading (the frame
+  // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
+  // a width, and it is said when it does (the observer fires as the body takes its width).
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
@@ -668,9 +674,8 @@ export function ownCardPage(input: {
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
-<header class="own-head">${SHIELD}<div class="own-words">${head}</div></header>
-${preview}
-${all}
+<header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
+${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids)}
 ${review}
 <div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>

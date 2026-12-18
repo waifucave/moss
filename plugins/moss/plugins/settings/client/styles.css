@@ -40,12 +40,6 @@
   font: inherit;
 }
 
-.cl-settings :focus-visible,
-.cl-languages :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 .cl-settings__head {
   box-sizing: border-box;
   display: flex;
@@ -116,8 +110,7 @@
 }
 
 .cl-settings__search:focus-within {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 1px var(--moss-color-hairline-raised);
 }
 
 .cl-settings__search-input {
@@ -644,11 +637,6 @@
   text-underline-offset: 3px;
 }
 
-.cl-settings__three-option:focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 .cl-settings__tool-rule {
   display: flex;
   align-items: center;
@@ -692,3 +680,8 @@
   flex-wrap: wrap;
   margin-block: var(--moss-space-s);
 }
+
+/* The cards this page's own changes raised: over the body, full width, under the head. Nothing here filters, fades or covers a sealed frame. */
+.cl-settings__cards { padding: var(--moss-space-m) var(--moss-space-l); border-bottom: var(--moss-line-width) solid var(--moss-color-hairline); display: flex; flex-direction: column; gap: var(--moss-space-m); flex: none; max-height: 60%; overflow-y: auto }
+.cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
+.cl-settings__card-buttons { display: flex; flex-wrap: wrap; gap: var(--moss-space-s); justify-content: flex-end }

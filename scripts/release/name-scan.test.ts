@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
-import { attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, formatOf, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
 import { untilDetached } from "../../packages/core/test/helpers/until-detached";
 import { ATTACH_WAITS } from "./disk-image";
 
@@ -165,6 +165,31 @@ function attachedHere(): string[] {
   const r = Bun.spawnSync(["hdiutil", "info"]);
   return r.exitCode !== 0 ? [] : r.stdout.toString().split("\n").filter((l) => l.includes("moss-name-scan"));
 }
+
+describe("what the scan takes for a tar archive", () => {
+  test("a real archive is one; program text with the letters ustar at the same place is read raw", () => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-tar-sniff-"));
+    try {
+      mkdirSync(join(dir, "src"));
+      writeFileSync(join(dir, "src", "inside.txt"), "inside\n");
+      const made = Bun.spawnSync(["bsdtar", "-cf", join(dir, "real.bin"), "-C", join(dir, "src"), "inside.txt"]);
+      expect(made.exitCode).toBe(0);
+      expect(formatOf(join(dir, "real.bin"))).toBe("tar");
+      // GNU's form of the mark: "ustar", two spaces, NUL.
+      const gnu = new Uint8Array(512);
+      gnu.set([...("ustar  ")].map((c) => c.charCodeAt(0)), 257);
+      writeFileSync(join(dir, "gnu.bin"), gnu);
+      expect(formatOf(join(dir, "gnu.bin"))).toBe("tar");
+      // A source file that spells the mark out as text at that offset (as tar-stream's headers.js does).
+      const text = "/".repeat(250) + ".from('ustar\\x20', 'binary')\n";
+      expect(text.indexOf("ustar")).toBe(257);
+      writeFileSync(join(dir, "headers.js"), text);
+      expect(formatOf(join(dir, "headers.js"))).toBe("raw");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("the disk-image attach is asked again while the service is busy", () => {
   const busy = { ok: false, why: "hdiutil exit 1: hdiutil: attach failed - Resource temporarily unavailable" };

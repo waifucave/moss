@@ -30,7 +30,7 @@
     "color.success": "#1E7F47",
     "color.diff.added": "#1A7F37",
     "color.diff.removed": "#C2364F",
-    "color.focus": "#0A0A0A",
+    "color.focus": "#7A7A7A",
 
     "bubble.user.background": "#F0F0F0",
     "bubble.user.text": "#1F1F1F",
@@ -117,9 +117,9 @@
     "state.selected.background": "#DFDFDF",
     "state.selected.text": "#1F1F1F",
 
-    "focus.ring.color": "#0A0A0A",
-    "focus.ring.width": "2px",
-    "focus.ring.offset": "1px",
+    "focus.ring.color": "#7A7A7A",
+    "focus.ring.width": "1.5px",
+    "focus.ring.offset": "-2px",
 
     "line.width": "1px",
 
@@ -212,7 +212,7 @@
       "color.accent.soft": "#FFFFFF1F",
       "color.accent.contrast": "#111111",
       "color.accent.glyph": "#111111",
-      "color.focus": "#F2F2F2",
+      "color.focus": "#8C8C8C",
       "color.attention": "#ECD575",
       "color.attention.text": "#ECD575",
       "color.danger": "#D7706A",
@@ -247,7 +247,7 @@
       "state.selected.background": "#3D3D3D",
       "state.selected.text": "#F2F2F2",
 
-      "focus.ring.color": "#F2F2F2",
+      "focus.ring.color": "#8C8C8C",
 
       "shadow.raised": "0 1px 2px #00000066, 0 2px 8px #0000004D",
       "shadow.float": "0 12px 36px #00000099, 0 2px 8px #00000066",

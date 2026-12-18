@@ -606,6 +606,10 @@
                   "type": "string",
                   "maxLength": 200
                 },
+                "level": {
+                  "type": "string",
+                  "maxLength": 32
+                },
                 "definition": {
                   "type": "string",
                   "maxLength": 200
@@ -1222,6 +1226,10 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "level": {
+                "type": "string",
+                "maxLength": 32
               },
               "definition": {
                 "type": "string",
@@ -2373,6 +2381,69 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.setLevel": {
+      "doc": "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "read-only",
+              "ask",
+              "ask-risky",
+              "accept-edits",
+              "automatic"
+            ]
+          },
+          "confirmed": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "id",
+          "level"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "applies": {
+            "type": "string",
+            "enum": [
+              "now",
+              "at-turn-end"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "applies"
         ],
         "additionalProperties": false
       }
@@ -4051,6 +4122,121 @@
         "additionalProperties": false
       }
     },
+    "cli.path.get": {
+      "doc": "\"Use moss in the terminal\": whether `<home>/bin/moss` links to this home's engine and a new terminal finds it on its PATH, read from the shell startup files (Windows: the user's `Path`). Writes nothing.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "on",
+          "say"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "cli.path.set": {
+      "doc": "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "noSessions": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "on",
+          "say"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.compact": {
       "doc": "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",
       "owner": "D",
@@ -5511,6 +5697,10 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "level": {
+                "type": "string",
+                "maxLength": 32
               },
               "definition": {
                 "type": "string",

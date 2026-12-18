@@ -30,6 +30,11 @@ export function mintHereJudge(command: string, judge: (op: HereJudgeOp) => Promi
   return j;
 }
 
+/** The judgement of one transfer a harness session asks for (agents/manager.ts, from the daemon's `judgeHere`): made here, so no other product file names the mint. */
+export function hereJudgeForHarness(command: string, judge: (op: HereJudgeOp) => Promise<void>): HereJudge {
+  return mintHereJudge(command, judge);
+}
+
 /** Whether `x` is a judgement `mintHereJudge` made. */
 export function isHereJudge(x: unknown): x is HereJudge {
   return typeof x === "object" && x !== null && minted.has(x);

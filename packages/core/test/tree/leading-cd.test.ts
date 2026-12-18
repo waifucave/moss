@@ -80,7 +80,7 @@ describe("the router, on the shared reading", () => {
       directory: { self: () => "Alpha", get: (n) => (names.includes(n) ? { name: n, aliases: [], online: true, level: "ask-risky" as never } : undefined) },
       resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }),
       names: () => names,
-    }, LUNA);
+    }, LUNA, { shell: "by-folder" });
   }
 
   test("an incomplete list after a cd into the tree is refused; one to a folder outside it is the shell's", () => {

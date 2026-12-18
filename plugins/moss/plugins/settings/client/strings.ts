@@ -43,6 +43,9 @@ export const S = {
   screenAskFailed: "The engine didn't answer. Try again in a moment.",
   sandbox: "Bash for bots",
   sandboxDetail: "Bots run their commands inside a protected area of this computer.",
+  // `moss` in a new terminal window (the engine's line says where it stands).
+  terminal: "Use moss in the terminal",
+  terminalFailed: "The engine didn't make the change. Try again in a moment.",
   setupGuideOpen: "Open the setup guide",
   setupGuideFailed: "The setup guide didn't open. Try again.",
   // The waifucave account's sign-in and sign-out (the same words as MOSS's Account card).
@@ -84,11 +87,12 @@ export const S = {
   pairTextNote: "The same, as text to type or paste on the other device",
   pairExpires: (at: string) => `Works until ${at}.`,
   pairLapsed: "The code stopped working. Show a new one to try again.",
-  pairWaitingCard: (name: string | undefined) => `${name ? `${name} is in. ` : ""}A card on this computer asks you to compare four words with the other device's screen. The words are on the card, not on this page.`,
+  pairWaitingCard: (name: string | undefined) => `Compare the four words on the card with ${name ?? "the other device"}.`,
   pairCancel: "Cancel",
   pairExpired: "The code expired. Show a new one to try again.",
   choiceFailed: (what: string) => `${what} wasn't changed. Try again.`,
   pairFailed: (reason: string) => (reason ? `The pairing didn't finish: ${reason}` : "The pairing didn't finish."),
+  cardsLabel: "Waiting for you",
   pairDone: "The device was added.",
   pairClose: "OK",
   removeLabel: "Remove",

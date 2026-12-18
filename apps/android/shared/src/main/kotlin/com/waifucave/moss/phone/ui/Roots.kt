@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
-import com.waifucave.moss.phone.model.BarCount
+import com.waifucave.moss.phone.model.KeepCount
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.PairingLink
@@ -150,7 +150,10 @@ sealed class MossDest {
  * app's engine client: the real one on the real build, the fake with its [Sample] in pictures and the fake build.
  */
 @Composable
-fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean = isSystemInDarkTheme(), links: PairingLinkInbox = remember { PairingLinkInbox() }) {
+fun MossApp(
+    engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean = isSystemInDarkTheme(), links: PairingLinkInbox = remember { PairingLinkInbox() },
+    foreground: Foreground = remember { Foreground() }, askNotifications: () -> Unit = {},
+) {
     val context = LocalContext.current
     val sample = launch.sample
     val client = engine
@@ -161,6 +164,8 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
     val newBot = remember { NewBotModel(client).also { it.name = launch.newBotName ?: "" } }
     val notices = remember { NoticesModel(client) }
     val scope = rememberCoroutineScope()
+    // The link as the person sees it on coming back: dialled at once, the last state kept with a quiet line meanwhile.
+    val link = remember { LinkKeeper(client, scope) }
     // Paired or not is the client's answer (nothing is drawn until it says); a sample says it at once.
     var paired by remember { mutableStateOf(sample?.let { !it.unpaired }) }
     LaunchedEffect(client) { if (sample == null) paired = runCatching { client.pairedComputer() != null }.getOrDefault(false) }
@@ -185,6 +190,17 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
     }
     LaunchedEffect(cards, paired) { if (paired == true) cards.run() }
     LaunchedEffect(notices, paired) { if (paired == true) notices.run() }
+    LaunchedEffect(link, paired) { if (paired == true) link.run() }
+    // What the keep-current service keeps while the app is put away: the bots (asked for its line's permission once, with the first).
+    val botCount = bots.rows.size
+    LaunchedEffect(botCount) { KeepCount.set(botCount) }
+    LaunchedEffect(botCount > 0) { if (botCount > 0 && sample == null) askNotifications() }
+    // Back in front: dial the computer now, without waiting out the core's backoff.
+    var wasInFront by remember { mutableStateOf(true) }
+    LaunchedEffect(foreground.inFront) {
+        if (foreground.inFront && !wasInFront && paired == true) link.returnedToFront()
+        wasInFront = foreground.inFront
+    }
     LaunchedEffect(launch.screen) {
         when (launch.screen) {
             AppLaunch.Screen.pairWords -> sample?.pairCode?.let { pairing.scanned(it) }
@@ -197,7 +213,7 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
     PairingLinkEffect(links, paired, pairing, "MOSS")
 
     MossTheme(dark) {
-        CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
+        CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
             if (paired == null) {
                 Box(Modifier.fillMaxSize().background(MossTheme.colors.background))
             } else if (paired == false) {
@@ -212,7 +228,7 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
                             notices = notices, onNotices = { stack.add(MossDest.Notices) })
                         MossDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                         is MossDest.Conversation -> {
-                            val model = remember(dest) { ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen) }
+                            val model = remember(dest) { ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen).also { it.link = link } }
                             ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
                                 onBrowser = { stack.add(MossDest.Browser(it)) })
                         }
@@ -286,6 +302,10 @@ fun MossCodeApp(
     // The tab bar: kept at the root so the sessions on it stay followed (and their conversations kept) as the person moves between them.
     val barStore = remember { if (sample == null) PrefsBarStore(context) else MemoryBarStore(sample.barSeed?.let { mutableMapOf(sample.computerName to it) } ?: mutableMapOf()) }
     val bar = remember { TabBarModel(client, sessions, barStore, sample?.computerName ?: "", scope) }
+    // The link as the person sees it on coming back: the bar dials (and follows its sessions again) at once, and the last state
+    // stays with a quiet line meanwhile.
+    val link = remember { LinkKeeper(client, scope, dial = { bar.returnedToFront() }).also { bar.link = it } }
+    LaunchedEffect(link, paired) { if (paired == true) link.run() }
     var iconRow by remember { mutableStateOf<SessionRow?>(null) }
     var showEditor by remember { mutableStateOf(launch.screen == AppLaunch.Screen.barEdit) }
     val stack = remember {
@@ -312,12 +332,12 @@ fun MossCodeApp(
     val shownSession = (top as? CodeDest.Session)?.session?.id
     LaunchedEffect(shownSession) { bar.show(shownSession) }
     val barItems = bar.items
-    LaunchedEffect(barItems.size) { BarCount.set(barItems.size) }
+    LaunchedEffect(barItems.size) { KeepCount.set(barItems.size) }
     LaunchedEffect(barItems.isNotEmpty()) { if (barItems.isNotEmpty() && sample == null) askNotifications() }
     // Back in front: dial the computer now; every bar session is followed again from its last event, in one pass.
     var wasInFront by remember { mutableStateOf(true) }
     LaunchedEffect(foreground.inFront) {
-        if (foreground.inFront && !wasInFront && paired == true) bar.returnedToFront()
+        if (foreground.inFront && !wasInFront && paired == true) link.returnedToFront()
         wasInFront = foreground.inFront
     }
     PairingLinkEffect(links, paired, pairing, "MOSS Code")
@@ -338,7 +358,7 @@ fun MossCodeApp(
     }
 
     MossTheme(dark) {
-        CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
+        CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
             if (paired == null) {
                 Box(Modifier.fillMaxSize().background(MossTheme.colors.background))
             } else if (paired == false) {

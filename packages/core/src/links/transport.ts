@@ -152,6 +152,32 @@ type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 const SAID_KINDS = 8;
 /** How often a link says its liveness check ran late. */
 const LATE_SAID_EVERY_MS = 60_000;
+/** A request nobody awaited that the link's end (or a failed dial) rejected: it is not a crash, but it is said once in the log, with
+ *  the method's name and the reason's code (never params, a payload or a peer key), so a dropped request stays visible. Whether anyone
+ *  awaited is whether a `then`, `catch` or `finally` was ever called on the promise handed out; checked a macrotask after the
+ *  rejection so a late attach still counts. Returns the same promise. */
+function droppedRequestSaid<R>(asked: Promise<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
+  const out = new WatchedRequest<R>((resolve, reject) => { asked.then(resolve, reject); });
+  Promise.prototype.then.call(out, undefined, (e: unknown) => {
+    setTimeout(() => {
+      if (out.observed) return;
+      const why = e instanceof ContractError ? e.code : e instanceof Error ? e.name : "failed";
+      try { log?.(`links: a request nobody waited for (${method}) ended with ${why}`); } catch { /* a log line is never a reason to fail */ }
+    }, 0);
+  });
+  return out;
+}
+
+/** A promise that knows whether anyone attached to it. A subclass, so `await` (which skips `then` on a plain native promise) goes
+ *  through `then`; `catch` and `finally` route through it too. Derived promises are plain ones. */
+class WatchedRequest<T> extends Promise<T> {
+  observed = false;
+  static override get [Symbol.species](): PromiseConstructor { return Promise; }
+  override then<A = T, B = never>(onfulfilled?: ((value: T) => A | PromiseLike<A>) | null, onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
+    this.observed = true;
+    return super.then(onfulfilled, onrejected);
+  }
+}
 const offline = (peer: string, extra: Record<string, unknown> = {}) => new ContractError("offline", `${peer} can't be reached`, { peer, ...extra });
 /** The error a link's end gives one request or stream it ended: the same class, code, message and detail, plus what names the one it
  *  is for (a request's `method`, a stream's `label`; never params or payloads), so a rejection nobody handled says which call it was. */
@@ -568,7 +594,7 @@ class PeerLink implements Link {
         return r;
       });
     });
-    return asked;
+    return droppedRequestSaid(asked, method, this.#t.opts.log);
   }
 
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {
@@ -1244,7 +1270,7 @@ class Session {
     if (this.#ended) return Promise.reject(offline(this.#link.peer, { method }));
     const id = this.#nextId++;
     const priority = opts.priority ?? "control";
-    return new Promise<R>((resolve, reject) => {
+    const asked = new Promise<R>((resolve, reject) => {
       const clock = this.#t.opts.clock;
       const p: Pending = { method, resolve: resolve as (v: unknown) => void, reject };
       const settle = () => {
@@ -1265,6 +1291,10 @@ class Session {
       this.#pending.set(id, p);
       this.#sendRaw(priority, ["q", id, method], payload).catch((e: unknown) => p.reject(e instanceof Error ? e : offline(this.#link.peer)));
     });
+    // A link's end rejects every request it carried. The caller that awaits still gets it; a caller that dropped the promise
+    // (a fire-and-forget request) must not turn the link's end into an unhandled rejection of the whole process.
+    asked.catch(() => undefined);
+    return asked;
   }
 
   notify(method: string, params: unknown, priority: LinkPriority): void {

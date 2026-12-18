@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing"
+        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing. acceptance-upgrade: only the upgrade pair from source (scripts/acceptance/upgrade.ts: the `from` build keeps its state, this build starts on it), one macOS job; nothing else starts it"
         type: choice
-        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, transfer-speed]
+        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, bridge-proof, transfer-speed, acceptance-upgrade]
         default: all
       units:
         description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit. With scope=own: these units run too"
@@ -52,6 +52,11 @@ on:
         description: "true: also run the parked areas (swift, cowork), whatever changed"
         type: boolean
         default: false
+      # The old build of the upgrade pair (`only: acceptance-upgrade`): a commit or tag after the rename; the default is try 31.
+      from:
+        description: "with only=acceptance-upgrade: the old build the pair starts from (a commit or tag after the rename); empty is 4afa0b0a3 (try 31)"
+        type: string
+        default: ""
       # A `scoped` or `all` run started by hand on a lane's branch (`lane/**`) is an OWN run unless the starter says why: this input (free text) or
       # `areas`. Never on main, an integration branch, a queue group or a push (scripts/ci-changes.ts effectiveScope).
       why:
@@ -212,12 +217,12 @@ jobs:
             # A push to an integration branch runs the tip checks only; the full run is the queue's and the twice-a-day one's.
             push) bun scripts/ci-changes.ts --tip --why "a push to an integration branch" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = transfer-speed ]; then
-                 # The transfer speed table is a job of its own (`transfer-speed`): no area, no acceptance unit.
+            *) if [ "$ONLY" = bridge-proof ] || [ "$ONLY" = transfer-speed ]; then
+                 # The bridge proof and the transfer speed table are jobs of their own (`bridge-proof`, `transfer-speed`): no area, no acceptance unit.
                  bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = preview-device ]; then
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
-               elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
+               elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ] || [ "$ONLY" = acceptance-upgrade ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
                elif [ "$SCOPE" = own ] && [ -n "$BASE" ]; then
                  # The lane's own checks for its changes since its merge-base (ci-changes.ts ownAreasFor); a base this runner cannot fetch runs everything.
@@ -816,6 +821,18 @@ jobs:
         run: |
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-linux-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-linux-*.tar.gz)"
+
+      # A small server takes that tarball (packages/cli/test/plugins-install.test.ts, "a real release's tarball"): installed
+      # over an older set as a server installs it, in a 1 GiB memory cgroup with no swap, which the row reads back first.
+      - name: A server with 1 GiB of memory installs the bundled plugins' tarball
+        run: |
+          version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
+          dist="$GITHUB_WORKSPACE/apps/desktop/out/dist"
+          cd packages/cli
+          sudo systemd-run --scope --quiet -p MemoryMax=1G -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" -- \
+            env PATH="$PATH" HOME="$HOME" MOSS_CAPPED_PLUGINS_MEMORY_MAX=1073741824 \
+            MOSS_CAPPED_PLUGINS_CORE="$(ls "$dist"/moss-core-"$version"-linux-*)" MOSS_CAPPED_PLUGINS_TARBALL="$(ls "$dist"/moss-plugins-"$version"-linux-*.tar.gz)" \
+            bun test test/plugins-install.test.ts -t "a real release's tarball"
 
       # The media helpers staged at MOSS's tree top (plugins/moss/bin/: yt-dlp, deno, ffmpeg, ffprobe) are in the unpacked app this
       # package holds, yt-dlp byte for byte its pinned file with its licence texts; each starts on this architecture and answers its
@@ -2134,6 +2151,12 @@ jobs:
         working-directory: packages/core
         run: bun test --timeout 60000 test/update/engine-set.test.ts -t "an update while a program runs from the installed tree"
 
+      # "Use moss in the terminal" on Windows (packages/core/src/cli-path): moss.cmd beside the engine, and the user's Path through the real
+      # registry seam, on a scratch value of HKCU\Environment the row makes and removes (never Path), with the WM_SETTINGCHANGE broadcast.
+      - name: core · Use moss in the terminal on Windows
+        working-directory: packages/core
+        run: bun test --timeout 120000 test/cli-path
+
   # The cross-computer mount helper's own unit tests, where each runs: `cargo test` for the Linux launcher (native/mount, Rust; its
   # Windows files are `cfg(windows)` and compile on a Windows runner only) and `go test` for the macOS helper (native/mount/macos, Go,
   # `//go:build darwin`, so a Mac runner). The end-to-end jobs stay in fs-mount-helper.yml, on the lane's own branches. On any change under
@@ -2270,7 +2293,7 @@ jobs:
   acceptance:
     name: acceptance · ${{ matrix.unit }}
     needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true') }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -2427,7 +2450,7 @@ jobs:
   acceptance-packaged:
     name: "acceptance · computers (packaged: the test-marked engine and the mount helper as the release stages them)"
     needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')) }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')) }}
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -2525,7 +2548,7 @@ jobs:
     # launcher where MOSS Code's deb installs it.
     name: acceptance-linux · ${{ matrix.unit }}${{ matrix.unit == 'computers' && ' (engines from source, the launcher installed as the deb installs it)' || '' }}
     needs: changes
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -2648,7 +2671,7 @@ jobs:
   acceptance-linux-packaged:
     name: "acceptance-linux · computers (packaged: the test-marked engine as the deb lays it out, the launcher as the deb installs it)"
     needs: changes
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -3269,6 +3292,77 @@ jobs:
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
+  # THE BRIDGE PROOF (lane x-bridge-proof; packages/core/src/agents/tests/bridge-proof.e2e.test.ts): the same short task through the REAL
+  # adapters, Codex (codex-acp) and Claude Code (claude-agent-acp), each against a stand-in model on loopback, through MOSS's real
+  # agent manager and its real stdio bridge, over two computers of the tree tests' cluster. It shows the file changes only on the
+  # other computer, every call is shown with the right computer (the harness's own built-in call as "ran on this computer"), the
+  # harness's own tools stay present and work, and the instruction reaches the model. The rows for MOSS's own exec tools (E1d) are
+  # pending. A manual run's only (`only: bridge-proof`); never a push, a pull request or a queue group; in no gate. No real credential:
+  # a dummy key and a stand-in server on the runner. Linux; a Windows leg is not cheap (the adapters' own sandboxes) and is not here.
+  bridge-proof:
+    name: bridge proof · linux
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'bridge-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CODEX_VERSION: latest
+      CODEX_ACP_VERSION: 2.6.0
+      CLAUDE_CODE_VERSION: latest
+      CLAUDE_ACP_VERSION: 0.100.0
+      MOSS_BRIDGE_PROOF: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Codex and Claude Code and their adapters into folders of their own
+        run: |
+          mkdir -p "$RUNNER_TEMP/codex" "$RUNNER_TEMP/claude"
+          (cd "$RUNNER_TEMP/codex" && npm init -y >/dev/null && npm install --no-audit --no-fund "@openai/codex@$CODEX_VERSION" "@agentclientprotocol/codex-acp@$CODEX_ACP_VERSION" && ./node_modules/.bin/codex --version)
+          (cd "$RUNNER_TEMP/claude" && npm init -y >/dev/null && npm install --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "@agentclientprotocol/claude-agent-acp@$CLAUDE_ACP_VERSION" && ./node_modules/.bin/claude --version)
+          echo "CODEX_PATH=$RUNNER_TEMP/codex/node_modules/.bin/codex" >> "$GITHUB_ENV"
+          echo "CODEX_ACP_ENTRY=$RUNNER_TEMP/codex/node_modules/@agentclientprotocol/codex-acp/dist/index.js" >> "$GITHUB_ENV"
+          echo "CLAUDE_PATH=$RUNNER_TEMP/claude/node_modules/.bin/claude" >> "$GITHUB_ENV"
+          echo "CLAUDE_ACP_ENTRY=$RUNNER_TEMP/claude/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js" >> "$GITHUB_ENV"
+      # Ubuntu 24.04 limits unprivileged user namespaces through AppArmor. Codex's own sandbox (bubblewrap) needs them, as it does on any such
+      # desktop: the proof shows Codex's real sandbox, not a weakened one (its sandbox mode is not changed).
+      - name: Allow unprivileged user namespaces, as Codex's own sandbox needs them
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The proof
+        working-directory: packages/core
+        env:
+          BRIDGE_PROOF_OUT: ${{ runner.temp }}/bridge-proof-results
+        run: |
+          ls -la "$CODEX_ACP_ENTRY" "$CLAUDE_ACP_ENTRY"
+          bun test src/agents/tests/bridge-proof.e2e.test.ts
+      - name: Results
+        id: upload-results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bridge-proof-linux
+          path: ${{ runner.temp }}/bridge-proof-results
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload-results.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: bridge-proof-linux
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
   # The Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0): the facts the design rests on (file
   # identity by bigint lstat, links read as links, what a pool account can make in its write root, the quarantine's
   # same-volume move, the known-folder table), proven on a real runner before product code leans on them. Only when asked
@@ -3320,6 +3414,122 @@ jobs:
         run: bun test --timeout 1800000 test/fence/win-peer-folder-probe.e2e.test.ts
         env:
           MOSS_WIN_PEER_PROBE: "1"
+
+  # The upgrade pair from source (scripts/acceptance/upgrade.ts): the old build (`from`, default try 31) makes only the state the
+  # new half reads (--keep-state: state.ts OLD_HALF_PLAN, and a row of it that doesn't fails the job by its name), then this
+  # checkout starts on the state it left, with the upgrade rows (steps.ts UPGRADE_STEPS: a bot's memory
+  # note, a routine on a schedule and a pairing with a second engine among them). Only when asked (`scripts/ci/lane start --only
+  # acceptance-upgrade`): never on a push, a merge-queue group, an own, scoped or full run, or the twice-a-day one; in neither gate.
+  # It proves the engines' state across the update, not the packaged apps: its summary names what only the pair on a Mac proves.
+  acceptance-upgrade:
+    name: acceptance-upgrade (the upgrade pair from source)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'acceptance-upgrade'
+    runs-on: macos-latest
+    # The old half runs only the rows that make the state the new half reads (state.ts OLD_HALF_PLAN): run 49667562428 took 9.5
+    # minutes for the job (it was 129 with a full old half, run 49640649976); 25 is that with room for a slow runner.
+    timeout-minutes: 25
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+      UPGRADE_FROM: ${{ inputs.from || '4afa0b0a3' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # the old build is a commit of this repository's history: the pair makes a worktree of it
+          fetch-depth: 0
+
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The pair installs the old tree's dependencies itself, with no token (only the install steps get one): this step fills Bun's
+      # cache from the old tree's lockfile first, in a worktree of its own that it removes again.
+      - name: The old build's dependencies, into Bun's cache
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          warm="$RUNNER_TEMP/old-warm"
+          git worktree add --detach "$warm" "$UPGRADE_FROM"
+          ( cd "$warm" && bash "$GITHUB_WORKSPACE/scripts/ci/bun-install-retry.sh" --frozen-lockfile )
+          git worktree remove --force "$warm"
+
+      # The pairing row's second engine talks over the real link: the built sidecar, cached as the `computers` unit caches it.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      - name: What this job does not prove
+        shell: bash
+        run: |
+          lines=(
+            "Not proven here: the Developer ID signing and the signature checks between the two apps (both builds run from source)."
+            "Not proven here: the real Keychain (the engines use a throwaway one)."
+            "Not proven here: the login item and the launch agent."
+            "Not proven here: the packaged twins and their update."
+            "The upgrade pair on the owner's Mac stays part of a full try: this job is the engines' state across the update, not the whole upgrade proof."
+          )
+          { echo "### acceptance-upgrade: what it does not prove"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          for l in "${lines[@]}"; do echo "::notice title=acceptance-upgrade::$l"; echo "- $l" >> "$GITHUB_STEP_SUMMARY"; done
+
+      - name: The upgrade pair from ${{ env.UPGRADE_FROM }}
+        env:
+          MOSS_ACCEPTANCE_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
+        run: bun scripts/acceptance/upgrade.ts --from "$UPGRADE_FROM" --verbose --keep-logs "$RUNNER_TEMP/up"
+
+      - name: The rows
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: grep -rhE "^ROW |PASS|FAIL|BLOCKED" "$RUNNER_TEMP/up" 2>/dev/null | head -300 || echo "no row line was kept"
+
+      # The logs of both halves, even when the pair failed or ran out of time.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        if: always()
+        continue-on-error: true
+        with:
+          name: acceptance-upgrade${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/up
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: acceptance-upgrade${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The lane gate: what a lane's run has to pass. The same check as `gate`, over every job but the Windows ones (a lane's
   # known Windows break must not hide a green macOS and Linux), plus the acceptance run and one Windows job, the fence's guard

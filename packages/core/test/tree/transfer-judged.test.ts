@@ -157,7 +157,7 @@ describe("a transfer into this computer is judged as the bot's own Write of ever
 describe("both ends on this computer, while the shell is on another one: the session's own shell, never the tree", () => {
   test("cp and mv route here on the real paths, the folder on Laptop1 kept; the tree's tools refuse them for a session", async () => {
     const { studio } = await two("ask-risky");
-    const r = new TreeRouter({ directory: studio.node.peers.directory(), resolve: (p, who) => studio.node.tree.resolve(p, who), names: () => studio.node.registry.list().map((x) => x.name) }, BOT);
+    const r = new TreeRouter({ directory: studio.node.peers.directory(), resolve: (p, who) => studio.node.tree.resolve(p, who), names: () => studio.node.registry.list().map((x) => x.name) }, BOT, { shell: "by-folder" });
     r.settled(r.route("Bash", { command: "cd home/Laptop1" }), "home/Laptop1");
     expect(r.treeCwd).toBe("home/Laptop1");
     for (const verb of ["cp", "mv"]) {

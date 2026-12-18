@@ -9,6 +9,9 @@
 export interface CardMeta {
   id: string;
   kind: string;
+  /** Who raised it (`user`: the person's own change); absent in a meta that doesn't say. */
+  origin?: string;
+  subject?: string;
   computer: string | null;
   issuedAt: number;
   options: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[];
@@ -19,9 +22,15 @@ export type IslandStripCard =
   | { id: string; kind: "approval"; tool?: boolean; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] }
   | { id: string; kind: "link"; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
 
+/** Pairing words belong in a local window. */
+export function isOwnChange(c: { kind: string; origin?: string; subject?: string }): boolean {
+  return c.kind === "change" && c.origin === "user" && c.subject === "device-add";
+}
+
 /** The island's strip from the pending cards' metas. */
 export function islandCards(cards: readonly CardMeta[]): IslandStripCard[] {
-  return cards.map((c) => {
+  // Other approvals keep their usual placement.
+  return cards.filter((c) => !isOwnChange(c)).map((c) => {
     const options = c.options.length > 0
       ? { options: c.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember !== undefined ? { remember: o.remember } : {}) })) }
       : {};

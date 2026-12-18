@@ -161,6 +161,7 @@ export const CLOVER_ALLOWLIST: readonly AllowlistEntry[] = [
       "packages/core/test/cowork/provider-broker.integration.test.ts",
       "packages/core/test/cowork/fixtures/guest-runtime-refusal.ts",
       "packages/core/src/fence/peer-folder-linux.ts",
+      "packages/core/src/exec-tools/local.ts",
       "packages/core/test/computers/peer-folder-linux.test.ts",
       "packages/core/test/fence/nuget-fresh-home.linux.test.ts",
       "packages/core/test/fence/build-config-deny.linux.test.ts",
