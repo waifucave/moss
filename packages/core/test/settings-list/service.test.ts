@@ -29,7 +29,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
         case "plugin.list": return { plugins: [] };
         case "device.relay.get": return { mode: "n0" };
         case "screen.permissions": return { available: true, screenRecording: false, accessibility: false };
-        case "models.list": return { models: [{ id: "anthropic/claude-x", label: "Claude X" }], default: "anthropic/claude-x" };
+        case "models.list": return { models: [{ id: "anthropic/claude-x", name: "Claude X", providerName: "Anthropic" }], default: "anthropic/claude-x" };
         case "plugin.settings.get": return { settings: [
           { key: "speakReplies", type: "boolean", title: "Speak replies", scope: "account", required: false, value: true, set: false },
           { key: "token", type: "secret", title: "Token", scope: "account", required: false, set: true },
@@ -230,6 +230,20 @@ describe("another environment", () => {
   test("an unknown environment is not found", async () => {
     const w = world();
     expect((await refusal(w.list.set(app, { computer: "Nowhere", id: "x", value: 1 }))).code).toBe("not_found");
+  });
+});
+
+describe("settings.choices", () => {
+  test("the models list comes from the environment that owns the entry", async () => {
+    const w = world();
+    expect(await w.list.choices({ computer: "Studio", list: "models" })).toEqual([{ value: "anthropic/claude-x", title: "Claude X · Anthropic" }]);
+    expect((await refusal(w.list.choices({ computer: "Studio", list: "nothing" }))).code).toBe("not_found");
+  });
+
+  test("an environment that is off is refused at once", async () => {
+    const w = world({ betaOnline: false });
+    expect((await refusal(w.list.choices({ computer: "Beta", list: "models" }))).message).toBe("Beta is offline");
+    expect(w.requests).toEqual([]);
   });
 });
 

@@ -18,7 +18,7 @@ import { LINK_FEATURE_SETTINGS, SettingsEntry, SettingsRecordEntry, type Setting
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { buildOwnSettings, checkValue, type OwnSetting, type SettingsSources } from "./entries";
+import { buildOwnSettings, checkValue, plainText, type OwnSetting, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -252,13 +252,13 @@ export class SettingsList {
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
-    const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; model?: unknown; label?: unknown; name?: unknown }[] };
+    const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown }[] };
     const out: SettingChoice[] = [];
     for (const m of r?.models ?? []) {
-      const value = typeof m.id === "string" ? m.id : typeof m.model === "string" ? m.model : undefined;
-      if (value === undefined || value.length > 256) continue;
-      const title = typeof m.label === "string" ? m.label : typeof m.name === "string" ? m.name : value;
-      out.push({ value, title: title.slice(0, 200) || value });
+      if (typeof m.id !== "string" || m.id.length > 256) continue;
+      const name = plainText(m.name) || m.id;
+      const provider = plainText(m.providerName);
+      out.push({ value: m.id, title: (provider ? `${name} · ${provider}` : name).slice(0, 200) });
       if (out.length >= 10_000) break;
     }
     return out;

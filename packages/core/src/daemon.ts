@@ -261,7 +261,9 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { SemverVersion, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { SemverVersion, SETTINGS_LIST_FEATURE, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { settingsListMethods } from "./settings-list/rpc";
+import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
 import { ElicitationBroker } from "./runtime-sdk/url-elicitation";
 import { QuestionBroker } from "./agent/questions";
@@ -3969,6 +3971,25 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let pluginMethods: Record<string, MethodHandler> = {};
   // The user's UI choices, which need no registry (B, on K's audit).
   Object.assign(mossLaneHandlers, laneMethodHandlers(uiSettingsMethods({ home: mossHome, emit: (event) => void mossServer?.coreEvent(event) })));
+  // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
+  // stream and link methods come up with the links and this environment's node (`linksUp` below).
+  const settingsListWire = settingsListWiring({
+    home: mossHome,
+    node: () => daemonParts?.node,
+    dispatch: (method, params) => {
+      const server = mossServer;
+      if (server === undefined) return Promise.reject(new Error("the daemon's endpoint isn't open"));
+      return server.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
+    },
+    plugins: () => partsRegistry?.registry.list() ?? [],
+    attach: () => computersModeFrom(settings),
+    setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
+    emit: (event) => void mossServer?.coreEvent(event),
+    now: () => Date.now(),
+    log: (line) => console.error(line),
+  });
+  settingsChangeListeners.add(() => settingsListWire.settingsChanged());
+  Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list)));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
   Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome })));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
@@ -4232,7 +4253,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     processes: sessionProcesses,
     serverVersion: CORE_VERSION,
     // What the engine serves that a client asks about before relying on it (`app.unsavedHold`): an older engine lists none.
-    features: [UNSAVED_HOLD_FEATURE],
+    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE],
     // `app.openIn` to a program that isn't running (lane CA, spec revision 20, §9.5): the way the engine already starts an app (the
     // home's app records, through the OS). A test's engine passes its own (`opts.launchProgram`: the acceptance run's leaves a marker
     // and starts its own app from source); a test never starts a real app.
@@ -4268,6 +4289,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     sessionKind: (id) => { const v = daemonParts?.bots?.host.get(id); return v === undefined ? undefined : dataKindOfSession(v); },
     pluginRunning: (pluginId) => { const r = partsRegistry?.registry.get(pluginId); return r !== undefined && r.enabled && RUNNING_STATES.has(r.state); },
   });
+  // G1: every core event that says a listed value may have changed builds this environment's settings list again.
+  {
+    const send = mossServer.coreEvent.bind(mossServer);
+    mossServer.coreEvent = (event, eventOpts) => {
+      try { settingsListWire.heard(event.type); } catch { /* the list's look is never the event's business */ }
+      return send(event, eventOpts);
+    };
+  }
   const server: IpcServer = startIpcServer({
     // Where each synced key came from, for `credential.list`'s rows (lead L12).
     keyOrigins,
@@ -5884,6 +5913,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     settingsSync = undefined;
     iconSync?.stop();
     iconSync = undefined;
+    settingsListWire.linksDown();
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
     // The synced plugin list stops before the plugins and the registry it reads close.
@@ -6241,6 +6271,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(line),
       });
       console.error("[parts] the computer node, the browser and the agents are up");
+      // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
+      void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
       // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
       // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
       {
@@ -6462,6 +6494,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pairSide?.dispose();
       hostSupervision?.dispose();
       mossServer?.dispose();
+      settingsListWire.stop();
       unsavedHolds.dispose();
       mark("the pair and the MOSS server");
       // The first thing in the bounded tail: every bot conversation and side thread lets its driver go, each running
