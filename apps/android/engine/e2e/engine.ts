@@ -17,6 +17,7 @@
 //   /words?pairing=ID            the four words the engine's person read, once shown ("w1 w2 w3 w4")
 //   /bot                         the test bot {id, mainSession}   /coding  the test coding session {id}
 //   /agentcoding                 a coding session run by the engine's agent manager (a scripted agent): {id}; it has its own approval level
+//   /setlevel?session=ID&level=L[&confirmed=1]   the engine's person sets that session's approval level (session.setLevel): {ok, applies}
 //   /card?bot=ID | ?session=ID   raise a card for that bot or session: {cardId}
 //   /decision?card=ID            the card's outcome once answered: {decision}
 //   /restart                     stop the engine and start it again on the same home
@@ -304,6 +305,7 @@ Bun.serve({
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
         case "/agentcoding": return json({ id: await agentCoding() });
+        case "/setlevel": return json(await ok("session.setLevel", { id: u.searchParams.get("session"), level: u.searchParams.get("level"), ...(u.searchParams.get("confirmed") === "1" ? { confirmed: true } : {}) }));
         case "/card": {
           const b = u.searchParams.get("bot");
           const s = u.searchParams.get("session");
