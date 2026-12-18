@@ -165,6 +165,12 @@ for AP in light dark; do
   # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
   shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
   shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8
+  # MOSS Code's reasoning rows: titled and done, done with no title, hidden, one still running (a title longer than its row);
+  # then every row that opens, opened; both again at the largest text.
+  shoot $AP code $CODE thinking-rows -screen session -open c1 -scenario thinking
+  shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
+  shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

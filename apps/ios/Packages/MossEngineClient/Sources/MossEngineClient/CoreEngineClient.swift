@@ -86,7 +86,7 @@ public actor CoreEngineClient: EngineClient {
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
         do {
-            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "screen"])
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "computers", "screen"])
             generation += 1
             conn = link
             let gen = generation
@@ -171,6 +171,8 @@ public actor CoreEngineClient: EngineClient {
             emit(.sessionRemoved(id: id))
         case .noticeChanged(let notices, let gone):
             emit(.noticesChanged(notices, gone: gone))
+        case .settingsChanged(let computer, let ids):
+            emit(.settingsChanged(computer: computer, ids: ids))
         case .lagged:
             // Events went past before they were read (the core's queue overflowed): what was missed is read again. An open
             // conversation reads its page again (a gap between the last record it heard and the next is filled), the lists
@@ -188,6 +190,10 @@ public actor CoreEngineClient: EngineClient {
         if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
         switch item {
+        case .message(let m) where m.role == .thinking:
+            // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
+            guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
+            emit(.message(subject: session, m))
         case .message(let m):
             var out = role(m, botSession: bot != nil)
             if let q = out.question { noteQuestionText(q.callId, q.text) }
@@ -210,6 +216,23 @@ public actor CoreEngineClient: EngineClient {
             emit(.questionChanged(subject: session))
         case .other: break
         }
+    }
+
+    /// What each open reasoning row last said (its title and whether it is hidden), by its id: a live block streams many
+    /// events with the same title, and only a change is told. Forgotten when the block closes; bounded.
+    private var thinkingSaid: [String: String] = [:]
+    private var thinkingOrder: [String] = []
+    private func thinkingChanged(_ id: String, _ t: ThinkingBlock) -> Bool {
+        guard t.live else {
+            thinkingSaid[id] = nil
+            thinkingOrder.removeAll { $0 == id }
+            return true
+        }
+        let said = "\(t.hidden)\u{0}\(t.title ?? "")"
+        if thinkingSaid[id] == said { return false }
+        if thinkingSaid.updateValue(said, forKey: id) == nil { thinkingOrder.append(id) }
+        if thinkingOrder.count > 64 { thinkingSaid[thinkingOrder.removeFirst()] = nil }
+        return true
     }
 
     /// The marks of each followed conversation's own messages (`DeliveryTracker`).
@@ -253,6 +276,8 @@ public actor CoreEngineClient: EngineClient {
             case .message(let m), .turnAborted(let m): note = m
             default: return nil
             }
+            // A bot's conversation has no reasoning rows.
+            if note.role == .thinking && botSession { return nil }
             var out = role(note, botSession: botSession)
             if out.role == .user { out.delivery = marks.mark(item.seq) }
             if let q = out.question { noteQuestionText(q.callId, q.text) }
@@ -281,6 +306,8 @@ public actor CoreEngineClient: EngineClient {
     /// The core lists the cards again itself (`PendingCards`).
     private func afterReconnect() async {
         guard let c = conn else { return }
+        // A page read again may not hold a row still streaming: its next event is told whatever it says.
+        thinkingSaid = [:]; thinkingOrder = []
         if let bots = try? await c.bots() { for b in bots { botOfSession[b.mainSession] = b; emit(.botChanged(b)) } }
         if let sums = try? await c.botSummaries() { for s in sums { emit(.botSummaryChanged(s)) } }
         let rows = (try? await c.sessions()) ?? []
@@ -513,6 +540,27 @@ public actor CoreEngineClient: EngineClient {
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
     public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
+
+    public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsList(computer: computer) }
+    }
+    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsChoices(computer: computer, list: list) }
+    }
+    public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsSet(computer: computer, id: id, value: value, confirmed: confirmed) }
+    }
+    private func settingsMapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let e as LinkError where e.isNotOffered { throw SettingsNotOffered() }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw SettingsRefused(words: words) }
+    }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
