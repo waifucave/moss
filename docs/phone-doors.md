@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 70 calls, the last three being `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 71 calls, the last three being `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -69,6 +69,9 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 
+- Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`): the person's own call; a bot, its side threads and its agents keep
+  their computer's level from Settings and are refused. `automatic` needs `confirmed: true`. Lowering applies at once, raising when the running turn ends (the
+  answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level.
 - Read, mark seen and dismiss the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and hear `notice_changed`. A phone gets a
   notice exactly as the desktop window does, its text and its `where` names (computer, folder, file, bot) included. Seen and dismissed are the
   engine's one list, shared with the window. The web companion and another computer have none of the four.
