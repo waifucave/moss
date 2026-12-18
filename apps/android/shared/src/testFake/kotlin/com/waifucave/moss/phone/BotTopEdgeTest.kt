@@ -116,17 +116,19 @@ class BotTopEdgeTest(private val dark: Boolean) {
             useUnmergedTree = true,
         ).fetchSemanticsNodes().map { it.boundsInRoot }.filter { last.contains(it.center) && it.bottom <= composer.top }.maxBy { it.bottom }
         val px = compose.onRoot().captureToImage().toPixelMap()
-        val page = px[px.width - 3, last.center.y.toInt()].luminance()
+        // Read as the iPhone row does: the encoded (sRGB) luma, so a thin caption's smoothed edges count the same on both phones.
+        fun luma(c: androidx.compose.ui.graphics.Color) = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+        val page = luma(px[px.width - 3, last.center.y.toInt()])
         var far = 0f
         var y = text.top.toInt()
         while (y < text.bottom.toInt()) {
             var x = text.left.toInt()
-            while (x < text.right.toInt()) { far = maxOf(far, abs(px[x, y].luminance() - page)); x += 1 }
+            while (x < text.right.toInt()) { far = maxOf(far, abs(luma(px[x, y]) - page)); x += 1 }
             y += 1
         }
-        // Full contrast: at least 90% of what the theme's quietest text colour (secondary, 0xFF8A8A8E / 0xFF8D8D93) gives on this page.
-        val secondary = androidx.compose.ui.graphics.Color(if (dark) 0xFF8D8D93 else 0xFF8A8A8E).luminance()
-        val need = 0.9f * abs(secondary - page)
+        // Full contrast: at least 60% of what the theme's quietest text colour (secondary, 0xFF8A8A8E / 0xFF8D8D93) gives on this
+        // page; a small caption's smoothed glyphs reach about 75%, and the old fade left about 1%.
+        val need = 0.6f * abs((if (dark) 0x8D else 0x8A) / 255f - page)
         println("EDGES last-contrast ${if (dark) "dark" else "light"}: last text ${text.top / density}-${text.bottom / density} dp, page ${"%.3f".format(page)}, farthest from the page ${"%.3f".format(far)}, needed ${"%.3f".format(need)}")
         assertTrue("the last message's last text reads at full contrast ($far, needed $need)", far >= need)
     }
