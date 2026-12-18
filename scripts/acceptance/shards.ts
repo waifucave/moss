@@ -163,9 +163,10 @@ const OTHERS: readonly Unit[] = [
   // rows add a second download of 28 MB, two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
   { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 900 },
   // MOSS Editor (editor-step.ts): its panel opens with the server the build ships (no fetch), a file is edited and saved, and the server's folder is unchanged. The server's
-  // start is the long part (a cold open is printed; the limit is 120 s), the rest about a minute. The two state rows (editor-state-step.ts) add an app restart, a
-  // second folder's editor and the trust page read twice: about three minutes, not yet measured.
-  { id: "editor", rows: EDITOR_STEPS, phase: "parallel", estimate: 420 },
+  // start is the long part (a cold open is printed; the limit is 120 s), the rest about a minute. The panel-close row (panel-close-hang-step.ts)
+  // runs about four minutes; the three state rows (editor-state-step.ts) add an app restart, a second folder's editor and the trust page read
+  // twice: about three minutes, not yet measured.
+  { id: "editor", rows: EDITOR_STEPS, phase: "parallel", estimate: 840 },
   // The device preview plugin against the real tool (preview-device-step.ts): its OK card and the engine's fetch of the tool, on a runner's macOS only (its own CI job).
   { id: "preview-device", rows: PREVIEW_DEVICE_STEPS, phase: "parallel", estimate: 240 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },

@@ -478,6 +478,8 @@ describe("Settings", () => {
     await redraw();
     expect(r.container.querySelector("[data-pair-shown]")?.textContent).toBe("KQ7-M2P");
     expect(r.container.querySelector("[data-pair-qr]")).not.toBeNull();
+    // No outline on it: the window's own style strokes every svg (its icons), and a stroke fills the gaps a camera reads.
+    for (const el of r.container.querySelectorAll("[data-pair-qr] > *")) expect(el.getAttribute("stroke")).toBe("none");
     // The picture holds a link a phone's own Camera opens, the engine's code as its fragment, in the app the person picks.
     const shownCode = engine.view().pairing!.qr!;
     expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/moss#${shownCode}`);
@@ -503,7 +505,7 @@ describe("Settings", () => {
     e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "words", peerName: "Pixel", words: ["amber", "river", "lantern", "moss"] });
     await until(() => engine.view().pairing?.checking === true);
     await redraw();
-    expect(r.container.querySelector("[data-pair-checking]")?.textContent).toContain("Pixel is in. A card in this window asks you");
+    expect(r.container.querySelector("[data-pair-checking]")?.textContent).toContain("Compare the four words on the card with Pixel.");
     expect(r.container.textContent).not.toMatch(/amber|lantern/);
     expect(JSON.stringify(engine.view())).not.toMatch(/amber|lantern/);
     expect(r.container.querySelector("[data-pair-confirm]")).toBeNull();

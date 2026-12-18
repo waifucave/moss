@@ -134,10 +134,11 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep } from "./office-step";
+import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
+import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
@@ -614,6 +615,8 @@ function baseEnv(): Record<string, string> {
     TMPDIR: join(root, "tmp"),
     LANG: "en_US.UTF-8",
     MOSS_HOME: home,
+    // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
+    ...(diagnosing() ? { MOSS_TEST_HANG_STACK_FILE: join(logs, "main-hang-stacks.txt") } : {}),
     // The run's time scale reaches its children (the acceptance daemon's app heartbeat limit follows it, daemon.ts); the env is a whitelist, so it is named.
     ...(process.env.MOSS_ACCEPT_TIME_SCALE !== undefined ? { MOSS_ACCEPT_TIME_SCALE: process.env.MOSS_ACCEPT_TIME_SCALE } : {}),
     // The run's fake plugin index and npm registry (fake-exa.ts): read by the source daemon's seam (a packaged test
@@ -4617,6 +4620,16 @@ async function computersRun(): Promise<void> {
     const betaPort = String(await freePort());
     /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
+    // These rows are about by-folder sessions (`cd home/Beta/…`, the live folder): the person's setting, as Settings writes it, on both computers
+    // (the default for a new session is attached). Each home's settings keep what else they hold.
+    const pinByFolder = (dir: string): void => {
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "settings.json");
+      const now = existsSync(file) && readFileSync(file, "utf8").trim() !== "" ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : { schemaVersion: 1 };
+      writeFileSync(file, `${JSON.stringify({ ...now, computers: { ...((now.computers ?? {}) as Record<string, unknown>), mode: "by-folder" } }, null, 2)}\n`, { mode: 0o600 });
+    };
+    pinByFolder(home);
+    pinByFolder(betaHome);
     let alpha = await startAlpha();
     engines = () => [["Alpha", alpha], ["Beta", beta]] as const;
     // An engine that stops answering (lane MNM: four 45 s timeouts in a row around the live folder's file tools): the
@@ -4810,7 +4823,14 @@ async function computersRun(): Promise<void> {
       if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
       for (const [cl, who] of [[c, "Alpha"], [betaApp, "Beta"]] as const) {
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
-        await approve(cl, card);
+        if (card.change !== "device-add") fail(`${who}'s pairing card has the wrong subject`);
+        // Pairing is confirmed in each local app's visible window. Report it for the duration of the comparison.
+        await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+        try {
+          await approve(cl, card);
+        } finally {
+          await cl.request("presence.report", { windows: [] });
+        }
       }
       const listed = async (cl: MossClient) => (await cl.request<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join(",");
       await until("both engines listing Alpha and Beta", 60_000, async () => ((await listed(c)) === "Alpha,Beta" && (await listed(betaApp)) === "Alpha,Beta" ? true : undefined));
@@ -6715,7 +6735,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     // The file pickers' answers (MOSS_TEST_PICK_FILES, `open=`/`save=` lines read at each pick; none = cancel): the office rows write it.
     const unitFilePicks = join(root, UNIT_FILE_PICKS);
     writeFileSync(unitFilePicks, "");
-    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    // The quit seam's file (MOSS_TEST_QUIT_FILE): the office rows ask for one Quit with an answer to the unsaved-work question.
+    const unitQuit = join(root, UNIT_QUIT_FILE);
+    writeFileSync(unitQuit, "");
+    const env = { ...baseEnv(), MOSS_TEST_QUIT_FILE: unitQuit, ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     let launches = 0;
     const openApp = async (): Promise<void> => {
       const port = freePort();
@@ -6897,6 +6920,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_HEADLESS_NO_STEP, () => officeHeadlessNoStep(ctx)],
     [OFFICE_HEADLESS_SHEETS_STEP, () => officeHeadlessSheetsStep(ctx)],
     [OFFICE_HEADLESS_DOCS_DECK_STEP, () => officeHeadlessDocsDeckStep(ctx)],
+    [OFFICE_UPDATE_STEP, () => officeUpdateStep(ctx)],
     // The Design panel (FigCraft): a .figcraft saved in place, a .fig never, the person's own key press saving through the managed save, opening over unsaved work.
     [CREATIVE_DESIGN_STEP, () => creativeDesignStep(ctx)],
     [CREATIVE_DESIGN_FIG_STEP, () => creativeDesignFigStep(ctx)],
@@ -6919,6 +6943,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [EDITOR_OPEN_STEP, () => editorOpenStep(ctx)],
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
     [EDITOR_FOLDER_STEP, () => editorFolderStep(ctx)],
+    [PANEL_CLOSE_HANG_STEP, () => panelCloseHangStep(ctx)],
     [EDITOR_STATE_SET_STEP, () => editorStateSetStep(ctx)],
     [EDITOR_STATE_BACK_STEP, () => editorStateBackStep(ctx)],
     [EDITOR_STATE_BACKUP_STEP, () => editorStateBackupStep(ctx)],

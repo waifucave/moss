@@ -14,7 +14,7 @@
     "ci.yml:computers-windows-packaged": 40,
     "ci.yml:core-linux": 19,
     "ci.yml:core-linux-old-bwrap": 2,
-    "ci.yml:gallery": 6,
+    "ci.yml:gallery": 11,
     "ci.yml:gate": 1,
     "ci.yml:installers": 20,
     "ci.yml:installers-windows": 20,

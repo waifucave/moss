@@ -3,10 +3,10 @@
 // (`when.session`). The host half starts the server, shares it between panels and
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
-import { usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { lookOf } from "../shared/look";
-import { BEAT_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
+import { BEAT_MS, DIRTY_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
 
 export interface EditorPanelProps { session?: string }
 
@@ -37,6 +37,9 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   /** Bumped when a beat finds the server on a new page: the frame is made anew, with no second open. */
   const [frame, setFrame] = useState(0);
   const [restarted, setRestarted] = useState(false);
+  /** The editor holds unsaved work (a buffer it keeps a backup of): the window keeps this frame awake and asks before it closes. */
+  const [dirty, setDirty] = useState(false);
+  useHoldAwake(dirty);
   /** The frame the token has been sent for (its key): the page is framed after that. */
   const [primedKey, setPrimedKey] = useState("");
   const frameKey = `${round}-${frame}-${view.kind === "ready" ? view.src : ""}`;
@@ -83,6 +86,16 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
       }, () => undefined);
     }, BEAT_MS);
     return () => clearInterval(t);
+  }, [view.kind, api]);
+
+  // Unsaved work: asked while the editor is shown, and a page that was swapped or went away holds nothing.
+  useEffect(() => {
+    if (view.kind !== "ready") { setDirty(false); return; }
+    let live = true;
+    const ask = () => void api.host.call<{ dirty?: boolean }>("dirty").then((a) => { if (live) setDirty(a?.dirty === true); }, () => undefined);
+    ask();
+    const t = setInterval(ask, DIRTY_MS);
+    return () => { live = false; clearInterval(t); };
   }, [view.kind, api]);
 
   // MOSS's look changed (light or dark, a theme, the accent): the running workbench reads the new settings live.

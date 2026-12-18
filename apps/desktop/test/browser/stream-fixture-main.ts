@@ -9,6 +9,7 @@ import { writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { createBrowserHost, isBrowserContents, isBrowserTab, PERSON_POLICY, type BrowserHost, type TabView } from "../../src/main/browser/index";
 import type { AppTabEvent, StreamChunk } from "../../src/main/browser/contract";
+import { electronRemoteViewport } from "../../src/main/browser/remote-viewport";
 
 const out = process.env.MOSS_BROWSER_TEST_OUT ?? "";
 const viewportAssets = { preload: process.env.MOSS_BROWSER_TEST_PRELOAD ?? "", html: process.env.MOSS_BROWSER_TEST_HTML ?? "" };
@@ -38,6 +39,17 @@ const ANIM = `<!doctype html><html><head><meta charset="utf-8"><title>Stream fix
 const STILL = `<!doctype html><html><head><meta charset="utf-8"><title>Still fixture</title>
 <style>html,body{margin:0;background:#fff} #g{position:fixed;left:200px;top:200px;width:200px;height:200px;background:#20b040}</style></head>
 <body><div id="g"></div></body></html>`;
+
+/** A page that is white at load and paints only when told: `paint(colour)` once, `go()` for a quick change (red on one animation
+ *  frame and blue on the very next, then nothing more: a page that has just finished drawing). */
+const LATE = `<!doctype html><html><head><meta charset="utf-8"><title>Late fixture</title>
+<style>html,body{margin:0;width:100%;height:100%} html{background:#fff}</style></head><body><script>
+  window.paint = (c) => { document.documentElement.style.background = c; };
+  window.go = () => requestAnimationFrame(() => { window.paint("#d02020"); requestAnimationFrame(() => { window.paint("#2040d0"); }); });
+</script></body></html>`;
+const WHITE: [number, number, number] = [255, 255, 255];
+const RED: [number, number, number] = [208, 32, 32];
+const BLUE: [number, number, number] = [32, 64, 208];
 
 interface Step { name: string; ok: boolean; detail: unknown; ms: number }
 const steps: Step[] = [];
@@ -98,6 +110,15 @@ async function decode(viewer: BrowserWindow, stream: string, points: [number, nu
   return viewer.webContents.executeJavaScript(`window.decodeRun(${JSON.stringify(cfg)}, ${JSON.stringify(run)}, ${JSON.stringify(points)})`);
 }
 
+/** The colours at the given points of the stream's NEWEST picture (what a viewer that joined now ends on), decoded in the viewer page. */
+async function newestPicture(viewer: BrowserWindow, stream: string, points: [number, number][]): Promise<{ decoded: number; width: number; height: number; colours: number[][]; error?: string } | undefined> {
+  const cfg = chunks(stream).map((c) => c.chunk).filter((c) => c.kind === "config").at(-1);
+  const last = frames(stream).at(-1);
+  if (cfg === undefined || last === undefined) return undefined;
+  const run = [{ key: true, ts: last.chunk.timestamp, b64: Buffer.from(last.chunk.data).toString("base64") }];
+  return viewer.webContents.executeJavaScript(`window.decodeRun(${JSON.stringify(cfg)}, ${JSON.stringify(run)}, ${JSON.stringify(points)})`);
+}
+
 const near = (c: number[] | undefined, want: [number, number, number], tol: number) => c !== undefined && want.every((v, i) => Math.abs((c[i] ?? -999) - v) <= tol);
 
 async function main(): Promise<void> {
@@ -105,7 +126,7 @@ async function main(): Promise<void> {
   app.on("web-contents-created", (_e, wc) => { created.push({ id: wc.id, contents: isBrowserContents(wc) }); });
   const server = createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(req.url?.startsWith("/still") ? STILL : ANIM);
+    res.end(req.url?.startsWith("/still") ? STILL : req.url?.startsWith("/late") ? LATE : ANIM);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -277,6 +298,146 @@ async function main(): Promise<void> {
   });
 
   await step("nothing put a window on screen", async () => ({ ok: visibleWindows() === 0, detail: { visible: visibleWindows() } }));
+
+  // A page that paints late (the lane's late-picture rows, spec §12.1): white at load, a colour a few seconds after, then another. The
+  // pictures a window's panel gets must follow it, after the panel leaves and comes back, and after the tab changes size.
+  const AT: [number, number][] = [[100, 100]];
+  const page = (): Electron.WebContents | undefined => tabContents("/late");
+  const paint = (c: string) => page()?.executeJavaScript(`paint(${JSON.stringify(c)})`);
+  const newest = async (stream: string, want: [number, number, number], ms = 10_000) => until(async () => { const r = await newestPicture(viewer, stream, AT); return near(r?.colours[0], want, 56) ? r : undefined; }, ms);
+  let late!: TabView;
+  await step("a page that paints late is followed: the pictures go white, then red three seconds later, then blue three seconds after that", async () => {
+    late = await host.open({ id: "tab_late", owner: bot, url: `${origin}/late`, place: "headless" });
+    const wc = await until(() => page());
+    await until(() => wc !== undefined && !wc.isLoading());
+    await host.command(late.id, { kind: "stream", stream: "L1", on: true, codecs: ["jpeg"], maxKbps: 4000 });
+    const white = await newest("L1", WHITE);
+    await sleep(3000);
+    await paint("#d02020");
+    const red = await newest("L1", RED);
+    await sleep(3000);
+    await paint("#2040d0");
+    const blue = await newest("L1", BLUE);
+    return { ok: white !== undefined && red !== undefined && blue !== undefined, detail: { white: white?.colours, red: red?.colours, blue: blue?.colours, frames: frames("L1").length } };
+  });
+
+  await step("a quick change ends on the page's last paint: red and blue on two animation frames in a row, then nothing, and the newest picture is blue", async () => {
+    await paint("#ffffff");
+    const white = await newest("L1", WHITE);
+    const before = frames("L1").length;
+    await page()?.executeJavaScript("go()");
+    await sleep(3000);
+    const r = await newestPicture(viewer, "L1", AT);
+    return { ok: white !== undefined && near(r?.colours[0], BLUE, 56), detail: { newest: r?.colours, framesSince: frames("L1").length - before } };
+  });
+
+  await step("the panel leaves and comes back: a new stream's first picture is the page as it is now (blue)", async () => {
+    await host.command(late.id, { kind: "stream", stream: "L1", on: false });
+    await host.command(late.id, { kind: "stream", stream: "L2", on: true, codecs: ["jpeg"], maxKbps: 4000 });
+    const first = await until(() => frames("L2").length >= 1 && frames("L2"), 15_000);
+    const r = first !== undefined ? await newest("L2", BLUE, 10_000) : undefined;
+    return { ok: first !== undefined && r !== undefined, detail: { frames: frames("L2").length, newest: r?.colours } };
+  });
+
+  await step("the tab changes size (full screen): the pictures come at the new size and still show the page", async () => {
+    await host.command(late.id, { kind: "place", place: "headless", viewport: { width: 900, height: 600 } });
+    const r = await until(async () => {
+      const p = await newestPicture(viewer, "L2", AT);
+      return p !== undefined && p.width === 900 && p.height === 600 && near(p.colours[0], BLUE, 56) ? p : undefined;
+    }, 10_000);
+    await host.command(late.id, { kind: "stream", stream: "L2", on: false });
+    return { ok: r !== undefined, detail: { newest: r === undefined ? (await newestPicture(viewer, "L2", AT)) : { width: r.width, height: r.height, colours: r.colours } } };
+  });
+
+  // The panel's own pixels: the real drawn view of the window (remote-viewport.ts, the viewport page) given each stream picture as the
+  // engine would hand it, read from the view's own contents.
+  await step("the panel's pixels follow the page: white, red after three seconds, blue after that, a quick change's last paint, and after the panel is closed and shown again", async () => {
+    await host.command(late.id, { kind: "place", place: "headless", viewport: { width: 1280, height: 800 } });
+    await paint("#ffffff");
+    const win = new BrowserWindow({ width: 1100, height: 800, show: true, webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false } });
+    const readings: Record<string, unknown> = {};
+    const pumps: ReturnType<typeof setInterval>[] = [];
+    let n = 0;
+    const open = async (stream: string, bounds = { width: 640, height: 400 }) => {
+      const known = new Set(webContents.getAllWebContents().map((w) => w.id));
+      await host.command(late.id, { kind: "stream", stream, on: true, codecs: ["jpeg"], maxKbps: 4000 });
+      const vp = electronRemoteViewport(viewportAssets);
+      vp.place({ windowId: win.id, bounds: { x: 0, y: 0, ...bounds } });
+      let seen = 0;
+      pumps.push(setInterval(() => {
+        const all = frames(stream);
+        if (all.length === seen) return;
+        seen = all.length;
+        vp.draw({ format: "jpeg", width: 0, height: 0, data: Buffer.from(all[all.length - 1]!.chunk.data).toString("base64") });
+      }, 100));
+      const own = await until(() => webContents.getAllWebContents().find((w) => !known.has(w.id) && !w.isDestroyed() && w.getURL().includes("browser-viewport")), 10_000);
+      return { vp, own, stream };
+    };
+    /** The panel's pixel at (x, y) of a view `viewW` wide, from its own contents. */
+    const pixelAt = async (own: Electron.WebContents | undefined, x: number, y: number, viewW = 640): Promise<number[] | undefined> => {
+      if (own === undefined || own.isDestroyed()) return undefined;
+      // A capture of a view that has not been composited yet fails on some runners (Windows: UnknownVizError); it is asked again, never thrown.
+      const img = await own.capturePage().catch(() => undefined);
+      if (img === undefined) return undefined;
+      const { width } = img.getSize();
+      if (width === 0) return undefined;
+      const scale = width / viewW;
+      const bmp = img.toBitmap();
+      const i = (Math.round(y * scale) * width + Math.round(x * scale)) * 4;
+      return [bmp[i + 2]!, bmp[i + 1]!, bmp[i]!];
+    };
+    const pixel = (own: Electron.WebContents | undefined) => pixelAt(own, 100, 100);
+    const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - (b[i] ?? 0))));
+    const grey = (c: number[] | undefined) => c !== undefined && Math.abs(c[0]! - c[1]!) <= 4 && Math.abs(c[1]! - c[2]!) <= 4;
+    const panelNear = async (own: Electron.WebContents | undefined, want: [number, number, number], ms = 10_000) => until(async () => { const c = await pixel(own); return near(c, want, 56) ? c : undefined; }, ms);
+    try {
+      let view = await open(`P${++n}`);
+      readings.white = await panelNear(view.own, WHITE);
+      await sleep(3000);
+      await paint("#d02020");
+      readings.red = await panelNear(view.own, RED);
+      await sleep(3000);
+      await paint("#2040d0");
+      readings.blue = await panelNear(view.own, BLUE);
+      await paint("#ffffff");
+      readings.whiteAgain = await panelNear(view.own, WHITE);
+      await page()?.executeJavaScript("go()");
+      await sleep(3000);
+      readings.afterQuickChange = await pixel(view.own);
+      const quickOk = near(readings.afterQuickChange as number[] | undefined, BLUE, 56);
+      // The panel leaves the front and comes back: its view is let go, the stream stops, a new one starts.
+      view.vp.destroy();
+      await host.command(late.id, { kind: "stream", stream: view.stream, on: false });
+      view = await open(`P${++n}`);
+      readings.afterShowAgain = await panelNear(view.own, BLUE);
+      // The loading bar: over the picture while the tab loads (the top rows differ from the picture), gone when it stops.
+      const bare = await pixelAt(view.own, 300, 1);
+      view.vp.setLoading?.(true);
+      readings.loadingOn = bare === undefined ? undefined : await until(async () => { const c = await pixelAt(view.own, 300, 1); return c !== undefined && apart(c, bare) >= 20 ? c : undefined; }, 5000);
+      view.vp.setLoading?.(false);
+      readings.loadingOff = bare === undefined ? undefined : await until(async () => { const c = await pixelAt(view.own, 300, 1); return c !== undefined && apart(c, bare) <= 12 ? c : undefined; }, 5000);
+      view.vp.destroy();
+      await host.command(late.id, { kind: "stream", stream: view.stream, on: false });
+      // The tab keeps a size smaller than the panel (another viewer's, or an agent's own): the picture is never stretched, it sits in the
+      // middle of the panel on neutral ground. A 640x400 picture in a 1000x700 view: its edge at x 180, y 150.
+      await host.command(late.id, { kind: "place", place: "headless", viewport: { width: 640, height: 400 } });
+      view = await open(`P${++n}`, { width: 1000, height: 700 });
+      readings.centre = await until(async () => { const c = await pixelAt(view.own, 500, 350, 1000); return near(c, BLUE, 56) ? c : undefined; }, 10_000);
+      const inside = await pixelAt(view.own, 190, 160, 1000);
+      const outsideLeft = await pixelAt(view.own, 170, 350, 1000);
+      const outsideTop = await pixelAt(view.own, 500, 140, 1000);
+      const corner = await pixelAt(view.own, 5, 5, 1000);
+      readings.fit = { inside, outsideLeft, outsideTop, corner };
+      const fitOk = near(inside, BLUE, 56) && [outsideLeft, outsideTop, corner].every((c) => grey(c) && !near(c, BLUE, 56));
+      view.vp.destroy();
+      await host.command(late.id, { kind: "stream", stream: view.stream, on: false });
+      return { ok: readings.white !== undefined && readings.red !== undefined && readings.blue !== undefined && readings.whiteAgain !== undefined && quickOk && readings.afterShowAgain !== undefined && readings.loadingOn !== undefined && readings.loadingOff !== undefined && readings.centre !== undefined && fitOk, detail: readings };
+    } finally {
+      for (const t of pumps) clearInterval(t);
+      win.destroy();
+    }
+  });
+  await host.command(late.id, { kind: "close" }).catch(() => undefined);
 
   // The screen-reader hybrid: a real view in the hidden host window streams through its frame subscription.
   const hostHybrid = createBrowserHost({ ...opts, screenReader: { override: true } });
