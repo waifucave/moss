@@ -26,7 +26,7 @@ import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import {
-  ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, versionOf, WINDOW, widthReached,
+  ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, versionOf, WINDOW, widthReached,
   type EditorSpec, type Measure, type PictureLine, type Rect, type Scheme, type Width,
 } from "./craft-pictures-lib";
 
@@ -338,6 +338,38 @@ const FILE_OF: Record<string, string> = { documents: DOCS.documents, sheets: DOC
 /** What the panel's header names now. */
 const nameIn = async (ctx: ExampleCtx, e: EditorSpec): Promise<string> => (await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${selectorsOf(e).root} ${selectorsOf(e).name}`)}) || {}).textContent || ''`)) ?? "";
 
+/** Design's new text with no fill on a default page: its document fill and its colour in an export, finished by the first dark
+ *  picture (the drawn page colour and the contrast). Evidence only: nothing here is a problem. */
+let designNote: { facts: string[]; fill: string | undefined; exported: string | undefined; said: boolean } | undefined;
+
+async function addNote(ctx: ExampleCtx, run: Run, facts: string[]): Promise<void> {
+  // node.create with no fill, in the app: the engine gives the text the readable fill its Text tool gives a person's text
+  // (readable_text_fills, from the page's stored colour).
+  const made = await tool(ctx, run, "CreativeExecute", { app: "design", command: "node.create", params: { type: "text", text: "A note", name: "Note", x: 440, y: 40 } }, true);
+  const id = /"id":\s*(\d+)/.exec(made.text)?.[1];
+  if (made.isError || id === undefined) {
+    facts.push(`new text: not created (${made.text.slice(0, 160)})`);
+    return;
+  }
+  const got = await tool(ctx, run, "CreativeExecute", { app: "design", command: "node.get", params: { id: Number(id), fields: ["fills"] } }, true);
+  const fill = firstFillHex(got.text);
+  const out = await tool(ctx, run, "CreativeExecute", { app: "design", command: "file.export", params: { ids: [Number(id)], format: "png", scale: 4 } }, true);
+  const data = /"data":\s*"([A-Za-z0-9+/=]+)"/.exec(out.text)?.[1];
+  const exported = data === undefined ? undefined : commonestOpaque(Buffer.from(data, "base64"));
+  facts.push(`new text "A note" (node.create on the page, no fill): document fill ${fill ?? `unread (${got.text.slice(0, 120)})`}; its colour in a PNG export ${exported ?? `unread (${out.text.slice(0, 120)})`}`);
+  designNote = { facts, fill, exported, said: false };
+}
+
+/** The commonest colour of the Design panel's body below its bars: the page as drawn. */
+async function drawnPage(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, innerWidth: number): Promise<string | undefined> {
+  const v = await inTree<string>(ctx, `(() => { const p = document.querySelector('.cl-window__panel'); if (!p) return ''; const r = p.getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); })()`);
+  if (v === undefined || v === "") return undefined;
+  const [left, top, w, h] = JSON.parse(v) as [number, number, number, number];
+  const k = pngWidth / Math.max(1, innerWidth);
+  const below = 48 + 80;
+  return boxColours(png, { x: left * k, y: (top + below) * k, w: w * k, h: Math.max(0, h - below) * k }, [], 1).top[0]?.[0];
+}
+
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */
 async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: string[]): Promise<string> {
   switch (e.open) {
@@ -350,6 +382,8 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       const opened = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
       if (e.key === "design") {
+        // A person's new text straight on the default page, for the evidence the dark picture completes (no assertion).
+        await addNote(ctx, run, facts);
         // The .json is an import (Design shows an import report for it); the pictures are of a normal open of Design's own
         // format: the import saved as a .figcraft and that file opened.
         const saved = await tool(ctx, run, "CreativeSave", { app: "design", path: await treePath(ctx, DESIGN_NATIVE) });
@@ -656,6 +690,14 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         // The fixture is neutral with a red rectangle. It contains no blue artwork.
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of Design is blue`);
         if (drawn.barsOwn < 0.6 || drawn.own < 0.25) into.problems.push(`${name}: Design lacks MOSS ${scheme} fills (bars ${drawn.barsOwn}, body ${drawn.own})`);
+        if (scheme === "dark" && designNote !== undefined && !designNote.said) {
+          designNote.said = true;
+          const page = await drawnPage(ctx, png, size.width, l.inner[0]);
+          const ratio = designNote.fill !== undefined && page !== undefined ? `${contrastRatio(designNote.fill, page)}:1` : "unread";
+          const line = `${name}: the new text's fill ${designNote.fill ?? "unread"} on the drawn page ${page ?? "unread"}: contrast ${ratio}; its export colour ${designNote.exported ?? "unread"}`;
+          say(`evidence ${line}`);
+          designNote.facts.push(line);
+        }
       }
       if (panel?.key === "sheets" && size !== undefined) {
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);

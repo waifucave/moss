@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { ACCENT_FLAG, ALL_PANELS, appearanceProblem, inkLines, weightProblems, blankPicture, shellAppearance, blueHued, boxColours, regionStats, themeFollows, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
+import { ACCENT_FLAG, ALL_PANELS, appearanceProblem, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, blankPicture, shellAppearance, blueHued, boxColours, regionStats, themeFollows, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
 
 const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -225,5 +225,22 @@ describe("what a box of a picture is drawn in", () => {
     expect(c.blue).toBe(0.333);
     expect(c.watched).toEqual({ "#202020": 0.667, "#191919": 0 });
     expect([blueHued(0x2f, 0x6f, 0xed), blueHued(0x20, 0x20, 0x20), blueHued(0xc9, 0x3c, 0x3c)]).toEqual([true, false, false]);
+  });
+});
+
+describe("Design's new-text evidence", () => {
+  test("the contrast ratio is WCAG's, either order", () => {
+    expect(contrastRatio("#000000", "#FFFFFF")).toBe(21);
+    expect(contrastRatio("#FFFFFF", "#000000")).toBe(21);
+    expect(contrastRatio("#1A1B1E", "#1A1B1E")).toBe(1);
+    expect(contrastRatio("#000000", "#1A1B1E")).toBeLessThan(1.3);
+  });
+  test("a node's first fill, from a hex string or 0..1 channels", () => {
+    expect(firstFillHex(`{"fills":[{"type":"SOLID","color":"#1e1e1eff"}]}`)).toBe("#1E1E1E");
+    expect(firstFillHex(`{"fills":[{"type":"SOLID","color":{"r":1,"g":0.5,"b":0,"a":1}}]}`)).toBe("#FF8000");
+    expect(firstFillHex(`{"fills":[]}`)).toBeUndefined();
+  });
+  test("the commonest opaque colour of a picture", () => {
+    expect(commonestOpaque(png(4, 4, (x) => (x < 3 ? [10, 20, 30] : [200, 200, 200])))).toBe("#0A141E");
   });
 });

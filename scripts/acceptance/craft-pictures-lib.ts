@@ -418,3 +418,43 @@ export const parseSystem = (v: string | undefined): System => {
 export const systemOfPlatform = (p: NodeJS.Platform = process.platform): System => (p === "win32" ? "windows" : p === "darwin" ? "macos" : "linux");
 /** Whether a panel can show anything here (Device preview is a macOS tool). */
 export const panelHere = (e: EditorSpec, sys: System): boolean => e.system === undefined || (e.system === "darwin" && sys === "macos");
+
+// ---- Design's new-text evidence (no assertion: the numbers go to the measures) ----
+
+/** WCAG contrast ratio of two `#RRGGBB` colours (1 to 21), rounded to two places. */
+export function contrastRatio(a: string, b: string): number {
+  const lum = (hex: string): number => {
+    const ch = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
+
+/** The first solid colour in a Design node's JSON, as `#RRGGBB`: a hex string, or an `{r, g, b}` of 0..1 (or 0..255) channels. */
+export function firstFillHex(text: string): string | undefined {
+  const hex = /"#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?"/.exec(text);
+  if (hex !== null) return `#${hex[1]!.toUpperCase()}`;
+  const rgb = /"r"\s*:\s*([\d.]+)\s*,\s*"g"\s*:\s*([\d.]+)\s*,\s*"b"\s*:\s*([\d.]+)/.exec(text);
+  if (rgb === null) return undefined;
+  const ch = [rgb[1], rgb[2], rgb[3]].map(Number);
+  const scale = ch.every((c) => c <= 1) ? 255 : 1;
+  return `#${ch.map((c) => hex2(Math.round(c * scale))).join("")}`;
+}
+
+/** The commonest fully opaque colour of a PNG (an exported text layer: its fill, not the anti-aliased edges), as `#RRGGBB`. */
+export function commonestOpaque(png: Uint8Array): string | undefined {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const counts = new Map<number, number>();
+  for (let y = 0; y < height; y++) {
+    const line = rows[y]!;
+    for (let x = 0; x < width; x++) {
+      const o = x * bpp;
+      if (bpp === 4 && line[o + 3]! < 255) continue;
+      const k = (line[o]! << 16) | (line[o + 1]! << 8) | line[o + 2]!;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  return best === undefined ? undefined : `#${hex2(best[0] >> 16)}${hex2((best[0] >> 8) & 255)}${hex2(best[0] & 255)}`;
+}
