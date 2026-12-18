@@ -299,10 +299,9 @@ describe("the editor's look", () => {
       const machine = join(data, "server", "data", "Machine", "settings.json");
       const userDir = join(data, "server", "data", "User");
       mkdirSync(userDir, { recursive: true });
+      writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": true }`);
       const read = () => JSON.parse(readFileSync(machine, "utf8")) as Record<string, unknown>;
-      // The person saves; a system's file watch can start a moment after it is asked for, so a save it missed is saved again (up to 10 s).
-      for (let i = 0; i < 500 && Object.hasOwn(read(), "editor.minimap.enabled"); i++) {
-        if (i % 25 === 0) writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": true }`);
+      for (let i = 0; i < 100 && Object.hasOwn(read(), "editor.minimap.enabled"); i++) {
         await new Promise((r) => setTimeout(r, 20));
         t.clock.advance(200);
       }
@@ -310,6 +309,33 @@ describe("the editor's look", () => {
       expect(read()["workbench.colorTheme"]).toBe("Default Dark Modern");
       // Nothing loops: the result is the same, so a further look writes nothing.
       expect(t.host.look({ settings: look })).toEqual({ written: false });
+      t.host.close();
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
+  });
+
+  test("a save landing right after the host half starts is applied without waiting for the 30-second beat", async () => {
+    const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const data = mkdtempSync(join(tmpdir(), "moss-editor-look-"));
+    try {
+      // An install from before: the editor's user folder is there when the host half starts, so the watch starts with it.
+      const userDir = join(data, "server", "data", "User");
+      mkdirSync(userDir, { recursive: true });
+      const t = setup({ data });
+      expect(t.host.look({ settings: { "editor.minimap.enabled": false, "workbench.startupEditor": "none" } })).toEqual({ written: true });
+      // The person's save, at once: no beat comes (the clock moves under 30 s in all).
+      writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": true }`);
+      const machine = join(data, "server", "data", "Machine", "settings.json");
+      const read = () => JSON.parse(readFileSync(machine, "utf8")) as Record<string, unknown>;
+      for (let i = 0; i < 50 && Object.hasOwn(read(), "editor.minimap.enabled"); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        t.clock.advance(100);
+      }
+      expect(Object.hasOwn(read(), "editor.minimap.enabled")).toBe(false);
+      expect(read()["workbench.startupEditor"]).toBe("none");
       t.host.close();
     } finally {
       rmSync(data, { recursive: true, force: true });
