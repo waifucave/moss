@@ -18,6 +18,8 @@
 //                                the four words the add card shows and approves the card.
 //   /words?pairing=ID            the four words the engine's person read, once shown ("w1 w2 w3 w4")
 //   /bot                         the test bot {id, mainSession}   /coding  the test coding session {id}
+//   /agentcoding                 a coding session run by the engine's agent manager (a scripted agent): {id}; it has its own approval level
+//   /setlevel?session=ID&level=L[&confirmed=1]   the engine's person sets that session's approval level (session.setLevel): {ok, applies}
 //   /card?bot=ID | ?session=ID   raise a card for that bot or session: {cardId}
 //   /decision?card=ID            the card's outcome once answered: {decision}
 //   /restart                     stop the engine and start it again on the same home
@@ -36,6 +38,8 @@ const { startDaemon } = await import(join(core, "src/daemon"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { MossSecretStore, KeychainValues, memoryVault } = await import(join(core, "src/secrets/moss-secret-store"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
+const { FakeAgentBackend } = await import(join(core, "src/contracts/fakes/agent-backend"));
+const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { catalogPointDecl } = await import(join(repo, "packages/plugin-sdk/src/catalogs/index"));
 const { decode, encode } = await import(join(core, "src/links/codec"));
 const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
@@ -138,6 +142,8 @@ async function connectApp(): Promise<App> {
   return conn;
 }
 
+const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
+
 async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
@@ -152,7 +158,9 @@ async function boot(): Promise<void> {
         // The composer's door for a phone (`session.composerOffers`), as the daemon wires it by default: no model plugins
         // here, so no Model row; pictures and files as the engine's own rules decide.
         composerModels: async () => ({ models: [] }) },
-      agents: false,
+      // A scripted agent backend for the sessions `/agentcoding` starts (the engine's own agent manager runs them, so a session has
+      // its own approval level and `session.setLevel` is the real door); the bots and `/coding` keep the echo driver.
+      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent()] },
     },
   });
   await daemon.mossParts.ready;
@@ -239,6 +247,15 @@ async function coding(): Promise<string> {
   return testCoding;
 }
 
+let testAgentCoding: string | undefined;
+async function agentCoding(): Promise<string> {
+  if (testAgentCoding) return testAgentCoding;
+  const r = await ok<{ session: string }>("agent.start", { backend: "fake-agent", computer: "Studio", root: "home/Studio/project1" });
+  testAgentCoding = r.session;
+  log(`agent coding session ${testAgentCoding} started`);
+  return testAgentCoding;
+}
+
 async function raiseCard(target: { bot?: string; session?: string }): Promise<string> {
   let shown: (id: string) => void = () => {};
   const id = new Promise<string>((r) => { shown = r; });
@@ -275,6 +292,12 @@ async function restart(): Promise<void> {
       side.host.open({ id: testCoding, kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver());
     } catch (e) {
       log(`the coding session wasn't opened again: ${(e as Error).message}`);
+      // The engine's agent manager stops a coding session it did not start when the engine comes back (it has no agent record of it): it is
+      // reopened as a stopped session is, with this process's driver, once the manager's stop has landed.
+      const host = side.host as unknown as { reopenStopped(id: string, driver: unknown): void };
+      for (let i = 0; i < 50; i++) {
+        try { host.reopenStopped(testCoding, new EchoDriver()); log("the coding session reopened (it had been stopped)"); break; } catch { await Bun.sleep(100); }
+      }
     }
   }
   log("restarted");
@@ -301,6 +324,8 @@ Bun.serve({
         }
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
+        case "/agentcoding": return json({ id: await agentCoding() });
+        case "/setlevel": return json(await ok("session.setLevel", { id: u.searchParams.get("session"), level: u.searchParams.get("level"), ...(u.searchParams.get("confirmed") === "1" ? { confirmed: true } : {}) }));
         case "/card": {
           const b = u.searchParams.get("bot");
           const s = u.searchParams.get("session");

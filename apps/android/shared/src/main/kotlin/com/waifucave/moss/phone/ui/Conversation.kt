@@ -64,6 +64,8 @@ data class ComposerPreset(
     val draft: String? = null, val focus: Boolean = false, val picker: Boolean = false,
     /** A sample file staged at the start; [bigFile] one over the limit, for the refusal (the fake build's pictures). */
     val file: PresetFile? = null, val bigFile: PresetFile? = null,
+    /** A control open at the start ([Controls]): the effort slider, the model sheet, the level sheet or the confirmation (the fake build's pictures). */
+    val controls: String? = null,
 )
 
 /** A file a picture stages: a name and a size; its bytes are zeros (never read from anywhere). */
@@ -114,6 +116,7 @@ fun ConversationScreen(
     val now = nowMs()
     val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(preset.picker) }
+    var controlsOpen by remember { mutableStateOf(preset.controls) }
     val density = LocalDensity.current
     LaunchedEffect(model) { model.run() }
     LaunchedEffect(preset.draft) { preset.draft?.let { model.draft = it } }
@@ -279,10 +282,11 @@ fun ConversationScreen(
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     }
-                    else Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it })
+                    else Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it })
                 }
             },
             overlay = { composerH ->
+                if (model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (pickerOpen && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
                         ComposerPicker(model, onClose = { pickerOpen = false },

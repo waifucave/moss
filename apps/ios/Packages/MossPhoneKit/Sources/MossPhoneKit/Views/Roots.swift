@@ -46,6 +46,7 @@ public struct AppLaunch {
             case "notices": l.scenario = .notices
             case "tabBar": l.scenario = .tabBar
             case "longNames": l.scenario = .longNames
+            case "composerControls": l.scenario = .composerControls
             case "tabBarMany": l.scenario = .tabBarMany
             default: break
             }
@@ -61,13 +62,14 @@ public struct AppLaunch {
         l.newBot = args.contains("-newBot") || args.contains("-newBotTry")
         l.newBotTry = args.contains("-newBotTry")
         l.composer.file = args.contains("-file")
+        if let i = args.firstIndex(of: "-controls"), i + 1 < args.count { l.composer.controls = args[i + 1] }
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
         if let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count { l.scrollTo = args[i + 1] }
         if let i = args.firstIndex(of: "-scrollBy"), i + 1 < args.count, let by = Double(args[i + 1]) { l.scrollBy = CGFloat(by) }
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls"].contains($0) }
         return l
         #else
         return AppLaunch()
