@@ -108,7 +108,7 @@ async function checkLayers(page, id) {
     let straddled = 0;
     let buttonsChecked = 0;
     // The three card stories are shot at a rest position where no line of the transcript is cut by the stack's bottom edge: a line the edge
-    // passes through is scrolled fully under the stack (a line cannot be scrolled further at the transcript's end: it then counts as a fault below).
+    // passes through is moved whole below it (scrolled back up), and one that still stands cut counts as a fault below.
     const stackEl = viewport.querySelector(".cl-conv__stack");
     const linesAtEdge = () => {
       const edge = stackEl ? stackEl.getBoundingClientRect().bottom : 0;
@@ -118,7 +118,7 @@ async function checkLayers(page, id) {
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           const range = document.createRange();
           range.selectNodeContents(n);
-          for (const r of range.getClientRects()) if (r.height > 0 && r.top < edge - 0.5 && r.bottom > edge + 0.5) out.push(r.bottom - edge);
+          for (const r of range.getClientRects()) if (r.height > 0 && r.top < edge - 0.5 && r.bottom > edge + 0.5) out.push(edge - r.top);
         }
       }
       return out;
@@ -126,7 +126,8 @@ async function checkLayers(page, id) {
     const restChecked = /^screen\/(cards-two|cards-three|card-long)-1024$/.test(id);
     if (restChecked && stackEl) {
       for (let i = 0; i < 6 && linesAtEdge().length > 0; i++) {
-        viewport.scrollTop += Math.max(...linesAtEdge()) + 1;
+        // Scrolled back up until the line stands whole below the edge (at the transcript's end it cannot go further down).
+        viewport.scrollTop -= Math.max(...linesAtEdge()) + 1;
         await settle();
       }
       const cutByStack = linesAtEdge().length;
