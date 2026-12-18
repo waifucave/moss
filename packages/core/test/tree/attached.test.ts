@@ -192,7 +192,10 @@ describe("what a session is taught", () => {
     expect(hint).toContain("transfer_files");
     expect(hint).not.toMatch(PER_CALL_COMPUTER);
     // The refusal of a workdir that is another computer's folder.
-    const refused = router("attached").route("Bash", { command: "ls", workdir: "home/Gamma/proj" });
+    // (attached to another computer: on this one a call is the runtime's own and has no such refusal)
+    const onBeta = router("attached");
+    onBeta.attach("Beta");
+    const refused = onBeta.route("Bash", { command: "ls", workdir: "home/Gamma/proj" });
     expect(refused.kind).toBe("refused");
     const reason = (refused as { reason: string }).reason;
     expect(reason).toContain("never moves it");
