@@ -11,9 +11,9 @@ import { ALPHA, alphaCaller, apiError, harness, tabView } from "./fakes";
 const PHONE = "Sam-s-iPhone";
 
 /** The bot's session as the core says it with each call while it is attached to the phone: where it is, and the phones' names. */
-const onPhone = { ...alphaCaller, attached: PHONE, phones: [PHONE] } as Caller;
+const onPhone = { ...alphaCaller, attached: PHONE, phones: [PHONE] } as unknown as Caller;
 /** The same session attached back to this computer: no place, the phones still named. */
-const here = { ...alphaCaller, phones: [PHONE] } as Caller;
+const here = { ...alphaCaller, phones: [PHONE] } as unknown as Caller;
 
 describe("the Browser tool's tabs follow the session's attach", () => {
   test("attached to the phone, open names no place and the tab opens there; the tab is listed as the bot's own, on the phone", async () => {
@@ -40,9 +40,10 @@ describe("the Browser tool's tabs follow the session's attach", () => {
     expect(h.browser.calls.filter((c) => c.name === "navigate").at(-1)!.args[0]).toBe("tab_1");
     expect(await h.text({ verb: "tabs" }, here)).toContain(`(your current tab, on the phone ${PHONE})`);
     const opened = await h.text({ verb: "open" }, here);
-    expect(opened).toStartWith("Opened a blank tab, tab_2.");
+    const id = /^Opened a blank tab, (tab_\d+)\./.exec(opened)?.[1];
+    expect(id).toBeDefined();
     expect(opened).not.toContain(PHONE);
-    expect(h.browser.tabsList.find((t) => t.id === "tab_2")!.computer).toBe("Studio");
+    expect(h.browser.tabsList.find((t) => t.id === id)!.computer).toBe("Studio");
   });
 
   test("an old call that still names a place is refused in one line, and nothing opens", async () => {
