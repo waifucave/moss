@@ -88,16 +88,28 @@ final class BotTopEdgeUITests: XCTestCase {
             print("IW EDGES last-above-composer \(dark ? "dark" : "light"): composer starts \(c.minY), last message ends \(last?.maxY ?? -1), gap \(gap)")
             XCTAssertGreaterThanOrEqual(gap, -0.5, "the last message is never under the composer")
             XCTAssertLessThanOrEqual(gap, 16, "nothing is kept clear above the composer (gap \(gap) pt)")
-            // Its lower part reads at full contrast: some of its pixels are the ink, far from the page (the lowest 60 pt, as a card
-            // ends in its own padding below its last button).
-            if let last, let shot = Pixels(XCUIScreen.main.screenshot().image) {
+            // The last message's last text reads at full contrast: its lowest text element that is not a button's label (a card's
+            // muted Deny is not its text), read inside that element's own frame.
+            let buttons = app.buttons.allElementsBoundByIndex.map(\.frame)
+            let text = app.staticTexts.allElementsBoundByIndex.map(\.frame)
+                .filter { f in
+                    guard let last else { return false }
+                    return f.height > 4 && last.contains(CGPoint(x: f.midX, y: f.midY)) && f.maxY <= c.minY + 0.5
+                        && !buttons.contains { $0.contains(CGPoint(x: f.midX, y: f.midY)) }
+                }
+                .max(by: { $0.maxY < $1.maxY })
+            XCTAssertNotNil(text, "the last message has text")
+            if let text, let last, let shot = Pixels(XCUIScreen.main.screenshot().image) {
                 let k = Double(shot.w) / Double(app.windows.firstMatch.frame.width)
                 let page = shot.luma(Int((Double(app.windows.firstMatch.frame.width) - 3) * k), Int((last.midY) * k))
                 var far = 0.0
-                var y = max(last.maxY - 60, last.minY)
-                while y < last.maxY { var x = last.minX; while x < last.maxX { far = max(far, abs(shot.luma(Int(x * k), Int(y * k)) - page)); x += 1 }; y += 0.5 }
-                print("IW EDGES last-contrast \(dark ? "dark" : "light"): page \(String(format: "%.3f", page)), farthest from the page \(String(format: "%.3f", far))")
-                XCTAssertGreaterThanOrEqual(far, 0.6, "the last message's lower part reads at full contrast")
+                var y = text.minY
+                while y < text.maxY { var x = text.minX; while x < text.maxX { far = max(far, abs(shot.luma(Int(x * k), Int(y * k)) - page)); x += 0.5 }; y += 0.5 }
+                // Full contrast: at least 90% of what the quietest text colour (secondary label: #8A8A8E in light, #8D8D93 in dark,
+                // over the page) gives.
+                let need = 0.9 * abs((dark ? 141.0 : 138.0) / 255 - page)
+                print("IW EDGES last-contrast \(dark ? "dark" : "light"): last text \(text.minY)-\(text.maxY), page \(String(format: "%.3f", page)), farthest from the page \(String(format: "%.3f", far)), needed \(String(format: "%.3f", need))")
+                XCTAssertGreaterThanOrEqual(far, need, "the last message's last text reads at full contrast")
             }
             app.terminate()
         }
