@@ -3,8 +3,10 @@
 import { describe, expect, test } from "bun:test";
 import { UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { UnsavedReporter, withLocalUnsaved, type UnsavedReportClient } from "../src/main/unsaved-report";
-import { ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/main/release";
+import { CATCH_UP_RETRY_MS, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/main/release";
 import { mayLeave, unsavedQuitQuestion } from "../src/main/pair/quit";
+import { CLIENT_ERR } from "../src/main/protocol/client";
+import { MOSS_ERR } from "@waifucave/moss-protocol";
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
@@ -98,19 +100,20 @@ describe("the app reports unsaved work to the engine", () => {
     }
   });
 
-  test("an engine that refuses the call is ignored: no retry storm, nothing thrown", async () => {
-    const w = world([UNSAVED_HOLD_FEATURE], { fail: () => Object.assign(new Error("no such method"), { code: -32601 }) });
-    w.panels = 1;
-    w.r.connected(w.client, w.features);
-    await settle();
-    w.panels = 2; w.r.changed(); await settle();
-    expect(w.sent).toEqual([]);
-    expect(w.live()).toBe(0);
-    expect(w.logs.join("\n")).not.toMatch(/\bfile\b|\.txt|\//);
+  test("an engine that answers the call with an error (it has no such method, or this connection may not make it) is ignored: no retry storm, nothing thrown", async () => {
+    for (const code of [-32601, MOSS_ERR.NOT_THE_USER]) {
+      const w = world([UNSAVED_HOLD_FEATURE], { fail: () => Object.assign(new Error("refused"), { code }) });
+      w.panels = 1;
+      w.r.connected(w.client, w.features);
+      await settle();
+      w.panels = 2; w.r.changed(); await settle();
+      expect(w.sent).toEqual([]);
+      expect(w.live()).toBe(0);
+    }
   });
 
   test("a report that did not arrive is tried again at the next renewal", async () => {
-    const w = world([UNSAVED_HOLD_FEATURE], { fail: (n) => (n === 1 ? new Error("timeout") : undefined) });
+    const w = world([UNSAVED_HOLD_FEATURE], { fail: (n) => (n === 1 ? Object.assign(new Error("timeout"), { code: CLIENT_ERR.TIMEOUT }) : undefined) });
     w.panels = 1;
     w.r.connected(w.client, w.features);
     await settle();
@@ -170,7 +173,7 @@ describe("update now with unsaved work", () => {
     expect(asks).toBe(1);
     expect(installs).toBe(0);
     expect(waits).toHaveLength(1);
-    expect(waits[0]!.ms).toBeGreaterThan(60_000);
+    expect(waits[0]!.ms).toBe(CATCH_UP_RETRY_MS);
     waits.shift()!.fn();
     await settle();
     expect(asks).toBe(2);

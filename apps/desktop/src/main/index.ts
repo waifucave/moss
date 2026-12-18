@@ -307,13 +307,8 @@ const unsavedReport = new UnsavedReporter({
 const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
-  // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (unsavedAllowed), and on the yes the engine is told nothing is held.
-  mayInstall: async () => {
-    if (unsavedPanels().length === 0) return true;
-    if (!(await unsavedAllowed("update"))) return false;
-    await unsavedReport.release();
-    return true;
-  },
+  // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (`updateMayGo`).
+  mayInstall: () => updateMayGo(),
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
   resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000),
@@ -1718,7 +1713,8 @@ function makePair(): Pair {
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
       // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
-      unsavedReport.connected(client, hello.features);
+      // The host (no window, no panel) holds nothing: it never reports.
+      if (program !== "host") unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
@@ -2244,7 +2240,8 @@ const pageDeps = {
   registryReady: () => registryReady,
   daemonDown: () => pair.stuck !== undefined,
   releaseNotice,
-  switchNow: () => void bringWatch.switchNow(),
+  // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
+  switchNow: () => void (async () => { updateDeclined = false; if (await updateMayGo()) await bringWatch.switchNow(); })(),
   retryEngine: () => void bringWatch.retry(),
 };
 
@@ -2343,6 +2340,18 @@ async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
 /** A test's one answer to the unsaved-work question (the quit seam below): set for the one quit it asks for. */
 let testQuitAnswer: QuitChoice | undefined;
 const unsavedPanels = (): string[] => runtime.heldTitles();
+
+/** An update that restarts the app or its engine (the catch-up's install, "Switch now") while a panel holds unsaved work: nothing held, go on; else
+ *  the one question (`unsavedAllowed`, naming the files), and on the yes the engine is told nothing is held. A no waits, and the same update is
+ *  not asked about again until nothing is held (`updateDeclined`); a fresh press of "Switch now" asks afresh. */
+let updateDeclined = false;
+async function updateMayGo(): Promise<boolean> {
+  if (unsavedPanels().length === 0) { updateDeclined = false; return true; }
+  if (updateDeclined) return false;
+  if (!(await unsavedAllowed("update"))) { updateDeclined = true; return false; }
+  await unsavedReport.release();
+  return true;
+}
 
 /** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
  *  cancels. Nothing held: no question. A logout or a shutdown (`shuttingDown`, on macOS, Windows and Linux alike) never asks (the system would only kill the app waiting on

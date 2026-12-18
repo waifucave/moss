@@ -93,23 +93,19 @@ export interface CatchUpDeps {
   /** Installs the downloaded update now and relaunches (`Updater.install(true)`); false when it couldn't start. */
   install(): boolean;
   /** Asked just before the install quits the app: false (the person kept the app open, because a panel holds work not yet saved) waits
-   *  `askAgainMs` and goes round again, so the question is never put twice in a row. Absent: always yes. */
+   *  `retryMs` and goes round again, asking nothing more until nothing is held (the app's own answer decides). Absent: always yes. */
   mayInstall?(): Promise<boolean>;
   notice(n: ReleaseNotice | undefined): void;
   /** Runs `fn` after `ms`. */
   after(ms: number, fn: () => void): void;
   /** How long before the next check when the last found nothing, was offline, or failed. */
   retryMs?: number;
-  /** The wait after the person said no to the unsaved-work question (`CATCH_UP_ASK_AGAIN_MS` by default). */
-  askAgainMs?: number;
   /** The command that takes the home's engine out so this app installs its own (`moss-core engine reset`): the way out the notice names. */
   resetCommand?(): string | undefined;
   log(line: string): void;
 }
 
 export const CATCH_UP_RETRY_MS = 30_000;
-/** After a no to "update now, losing unsaved work", the wait before the update asks again. */
-export const CATCH_UP_ASK_AGAIN_MS = 300_000;
 
 /** The app that is behind: updates itself before it connects. */
 export class ReleaseCatchUp {
@@ -144,7 +140,7 @@ export class ReleaseCatchUp {
           // The person kept the app open: the update waits, with the notice still saying it is behind, and asks again later.
           this.d.log("release: the update waits: a panel holds work that isn't saved and the person kept the app open");
           this.d.notice({ kind: "updating", phase: "checking", needs });
-          await new Promise<void>((resolve) => this.d.after(this.d.askAgainMs ?? CATCH_UP_ASK_AGAIN_MS, resolve));
+          await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
           continue;
         }
         this.d.notice({ kind: "updating", phase: "installing", needs });

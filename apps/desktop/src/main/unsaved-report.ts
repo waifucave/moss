@@ -10,6 +10,7 @@
 // Cross-version: it calls only when the engine's hello listed `UNSAVED_HOLD_FEATURE` (an older engine is never sent the call,
 // and a refusal is ignored); an older app sends nothing, which holds nothing.
 import { UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { CLIENT_ERR } from "./protocol/client";
 
 /** The renewal's wait when the engine's answer carries none that makes sense. */
 const DEFAULT_RENEW_MS = 10_000;
@@ -111,7 +112,8 @@ export class UnsavedReporter {
       if (typeof r?.renewEveryMs === "number" && Number.isFinite(r.renewEveryMs) && r.renewEveryMs >= 1000 && r.renewEveryMs <= 600_000) this.#renewMs = r.renewEveryMs;
     } catch (err) {
       if (this.#client !== client) return;
-      // An engine that refuses the call (it doesn't know it) is ignored for this connection; any other failure is tried again at the next renewal.
+      // An engine that answers with an error (it doesn't know the call, or this connection may not make it) is ignored for this connection;
+      // a timeout or a lost connection is tried again at the next renewal.
       if (refused(err)) {
         this.d.log("unsaved: the engine does not take the report; not sent on this connection");
         this.#client = undefined;
@@ -145,11 +147,11 @@ export class UnsavedReporter {
   }
 }
 
-/** Whether a failed call is the engine saying it doesn't serve `app.unsavedHold` (an older engine), not a bad moment. */
+/** Whether a failed call is the engine's own answer (it doesn't serve the call, or says no to this connection): any error answer
+ *  but the client's own `closed` and `timeout`, which are bad moments and tried again. */
 function refused(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
-  // JSON-RPC's "method not found" and "invalid params" (an engine whose call has another shape).
-  return code === -32601 || code === -32602;
+  return typeof code === "number" && code !== CLIENT_ERR.CLOSED && code !== CLIENT_ERR.TIMEOUT;
 }
 
 /** The engine's idle verdict with this app's own unsaved panels added (a count, no name): an idle install never asks, so a panel that holds
