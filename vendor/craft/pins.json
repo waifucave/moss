@@ -97,7 +97,10 @@
       "libsPatches": [
         "0002-theme-name.patch"
       ],
-      "patches": {},
+      "patches": {
+        "0001-page-palette.patch": "0808a9211c1087f4fdd76d726096f7ae54a4780da7dc0bd378ad16ecc092ecbf",
+        "0002-host-and-chrome.patch": "04a110b312fd3451a26eafa5fa3d5d041a9853e82000bd17e8bcfc0878bc19de"
+      },
       "craftFonts": true
     },
     "pdfcraft": {
