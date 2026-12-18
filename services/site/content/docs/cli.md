@@ -61,6 +61,25 @@ Add it to an app with its own settings. Where `moss` isn't a command in your ter
 | Codex | `~/.codex/config.toml` | a `[mcp_servers.moss]` table with `command = "moss"` and `args = ["mcp", "serve"]` |
 | VS Code | its `mcp.json` | `"servers": { "moss": { "type": "stdio", "command": "moss", "args": ["mcp", "serve"] } }` (older versions read `"mcpServers"`) |
 
+## Tasks
+
+`moss task` hands a piece of work to a bot or a coding agent from your terminal or a script, and reads back how it went. MOSS must be running on this computer. It is the same work `moss mcp serve` gives other apps.
+
+| Command | What it does |
+| :- | :- |
+| `moss task start --bot <name or id> "<text>"` | Sends the text to the bot's conversation. `--file <path in the folder tree>`, as often as you like, attaches files. |
+| `moss task start --agent <agent> --folder <path> "<prompt>"` | Starts a coding session with that agent in that folder. `--model`, `--effort` and `--level` set the rest. |
+| `moss task status <id>` | Says whether the task is running, waiting for you, done, failed or cancelled, without waiting |
+| `moss task result <id>` | The reply of a finished task |
+| `moss task wait <id>` | Waits for it to finish, 600 seconds unless `--timeout <seconds>` says otherwise |
+| `moss task cancel <id>` | Stops what the task is doing now |
+
+An agent task runs on this computer when it is your only one. With several, name one with `--computer <name>`, or give the folder as `home/<Name>/…`; without either, the command lists their names. `--level` sets the session's own approval level: `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`. Fully automatic needs your confirmation in MOSS, which `moss task` never gives: the task starts at the level it has and says the level waits for you. A bot task takes no `--level`: a bot uses its computer's level.
+
+Each command takes `--json` and then prints one JSON object. Given `-` as its text, `start` reads it from standard input. `moss task` never answers a card: a task waiting on one waits until you answer it in MOSS or on your phone.
+
+It exits with 0 when the task is done, and 1 when it failed, was refused or was cancelled. It exits with 2 when `wait` ran out of time or `result` found the task unfinished. `start` exits 0 once the task has started. `status` exits 0 while the task is still going, and `cancel` exits 0 whether or not it was.
+
 ## Plugins
 
 | Command | What it does |
