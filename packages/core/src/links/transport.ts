@@ -152,6 +152,26 @@ type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 const SAID_KINDS = 8;
 /** How often a link says its liveness check ran late. */
 const LATE_SAID_EVERY_MS = 60_000;
+/** A request nobody awaited that the link's end (or a failed dial) rejected: it is not a crash, but it is said once in the log, with
+ *  the method's name and the reason's code (never params, a payload or a peer key), so a dropped request stays visible. Whether anyone
+ *  awaited is whether a `then`, `catch` or `finally` was ever called on the promise handed out; checked a macrotask after the
+ *  rejection so a late attach still counts. Returns the same promise. */
+function droppedRequestSaid<R>(asked: Promise<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
+  let observed = false;
+  const then = asked.then;
+  asked.then = function (this: Promise<R>, ...a: Parameters<Promise<R>["then"]>) {
+    observed = true;
+    return then.apply(this, a);
+  } as Promise<R>["then"];
+  then.call(asked, undefined, (e: unknown) => {
+    setTimeout(() => {
+      if (observed) return;
+      const why = e instanceof ContractError ? e.code : e instanceof Error ? e.name : "failed";
+      try { log?.(`links: a request nobody waited for (${method}) ended with ${why}`); } catch { /* a log line is never a reason to fail */ }
+    }, 0);
+  });
+  return asked;
+}
 const offline = (peer: string, extra: Record<string, unknown> = {}) => new ContractError("offline", `${peer} can't be reached`, { peer, ...extra });
 /** The error a link's end gives one request or stream it ended: the same class, code, message and detail, plus what names the one it
  *  is for (a request's `method`, a stream's `label`; never params or payloads), so a rejection nobody handled says which call it was. */
@@ -568,9 +588,7 @@ class PeerLink implements Link {
         return r;
       });
     });
-    // The same for a caller that dropped it: the link's end (or a dial that failed) rejects it, which is not a crash.
-    asked.catch(() => undefined);
-    return asked;
+    return droppedRequestSaid(asked, method, this.#t.opts.log);
   }
 
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {

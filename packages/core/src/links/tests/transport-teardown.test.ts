@@ -54,29 +54,31 @@ describe("a transport closed with work in flight", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
   });
 
-  test("a request nobody awaits, in flight when the link ends, leaves no unhandled rejection, and an awaiting caller beside it still gets can't be reached", async () => {
+  test("a request nobody awaits, in flight when the link ends, leaves no unhandled rejection and says so once in the log; an awaited one says nothing", async () => {
     const unhandled: unknown[] = [];
     const count = (e: unknown) => { unhandled.push(e); };
     process.on("unhandledRejection", count);
     try {
-      const c = await makeLinkCluster(["a", "b"], { clock });
+      const lines: string[] = [];
+      const c = await makeLinkCluster(["a", "b"], { clock, transport: { log: (l: string) => lines.push(l) } });
       stops.push(() => c.close());
       const a = c.devices.get("a")!;
       const b = c.devices.get("b")!;
       b.transport.handle("hang", () => new Promise(() => {}));
+      b.transport.handle("hang2", () => new Promise(() => {}));
       const link = await a.transport.connect(b.id);
       // Fire and forget, as product code that doesn't care for the answer does.
       void link.request("hang", null);
-      void link.request("hang", null, { timeoutMs: 60_000 });
-      const waiting = link.request("hang", null).catch((e: unknown) => e);
+      const waiting = link.request("hang2", null).catch((e: unknown) => e);
       await Bun.sleep(30);
       await b.transport.close();
       const refused = (await waiting) as Error & { detail?: Record<string, unknown> };
       expect(isContractError(refused, "offline")).toBe(true);
-      expect(refused.detail).toMatchObject({ peer: b.id, method: "hang" });
+      expect(refused.detail).toMatchObject({ peer: b.id, method: "hang2" });
       await Bun.sleep(60);
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(unhandled).toEqual([]);
+      expect(lines.filter((l) => l.includes("nobody waited for"))).toEqual(["links: a request nobody waited for (hang) ended with offline"]);
     } finally {
       process.off("unhandledRejection", count);
     }
