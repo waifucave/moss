@@ -109,8 +109,8 @@ class BotTopEdgeTest(private val dark: Boolean) {
         val px = compose.onRoot().captureToImage().toPixelMap()
         val page = px[px.width - 3, last.center.y.toInt()].luminance()
         var far = 0f
-        // Its lower 60 dp (a card ends in its own padding below its last button).
-        var y = maxOf(last.bottom - 60 * density, last.top).toInt()
+        // Its lower 120 dp: a card ends in its own padding and a muted Deny button, so this reaches the full-ink button above it.
+        var y = maxOf(last.bottom - 120 * density, last.top).toInt()
         while (y < last.bottom.toInt()) {
             var x = last.left.toInt()
             while (x < last.right.toInt()) { far = maxOf(far, abs(px[x, y].luminance() - page)); x += 2 }
