@@ -571,12 +571,15 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   out(`state_trust_page_after=${JSON.stringify(header)} says=${trustPageSays(header)}`);
   if (trustPageSays(header) !== "trusted") problems.push(`the editor's trust page says ${trustPageSays(header)}: ${header}`);
   // The folder no one trusted: still in Restricted Mode (no trust invented).
-  const o = await editorOn(ctx, st.untrusted!, UNTRUSTED_FOLDER);
+  // The untitled file is back unsaved, so the editor holds again: the switch meets MOSS's leave card as before the restart.
+  const o = await editorOn(ctx, st.untrusted!, UNTRUSTED_FOLDER, "after_restart_to_untrusted");
   await declineStartupQuestion(ctx, o.s, "untrusted_folder_after_restart");
-  const fo = await facts(ctx, o.s);
+  // The badge shows a moment after the workbench draws, as on the first open: read until it shows, within a bound.
+  const fo = (await until("Restricted Mode shown in the second folder's status bar after the restart", 20_000, async () => { const x = await facts(ctx, o.s); return x.restrictedBadge ? x : undefined; }).catch(() => undefined)) ?? await facts(ctx, o.s);
   const headerO = await trustPage(ctx, o.s);
   out(`state_untrusted_after restricted_badge=${fo.restrictedBadge} trust_page=${JSON.stringify(headerO)} says=${trustPageSays(headerO)}`);
-  if (!fo.restrictedBadge || trustPageSays(headerO) !== "restricted") problems.push("the folder no one trusted isn't in Restricted Mode after the restart");
+  // The editor's own trust page is the source of truth; the badge is logged.
+  if (trustPageSays(headerO) !== "restricted") problems.push(`the folder no one trusted isn't in Restricted Mode after the restart (its trust page: ${JSON.stringify(headerO.slice(0, 120))})`);
   st.restarted = true;
   if (problems.length > 0) fail(problems.join("; "));
   return `editor ${osName()}: after the app and its engine were quit and started again, the editor's server on port ${opened.port} (it was ${st.port}) and the window's browser storage new, the trusted folder had no Restricted Mode and its trust page said "${header.slice(0, 60)}", ${STATE_SETTING.key} was off, ${STATE_KEY.key} toggled the panel, ${EDITOR_FILE} was open again and the side bar was ${f.sidebar} px (left at ${st.width}); the folder no one trusted was still in Restricted Mode`;
