@@ -65,11 +65,11 @@ describe("only the controller runs it", () => {
 });
 
 describe("the dev copy is not the installed apps", () => {
-  const layout = devCopyLayout({ commonDir: "/w/WaifuCave/clover/.git", env: {}, userHome: "/Users/u", dryRun: false });
+  const layout = devCopyLayout({ commonDir: "/w/WaifuCave/main/.git", env: {}, userHome: "/Users/u", dryRun: false });
 
   test("its home, its own build worktree beside the main checkout, its records in the dev home", () => {
     expect(layout).toEqual({
-      mainCheckout: "/w/WaifuCave/clover", buildTree: "/w/WaifuCave/dev-copy", home: "/Users/u/.moss-dev",
+      mainCheckout: "/w/WaifuCave/main", buildTree: "/w/WaifuCave/dev-copy", home: "/Users/u/.moss-dev",
       stamps: "/Users/u/.moss-dev/dev-copy/stamps.json", pids: "/Users/u/.moss-dev/run/dev-copy.pids", logs: "/Users/u/.moss-dev/logs",
     });
     expect(() => devCopyLayout({ commonDir: "/w/c/.git", env: { MOSS_HOME: "/tmp/other" }, userHome: "/Users/u", dryRun: false })).toThrow("dev profile's home");

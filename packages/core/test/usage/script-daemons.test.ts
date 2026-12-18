@@ -42,7 +42,6 @@ const CARRIES_INERT = /\bUSAGE_INERT_ENV\b|\bUSAGE_INERT\b|\busage\s*:\s*\{[^}]*
 /** …or is one of these, each for its reason. A NEW script naming the daemon fails until it is one or the other, so a
  *  spawn shape the call scan below does not know is still caught. */
 const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
-  "scripts/dev-daemon.ts": "the developer's own dev daemon — real, on purpose",
   "scripts/internal-entries.ts": "starts a compiled moss-core's internal entries once each, isolated from every Keychain and in a throwaway home, never a daemon",
   "scripts/release/internal-entries-check.ts": "starts a compiled moss-core's internal entries once each (scripts/internal-entries.ts), in a throwaway home, never a daemon",
   "scripts/release/headless-keyring-check.sh": "CI only, on a disposable GitHub runner (it refuses elsewhere): starts the installed moss-core through its own login item (`autostart enable`) in the runner's own home, to see it boot with a locked keyring, then removes it; the runner has no Codex, Claude Code or other usage to read",
@@ -66,6 +65,9 @@ const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/acceptance/conversation-copy-step.ts": "the conversation copy's step over DevTools; names the app's `moss-core://app/` page (the root document its negative clause clicks), starts no daemon",
   "scripts/dev-daemon-lib.ts": "the dev daemon's helpers (paths, signing, the transition)",
   "scripts/dev-daemon.test.ts": "tests the dev daemon's helpers; boots none",
+  "scripts/dev-engine.ts": "the dev daemon's build steps (compile, seal, sign), shared with the dev copy; boots none",
+  "scripts/dev-copy-lib.ts": "the dev copy's pure parts (layout, env, stamps); the dev copy is the owner's own dev daemon, real on purpose",
+  "scripts/dev-copy.test.ts": "tests the dev copy's pure parts and its refusal; boots none",
   "scripts/cu-live/build.ts": "compiles and signs moss-core-live; runs it never",
   "scripts/build-daemon.ts": "compiles moss-core for each target; runs only the host binary's `--version` and `__ffi-probe` (each prints and exits, no daemon)",
   "scripts/build-packages.ts": "builds the Linux packages with the daemon in them and lists their files; runs no daemon",
