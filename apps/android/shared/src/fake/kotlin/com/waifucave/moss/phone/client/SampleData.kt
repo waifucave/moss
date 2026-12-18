@@ -250,7 +250,10 @@ object SampleData {
     }
 
     // Sessions, shaped as `session.list` serves them; root is `home/<Computer>/<project>`.
-    val sessions: List<SessionRow> = listOf(
+    /** The approval level each sample coding session keeps (`SessionView.level`). */
+    val levels: Map<String, String> = mapOf("c1" to "accept-edits", "c2" to "ask-risky", "c3" to "ask", "c4" to "read-only")
+    val sessions: List<SessionRow> get() = baseSessions.map { it.copy(level = levels[it.id]) }
+    private val baseSessions: List<SessionRow> = listOf(
         SessionRow("c1", computer = computerName, title = "Fix the flaky pairing test", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20),
             backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/pairing", changes = 4),
         SessionRow("c2", computer = computerName, title = "Move the settings page to the new form", status = SessionStatus.idle, startedAt = ago(9000), updatedAt = ago(600),
@@ -401,6 +404,9 @@ object SampleData {
         AgentBackend("moss-code", "MOSS Code"), AgentBackend("claude-code", "Claude Code"),
         AgentBackend("codex", "Codex"), AgentBackend("gemini", "Gemini"), AgentBackend("opencode", "OpenCode"),
     )
+
+    /** A model with six efforts, the last "persistent": what the slider's six stops show. */
+    val astra = ModelOption("astra-6-3", "6.3 Astra", listOf("none", "low", "medium", "high", "xhigh", "persistent"), "high")
 
     fun options(backend: String): BackendOptions = when (backend) {
         "claude-code" -> BackendOptions(backend, models = listOf(
