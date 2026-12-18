@@ -116,10 +116,27 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
 const IDLE_GRACE_MS = 300;
 let pending = 0;
 const idleWaiters = new Set<() => void>();
+/** The calls in flight, by method, for a gallery that never goes quiet to name them (shoot.mjs prints them). */
+const inFlight = new Map<string, number>();
+const started = new Map<string, number>();
+(globalThis as { __galleryInFlight?: () => string[] }).__galleryInFlight = () => [
+  ...[...inFlight].map(([m, n]) => `${m} ×${n} in flight`),
+  ...[...started].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([m, n]) => `${m} ×${n} so far`),
+];
 
-function track<T>(p: Promise<T>): Promise<T> {
+/** How many calls of one method the world has begun (its rows read it). */
+export function callsBegun(method: string): number {
+  return started.get(method) ?? 0;
+}
+
+function track<T>(p: Promise<T>, method = "(a world timer)"): Promise<T> {
   pending++;
+  inFlight.set(method, (inFlight.get(method) ?? 0) + 1);
+  started.set(method, (started.get(method) ?? 0) + 1);
   const done = () => {
+    const left = (inFlight.get(method) ?? 1) - 1;
+    if (left > 0) inFlight.set(method, left);
+    else inFlight.delete(method);
     pending--;
     if (pending === 0) setTimeout(() => pending === 0 && idleWaiters.forEach((w) => w()), IDLE_GRACE_MS);
   };
@@ -140,8 +157,8 @@ export function whenIdle(): Promise<void> {
   });
 }
 
-const later = <T,>(value: T): Promise<T> => track(new Promise((r) => setTimeout(() => r(value), 0)));
-const fail = (message: string): Promise<never> => track(new Promise((_r, reject) => setTimeout(() => reject(new Error(message)), 0)));
+const later = <T,>(value: T, method?: string): Promise<T> => track(new Promise((r) => setTimeout(() => r(value), 0)), method);
+const fail = (message: string, method?: string): Promise<never> => track(new Promise((_r, reject) => setTimeout(() => reject(new Error(message)), 0)), method);
 
 // -------------------------------------------------------------------------------------------------
 // The data
@@ -283,6 +300,8 @@ export interface WorldOptions {
   settings?: Record<string, unknown>;
   /** The signed-in person's name, instead of the usual short one (the sidebar's account row). */
   accountName?: string;
+  /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
+  browserTabs?: Parameters<typeof tabView>[1][];
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -310,7 +329,15 @@ const coreHandlers: Handlers = {
   "screen.permissions": () => ({ available: true, screenRecording: false, accessibility: false }),
   "screen.ask": () => ({ available: true, screenRecording: false, accessibility: false }),
   "plugin.settings.get": () => ({ settings: [] }),
-  "plugin.auth.list": () => ({ auth: [] }),
+  // Settings › Account: "Use moss in the terminal", off.
+  "cli.path.get": () => ({ available: true, on: false, say: "New terminal windows see the change; windows already open don't." }),
+  // Settings › Keys and sign-ins: two connected (a key, a browser sign-in), the rest behind Add a provider.
+  "plugin.auth.list": (p) => { const id = (p as { id?: unknown } | undefined)?.id; return {
+    auth: id === "moss" ? [{ index: 0, method: "api-key", secret: "moss", state: "signed-in" }]
+      : id === "story-mode" ? [{ index: 0, method: "oauth-pkce", state: "signed-in", account: "sam@example.com" }]
+      : id === "tarot-panel" || id === "weather-routine" ? [{ index: 0, method: "api-key", secret: id, state: "signed-out" }]
+      : [],
+  }; },
   "plugin.index.list": () => ({ indexes: INDEXES }),
   "plugin.index.search": ({ query }) => ({ entries: INDEX_ENTRIES.filter((e) => !query || `${e.id} ${e.name ?? ""} ${e.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) }),
   "plugin.install": ({ source }) => ({ id: source.from === "index" ? source.id : "local", state: "found" }),
@@ -371,13 +398,13 @@ export function world(options: WorldOptions = {}): UiRuntime {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
-      if (!handler) return fail(`no such method: ${method}`);
+      if (!handler) return fail(`no such method: ${method}`, method);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
         if (result && result.applied === false && result.card) raise(result.card);
-        return later(result) as never;
+        return later(result, method) as never;
       } catch (e) {
-        return fail(String(e));
+        return fail(String(e), method);
       }
     },
     on: () => () => undefined,
@@ -413,7 +440,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
       ...base,
       settings: { get: <T,>(key: string) => later(options.settings?.[key] as T | undefined), set: () => later(undefined), watch: () => () => undefined },
       // The Browser panel's plugin: a browser that holds one empty tab and never draws a live view (the panel shows its placeholder).
-      ...(caps.has("browser") ? { browser: fakeBrowser([tabView("b1", { owner: { kind: "session", session: "session-panels" } })], { shows: false }) as never } : {}),
+      ...(caps.has("browser") ? { browser: fakeBrowser(options.browserTabs !== undefined ? options.browserTabs.map((t, i) => tabView(`b${i + 1}`, { owner: { kind: "session", session: "session-panels" }, ...t })) : [tabView("b1", { owner: { kind: "session", session: "session-panels" } })], { shows: false }) as never } : {}),
       points: { ...base.points, entries: <T,>(point: string) => later((points[point] ?? []) as PointEntry<T>[]) },
       ...(has("bots.read") ? { bots: { list: () => later(BOTS), get: (id: string) => (BOTS.find((b) => b.id === id) ? later(BOTS.find((b) => b.id === id)!) : fail("no bot")), watch: () => () => undefined } } : {}),
       ...(has("conversation.read")

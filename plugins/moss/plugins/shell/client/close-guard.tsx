@@ -14,7 +14,8 @@ type Held = { current: Set<string> };
 function HeldFeed({ held }: { held: Held }) {
   useLayerMessage((m) => {
     if (m.type === "child-hold") {
-      if (m.held) held.current.add(m.child);
+      // A hold whose work comes back by itself (`survivesQuit`) keeps its frame awake but is nothing to ask about.
+      if (m.held && m.survivesQuit !== true) held.current.add(m.child);
       else held.current.delete(m.child);
     } else if (m.type === "child-gone" || m.type === "child-reload") held.current.delete(m.child);
   });

@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "creative",
   "name": "Creative",
-  "description": "Vector, PDF, Design and Photo library panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only), and a photo library for .jpg, .png, .webp and .tif photos (each is added as a copy inside the library, whose files on disk are never changed; Export writes a new file; the library is kept inside MOSS and comes back after a restart). Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
+  "description": "Vector, PDF, Design and Photo library panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only), and a photo library for .jpg, .png, .webp and .tif photos (each is added as a copy inside the library, whose files on disk are never changed; Export writes a new file; the library is kept inside MOSS and comes back after a restart). Design is bundled with MOSS. The other editors download on first use. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -41,14 +41,6 @@
       "unpack": "zip",
       "root": "pdfcraft-web-0.23.2",
       "title": "PdfCraft 0.23.2 (PDF editor)"
-    },
-    "figcraft": {
-      "url": "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
-      "sha256": "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8",
-      "size": 13022548,
-      "unpack": "zip",
-      "root": "figcraft-web-0.20.0",
-      "title": "FigCraft 0.20.0 (design editor)"
     },
     "lightcraft": {
       "url": "https://github.com/storytold/lightcraft/releases/download/v0.22.0/lightcraft-web-0.22.0.zip",

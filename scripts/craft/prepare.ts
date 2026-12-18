@@ -10,6 +10,12 @@
 // An editor's `assets` are files a patch needs that its upstream doesn't have (Sheets' web cell faces): each is read from a
 // pinned commit of another repository and checked against its pinned git blob hash before it is put in the checkout.
 //
+// `craftFonts` is the font build input upstream's own releases use (github.com/storytold/craft-fonts, read through
+// `CRAFT_FONTS_DIR`): an editor whose pin says `craftFonts: true` is built with a checkout of it at the pinned commit, its
+// manifests checked against their pinned SHA-256 and every face they name against the manifest's own SHA-256, and always
+// with `CRAFT_FONTS_REQUIRED=1` (the build fails rather than ship without them). The browser has no system fonts: a web
+// build without them draws no text.
+//
 // Only inputs are pinned (commits, patch hashes), never an output's digest: a runner image's change must not break a pin.
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -35,11 +41,30 @@ export interface Assets {
   notices?: Record<string, string>;
 }
 
+/** The craft-fonts checkout an editor's text is built with: a commit, and its manifests' SHA-256 by path. */
+export interface CraftFonts {
+  repo: string;
+  commit: string;
+  manifests: Record<string, string>;
+}
+
+/** One face of a craft-fonts manifest (`family | style | file | scripts | licence | licence file | sha256 | source`). */
+export interface FontRow {
+  family: string;
+  style: string;
+  file: string;
+  scripts: string;
+  licence: string;
+  licenceFile: string;
+  sha256: string;
+}
+
 export interface Pins {
   pins: 1;
-  libs: PatchSet & { rev: string };
+  craftFonts?: CraftFonts;
+  libs: PatchSet & { rev: string; revisions?: Record<string, string> };
   egui: { repo: string; rev: string };
-  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; assets?: Assets }>;
+  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean }>;
   twoRevs: { rev: string; from: string };
 }
 
@@ -78,6 +103,41 @@ export function assetProblems(id: string, a: Assets): string[] {
   return out;
 }
 
+/** The faces a craft-fonts manifest names; a malformed line throws. */
+export function manifestRows(text: string): FontRow[] {
+  return text.split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")).map((line) => {
+    const f = line.split(" | ").map((x) => x.trim());
+    if (f.length < 7) throw new Error(`malformed craft-fonts manifest line: ${line}`);
+    const [family, style, file, scripts, licence, licenceFile, sha] = f as [string, string, string, string, string, string, string];
+    if (!SHA256.test(sha)) throw new Error(`craft-fonts manifest line without a SHA-256: ${line}`);
+    if ([file, licenceFile].some((x) => x.startsWith("/") || x.split("/").includes(".."))) throw new Error(`craft-fonts manifest path outside the checkout: ${line}`);
+    return { family, style, file, scripts, licence, licenceFile, sha256: sha };
+  });
+}
+
+/** The faces a web (wasm) build of FigCraft embeds, by the rule of its crates/text/build.rs at the pinned commit: Inter,
+ *  Noto Sans Georgian and Noto Sans Arabic, Archivo SemiBold (the wordmark); never the Adobe families or CJK (unasked). */
+export function webFaces(rows: readonly FontRow[]): FontRow[] {
+  return rows.filter((r) => !["Source Sans 3", "Source Serif 4"].includes(r.family) && !r.scripts.includes("Hans")
+    && (["Inter", "Noto Sans Georgian", "Noto Sans Arabic"].includes(r.family) || (r.family === "Archivo" && r.style === "SemiBold")));
+}
+
+/** What is wrong with the craft-fonts pin, one line each. */
+export function craftFontsProblems(c: CraftFonts | undefined, editors: Pins["editors"]): string[] {
+  const wanted = Object.entries(editors ?? {}).filter(([, e]) => e.craftFonts === true).map(([id]) => id);
+  if (c === undefined) return wanted.length > 0 ? [`craftFonts is not pinned, but ${wanted.join(", ")} build with it`] : [];
+  const out: string[] = [];
+  if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo ?? "")) out.push("craftFonts.repo is not owner/name");
+  if (!SHA1.test(c.commit ?? "")) out.push("craftFonts.commit is not a full commit sha");
+  const manifests = Object.entries(c.manifests ?? {});
+  if (manifests.length === 0) out.push("craftFonts names no manifest");
+  for (const [path, sha] of manifests) {
+    if (!/^fonts\/[\w.-]+\.txt$/.test(path)) out.push(`craftFonts.manifests: ${path} is not a manifest in fonts/`);
+    if (!SHA256.test(sha)) out.push(`craftFonts.manifests: ${path}'s pin is not a SHA-256`);
+  }
+  return out;
+}
+
 /** Where a patch set's files live: `vendor/craft/libs/patches` or `vendor/craft/<editor>/patches`. */
 export function patchDir(set: "libs" | string, root = ROOT): string {
   return join(root, "vendor", "craft", set, "patches");
@@ -91,12 +151,15 @@ export function pinProblems(pins: Pins, root = ROOT): string[] {
   for (const [what, rev] of [["libs.rev", pins.libs?.rev], ["egui.rev", pins.egui?.rev], ["twoRevs.rev", pins.twoRevs?.rev]] as const) {
     if (typeof rev !== "string" || !SHA1.test(rev)) out.push(`${what} is not a full commit sha`);
   }
+  out.push(...craftFontsProblems(pins.craftFonts, pins.editors));
   if (pins.twoRevs?.rev === pins.libs?.rev) out.push("twoRevs.rev is the pinned craft-libs rev: a second rev proves nothing then");
   const sets: [string, PatchSet][] = [["libs", pins.libs], ...Object.entries(pins.editors ?? {})];
   for (const [id, editor] of Object.entries(pins.editors ?? {})) {
     if (!SHA1.test(editor.commit ?? "")) out.push(`editors.${id}.commit is not a full commit sha`);
     if (editor.assets !== undefined) out.push(...assetProblems(id, editor.assets));
-    if (editor.libsRev !== pins.libs?.rev) out.push(`editors.${id}.libsRev (${editor.libsRev}) is not libs.rev: the patched craft-libs must be the rev the editor pins`);
+    const expected = pins.libs?.revisions?.[id] ?? pins.libs?.rev;
+    if (editor.eguiRev !== undefined && !SHA1.test(editor.eguiRev)) out.push(`editors.${id}.eguiRev is not a full commit sha`);
+    if (!SHA1.test(editor.libsRev) || editor.libsRev !== expected) out.push(`editors.${id}.libsRev (${editor.libsRev}) is not the expected rev: the patched craft-libs must be the rev the editor pins`);
   }
   for (const [set, p] of sets) {
     const dir = patchDir(set, root);
@@ -178,6 +241,28 @@ async function putAssets(dir: string, a: Assets): Promise<void> {
   }
 }
 
+/** craft-fonts at its pinned commit in `dir`: each manifest checked against its pin, every face and licence file it names
+ *  present, and every face against the manifest's SHA-256. Says the faces a web build embeds. */
+function putCraftFonts(dir: string, c: CraftFonts): void {
+  checkout(c.repo, c.commit, dir);
+  let faces = 0;
+  const web: FontRow[] = [];
+  for (const [path, want] of Object.entries(c.manifests)) {
+    const text = readFileSync(join(dir, path));
+    const got = sha256(text);
+    if (got !== want) throw new Error(`${c.repo}@${c.commit} ${path}: SHA-256 ${got}, pinned ${want}`);
+    const rows = manifestRows(text.toString("utf8"));
+    for (const r of rows) {
+      const face = sha256(readFileSync(join(dir, r.file)));
+      if (face !== r.sha256) throw new Error(`${c.repo}@${c.commit} ${r.file}: SHA-256 ${face}, the manifest says ${r.sha256}`);
+      if (!existsSync(join(dir, r.licenceFile))) throw new Error(`${c.repo}@${c.commit}: ${r.licenceFile} (${r.family}'s licence) is missing`);
+      faces++;
+    }
+    web.push(...webFaces(rows));
+  }
+  console.log(`[craft] ${c.repo}: ${faces} faces checked against their manifests; a web build embeds ${web.map((r) => `${r.family} ${r.style} (${r.licence}, sha256 ${r.sha256.slice(0, 12)})`).join(", ")}`);
+}
+
 function libsMembers(libsDir: string): { name: string; dir: string }[] {
   const meta = JSON.parse(run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline"], libsDir)) as { packages: { name: string; manifest_path: string }[] };
   return meta.packages.map((p) => ({ name: p.name, dir: resolve(p.manifest_path, "..") }));
@@ -197,18 +282,31 @@ async function main(argv: string[]): Promise<void> {
   if (cmd === "verify") return;
   if (cmd !== "fetch") throw new Error(`unknown command ${cmd ?? "(none)"}`);
   const into = resolve(flag("--into") ?? ".craft-work");
-  const libsRev = flag("--libs-rev") ?? pins.libs.rev;
+  const id = flag("--editor") ?? "";
+  const editor = pins.editors[id];
+  const libsRev = rest.includes("--libs-only") ? flag("--libs-rev") ?? pins.libs.rev : editor?.libsRev;
+  if (!libsRev) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const libsDir = join(into, "libs");
   checkout(pins.libs.repo, libsRev, libsDir);
   applyAll(libsDir, orderedPatches(pins.libs).map((n) => join(patchDir("libs"), n)));
   if (rest.includes("--libs-only")) return;
-  const id = flag("--editor") ?? "";
-  const editor = pins.editors[id];
   if (editor === undefined) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const dir = join(into, id);
   checkout(editor.repo, editor.commit, dir);
+  const lock = readFileSync(join(dir, "Cargo.lock"), "utf8");
+  for (const [repo, rev] of [[pins.libs.repo, libsRev], [pins.egui.repo, editor.eguiRev ?? pins.egui.rev]] as const) {
+    const sources = lock.split("\n").filter((line) => line.startsWith(`source = "git+https://github.com/${repo}`) && /[.?#]/.test(line.slice(line.indexOf(repo) + repo.length, line.indexOf(repo) + repo.length + 1)));
+    if (!sources.length || sources.some((line) => !line.trimEnd().endsWith(`#${rev}"`))) throw new Error(`${id} Cargo.lock disagrees with ${repo}@${rev}`);
+  }
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
+  if (editor.craftFonts === true) {
+    const fonts = join(into, "craft-fonts");
+    putCraftFonts(fonts, pins.craftFonts!);
+    // The editor's build reads these (crates/text/build.rs); CRAFT_FONTS_REQUIRED fails it rather than ship without fonts.
+    if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CRAFT_FONTS_DIR=${fonts}\nCRAFT_FONTS_REQUIRED=1\n`);
+    console.log(`[craft] CRAFT_FONTS_DIR=${fonts} CRAFT_FONTS_REQUIRED=1`);
+  }
   mkdirSync(join(dir, ".cargo"), { recursive: true });
   const section = cargoPatchSection(libsMembers(libsDir));
   appendFileSync(join(dir, ".cargo", "config.toml"), `\n# MOSS: craft-libs from the patched checkout (vendor/craft/README.md).\n${section}`);

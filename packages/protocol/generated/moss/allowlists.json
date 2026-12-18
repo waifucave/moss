@@ -183,6 +183,9 @@
       "session.setModel",
       "session.stageImage",
       "session.stop",
+      "settings.choices",
+      "settings.list",
+      "settings.set",
       "setup.dismiss",
       "setup.state",
       "signins.renewHere",
@@ -259,6 +262,7 @@
       "session_link",
       "session_message",
       "session_removed",
+      "settings_changed",
       "setup_changed",
       "tab_changed",
       "tab_closed",
@@ -547,6 +551,9 @@
       "session.setModel",
       "session.stageImage",
       "session.stop",
+      "settings.choices",
+      "settings.list",
+      "settings.set",
       "setup.dismiss",
       "setup.state",
       "signins.renewHere",
@@ -598,6 +605,7 @@
       "session_link",
       "session_message",
       "session_removed",
+      "settings_changed",
       "setup_changed",
       "tool_settings_changed",
       "update_available",
@@ -711,6 +719,9 @@
       "session.stageImage",
       "session.stagePicture",
       "session.stop",
+      "settings.choices",
+      "settings.list",
+      "settings.set",
       "usage.summary"
     ],
     "receives": [
@@ -745,7 +756,8 @@
       "session_changed",
       "session_link",
       "session_message",
-      "session_removed"
+      "session_removed",
+      "settings_changed"
     ],
     "daemonSends": []
   },

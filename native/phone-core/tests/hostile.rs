@@ -1247,6 +1247,43 @@ async fn a_slow_computer_that_misses_the_window_twice_is_torn_down_only_once() {
     c.disconnect();
 }
 
+/// A return to the front while a dial is still saying its hello (the computer answers the link hello but not the client
+/// hello) gives the attempt up at once and dials again: up again long before the hello stage's own timeout.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_network_change_mid_hello_dials_again_at_once() {
+    if !on_github() {
+        return;
+    }
+    let hellos = Arc::new(AtomicUsize::new(0));
+    let h2 = hellos.clone();
+    let f = Fake::link(Behaviour {
+        rpc: Arc::new(move |m, p| if m == "protocol.hello" && h2.fetch_add(1, Ordering::SeqCst) == 0 { Reply::Silent } else { honest(m, p) }),
+        after_hello: vec![],
+        lane_after_hello: None,
+    })
+    .await;
+    let (core, _) = phone_for(&[&f]).await;
+    let c = core.clone().connect(f.id.clone(), opts()).await.unwrap();
+    // The first attempt is in its hello, unanswered, when the phone comes back to the front.
+    let start = Instant::now();
+    while f.count("protocol.hello") == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    c.network_changed();
+    let end = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout_at(end, c.next_event()).await {
+            Ok(Some(ConnEvent::Up)) => break,
+            Ok(Some(_)) => continue,
+            Ok(None) => panic!("closed"),
+            Err(_) => panic!("not up within 5 s of the network change (state {:?})", c.state()),
+        }
+    }
+    assert!(start.elapsed() < Duration::from_secs(5), "up again at once: {:?}", start.elapsed());
+    assert!(f.count("protocol.hello") >= 2, "dialled again");
+    c.disconnect();
+}
+
 /// The silence rules read the clock that counts the phone's sleep: moved on by 15 s (a phone that slept), a network change
 /// finds the connection stale and closes it at once, without waiting for a probe.
 #[cfg(feature = "test-hooks")]

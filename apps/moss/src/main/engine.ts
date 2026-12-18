@@ -23,8 +23,11 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
+
+/** The notifier plugin, whose own fields hold the notification switches. */
+const NOTIFIER = "moss/notifications";
 
 /** The pauses before the tries that follow a setup read which got no answer in time (a read already waited 10 s): four more tries. */
 export const SETUP_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
@@ -454,8 +457,8 @@ export class MossEngine {
   }
 
   /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
-  /** A change the person made themselves (a device added from another computer, say) was placed in MOSS's window: the window comes
-   *  forward for it, so the words on it are found; the island never draws it. */
+  /** A change the person made themselves (a device added from another computer, say): when MOSS's window is not in front,
+   *  MOSS leaves the window as it is and shows a silent notification instead; the island never draws it. */
   onOwnChange(fn: (id: string, notice?: { title: string; body: string }) => void): () => void {
     this.ownChangeListeners.add(fn);
     return () => this.ownChangeListeners.delete(fn);
@@ -477,7 +480,7 @@ export class MossEngine {
       return;
     }
     if (place.kind === "elsewhere") {
-      // A change the person made themselves (a device added from another computer) waits for a window: MOSS opens one, and the router places the card in its strip.
+      // A change the person made themselves (a device added from another computer) waits for a window: MOSS leaves the window as it is and shows a notification; once the person opens MOSS, the router places the card in its strip.
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
         const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
@@ -1349,6 +1352,33 @@ export class MossEngine {
         this.pairingNow = { id: now.id, row: { ended: typeof e.reason === "string" && e.reason !== "" ? `The pairing didn't finish: ${e.reason.slice(0, 200)}` : "The pairing didn't finish." } };
         break;
     }
+  }
+
+  /** The notifier's switches (the `moss/notifications` plugin's own fields, which MOSS Code's Settings edits too). A field the
+   *  engine doesn't list is on, as the plugin's defaults are. Waiting when the engine has no answer or no such plugin. */
+  async notifications(): Promise<NotificationSwitches | { waiting: true }> {
+    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, "Reading the notifications");
+    if (!r.ok) return { waiting: true };
+    const value = (k: NotificationKey): boolean => { const f = r.value.settings.find((s) => s.key === k); return typeof f?.value === "boolean" ? f.value : true; };
+    return { needsYou: value("needsYou"), agentDone: value("agentDone"), routineFailed: value("routineFailed"), sounds: value("sounds") };
+  }
+
+  /** Keeps one switch in the notifier's own field. A change the engine puts on a card isn't kept yet: it says so. */
+  async setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id: NOTIFIER, key, value: on }, "Saving the notification setting");
+    if (!r.ok) return r;
+    return r.value.applied ? { ok: true } : { ok: false, why: "Look for the card to confirm it." };
+  }
+
+  /** The look the person chose (`ui.settings`' appearance); none set is the system's. */
+  async appearance(): Promise<{ theme: "light" | "dark" | "system" } | { waiting: true }> {
+    const r = await this.act<{ appearance?: "light" | "dark" | "system" }>("ui.settings", {}, "Reading the look");
+    return r.ok ? { theme: r.value.appearance ?? "system" } : { waiting: true };
+  }
+
+  /** Keeps the person's pick of the look (`ui.set`, the app's own: no card). */
+  async setAppearance(theme: "light" | "dark" | "system"): Promise<boolean> {
+    return (await this.act("ui.set", { patch: { appearance: theme } }, "Saving the look")).ok;
   }
 
   async setLevel(computer: string, level: string): Promise<boolean> {

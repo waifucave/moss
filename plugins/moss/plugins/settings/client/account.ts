@@ -15,6 +15,8 @@ export const ACCOUNT_POLL_MS = 2_000;
 
 export interface AccountControls {
   signedIn: boolean;
+  /** Who is signed in (a name or an email), where the host knows it: said beside "Signed in". */
+  who?: string;
   /** A sign-in was started and not finished: "Finish signing in in your browser." */
   waiting: boolean;
   /** A call is out: the buttons are off for that long and no longer. */

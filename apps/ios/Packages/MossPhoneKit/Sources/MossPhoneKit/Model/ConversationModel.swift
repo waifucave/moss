@@ -37,6 +37,12 @@ public final class ConversationModel {
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
     public private(set) var gone = false
+    /// The session's approval level as the computer last said it (`session.list`), read only; `nil` until known.
+    public private(set) var level: String?
+    /// The computer that runs the session: with no level given, the session follows that computer's level.
+    public private(set) var computerName: String?
+    /// What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one.
+    public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
     @ObservationIgnored private let client: EngineClient
@@ -54,7 +60,7 @@ public final class ConversationModel {
         self.source = source; self.client = client; self.makeID = makeID
         switch source {
         case .bot(let b): sessionID = b.mainSession
-        case .session(let s): sessionID = s.id
+        case .session(let s): sessionID = s.id; level = s.level; computerName = s.computer
         }
     }
 
@@ -175,6 +181,10 @@ public final class ConversationModel {
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:
             if let i = messages.firstIndex(where: { $0.question?.callId == callId }) { messages[i].question?.state = state }
+        case .sessionChanged(let row) where row.id == sessionID:
+            // The computer's own answer for this session: the Mac and the phone show the same values.
+            level = row.level; computerName = row.computer
+            if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
         case .botRemoved(let id):
@@ -295,19 +305,44 @@ public final class ConversationModel {
 
     // MARK: Composer
 
+    /// What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next.
+    public private(set) var permissionNote: String?
+
+    /// The phone sets the session's approval level (`session.setLevel`). The computer's row comes back as `sessionChanged`; until it does
+    /// the level is shown as chosen. An older engine says so plainly and nothing changes. `automatic` is confirmed by the sheet first
+    /// (`confirmed`): without the confirmation it is not sent at all, and with it the call carries `confirmed: true`; no other level does.
+    func setPermission(_ chosen: PermissionLevel, confirmed: Bool = false) async {
+        permissionNote = nil
+        if chosen.needsConfirmation && !confirmed { return }
+        do {
+            let result = try await client.setSessionLevel(session: sessionID, level: chosen.level, confirmed: chosen.needsConfirmation && confirmed)
+            level = chosen.level
+            if result.appliesWhenTurnEnds { permissionNote = "Applies when this turn ends." }
+        } catch let e as LevelNotOffered {
+            permissionNote = e.errorDescription
+        } catch {
+            permissionNote = "That didn't work."
+        }
+    }
+
+    private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
+
     public func loadComposer() async {
         offers = try? await client.composerOffers(session: sessionID, kind: kind)
         question = try? await client.pendingQuestion(session: sessionID)
     }
     public func setEffort(_ effort: String) async {
-        do { try await client.setModel(session: sessionID, model: nil, effort: effort); offers?.effort = effort }
+        let running = isRunning
+        do { try await client.setModel(session: sessionID, model: nil, effort: effort); offers?.effort = effort; noteChange(running) }
         catch { errorText = "That didn't work." }
     }
     public func setModel(_ choice: ModelChoice) async {
+        let running = isRunning
         do {
             let effort = choice.efforts.contains(offers?.effort ?? "") ? offers?.effort : choice.efforts.first
             try await client.setModel(session: sessionID, model: choice.id, effort: effort)
             offers?.model = choice.id; offers?.efforts = choice.efforts; offers?.effort = effort
+            noteChange(running)
         } catch { errorText = "That didn't work." }
     }
     public func run(_ command: PluginCommand) async {

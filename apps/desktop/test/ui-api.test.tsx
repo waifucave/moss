@@ -46,7 +46,7 @@ function fakeBridge(views: Record<string, SpotView>) {
       return "moss-plugin://other/?mount=fresh";
     },
     sleep: (child) => calls.push({ op: "sleep", args: [child] }),
-    holdAwake: (held) => calls.push({ op: "holdAwake", args: [held] }),
+    holdAwake: (held, opts) => calls.push({ op: "holdAwake", args: opts === undefined ? [held] : [held, opts] }),
     wake: async (child) => {
       calls.push({ op: "wake", args: [child] });
       return "moss-plugin://vn/?mount=woken";
@@ -420,6 +420,23 @@ describe("the UI API in a layer", () => {
     expect(holds()).toEqual([true, false]);
     first.unmount();
     expect(holds()).toEqual([true, false]);
+  });
+
+  test("useHoldAwake with survivesQuit tells a hold that asks nothing, and one that asks while any part holds without it", async () => {
+    const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args);
+    const before = holds().length;
+    const Holder = ({ on, survives }: { on: boolean; survives: boolean }) => {
+      ui.useHoldAwake(on, survives ? { survivesQuit: true } : undefined);
+      return null;
+    };
+    const quiet = render(h(Holder, { on: true, survives: true }));
+    expect(holds().slice(before)).toEqual([[true, { survivesQuit: true }]]);
+    const asking = render(h(Holder, { on: true, survives: false }));
+    expect(holds().slice(before)).toEqual([[true, { survivesQuit: true }], [true]]);
+    asking.unmount();
+    expect(holds().slice(before)).toEqual([[true, { survivesQuit: true }], [true], [true, { survivesQuit: true }]]);
+    quiet.unmount();
+    expect(holds().slice(before)).toEqual([[true, { survivesQuit: true }], [true], [true, { survivesQuit: true }], [false]]);
   });
 
   test("a registry change resolves every spot again", async () => {

@@ -34,6 +34,8 @@ export interface TabView {
   loading: boolean;
   /** The user holds it in the view; an agent's commands are refused meanwhile. */
   heldByUser: boolean;
+  /** The site's own icon, a data: URL (`TabView.icon`): absent until the page's declared icon loaded, and for a site with none. */
+  icon?: string;
 }
 
 export type Unsubscribe = () => void;
@@ -97,7 +99,7 @@ export interface BrowserSpotProps {
 }
 
 /** The host's side of a page-per-tab panel (mirrored in the shell's `page-host.ts`). */
-export interface PageInfo { title: string; url: string; loading: boolean; held: boolean }
+export interface PageInfo { title: string; url: string; loading: boolean; held: boolean; /** The site's own icon (`TabView.icon`), when it has one. */ icon?: string }
 export interface PageHost {
   /** The host's tab this view serves; a tab with no `page` asks to be given one. */
   tab: string | undefined;
@@ -136,6 +138,8 @@ export interface BrowserTab {
   loading?: boolean;
   /** The user holds it in the view: the bot's commands wait. */
   held?: boolean;
+  /** The site's own icon (a data: URL), drawn in place of the globe. */
+  icon?: string;
 }
 
 export type AnnotateTool = "pointer" | "pen" | "box" | "text";

@@ -296,6 +296,10 @@ const REDUCED: [string, string][] = [
   [`card: the fallback card for ${CARD} (tool) is shown`, "card: the fallback card (tool) is shown"],
   [placeLine(CARD, "island"), "card: a card shown on the island (window not foreground)"],
   [placeLine(CARD, "island", "conversation"), "card: a card moved to the island (window not foreground) from the conversation"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification shown`, "card: a card (a change the person made) left the window as it was; notification shown"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (switched off)`, "card: a card (a change the person made) left the window as it was; notification not shown (switched off)"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (headless)`, "card: a card (a change the person made) left the window as it was; notification not shown (headless)"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (no notifications)`, "card: a card (a change the person made) left the window as it was; notification not shown (no notifications)"],
   [`card: ${CARD} ${BOT} wants ${SECRET}`, "card: a card (text not kept)"],
   [`router: ${CARD} placed window (moss ${SECRET}) from island`, "router: a card was placed (window)"],
   [`notify: closed (${CARD})`, "notify: closed"],
@@ -451,7 +455,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 197, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 192, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
@@ -501,7 +505,7 @@ describe("what MOSS Code writes to its log file", () => {
     // The source: every tree-call log line says the method through `loggedMethod`.
     const src = readFileSync(join(import.meta.dir, "..", "src", "main", "ui", "tree-calls.ts"), "utf8");
     expect(src).not.toMatch(/log\(`tree: \$\{part\}: \$\{r\.method\}/);
-    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(6);
+    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(7);
   });
 
   // The acceptance run reads this log as evidence in a build that writes the raw line, and a real build writes only what `fileLine` lets

@@ -306,9 +306,9 @@ button.cl-tab--start[data-selected] {
   min-width: 0;
   /* The text's box is trimmed to its capital letters (cap height to baseline), so it is the letters that sit in the middle of the tab's shape,
      not a line box with room for descenders below; the padding and the equal negative margin give the descenders (g, p, y) back inside the
-     clip without changing the box the tab centres. */
-  padding-block: 0.3em;
-  margin-block: -0.3em;
+     clip without changing the box the tab centres. 0.6em holds the font's whole line (ascent and descent), so no glyph is cut. */
+  padding-block: 0.6em;
+  margin-block: -0.6em;
   text-box: trim-both cap alphabetic;
   overflow: hidden;
   text-overflow: clip;
@@ -320,13 +320,16 @@ button.cl-tab--start[data-selected] {
   display: flex;
   padding-block: 0;
   margin-block: 0;
+  /* Its parts clip their own text and reach above and below it to hold the descenders: it clips only sideways, never a glyph's foot. */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 /* Each part is trimmed to its capital letters as a whole name is, so a split name sits on the same line as its neighbours'. */
 .cl-tab__stem,
 .cl-tab__tail {
-  padding-block: 0.3em;
-  margin-block: -0.3em;
+  padding-block: 0.6em;
+  margin-block: -0.6em;
   text-box: trim-both cap alphabetic;
   min-width: 0;
   overflow: hidden;
@@ -341,6 +344,11 @@ button.cl-tab--start[data-selected] {
 .cl-tab__tail {
   flex: 0 0 auto;
   max-width: 70%;
+}
+
+/* A file's extension is never cut or faded: only the start before it gives way. */
+.cl-tab__tail--ext {
+  max-width: none;
 }
 
 .cl-tab__title[data-cut],

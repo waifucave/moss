@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@waifucave/clover-web": "0.0.117"
+    "@waifucave/clover-web": "0.0.119"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

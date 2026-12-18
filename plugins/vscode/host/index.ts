@@ -13,7 +13,7 @@ import { dirname, posix, win32 } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
 import { nativeFolder, pageUrl, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
 import { MACHINE_SETTINGS, machineSettings, parseSettings, USER_SETTINGS } from "../shared/look";
-import { readDirty, type DirtyAnswer } from "./dirty";
+import { dirtyFolder, readDirty, type DirtyAnswer } from "./dirty";
 import { IdleStop, realIdleClock, type IdleClock } from "./idle";
 
 /** The parts of the plugin API this half uses. */
@@ -182,9 +182,16 @@ export class EditorHost {
     return this.open(args);
   }
 
-  /** Whether the editor holds unsaved work (its backups of unsaved buffers, `dirty.ts`). */
-  dirty(): Promise<DirtyAnswer> {
-    return readDirty(this.#api.storage.dataFolder);
+  /** Whether the editor holds unsaved work for the panel that asks (its backups of unsaved buffers, `dirty.ts`): the panel
+   *  gives what it opened with (its computer and folder), and only backups of its folder's files, or of buffers that name no
+   *  folder, count. A panel that gives none counts every backup. */
+  dirty(args?: unknown): Promise<DirtyAnswer> {
+    const a = (typeof args === "object" && args !== null ? args : {}) as Partial<OpenArgs>;
+    const computer = text(a.computer, 256);
+    // A session on another computer has no editor here, so nothing of it is unsaved here.
+    if (computer !== undefined && computer.toLowerCase() !== this.#api.plugin.computer.toLowerCase()) return Promise.resolve({ dirty: false, count: 0 });
+    const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
+    return readDirty(this.#api.storage.dataFolder, dirtyFolder(folder, this.#world.platform));
   }
 
   /** The panel closed. */
@@ -224,6 +231,6 @@ export const ui = {
   open: (a: unknown) => ready().open(a),
   beat: (a: unknown) => ready().beat(a),
   release: (a: unknown) => { ready().release(a); },
-  dirty: () => ready().dirty(),
+  dirty: (a: unknown) => ready().dirty(a),
   look: (a: unknown) => ready().look(a),
 };

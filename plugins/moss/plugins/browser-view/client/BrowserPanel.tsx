@@ -310,7 +310,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, tabs]);
   useEffect(() => {
-    host?.onInfo(Object.fromEntries(tabs.map((t) => [t.id, { title: tabName(t.title, t.url) || S.newTab, url: t.url === "about:blank" ? "" : t.url, loading: t.loading, held: t.heldByUser }])));
+    host?.onInfo(Object.fromEntries(tabs.map((t) => [t.id, { title: tabName(t.title, t.url) || S.newTab, url: t.url === "about:blank" ? "" : t.url, loading: t.loading, held: t.heldByUser, ...(t.icon !== undefined ? { icon: t.icon } : {}) }])));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabs]);
   const control = host?.control;
@@ -374,6 +374,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     url: t.url === "about:blank" ? "" : t.url,
     loading: t.loading,
     held: t.heldByUser,
+    ...(t.icon !== undefined ? { icon: t.icon } : {}),
   }));
   const current = rows.find((r) => r.id === active?.id);
 

@@ -17,6 +17,8 @@ import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch"
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { bringWindowForward, needsYouShown, OwnChangeNotifier } from "./needs-you";
+import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
@@ -135,7 +137,7 @@ const answerKey = new ProgramAnswerKey((() => {
   // The acceptance's kept key is read only in a test-marked build (the label tested inline, so a real build has none of it).
   const testKeyFile = typeof __MOSS_TEST_BUILD__ === "string" ? process.env.MOSS_TEST_ANSWER_KEY : undefined;
   const linuxPlainText = process.platform === "linux" && app.isPackaged && !headless && !(typeof __MOSS_TEST_BUILD__ === "string") ? (() => { try { return safeStorage.getSelectedStorageBackend() === "basic_text"; } catch { return true; } })() : false;
-  const choice = vaultChoice({ packaged: app.isPackaged, headless, testBuild: typeof __MOSS_TEST_BUILD__ === "string", profile, platform: process.platform, ...(testKeyFile !== undefined && isAbsolute(testKeyFile) ? { testKeyFile } : {}), linuxPlainText });
+  const choice = vaultChoice({ packaged: app.isPackaged, headless, testBuild: typeof __MOSS_TEST_BUILD__ === "string", profile, platform: process.platform, ...(testKeyFile !== undefined && isAbsolute(testKeyFile) ? { testKeyFile } : {}), linuxPlainText, devCopy: devCopy !== undefined });
   if (choice.kind === "file") return fileVault(choice.file);
   if (choice.kind === "safe-storage") return safeStorageVault(join(app.getPath("userData"), "answer-key"), safeStorage, process.platform, log);
   return memoryVault();
@@ -470,7 +472,7 @@ let windowMaterial: Material = "none";
 
 async function openWindow(): Promise<BrowserWindow> {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
-    if (!headless) { mainWindow.show(); mainWindow.focus(); }
+    if (!headless) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
     return mainWindow;
   }
   windowSession ??= session.fromPartition(WINDOW_PARTITION);
@@ -574,6 +576,19 @@ function startGlassSeam(): void {
     };
     watchFile(file, { interval: 250 }, follow);
   }
+}
+
+/** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
+ *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
+function applyTheme(theme: "light" | "dark" | "system"): void {
+  if (appearanceSeamOn()) return;
+  nativeTheme.themeSource = theme;
+  const w = mainWindow;
+  if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+}
+
+function appearanceSeamOn(): boolean {
+  return typeof __MOSS_TEST_BUILD__ === "string" && headless && process.env.MOSS_TEST_APPEARANCE_FILE !== undefined && process.env.MOSS_TEST_APPEARANCE_FILE !== "";
 }
 
 /** The test build's appearance seam (as MOSS Code's): the file `MOSS_TEST_APPEARANCE_FILE` names says `dark` or `light`, read
@@ -864,6 +879,26 @@ function wireBridge(): void {
     if (bot === undefined || pluginId === undefined || key === undefined || !personPressed(w)) return false;
     return engine.setBotSetting(bot, pluginId, key, a.value ?? null);
   });
+  // The look: read (and applied) when the window asks; a pick is the person's own press, applied once the engine kept it.
+  handle("moss:appearance", async () => {
+    const r = await engine.appearance();
+    if ("theme" in r) applyTheme(r.theme);
+    return r;
+  });
+  handle("moss:set-appearance", async (w, a) => {
+    const theme = a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : undefined;
+    if (theme === undefined || !personPressed(w)) return false;
+    const kept = await engine.setAppearance(theme);
+    if (kept) applyTheme(theme);
+    return kept;
+  });
+  // The notifier's switches: read when the page asks; a flip is the person's own press.
+  handle("moss:notifications", () => engine.notifications());
+  handle("moss:set-notification", (w, a) => {
+    const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey) : undefined;
+    if (key === undefined || typeof a.on !== "boolean" || !personPressed(w)) return { ok: false as const, why: "A notification setting changes only right after your own key press or click." };
+    return engine.setNotification(key, a.on);
+  });
   handle("moss:set-level", (w, a) => {
     const computer = str(a.computer, 128);
     const level = str(a.level, 32);
@@ -1071,34 +1106,43 @@ function wireBridge(): void {
   // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
   engine.onElsewhere((card) => {
     const who = card.botName ?? "A bot";
-    if (headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${headless ? "headless" : "no notifications"})`); return; }
+    // The person's needsYou switch off: no notification (said in the log as the other reasons are).
+    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on); });
+  });
+  const needsYou = (id: string, who: string, on: boolean): void => {
+    const card = { id };
+    if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
       const n = new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true });
-      n.on("click", () => { void openWindow().then((w) => { if (!w.isDestroyed()) { w.show(); w.focus(); } }); });
+      n.on("click", () => { bringWindowForward(() => mainWindow, openWindow); });
       n.show();
     } catch { /* the desktop has no notifications */ }
+  };
+  // A change the person made themselves (a device added from another computer, say): never raises, restores, shows,
+  // focuses or opens the window by itself; when the window is not in front, one silent notification is shown instead,
+  // whose click brings the window forward (the card keeps waiting in the window's strip).
+  const ownChange = new OwnChangeNotifier({
+    headless,
+    notificationsSupported: () => Notification.isSupported(),
+    needsYouOn: () => needsYouShown(() => engine.notifications()),
+    isFront: () => {
+      const w = mainWindow;
+      if (w === undefined || w.isDestroyed()) return false;
+      const s = standing(w.id);
+      return s !== undefined && s.visible && !s.minimized && s.focused;
+    },
+    bringForward: () => { bringWindowForward(() => mainWindow, openWindow); },
+    showNotification: (payload, onClick) => {
+      const n = new Notification(payload);
+      n.on("click", onClick);
+      n.show();
+    },
+    log,
+    appName: "MOSS",
   });
-  // A change the person made themselves, placed in this window while it is behind: the window comes forward, the card in its strip.
   engine.onOwnChange((id, notice) => {
-    const w = mainWindow;
-    if (headless) return;
-    if (w === undefined || w.isDestroyed()) { log(`card: ${id} (a change the person made) opens the window`); void openWindow(); return; }
-    if (w.isFocused()) return;
-    log(`card: ${id} (a change the person made) brought the window forward`);
-    try { if (w.isMinimized()) w.restore(); w.show(); } catch { /* the system may not let it come forward: the card waits in the strip */ }
-    // Another app has the focus and the system kept it: one notification says who wants to join (never the words); its click brings the window.
-    if (notice !== undefined && Notification.isSupported()) {
-      setTimeout(() => {
-        if (w.isDestroyed() || w.isFocused()) return;
-        try {
-          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
-          n.on("click", () => { if (!w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } });
-          n.show();
-          log(`card: ${id} the window did not come forward: a notification says a device wants to join`);
-        } catch { /* the desktop has no notifications */ }
-      }, 1_500).unref?.();
-    }
+    void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}) });
   });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
 }

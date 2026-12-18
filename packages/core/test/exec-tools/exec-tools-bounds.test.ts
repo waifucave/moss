@@ -81,6 +81,25 @@ describe("the bounds of each wait", () => {
     expect(quiet.fake.inputs).toEqual([{ data: "hi\n", eof: false }]);
   });
 
+  test("an end of input with no characters waits as a poll does: a 1 s wait is raised to 5 s; a write of characters is not raised", async () => {
+    const clock = fakeClock();
+    const quiet = fakeStarter();
+    const t = createMossExecTools({ local: () => quiet.starter, clock, patch: { tempDir: () => "/tmp", home: "/tmp" } });
+    const s: ExecSession = { id: "s1", folder: process.cwd() };
+    const r = await t.exec_command(s, { cmd: "x", yield_time_ms: 250 }, signal());
+    const id = Number(/session ID (\d+)/.exec(r.text)![1]);
+    clock.t = 0;
+    await t.write_stdin(s, { session_id: id, chars: "line\n", yield_time_ms: 1_000 }, signal());
+    expect(clock.t).toBe(1_000);
+    clock.t = 0;
+    await t.write_stdin(s, { session_id: id, chars: "last\n", eof: true, yield_time_ms: 1_000 }, signal());
+    expect(clock.t).toBe(1_000);
+    clock.t = 0;
+    await t.write_stdin(s, { session_id: id, chars: "", eof: true, yield_time_ms: 1_000 }, signal());
+    expect(clock.t).toBe(5_000);
+    expect(quiet.fake.inputs).toEqual([{ data: "line\n", eof: false }, { data: "last\n", eof: true }, { data: "", eof: true }]);
+  });
+
   test("the answer's output is 10,000 tokens at most when none is named; 1 MiB of a command's output is kept", async () => {
     const clock = fakeClock();
     const big = fakeStarter((f) => f.emit("x".repeat(OUTPUT_KEEP + 500_000)));
@@ -146,7 +165,7 @@ describe("64 commands a session", () => {
     made[60]!.fake.end(0);
     await new Promise((r) => setTimeout(r, 5));
     // Using c0 makes it recent: the least recently used one that is not protected is now c1, but an exited one goes first: c3.
-    made[0]!.command.take();
+    await made[0]!.command.take();
     const first = table.start("A", "n1", where, fakeStarter().starter);
     expect(first.pruned).toEqual([]);
     expect(table.get("A", made[3]!.command.id)).toBeUndefined();
@@ -187,7 +206,7 @@ describe("tty", () => {
   });
 });
 
-// A second table with other insides (the kit's: its output is a list of chunks read by offset) behind the same interface.
+// A second table with other insides (its output a list of chunks in memory, read by offset) behind the same interface.
 class KitCommand implements ShellCommand {
   readonly id: number;
   readonly session: string;
@@ -211,7 +230,7 @@ class KitCommand implements ShellCommand {
   get end(): CommandEnd | undefined { return this.#end; }
   get endReported(): boolean { return this.#reported; }
   reportEnd(): void { this.#reported = true; }
-  take(): { text: string; dropped: number } {
+  async take(): Promise<{ text: string; dropped: number }> {
     const all = this.#chunks.join("");
     const text = all.slice(this.#offset);
     this.#offset = all.length;
@@ -278,12 +297,24 @@ describe("the table behind the tools can be swapped", () => {
     return out;
   }
 
-  test("the same scenes over the ordinary table and over a kit-shaped one give the same texts, word for word", async () => {
+  test("the same scenes over the ordinary table (the runtime's shell-task kit) and over another one give the same texts, word for word", async () => {
     const ordinary = await scenes(() => undefined);
-    const kit = await scenes((clock) => new KitTable(clock));
-    expect(kit).toEqual(ordinary);
-    expect(ordinary[0]).toContain("Process exited with code 3");
-    expect(ordinary[1]).toContain("The command could not run: no sandbox here");
+    const other = await scenes((clock) => new KitTable(clock));
+    expect(other).toEqual(ordinary);
     expect(ordinary.length).toBe(8);
+  });
+
+  test("the answers over the runtime's shell-task kit are the texts the table gave before it, word for word", async () => {
+    const y100 = "y".repeat(100);
+    expect(await scenes(() => undefined)).toEqual([
+      "Wall time: 0.30 seconds\nProcess exited with code 3\nOutput:\nhello\n",
+      "Wall time: 10.00 seconds\nThe command could not run: no sandbox here\nOutput:\n",
+      "Wall time: 1.00 seconds\nProcess running with session ID 1\nOutput:\nlistening\n",
+      "Wall time: 0.25 seconds\nProcess running with session ID 1\nOutput:\n",
+      "Wall time: 6.00 seconds\nProcess exited with code 0\nOutput:\npong\n",
+      "no command with session ID 1 is running (it ended); nothing is running",
+      "no command with session ID 7 is running; nothing is running",
+      `Wall time: 0.25 seconds\nProcess exited with code 0\nOutput:\n${y100}\n… 4800 characters cut from the middle (max_output_tokens is 50) …\n${y100}`,
+    ]);
   });
 });

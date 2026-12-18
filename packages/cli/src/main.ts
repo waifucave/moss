@@ -53,6 +53,7 @@ import {
 } from "./plugin-cli";
 import { PRINT_USAGE, checkPrintModelOffline, createPrintSession, parsePrintArgs, type PrintModel } from "./print-model";
 import { readStatus, runAuth, runModel } from "./settings-cli";
+import { runSettings } from "./settings-list-cli";
 import {
   runMcpAddRoute, runMcpAddJsonRoute, runMcpRemoveRoute, runMcpRenameRoute, runMcpGetRoute,
   renderMcpAddOutcome, renderMcpRemoveOutcome, renderMcpRenameOutcome, renderMcpGetOutcome,
@@ -4554,6 +4555,20 @@ if (import.meta.main) {
     }
     break;
   }
+  case "settings": {
+    // The one settings list (G1): this environment's and the others', the same entries as the app's Settings.
+    const call = v1CliCall("cli-settings");
+    try {
+      console.log(await runSettings(argv.slice(1), call, {
+        ask: (q) => process.stdin.isTTY ? askYesNo(q) : Promise.resolve(false),
+        readKey: () => process.stdin.isTTY ? readSecret("Key: ") : Bun.stdin.text(),
+      }));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "MOSS could not complete the request.");
+      process.exitCode = 1;
+    }
+    break;
+  }
   case "init": {
     await runTurnSession({ promptOverride: INIT_PROMPT, forceAuto: true, chat: false }); // force auto: writes MOSS.md without approval prompts
     break;
@@ -4657,6 +4672,7 @@ if (import.meta.main) {
   device main [set <name>]                     which computer is the main one; make one the main (this one at once, another on its card)
   device rename <name> <new-name> | folders [clear <folder>]
   device relay get | relay set n0 | relay set off | relay set custom <https-url>
+  settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment
   device key reset <moss|code|host>   let an app here whose answer key was lost register a new one
   plugin validate [<folder>] [--json] [--upgrade]   check a plugin folder
   plugin list | info | install | wrap | enable | disable | remove | restart | update | pin | unpin | index | dev | logs | new

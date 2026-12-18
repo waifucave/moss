@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import type { ExecSession } from "../../src/contracts/exec-tools";
-import { createMossExecTools, type LocalStarter, TTY_NOTE } from "../../src/exec-tools";
+import { createMossExecTools, type LocalRun, type LocalStarter, POWERSHELL_FALLBACK_NOTE, POWERSHELL_REFUSED, SHELL_NOTE, TTY_NOTE } from "../../src/exec-tools";
 import type { CommandHandle } from "../../src/exec-tools/table";
 import { TOOL_INPUT_CLOSED } from "../../src/tree/tool-input";
 import type { RoutedCall, RoutedFiles, RoutedOutcome, RoutedStart } from "../../src/tree/door";
@@ -127,6 +127,45 @@ describe("exec_command here", () => {
     const t = tools();
     const r = await t.exec_command(here(dir()), { cmd: "true", tty: true }, signal());
     expect(r.text).toContain(TTY_NOTE);
+  });
+
+  test("shell \"powershell\" on macOS and Linux is refused in one line, and nothing runs", async () => {
+    const ran: LocalRun[] = [];
+    for (const platform of ["linux", "darwin"] as const) {
+      const t = createMossExecTools({ local: (run) => { ran.push(run); return shStarter(run); }, platform, patch: { tempDir: () => dir(), home: dir() } });
+      const r = await t.exec_command(here(dir()), { cmd: "Get-ChildItem", shell: "powershell" }, signal());
+      expect(r).toEqual({ text: POWERSHELL_REFUSED, isError: true });
+      expect(r.text.includes("\n")).toBe(false);
+    }
+    expect(ran).toEqual([]);
+  });
+
+  test("shell \"bash\" on macOS and Linux runs as with none, with no note; a shell that is neither is refused", async () => {
+    const t = tools();
+    const r = await t.exec_command(here(dir()), { cmd: "echo ok", shell: "bash", yield_time_ms: 2_000 }, signal());
+    expect(r.text).toContain("Process exited with code 0");
+    expect(r.text).not.toContain(SHELL_NOTE);
+    const bad = await t.exec_command(here(dir()), { cmd: "echo ok", shell: "zsh" }, signal());
+    expect(bad).toEqual({ text: 'exec_command: shell is "bash" or "powershell", not "zsh".', isError: true });
+  });
+
+  test("on Windows: Git Bash by default, PowerShell when asked, and PowerShell with a note where Git Bash isn't installed", async () => {
+    const asked: Array<LocalRun["shell"]> = [];
+    const make = (gitBash: boolean) => createMossExecTools({
+      local: (run) => async (ctx) => { asked.push(run.shell); ctx.onOutput("ran\n", "stdout"); return { input: async () => {}, stop: () => {}, done: Promise.resolve({ code: 0, why: "exited" as const }) }; },
+      platform: "win32", gitBash: () => gitBash, patch: { tempDir: () => dir(), home: dir() },
+    });
+    const withBash = make(true);
+    expect((await withBash.exec_command(here(dir()), { cmd: "ls" }, signal())).text).not.toContain(POWERSHELL_FALLBACK_NOTE);
+    expect((await withBash.exec_command(here(dir()), { cmd: "Get-Date", shell: "PowerShell" }, signal())).text).not.toContain(POWERSHELL_FALLBACK_NOTE);
+    expect(asked).toEqual(["bash", "powershell"]);
+    const noBash = make(false);
+    const fell = await noBash.exec_command(here(dir()), { cmd: "dir" }, signal());
+    expect(fell.text).toContain(POWERSHELL_FALLBACK_NOTE);
+    expect(fell.text).toContain("Process exited with code 0");
+    const fellAsked = await noBash.exec_command(here(dir()), { cmd: "dir", shell: "bash" }, signal());
+    expect(fellAsked.text).toContain(POWERSHELL_FALLBACK_NOTE);
+    expect(asked).toEqual(["bash", "powershell", "powershell", "powershell"]);
   });
 
   test("close ends every command of the session", async () => {
@@ -275,6 +314,20 @@ describe("on another computer, through the door", () => {
     expect(end.text).toContain("Process exited with code 2");
     expect(end.text).toContain("ok");
     expect(end.text).not.toContain("building");
+  });
+
+  test("a shell named for a command on another computer isn't passed there: its own shell runs it, and the answer says so", async () => {
+    const run = new FakeRun();
+    const t = createMossExecTools({ local: shStarter, engineStartId: "e1", platform: "linux", patch: { tempDir: () => dir(), home: dir() } });
+    const s: ExecSession = { id: "s1", folder: dir(), attached: door("Beta", "home/Beta/proj", run) };
+    const pending = t.exec_command(s, { cmd: "Get-Date", shell: "powershell", yield_time_ms: 300 }, signal());
+    await Bun.sleep(30);
+    run.end?.({ kind: "answered", text: "", isError: false, raw: { code: 0 } });
+    const r = await pending;
+    expect(r.text).toContain(SHELL_NOTE);
+    expect(r.text).not.toContain(POWERSHELL_REFUSED);
+    expect(run.calls[0]).toMatchObject({ name: "Bash", input: { command: "Get-Date" } });
+    expect((run.calls[0]!.input as Record<string, unknown>)["shell"]).toBeUndefined();
   });
 
   test("write_stdin goes to the computer the command started on, after the attachment has changed", async () => {

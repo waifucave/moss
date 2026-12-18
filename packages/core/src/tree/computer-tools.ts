@@ -38,10 +38,10 @@ export class AttachmentBook {
   }
 }
 
-/** What the runtime's script tool needs of the session's computers to key its lock (one per computer): the NAMES, lowercased.
- *  `localName` is the computer the session runs on, `attachedComputer` the one it acts on now (the same name when it is not
- *  attached elsewhere). The runtime computes its key as `lower(call.computer ?? attachedComputer ?? localName)`; routing uses
- *  device ids (`BotSessionDriver.computerFor`), never these. */
+/** What the runtime's script tool needs of the session's environments to key its lock (one per environment): the NAMES, lowercased.
+ *  `localName` is the environment the session runs in, `attachedComputer` the one it acts in now (the same name when it is not
+ *  attached elsewhere). A call's own per-call value is its `environment_id` as the model wrote it: an environment id or a name.
+ *  Routing uses device ids (`BotSessionDriver.computerFor`), never these. */
 export interface RuntimeComputerHints {
   localName: string;
   attachedComputer: string;

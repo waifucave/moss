@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { LAYER_METHODS } from "../src/main/layer-links";
-import { NEVER, SEND_ONLY, TREE_CALLS, needsOf, treeVerdict, type TreeCaller } from "../src/main/ui/tree-calls";
+import { NEVER, SEND_ONLY, SETTINGS_LIST_CALLS, SETTINGS_PART, TREE_CALLS, needsOf, treeVerdict, type TreeCaller } from "../src/main/ui/tree-calls";
 
 // F2: the door asks for capabilities, never for an id. A bundled part's are what its manifest lists (the build grants
 // them), read here from its folder; any other plugin's are what a test gives it.
@@ -496,6 +496,9 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
   "screen.permissions": { needs: ["app.settings"], gesture: false },
   "screen.ask": { needs: ["app.settings"], gesture: true },
+  "settings.list": { needs: ["app.settings"], gesture: false },
+  "settings.choices": { needs: ["app.settings"], gesture: false },
+  "settings.set": { needs: ["app.settings"], gesture: true },
   "cli.path.get": { needs: ["app.settings"], gesture: false },
   "cli.path.set": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
@@ -589,6 +592,9 @@ const WORST: Record<string, Worst> = {
   "screen.remote.stop": "read", // ends one's own view session; nothing is opened
   "screen.permissions": "read", // what macOS has granted MOSS Screen: two booleans; never raises a macOS prompt
   "screen.ask": "user's permission press", // asks macOS for the two grants (its own prompts): the person's own press on Allow… in Settings
+  "settings.list": "read", // every environment's settings entries; a key only as set
+  "settings.choices": "read", // a long choice list (the models) of one environment
+  "settings.set": "user's permission press", // one entry of the one settings list, the person's own press in Settings; the engine holds it to the entry's rule, and a raise to Fully automatic needs the page's confirmation (confirmed)
   "cli.path.get": "read", // whether `moss` is on a new terminal's PATH: reads a few files (Windows: the user's Path)
   "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
@@ -674,6 +680,79 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
   }
 }
 
+describe("the one settings list (G1) on the door", () => {
+  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.set"] as const;
+  const LEVEL = { id: "computer.level", value: "ask-risky", choices: [{ value: "read-only", title: "Read only" }, { value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }] };
+  /** The settings part's call, with the engine's list answering `settings.list` and main's question answering `answer`. */
+  function settingsRoute(o: { part?: string; caps?: string[]; method: string; params: unknown; answer?: boolean; noDialog?: boolean }) {
+    const sent: { method: string; params: unknown }[] = [];
+    const asked: unknown[] = [];
+    const { r, logs } = route({
+      tree: { windowId: 7, pluginId: o.part ?? SETTINGS_PART }, caps: o.caps ?? ["app.settings"], method: o.method, params: o.params, gesture: true,
+      request: async (m, p) => { sent.push({ method: m, params: p }); return m === "settings.list" ? { computers: [{ computer: "Studio", self: true, entries: [LEVEL] }] } : { applied: true }; },
+      ...(o.noDialog === true ? {} : { confirmFullyAutomatic: async (_w: number, q: unknown) => { asked.push(q); return o.answer === true; } }),
+    });
+    return { r, sent, asked, logs };
+  }
+
+  test("the bundled settings part reaches settings.list, settings.choices and settings.set", async () => {
+    expect(SETTINGS_PART).toBe("moss/settings");
+    expect([...SETTINGS_LIST_CALLS].sort()).toEqual([...SETTINGS_CALLS].sort());
+    for (const m of SETTINGS_CALLS) expect([m, needsOf(TREE_CALLS[m]!, {})]).toEqual([m, ["app.settings"]]);
+    expect([TREE_CALLS["settings.list"]!.disposition, TREE_CALLS["settings.choices"]!.disposition, TREE_CALLS["settings.set"]!.disposition]).toEqual(["read", "read", "gesture"]);
+    for (const [m, params] of [["settings.list", {}], ["settings.choices", { computer: "Studio", list: "models" }], ["settings.set", { computer: "Studio", id: "ui.appearance", value: "dark" }]] as const) {
+      const { r, sent } = settingsRoute({ method: m, params });
+      await routeCall(r);
+      expect([m, sent.at(-1)?.method]).toEqual([m, m]);
+    }
+  });
+
+  test("an installed plugin holding app.settings is refused settings.list, settings.choices and settings.set; nothing reaches the app's connection", async () => {
+    for (const m of SETTINGS_CALLS) {
+      const { r, sent } = settingsRoute({ part: "acme-settings", method: m, params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true, list: "models" } });
+      expect([m, await routeCall(r).then(() => "ok", (e: Error) => e.message)]).toEqual([m, `${m} is MOSS's own Settings page's`]);
+      expect([m, sent]).toEqual([m, []]);
+    }
+  });
+
+  test("no other part of the app gains these calls: no other bundled part, no bot editor, no installed plugin", async () => {
+    const parts = readdirSync(BUNDLED).filter((n) => statSync(join(BUNDLED, n)).isDirectory()).map((n) => `moss/${n}`);
+    expect(parts.length).toBeGreaterThan(3);
+    // The bundled parts that hold app.settings: the settings part alone.
+    expect(parts.filter((p) => capsOf(p).has("app.settings"))).toEqual([SETTINGS_PART]);
+    for (const part of [...parts.filter((p) => p !== SETTINGS_PART), "bot-editor", "acme-settings"]) {
+      for (const m of SETTINGS_CALLS) {
+        // An installed plugin is given app.settings itself (its OK card's); the others hold what their manifests list.
+        const { r, sent } = settingsRoute({ part, caps: part === "acme-settings" ? ["app.settings"] : [...capsOf(part)], method: m, params: {} });
+        expect([part, m, await routeCall(r).then(() => "reached", () => "refused"), sent]).toEqual([part, m, "refused", []]);
+      }
+    }
+    for (const m of SETTINGS_CALLS) expect([m, LAYER_METHODS.has(m)]).toEqual([m, false]);
+  });
+
+  test("a page's confirmed is dropped", async () => {
+    const { r, sent, asked } = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "read-only", confirmed: true, as: "cli" } });
+    await routeCall(r);
+    expect(sent.at(-1)).toEqual({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "read-only" } });
+    expect(asked).toEqual([]);
+  });
+
+  test("a raise to Fully automatic from the settings part asks once in the main process, and yes sets it, no leaves it", async () => {
+    const yes = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic" }, answer: true });
+    await routeCall(yes.r);
+    expect(yes.asked).toEqual([{ environment: "Studio", self: true, choice: "Fully automatic" }]);
+    expect(yes.sent.at(-1)).toEqual({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true } });
+    const no = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true }, answer: false });
+    expect(await routeCall(no.r).then(() => "ok", (e: Error) => e.message)).toBe("Fully automatic wasn't confirmed: nothing changed");
+    expect(no.asked.length).toBe(1);
+    expect(no.sent.map((x) => x.method)).toEqual(["settings.list"]);
+    // With no dialog to ask, it is refused.
+    const none = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic" }, noDialog: true });
+    expect(await routeCall(none.r).then(() => "ok", () => "refused")).toBe("refused");
+    expect(none.sent.map((x) => x.method)).toEqual(["settings.list"]);
+  });
+});
+
 describe("the door, table by table: what each entry needs, with what press", () => {
   test("every live entry is in the expectation table, and the table matches the door", () => {
     const live = Object.entries(TREE_CALLS).filter(([, c]) => c.disposition !== "card" && c.disposition !== "unserved").map(([m]) => m).sort();
@@ -702,6 +781,11 @@ describe("the door, table by table: what each entry needs, with what press", () 
           const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
+          // The settings list is the bundled settings part's alone: a third party holding app.settings is refused it.
+          if (SETTINGS_LIST_CALLS.has(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, `${method} is MOSS's own Settings page's`, []]);
+            continue;
+          }
           expect([method, cap, gesture, got]).toEqual([method, cap, gesture, ok ? "ok" : expect.stringContaining("only right after the user's own")]);
           if (!ok) expect([method, cap, calls]).toEqual([method, cap, []]);
         }
@@ -721,7 +805,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      "moss/settings": ["ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.set", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
@@ -733,7 +817,8 @@ describe("the door, table by table: what each entry needs, with what press", () 
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);
     const src = readFileSync(join(import.meta.dir, "../src/main/ui/tree-calls.ts"), "utf8");
-    expect(src).not.toMatch(/"moss\/[a-z-]+"/);
+    // The one bundled id the door names: the settings part, for the settings list alone (SETTINGS_PART).
+    expect(src.match(/"moss\/[a-z-]+"/g)).toEqual(['"moss/settings"']);
   });
 
   test("every bundled part that opens a place in the main window (useOpen) holds shell.control, as any plugin must (mayOpen)", () => {
