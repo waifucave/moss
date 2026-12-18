@@ -88,6 +88,7 @@ import type { PersonReadRules as SharedReadRules } from "./person-reads";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
+import { launcherProblemLater } from "./windows-launcher";
 import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
 import { blocking, point } from "../loop-watch";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
@@ -634,6 +635,9 @@ export interface WinFencedDeps {
   readonly launcher: string;
   /** Why the launcher can't be used, or null when it is the pinned build (`launcherProblem`: the digest check). */
   launcherProblem(): string | null;
+  /** `launcherProblem` with the launcher read off the event loop: the check of every launch. Absent (a test's fake), `launcherProblem`
+   *  is used everywhere, every time. */
+  launcherProblemLater?(): Promise<string | null>;
   readonly ownerSid: string | null;
   /** `%ProgramData%`, where `sandbox setup` writes the install marker. */
   readonly programData: string | null;
@@ -726,6 +730,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
   return {
     launcher,
     launcherProblem() { return launcherProblem(this.launcher, srtWinArch()); },
+    launcherProblemLater() { return launcherProblemLater(this.launcher, srtWinArch()); },
     ownerSid: o.ownerSid,
     programData: o.programData,
     systemRoot: process.env.SystemRoot ?? "C:\\Windows",
@@ -1417,6 +1422,16 @@ export async function settleStandingStamps(timeoutMs = 240_000): Promise<void> {
   }
 }
 
+/** The launcher's last full digest verdict per path, with the identity of the file it was read from (`launcherIdentity`). */
+const launcherSeen = new Map<string, { key: string; problem: string | null }>();
+/** A file's identity as its metadata gives it (size, times, file id): another file, or the same one written since, gives another. */
+function launcherIdentity(path: string): string | null {
+  try {
+    const st = statSync(path);
+    return st.isFile() ? `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}:${st.ino}:${st.dev}` : null;
+  } catch { return null; }
+}
+
 export function winFencedSpawner(o: {
   fence: MossFence; deps: WinFencedDeps; bots?: () => readonly string[]; grantAhead?: boolean;
   /** A Windows peer folder (peer-folder-windows.ts): the caller walks this root itself, before the run (`stamped`, the held
@@ -1429,16 +1444,48 @@ export function winFencedSpawner(o: {
   let groupNow: string | null | undefined; // the sandbox group's SID, looked up once per engine start (`comBlockProblem`)
   let comChecked: { at: number; problem: string | null } | null = null; // the COM block's last look (`comBlockProblem`)
   const refuse = (reason: string): FencedRunResult => ({ kind: "refused", reason: `a fenced process can't be started here: ${reason}` });
-  /** Rule 1's first half: the pinned launcher and this owner's install. */
-  const install = (): { marker: InstallMarker } | { why: string } => {
-    const problem = deps.launcherProblem();
+  /** The launcher's digest check as the looks between launches have it (the sandbox's status, the reset watches, a lift at the
+   *  stop): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
+  const launcherNow = (): string | null => {
+    if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
+    const key = launcherIdentity(deps.launcher);
+    const seen = launcherSeen.get(deps.launcher);
+    if (key !== null && seen?.key === key) return seen.problem;
+    const problem = blocking("win fence: launcher digest read", () => deps.launcherProblem());
+    if (key !== null) launcherSeen.set(deps.launcher, { key, problem });
+    return problem;
+  };
+  /** The full digest check, the launcher read off the event loop: every launch's. */
+  const launcherFresh = async (): Promise<string | null> => {
+    if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
+    const key = launcherIdentity(deps.launcher);
+    const problem = await deps.launcherProblemLater();
+    if (key !== null) launcherSeen.set(deps.launcher, { key, problem });
+    else launcherSeen.delete(deps.launcher);
+    return problem;
+  };
+  const installMarkerAt = (): string | null => deps.ownerSid !== null && deps.programData !== null ? installMarkerPath(deps.programData, deps.ownerSid) : null;
+  /** Rule 1's first half, judged: the pinned launcher and this owner's install. */
+  const installOf = (problem: string | null, markerText: string | null): { marker: InstallMarker } | { why: string } => {
     if (problem !== null) return { why: setupBashRefusal(problem) };
     if (deps.ownerSid === null) return { why: "the user's SID can't be read" };
     if (deps.programData === null) return { why: "ProgramData can't be resolved" };
-    const marker = parseInstallMarker(deps.readFile(installMarkerPath(deps.programData, deps.ownerSid)));
+    const marker = parseInstallMarker(markerText);
     if (marker === null || marker.ownerSid !== deps.ownerSid || marker.members.length === 0) return { why: setupBashRefusal(null) };
     if (marker.members.some((m) => m.principalSid === null)) return { why: setupBashRefusal("a principal's SID isn't recorded") };
     return { marker };
+  };
+  /** Rule 1's first half: the pinned launcher and this owner's install. */
+  const install = (): { marker: InstallMarker } | { why: string } => {
+    const problem = launcherNow();
+    const at = problem === null ? installMarkerAt() : null;
+    return installOf(problem, at === null ? null : deps.readFile(at));
+  };
+  /** `install` with the files read off the event loop; `fresh`, the launcher's digest read again whatever was seen (a launch). */
+  const installLater = async (fresh: boolean): Promise<{ marker: InstallMarker } | { why: string }> => {
+    const problem = fresh ? await launcherFresh() : launcherNow();
+    const at = problem === null ? installMarkerAt() : null;
+    return installOf(problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at));
   };
   // The read half of the Mac's fence (rule 8): the principal reads the user's home as a Mac command does, through
   // srt-win's profile read grant, which never grants the key and credential stores, browser data or the registry hives
@@ -1826,7 +1873,7 @@ export function winFencedSpawner(o: {
   };
   // The read grant is made when the spawner is, off any command's path (its first run walks the profile: ~18 s on the
   // runner); a command that comes before it ends waits for it, as before.
-  if (o.grantAhead !== false) setTimeout(() => { if (!("why" in install())) void grantProfile(); }, 0);
+  if (o.grantAhead !== false) setTimeout(() => { void installLater(true).then((got) => { if (!("why" in got)) void grantProfile(); }); }, 0);
   // The engine's start duties, once, BEFORE its first command (every command awaits them): (1) the reap: what an earlier engine's command left running
   // outside its job is ended by the SYSTEM task (on demand only; nothing runs it while no engine does), every account asked at once; (2) the stamps a
   // DEAD engine left on an account (its journal names the holder pid) are taken off here, also for an account this process never leases. Until
@@ -1839,7 +1886,7 @@ export function winFencedSpawner(o: {
       // of a dead holder at the first call that takes its lock (the next, after this), for every account, confirmed or not. A process the dead engine left on such an account
       // is then no longer bound by those denies until its reset: the exposure the reap is there to close, left open only when the reap itself could not answer.
       // Closing it would need recovery to take a keep-these-holders input (`--keep-holder <pid>` on the locked commands); not built.
-      const got = install();
+      const got = await installLater(false);
       if ("why" in got || deps.ownerSid === null) return;
       // The pool is per Windows user, so another engine of the same user (a dev and a release engine, an old one still draining) may hold an account for a running
       // command. CHOSEN: the engine takes each account's lock itself, WITHOUT waiting, before it asks for anything, and keeps it until its reap and its lift are
@@ -2159,7 +2206,7 @@ export function winFencedSpawner(o: {
     const look = async (): Promise<void> => {
       // Remade: a generation is there and it is another (an unreadable one, or the one used, is not remade).
       const remade = isFreshGeneration(await readGen(), usedGen);
-      if (remade || "why" in install()) { done(remade); return; }
+      if (remade || "why" in await installLater(false)) { done(remade); return; }
       if (deps.ownerSid !== null && Date.now() < until && Date.now() - askedAt >= askAgain) {
         askedAt = Date.now();
         void deps.exec(runResetTaskArgs(deps.ownerSid), { timeoutMs: 30_000 }).catch(() => undefined);
@@ -2176,19 +2223,23 @@ export function winFencedSpawner(o: {
     if (!standing.has(standKey(principal))) return;
     const files = poolStateFiles(deps.leasesDir, principal);
     const until = Date.now() + (deps.resetWatchMs ?? 300_000);
-    const look = (): void => {
+    // Read off the event loop (a second's poll for up to the watch's time, on a disk that can stall).
+    const later = (p: string): Promise<string | null> => deps.readFileLater !== undefined ? deps.readFileLater(p).catch(() => null) : Promise.resolve(deps.readFile(p));
+    const look = async (): Promise<void> => {
       if (!standing.has(standKey(principal))) return;
       if (heldNow.has(principal)) return;
-      if (isFreshGeneration(deps.readFile(files.gen), deps.readFile(files.used))) {
+      const [gen, used] = await Promise.all([later(files.gen), later(files.used)]);
+      if (!standing.has(standKey(principal)) || heldNow.has(principal)) return;
+      if (isFreshGeneration(gen, used)) {
         if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${principal}: its reset remade the generation ${((Date.now() - (until - (deps.resetWatchMs ?? 300_000))) / 1000).toFixed(1)} s after its command ended`);
         void restoreStanding(principal); return;
       }
       // `sandbox remove` deletes the install marker and unregisters the reset task: no reset will come, and srt-win's uninstall refuses (exit 22) while
       // this process holds a stamp. The stamps are no use once the sandbox is gone: they come off as soon as the marker does.
-      if ("why" in install()) { void restoreStanding(principal); return; }
-      if (Date.now() < until) { const t = setTimeout(look, deps.resetPollMs ?? 1_000); (t as { unref?: () => void }).unref?.(); }
+      if ("why" in await installLater(false)) { void restoreStanding(principal); return; }
+      if (Date.now() < until) { const t = setTimeout(() => void look(), deps.resetPollMs ?? 1_000); (t as { unref?: () => void }).unref?.(); }
     };
-    const t = setTimeout(look, deps.resetPollMs ?? 1_000);
+    const t = setTimeout(() => void look(), deps.resetPollMs ?? 1_000);
     (t as { unref?: () => void }).unref?.();
   };
   return {
@@ -2283,7 +2334,9 @@ export function winFencedSpawner(o: {
       if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
       if (r.network === true) return runAsPerson(r);
       point("win fence: command start");
-      const got = blocking("win fence: install look", () => install());
+      // The launcher's digest and the install marker, read off the event loop (the launcher is several MB; its read took seconds on a busy machine).
+      const got = await installLater(true);
+      point("win fence: install looked");
       if ("why" in got) return refuse(got.why);
       const com = await (deps.comProblem ?? comBlockProblem)();
       if (com !== null) return refuse(com);

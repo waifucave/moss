@@ -767,6 +767,37 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     expect(asks.length).toBe(afterRemade); // remade: not asked again
     dropStandingStamps();
   }, 30_000);
+  test.skipIf(process.platform === "win32")("the launcher's digest is read in full off the event loop at every launch; the looks between launches use that verdict while the file is the same one, and read it again once it changed", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    let problem: string | null = null;
+    let inLoop = 0;
+    let offLoop = 0;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher,
+      launcherProblem: () => { inLoop++; return problem; },
+      async launcherProblemLater() { offLoop++; return problem; },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        return exec(argv, o);
+      } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "exited" });
+    expect(offLoop).toBe(1); // the launch's full check
+    expect(s.available).toBe(true);
+    expect(inLoop).toBe(0); // the same file: the launch's verdict
+    // The launcher written since (another file at its path): read again, and its verdict holds for the looks and the next launch.
+    writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# another build\n`);
+    problem = "the launcher's digest is 00, not the pinned 11 for x64";
+    expect(s.available).toBe(false);
+    expect(inLoop).toBe(1);
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "refused" });
+    expect(offLoop).toBe(2);
+    dropStandingStamps();
+  }, 30_000);
   test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
