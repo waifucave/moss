@@ -20,6 +20,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { encodeLine, LineDecoder, MOUNT_CACHE, MOUNT_DEADLINE, MOUNT_INFLIGHT, MOUNT_IO_MAX, MOUNT_METHODS, MOUNT_NOTIFICATIONS, MOUNT_PROTOCOL, mountErrnoOf, type MountErrno, type MountMethod } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { mountTrace, mountTraceOn } from "./trace";
+import { point as passed } from "../loop-watch";
 
 /** A refusal in the contract's shape, thrown by a request's handler. */
 export class MountError extends Error {
@@ -77,6 +78,10 @@ export class MountLink {
   /** Bytes from the connection. */
   receive(chunk: Uint8Array): void {
     if (this.#closedWhy !== undefined) return;
+    // A loop-watch point when bytes come after a quiet quarter second (not one per chunk: the ring keeps the command's own).
+    const now = Date.now();
+    if (now - this.#lastReceiptPoint >= 250) passed("live folder link: bytes from the helper");
+    this.#lastReceiptPoint = now;
     // Measured only (the trace seam): when the first chunk of the line now coming arrived, and how many chunks it took.
     const r0 = mountTraceOn ? performance.now() : 0;
     if (mountTraceOn && this.#lineFrom === undefined) { this.#lineFrom = r0; this.#lineChunks = 0; }
@@ -103,6 +108,8 @@ export class MountLink {
     if (mountTraceOn && lines.length > 0) this.#lineFrom = undefined;
   }
 
+  /** When bytes last came (the loop-watch point above). */
+  #lastReceiptPoint = 0;
   /** Measured only (the trace seam): the line now coming, and what the last `mount.write` read cost before its request. */
   #lineFrom: number | undefined;
   #lineChunks = 0;

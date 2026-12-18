@@ -2,7 +2,7 @@
 // plugin's files, the tray's menu, and the guard that keeps Bun out of the main process and Node out of pages.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLIENT_BARE_IMPORTS } from "@waifucave/moss-plugin-sdk";
@@ -21,6 +21,12 @@ describe("documents and headers (S9, decision 94)", () => {
     expect(layerCsp()).toContain(`script-src 'self' ${hash}`);
     expect(html).toContain('<link rel="stylesheet" href="/_p/x/a.css">');
     expect(html).toContain('<script type="module" src="/_moss/boot.js"></script>');
+  });
+
+  test("a layer document carries the thin scroll bars' mark only when its OS draws classic bars (never on macOS)", () => {
+    expect(layerDocument({ css: [], title: "x" })).toContain('\n<html lang="en">\n');
+    expect(layerDocument({ css: [], title: "x", bars: false })).toContain('\n<html lang="en">\n');
+    expect(layerDocument({ css: [], title: "x", bars: true })).toContain('\n<html lang="en" data-moss-bars="thin">\n');
   });
 
   test("a plugin can't add an import map of its own: the document carries exactly the core's, and CSP runs no other inline script", () => {
@@ -89,6 +95,25 @@ describe("a plugin's own files", () => {
     }
     expect(mediaType("a.js")).toStartWith("text/javascript");
     expect(mediaType("a.html")).toBeUndefined();
+  });
+
+  test("a file of a placed folder (a bundled plugin's staged web build) is served from where the engine's copy keeps it, held inside that folder", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "moss-placed-files-")));
+    const plugin = join(dir, "run", "office");
+    mkdirSync(join(plugin, "client"), { recursive: true });
+    writeFileSync(join(plugin, "client", "index.js"), "export {}");
+    const at = join(dir, "bin", "office", "editors", "grid-web");
+    mkdirSync(join(at, "pkg"), { recursive: true });
+    writeFileSync(join(at, "pkg", "grid.wasm"), "wasm");
+    writeFileSync(join(dir, "bin", "office", "outside.txt"), "no");
+    const view = { assetBase: plugin, placed: [{ folder: "editors/grid-web", at }] };
+    expect(readFileSync(pluginFile(view, "editors/grid-web/pkg/grid.wasm"), "utf8")).toBe("wasm");
+    expect(readFileSync(pluginFile(view, "client/index.js"), "utf8")).toBe("export {}");
+    for (const bad of ["editors/grid-web/../outside.txt", "editors/grid-web/../../outside.txt", "editors/grid-web/missing.wasm", "editors/grid-webx/pkg/grid.wasm"]) {
+      expect(() => pluginFile(view, bad)).toThrow();
+    }
+    // Without the placed entry the same path is looked for in the plugin's own folder, where it isn't.
+    expect(() => pluginFile({ assetBase: plugin }, "editors/grid-web/pkg/grid.wasm")).toThrow();
   });
 
   test("a client the core built at load: served at /_b/ by its hash, only while the file is the one built, never through a link", () => {

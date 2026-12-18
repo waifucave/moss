@@ -8,13 +8,20 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. The title bar blurs what scrolls under
  *  it, and holds only the title and the panel toggles. */
-const LEAVES: string[] = [".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image"]; // the last is a bar button's picture, drawn as a mask: it holds nothing
+const LEAVES: string[] = [
+  // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
+  ".cl-window__title-text", ".cl-window__note", ".cl-agent-tab__where", ".cl-panel__title",
+  ".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image", // a bar button's picture, drawn as a mask: it holds nothing
+  // A name's fade (a mask over its end) and a divider's circle (its transform puts it on the line): text and a picture, they hold nothing.
+  ".cl-tab__title", ".cl-tab__stem", ".cl-tab__tail", ".cl-divider__knob"];
 
 /** Out of the flow, inside the window:
  *  - the title bar, over the conversation's top: a pending card always scrolls fully below it (the
  *    conversation's `scroll-margin-top`, and its sticky pending cards);
  *  - the dialog layer, which the frame never shows while any card it will draw waits. */
 const POSITIONED: string[] = [
+  // The show button of a hidden sidebar, and its dot: in the bar's first place, over the bar's own content (which starts after it).
+  ".cl-window__reveal", ".cl-window__reveal-mark",
   ".cl-window__bar", ".cl-window__dialog", ".cl-skin-paint", ".cl-skin-paint__layer",
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
@@ -23,8 +30,10 @@ const POSITIONED: string[] = [
   ".cl-panel-toggles__menu",
   // A session tab's top corner (the `session.corner` spot, spec revision 20): small controls over the tab's own top right, inside the tab.
   ".cl-agent-tab__corner",
-  // The panel's inner edge (the drag handle): a strip inside the panel's own left edge.
-  ".cl-panel-resizer",
+  // A divider's handle (the panel's and the sidebar's edges): a strip inside the area it resizes, its highlight and its circle.
+  ".cl-divider", ".cl-divider::before", ".cl-divider__knob",
+  // The line between two tab pills, at the pill's own left edge; and a hovered pill's copy over its neighbours (placed by the pill, inside the window).
+  ".cl-tab + .cl-tab::before", ".cl-tab-float",
 ];
 // (`.cl-skin-paint` and its layers are empty paint under the bar, which holds no card: the bot's shell skin.)
 
@@ -144,13 +153,22 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
   });
 
-  test("a tab's title is cut with an ellipsis, and its status mark and close mark keep their size", () => {
-    expect(decl(".cl-tab__title", "text-overflow")).toBe("ellipsis");
+  test("a split name's box clips only sideways, so its parts' descenders (g, p, y) are never cut", () => {
+    expect(decl(".cl-tab__title--split", "overflow-x")).toBe("clip");
+    expect(decl(".cl-tab__title--split", "overflow-y")).toBe("visible");
+    expect(decl(".cl-tab__stem", "padding-block")).toBe("0.6em");
+  });
+
+  test("a tab's title takes the pill's room and fades when it does not fit, never an ellipsis; its status mark and close mark keep their size", () => {
+    expect(decl(".cl-tab__title", "text-overflow")).toBe("clip");
+    expect(decl(".cl-tab__title", "flex")).toBe("1 1 auto");
+    expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis")) && /cl-tab|cl-panel-tabs/.test(r.prelude)).map((r) => r.prelude)).toEqual([]);
+    expect(decl(".cl-tab__title[data-cut]", "mask-image")).toBe("linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent)");
     expect(decl(".cl-tab__title", "white-space")).toBe("nowrap");
     // Centred by its capital letters; the descenders stay inside the clip (padding given back by an equal negative margin).
     expect(decl(".cl-tab__title", "text-box")).toBe("trim-both cap alphabetic");
-    expect(decl(".cl-tab__title", "padding-block")).toBe("0.3em");
-    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.3em");
+    expect(decl(".cl-tab__title", "padding-block")).toBe("0.6em");
+    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.6em");
     expect(decl(".cl-tab__dot", "flex")).toBe("none");
     expect(decl(".cl-tab__close", "flex")).toBe("none");
     // The close mark keeps its room when it is not shown, so the title does not move on hover.
@@ -158,16 +176,22 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(rules.some((r) => r.prelude.includes(".cl-tab[data-selected] .cl-tab__close") && r.declarations.some((d) => d.property === "visibility" && d.value === "visible"))).toBe(true);
   });
 
+  test("the side panel's + is a tab's height, square, with a tab's corner", () => {
+    const panel = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+    const of = (property: string) => panel.find((r) => r.prelude === ".cl-panel-tabs__new")?.declarations.find((d) => d.property === property)?.value;
+    expect([of("width"), of("height"), of("border-radius")]).toEqual([decl(".cl-tab", "height"), decl(".cl-tab", "height"), decl(".cl-tab", "border-radius")]);
+  });
+
   test("the strip is not part of the window's drag area; the bar around it still is", () => {
     expect(decl(".cl-tabs", "-webkit-app-region")).toBe("no-drag");
     expect(decl(".cl-window__bar", "-webkit-app-region")).toBe("drag");
   });
 
-  test("the status line keeps its dot and state word whole, and cuts the agent's name", () => {
+  test("the status line keeps its dot and state word whole, and fades the agent's name", () => {
     expect(decl(".cl-agent-tab__state", "flex")).toBe("none");
     expect(decl(".cl-agent-tab__state", "white-space")).toBe("nowrap");
     expect(decl(".cl-agent-tab__dot", "flex")).toBe("none");
-    expect(decl(".cl-agent-tab__where", "text-overflow")).toBe("ellipsis");
+    expect(decl(".cl-agent-tab__where", "animation")).toBe("cl-fade-end linear both");
     expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
     // It is no longer an item of the title bar.
     expect(css).not.toContain(".cl-window__toggles:has(> .cl-agent-tab__status)");
@@ -197,5 +221,95 @@ describe("a bot's shell skin dresses only what Bots offers: the bar and the righ
     expect(accent.flatMap((r) => r.prelude.split(",").map((x) => x.trim())).sort()).toEqual([
       '.cl-window[data-skin~="accent"] .cl-chrome-panels', '.cl-window[data-skin~="accent"] .cl-window__bar', '.cl-window[data-skin~="accent"] .cl-window__panel',
     ]);
+  });
+});
+
+describe("the line and the handle (docs/brand.md)", () => {
+  const rules = parseCss(css);
+  const tabsCss = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+  const decl = (all: typeof rules, selector: string, property: string) =>
+    all.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+
+  test("a hovered tab's name and close mark show once: the pill under its floating copy draws nothing, and keeps its box", () => {
+    expect(decl(rules, ".cl-tab[data-floating] > *", "visibility")).toBe("hidden");
+  });
+
+  test("selected text wears the selected state's tokens, never the system's blue", () => {
+    expect([decl(rules, ".cl-window ::selection", "background"), decl(rules, ".cl-window ::selection", "color")]).toEqual(["var(--moss-state-selected-background)", "var(--moss-state-selected-text)"]);
+  });
+  const LINE = "var(--moss-line-width) solid var(--moss-color-hairline)";
+
+  test("every separator is one colour token at one width token: sidebar | conversation, conversation | panel, the bar's rule, the panel row's rule, between tabs", () => {
+    expect(decl(rules, ".cl-window__sidebar", "border-right")).toBe(LINE);
+    expect(decl(rules, ".cl-window__panel", "border-left")).toBe(LINE);
+    expect(decl(rules, ".cl-window__bar", "border-bottom")).toBe(LINE);
+    expect(decl(tabsCss, ".cl-panel-tabs", "border-bottom")).toBe(LINE);
+    expect(decl(rules, ".cl-tab + .cl-tab::before", "width")).toBe("var(--moss-line-width)");
+    expect(decl(rules, ".cl-tab + .cl-tab::before", "background")).toBe("var(--moss-color-hairline)");
+  });
+
+  test("a divider's handle is never part of the window's drag area, and its highlight and circle share one colour", () => {
+    expect(decl(rules, ".cl-divider", "-webkit-app-region")).toBe("no-drag");
+    expect(decl(rules, ".cl-divider", "cursor")).toBe("col-resize");
+    expect(decl(rules, ".cl-divider:hover::before", "background")).toBe("var(--moss-state-selected-background)");
+    expect(decl(rules, ".cl-divider__knob", "background")).toBe("var(--moss-state-selected-background)");
+    // A hovered tab's copy floats over the bar: it takes presses, not the window's drag.
+    expect(decl(rules, ".cl-tab-float", "-webkit-app-region")).toBe("no-drag");
+  });
+
+  test("the stock sidebar is as wide as the window says (the kept width or the default), and names fade over one constant", () => {
+    expect(decl(rules, ".cl-window__sidebar .cl-sidebar", "width")).toBe("var(--cl-sidebar-w)");
+    expect(decl(rules, ".cl-window", "--cl-fade")).toBe("24px");
+    expect(decl(rules, ".cl-window", "--cl-tab-hover-max")).toBe("320px");
+  });
+});
+
+describe("the panel filling the area", () => {
+  const rules = parseCss(css);
+  const tabsCss = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+  const decl = (all: typeof rules, selector: string, property: string) => all.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
+
+  test("the panel spans the conversation's track and its own, and the conversation keeps its box and is only not drawn", () => {
+    expect(decl(rules, ".cl-window[data-panel-full] .cl-window__panel", "grid-column")).toBe("2 / -1");
+    expect(decl(rules, ".cl-window[data-panel-full] .cl-window__main", "grid-column")).toBe("2");
+    const hide = rules.find((r) => r.prelude.includes(".cl-window[data-panel-full] .cl-window__main *"));
+    expect(hide?.declarations.find((d) => d.property === "visibility")?.value).toBe("hidden !important");
+    // Never `display: none`, which would let go of its scroll place.
+    expect(rules.filter((r) => r.prelude.includes("[data-panel-full]")).flatMap((r) => r.declarations).map((d) => `${d.property}:${d.value}`)).not.toContain("display:none");
+  });
+
+  test("a panel tab is as wide as its name, 120 to 220 px, and the tabs give way together; the session strip's are unchanged", () => {
+    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
+    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBe("220px");
+    expect(decl(rules, ".cl-tab", "min-width")).toBe("120px");
+  });
+
+  test("the button sticks to the row's right end, so it is reachable however many tabs there are, and only the column has it", () => {
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "position")).toBe("sticky");
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "right")).toBe("0");
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "margin-left")).toBe("auto");
+    expect(decl(tabsCss, '.cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand', "display")).toBe("none");
+  });
+});
+
+describe("the sidebar hidden", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) => rules.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
+
+  test("the grid has no sidebar track, in the column and with a drawer, and the content takes the whole width", () => {
+    expect(decl('.cl-window[data-sidebar="hidden"]', "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]', "grid-template-columns")).toBe("minmax(360px, 2fr) minmax(0, 3fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"]:not([data-panel-mode="column"])', "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
+  });
+
+  test("the show button starts after the window's own controls, and the bar's content after it", () => {
+    expect(decl(".cl-window__reveal", "left")).toBe("calc(var(--cl-safe-left, 0px) + var(--moss-space-s))");
+    expect(decl(".cl-window__reveal", "-webkit-app-region")).toBe("no-drag");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar', "padding-left")).toContain("var(--cl-safe-left, 0px)");
+  });
+
+  test("the mark is the text colour: a neutral dot, never a hue", () => {
+    expect(decl(".cl-window__reveal-mark", "background")).toBe("var(--moss-color-text)");
   });
 });

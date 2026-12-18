@@ -28,7 +28,7 @@ import { haveEntryRecords, isPlainFolder, recordedNames } from "../mount/entry-r
 import { deniedMossHomes, mountHomeDenies, mountHomePatterns } from "./mount-homes";
 import { defaultMossHomeSpellings } from "../mount/engine-records";
 import { renamedFromHomes } from "../other-installs";
-import { blocking, count } from "../loop-watch";
+import { blocking, count, during } from "../loop-watch";
 import { createHash } from "node:crypto";
 import { closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
@@ -36,7 +36,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, HOME_PATH_FOLDERS, NUGET_LOWERCASE_SPELLINGS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
 import "./nuget-config"; // registers the "nuget-credentials" condition the secret places carry
-import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
+import { gitRunLaterPlaces, gitRunLaterPlacesAsync, pathClass } from "../approvals/ordinary-paths";
 import { FIXED_PATH_FOLDERS } from "../approvals/held-folders";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
 import { patternsOtherThan } from "../runtime-sdk/turn-loop/home-deny";
@@ -45,6 +45,9 @@ import { gitTemplateDir } from "./layout";
 import { diskSpelling } from "./canonical";
 
 export interface SandboxSettingsOptions {
+  /** `false`: no `<root>/**\/*.git/hooks` by name under the roots (a bot's shell, which draws `.git` by the level and holds the hooks of the repositories
+   *  that are there). Default: held. */
+  gitHooks?: boolean;
   /** A folder's entry names, or [] when it isn't a folder (tests pass a fake). */
   list?: (dir: string) => readonly string[];
   /** Windows-form paths (backslashes). */
@@ -302,7 +305,10 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   const hookRoots = [...drawn, ...writeKeep.filter((k) => !drawn.some((a) => inside(k, a)))];
   // The runtime renders a glob deny recursively (the folder and all under it). Under folders only: a root that is a file
   // (one the home's entries listed) holds nothing, and a name under it would never resolve.
-  const hooks = blocking("bot sandbox: hook folders", () => [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`));
+  // Every `.git/hooks` under a root, by name: unless the caller draws `.git` by the level (a bot's shell: `botSandboxSettings`, ruled 2026-12-15), which holds
+  // the hooks of a repository that was there and nothing of one the command makes (`git init` copies its sample hooks into the new one).
+  // (The step is named and counted either way: the draw's table of named steps lists it, with no work when it holds none.)
+  const hooks = blocking("bot sandbox: hook folders", () => (o.gitHooks === false ? [] : [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`)));
   const pins = blocking("bot sandbox: kept folder pins", () => [...writeKeep.filter((k) => !same(k, home)), ...listedRoots].filter((k) => !file(k)).map((k) => p.join(k, KEPT_FOLDER_PIN)));
 
   // Lane XC's live folders (the security review's condition 2): every scratch folder's `home/` and the mount points in
@@ -375,7 +381,8 @@ export { mountHomePatterns };
  *  The level is read when the sandbox is drawn, at each turn's start: a turn already running keeps the roots it
  *  started with until it ends (the runtime takes its sandbox only when it opens), so a lowered level reaches the shell
  *  at the next turn (accepted by the coordinator's ruling of November 11; backlog: reopen mid-turn on a level drop). */
-export function botSandboxSettings(policy: SandboxPolicy, o: {
+/** What `botSandboxSettings` is given. */
+export interface BotSandboxOptions {
   mossHome: string; userHome: string; level: Level | undefined; windows?: boolean;
   grantedWrite?: readonly string[];
   /** The session's own folders the runtime writes to whatever the settings say (its working folder, its bot's
@@ -389,7 +396,11 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   os?: Os;
   /** Tests: draw the folders a bot can fill from the engine's records on any OS (`SandboxSettingsOptions.fromRecords`). */
   fromRecords?: boolean;
-}): SandboxSettingsConfig {
+}
+
+/** The write roots a draw is made over, and what its look for repositories is given: the one computation the draw and the
+ *  look off the loop (`botSandboxLookOffLoop`) share, so the look made ahead is the one the draw asks for. */
+function drawnRoots(policy: SandboxPolicy, o: BotSandboxOptions) {
   const wide = o.level === "accept-edits" || o.level === "automatic";
   const os: Os = o.os ?? (o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux");
   // The one comparison (lane WS8): separators, a trailing one, a device prefix and `..` included, not case alone.
@@ -405,9 +416,30 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
     : policy.allowWrite.filter((a) => !homeAt(a))).filter(drawable);
   const granted = (o.grantedWrite ?? []).filter(drawable);
   const allowWrite = [...levelWrite, ...granted.filter((g) => !levelWrite.some((a) => fold(a) === fold(g)))];
-  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
+  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.level === undefined ? {} : { gitHooks: false }), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
+  return { os, fold, drawable, granted, out, roots };
+}
+
+/** The look `shellRunLaterDenies` makes for a draw's roots: its roots (the folders only) and its options. */
+function runLaterLookOf(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots: readonly string[]; level: Level | undefined }): { roots: string[]; o: ConfigNamedOptions } {
+  return {
+    roots: roots.filter((r) => { count("bot sandbox: entries checked as file"); return !realNonFolder(r); }),
+    o: { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots, git: gitModeOf(o.level) },
+  };
+}
+
+/** The look for repositories a draw at these options will ask for, made now off the event loop and kept for that draw
+ *  (`runLaterLookOffLoop`): an async caller awaits it before a synchronous draw, which then finds it and walks nothing. */
+export async function botSandboxLookOffLoop(policy: SandboxPolicy, o: BotSandboxOptions): Promise<void> {
+  const { os, granted, roots } = drawnRoots(policy, o);
+  const look = runLaterLookOf(roots, { userHome: o.userHome, mossHome: o.mossHome, os, ownBudgetRoots: granted, level: o.level });
+  await runLaterLookOffLoop(look.roots, look.o);
+}
+
+export function botSandboxSettings(policy: SandboxPolicy, o: BotSandboxOptions): SandboxSettingsConfig {
+  const { os, fold, drawable, granted, out, roots } = drawnRoots(policy, o);
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.
   // (A secret place with a condition reads its file: NuGet's config.)
   const secrets = blocking("bot sandbox: secret places", () => [...secretReadPlaces(os, o.userHome).map((p) => p.path),
@@ -417,7 +449,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
   const otherMossHomes = blocking("bot sandbox: other MOSS homes", () => [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h)));
-  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(roots.filter((r) => { count("bot sandbox: entries checked as file"); return !realNonFolder(r); }), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted })), ...otherMossHomes, ...secrets];
+  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(runLaterLookOf(roots, { userHome: o.userHome, mossHome: o.mossHome, os, ownBudgetRoots: granted, level: o.level }).roots, { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted, ...(o.level === undefined ? {} : { level: o.level }) })), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
@@ -473,9 +505,9 @@ export function anyCase(name: string, os: Os): string {
  *  `PROJECT_DENIES`, the plugin fence's for a project folder): denied whole wherever they sit, so none is made,
  *  written, renamed or removed. `.git` goes as `*.git` (a working tree's `.git` folder or file, and a bare repository
  *  by its name); `.moss` per root (`shellRunLaterDenies`), since the MOSS home is one. */
-export function heldNames(): string[] {
+export function heldNames(o: { git?: boolean } = {}): string[] {
   const whole = PROJECT_WHOLE_DENIES.filter((n) => n !== ".git" && n !== ".moss");
-  return [...new Set(["*.git", ...whole, ...PROJECT_DENIES, "*.app"])];
+  return [...new Set([...(o.git === false ? [] : ["*.git"]), ...whole, ...PROJECT_DENIES, "*.app"])];
 }
 
 /** The user's `bin` folders a shell finds commands in besides the user's PATH (the fixed system ones are
@@ -543,8 +575,11 @@ export function runLaterByName(path: string, o: { userHome: string; mossHome: st
 /** What the sandboxed shell never writes under any root (the adversarial review's blocker on 408d1c844 and the
  *  coordinator's ruling of November 11), so nothing it writes runs later outside the sandbox, when the user runs git,
  *  opens the folder in an editor, `cd`s into it or runs a command by name:
- *    * every `.git` (folder or file) and `*.git` folder, whole, at any depth and in any letter case: a commit, or
- *      anything else that writes `.git`, is for the outside-the-sandbox card (stage 3);
+ *    * `.git` (a folder or a file) and `*.git` folders by the LEVEL (`o.level`; ruled 2026-12-15 on the owner's standing rule:
+ *      function wins at fully automatic, cards below): at fully automatic nothing of one is held; below it only the `hooks` and
+ *      the `config` of each repository found under the roots (a repository the command makes is not there at the draw), and every
+ *      one whole, at any depth and in any letter case, where the look could not finish; with no level, every one whole, as before.
+ *      Writing what is held is for the outside-the-sandbox card (stage 3);
  *    * the fence's project run-later names (`.vscode`, `.idea`, `.claude`, `.mcp.json`, `.envrc`, `.gitmodules`, the
  *      shells' start files, the credential files, `.ripgreprc`…), whole, at any depth; a project's `.moss` under
  *      each root but the MOSS home itself;
@@ -557,7 +592,7 @@ export function runLaterByName(path: string, o: { userHome: string; mossHome: st
  *  On Linux the runtime holds a glob's matches that exist when a command starts, and puts away after it what a command
  *  made at a held place: a `.git` made fresh there is only taken away after the run (under every root alike: the home
  *  at the wider levels, a granted folder). */
-export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[]; ownBudgetRoots?: readonly string[] }): string[] {
+export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[]; ownBudgetRoots?: readonly string[]; level?: Level }): string[] {
   const p = o.os === "windows" ? win32 : posix;
   const sep = p.sep;
   // From `/`, one per name: on macOS Seatbelt matches a regex as each path is opened; on Linux the agent runtime walks a
@@ -570,7 +605,18 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   const top = o.os === "windows" || (o.os === "linux" && roots.length === 0) ? undefined : "/";
   count("bot sandbox: run-later roots", roots.length); // the roots this draw's walks are handed (a number, never a path)
   const out: string[] = [];
-  const names = heldNames();
+  // `.git`, by the level the command runs at (ruled 2026-12-15 on the owner's standing rule: function wins at fully automatic,
+  // cards below), the same under every root, this computer's or another's:
+  //   * fully automatic: no hold on a `.git` (or a bare repository): init, clone, commit, branch, remote and `push -u` work;
+  //   * below it: ordinary git works with no card (objects, refs, the index, logs, `HEAD`; a new repository); what git runs later
+  //     is held where it IS at the draw: the `hooks` folder and the `config` of each repository found under the roots, so
+  //     writing those in a repository that was there before the command still asks (the outside-the-sandbox card). A repository
+  //     the command makes is not there at the draw, so its own `config` and `hooks` are the command's. Where the look couldn't
+  //     go through everything (its budget, a config it couldn't read), every `.git` is held whole again, as before;
+  //   * no level given: every `.git` whole, as before.
+  const gitMode = gitModeOf(o.level);
+  const scan = configNamed(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [], git: gitMode });
+  const names = heldNames({ git: gitMode === "whole" || (gitMode === "hooks-config" && !scan.complete) });
   if (top !== undefined) {
     for (const n of names) out.push(`${sep}**${sep}${n.split("/").map((seg) => anyCase(seg, o.os)).join(sep)}`);
   }
@@ -586,7 +632,7 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   blocking("bot sandbox: PATH folders against roots", () => {
     for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
   });
-  out.push(...configNamed(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [] }).filter((x) => !CONTROL.test(x)));
+  out.push(...scan.places.filter((x) => !CONTROL.test(x)));
   out.push(...blocking("bot sandbox: link chains", () => heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome })).filter((x) => !CONTROL.test(x)));
   return [...new Set(out)];
 }
@@ -677,29 +723,120 @@ export const SCAN_BUDGET = 6_000;
 const SCAN_TTL_MS = 10_000;
 let scanCache: { key: string; at: number; places: string[]; complete: boolean } | undefined;
 
+/** What `.git` the run-later denies hold at a level (see `shellRunLaterDenies`). */
+function gitModeOf(level: Level | undefined): "whole" | "hooks-config" | "none" {
+  return level === undefined ? "whole" : level === "automatic" ? "none" : "hooks-config";
+}
+
+type ConfigNamedOptions = { userHome: string; mossHome: string; os: Os; ownBudgetRoots: readonly string[]; git: "whole" | "hooks-config" | "none" };
+
+function configNamedKey(roots: readonly string[], o: ConfigNamedOptions): string {
+  // The live mounts' revision too: a mount made or gone changes what the scan may enter (fence/live-mounts.ts).
+  const own = new Set(o.ownBudgetRoots);
+  return `${o.os}\0${o.git}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}\0${[...own].sort().join("\0")}`;
+}
+
+/** A look made off the loop (`runLaterLookOffLoop`), by its key: when it started and ended, and what it found. */
+interface HandedLook { startedAt: number; endedAt: number; places: string[]; complete: boolean }
+const handedLooks = new Map<string, HandedLook>();
+const looksUnderWay = new Map<string, Promise<HandedLook>>();
+/** The looks kept by key (one per set of roots a draw asks for). */
+const HANDED_MAX = 64;
+/** A look made off the loop is the draw's that awaited it, as a look the draw made itself is, within this of its end. */
+const HANDOFF_MS = 2_000;
+
+/** The look for these roots made off the event loop (each disk call on node:fs/promises, the loop given turns), kept by
+ *  its key for the draws that ask for it: within `SCAN_TTL_MS` of its start as a look the draw made itself is, and for the
+ *  draw that awaited it, right after. One look per key is under way at a time. A live mount made or gone meanwhile changes
+ *  the key: the look is made again once for the new one. */
+export async function runLaterLookOffLoop(roots: readonly string[], o: ConfigNamedOptions): Promise<void> {
+  const key = configNamedKey(roots, o);
+  // A look for these roots kept young enough that the draw after this one takes it (within its time, less the hand-off
+  // a draw may take to come): nothing to wait for. Half its time gone, the next one is made meanwhile.
+  const at = keptLookAt(key);
+  const age = at === undefined ? undefined : Date.now() - at;
+  if (age !== undefined && age < SCAN_TTL_MS - HANDOFF_MS) {
+    count("bot sandbox: repository look still fresh");
+    if (age > SCAN_TTL_MS / 2 && !looksUnderWay.has(key)) void lookOffLoop(key, roots, o).catch(() => undefined);
+    return;
+  }
+  await lookOffLoop(key, roots, o);
+  const now = configNamedKey(roots, o);
+  if (now !== key) await lookOffLoop(now, roots, o);
+}
+
+/** The look `shellRunLaterDenies` makes for these roots at these options, made now off the event loop
+ *  (`runLaterLookOffLoop`): an async caller awaits it, and the synchronous draw right after finds it and walks nothing. */
+export async function shellRunLaterLookOffLoop(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots?: readonly string[]; level?: Level }): Promise<void> {
+  await runLaterLookOffLoop(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [], git: gitModeOf(o.level) });
+}
+
+/** When the newest look kept for a key began (the draw's own or one made off the loop), if any is kept. */
+function keptLookAt(key: string): number | undefined {
+  const own = scanCache !== undefined && scanCache.key === key ? scanCache.at : undefined;
+  const handed = handedLooks.get(key)?.startedAt;
+  if (own === undefined) return handed;
+  return handed === undefined ? own : Math.max(own, handed);
+}
+
+function lookOffLoop(key: string, roots: readonly string[], o: ConfigNamedOptions): Promise<HandedLook> {
+  const under = looksUnderWay.get(key);
+  if (under !== undefined) return under;
+  const run = during("bot sandbox: repository look (off the loop)", async (): Promise<HandedLook> => {
+    const startedAt = Date.now();
+    const own = new Set(o.ownBudgetRoots);
+    const budget = { left: SCAN_BUDGET };
+    const places: string[] = [];
+    let complete = true;
+    for (const root of roots) {
+      const r = await gitRunLaterPlacesAsync(root, { home: o.userHome, mossHome: o.mossHome, os: o.os, git: o.git, roots }, own.has(root) ? { left: SCAN_BUDGET } : budget);
+      places.push(...r.places);
+      if (!r.complete) complete = false;
+    }
+    const look: HandedLook = { startedAt, endedAt: Date.now(), places: [...new Set(places)], complete };
+    handedLooks.delete(key);
+    handedLooks.set(key, look);
+    while (handedLooks.size > HANDED_MAX) handedLooks.delete(handedLooks.keys().next().value!);
+    return look;
+  }).finally(() => { looksUnderWay.delete(key); });
+  looksUnderWay.set(key, run);
+  return run;
+}
+
 /** What the repositories under the roots name for hooks and includes (`gitRunLaterPlaces`), with one budget for all
  *  of them (`SCAN_BUDGET` folders, 6 deep, package installs and `~/Library` skipped). Past the budget, what was found
  *  is held and the rest isn't looked for (`scanComplete` says so): a hooks folder by another name deeper than that is
  *  the stated gap; `.husky` and `.githooks`, where `core.hooksPath` most often points, are held by name anyway. */
-function configNamed(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots: readonly string[] }): string[] {
-  // The live mounts' revision too: a mount made or gone changes what the scan may enter (fence/live-mounts.ts).
+function configNamed(roots: readonly string[], o: ConfigNamedOptions): { places: string[]; complete: boolean } {
   const own = new Set(o.ownBudgetRoots);
-  const key = `${o.os}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}\0${[...own].sort().join("\0")}`;
+  const key = configNamedKey(roots, o);
   const now = Date.now();
-  if (scanCache !== undefined && scanCache.key === key && now - scanCache.at < SCAN_TTL_MS) { count("bot sandbox: repository look kept"); return scanCache.places; }
+  if (scanCache !== undefined && scanCache.key === key && now - scanCache.at < SCAN_TTL_MS) {
+    count("bot sandbox: repository look kept");
+    // Half its time gone: the next one is made off the loop already, so a later draw finds it and walks nothing.
+    if (now - scanCache.at > SCAN_TTL_MS / 2 && !looksUnderWay.has(key)) void lookOffLoop(key, roots, o).catch(() => undefined);
+    return { places: scanCache.places, complete: scanCache.complete };
+  }
+  // A look made off the loop for these roots (`runLaterLookOffLoop`): taken as a look made here would be, nothing walked.
+  const handed = handedLooks.get(key);
+  if (handed !== undefined && (now - handed.startedAt < SCAN_TTL_MS || now - handed.endedAt < HANDOFF_MS)) {
+    count("bot sandbox: repository look made off the loop");
+    scanCache = { key, at: handed.startedAt, places: handed.places, complete: handed.complete };
+    return { places: handed.places, complete: handed.complete };
+  }
   const budget = { left: SCAN_BUDGET };
   const places: string[] = [];
   let complete = true;
   blocking("bot sandbox: repository look", () => {
     for (const root of roots) {
       // A folder a person's decision or the level handed the shell (`ownBudgetRoots`: the granted folders) is looked through on a budget of its own: a huge home can't cut its look short.
-      const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os }, own.has(root) ? { left: SCAN_BUDGET } : budget);
+      const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os, git: o.git, roots }, own.has(root) ? { left: SCAN_BUDGET } : budget);
       places.push(...r.places);
       if (!r.complete) complete = false;
     }
   });
   scanCache = { key, at: now, places: [...new Set(places)], complete };
-  return scanCache.places;
+  return { places: scanCache.places, complete };
 }
 
 /** Whether the last look for repositories' configs went through everything under the roots (tests, the report). */

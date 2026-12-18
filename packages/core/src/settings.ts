@@ -644,6 +644,15 @@ export const Settings = z.object({
   cleaner: z.object({
     enabled: z.boolean().optional(),
   }).optional(),
+  /** How a session's shell and file tools pick their computer (tree/route.ts `ShellMode`), one setting for the person, on
+   *  every computer (it syncs, `SYNCED_SETTINGS_KEYS`). `attached`: one current computer, moved by `attach_environment`;
+   *  `by-folder`: the folder a command names (`cd home/<Computer>/…`). It decides the mode of the sessions that start
+   *  AFTER a change (each session records its own when it starts); live like every setting here. A plain string and not an
+   *  enum on purpose: a value a later release writes here (a third way) must not make this file invalid or be dropped, and
+   *  is read as `by-folder` (`computersModeFrom`). Not set: `attached`, the default. */
+  computers: z.object({
+    mode: z.string().max(32).optional(),
+  }).optional(),
   /** Runtime-state housekeeping (P8a, WS-16 §16). Hot like every other key here: the retention
    *  sweep re-reads this through a live getter on each pass, so widening or narrowing a window
    *  takes effect at the very next sweep with no daemon restart (the project's standing rule).
@@ -918,6 +927,7 @@ export const SYNCED_SETTINGS_KEYS = [
   "workflows",
   "cleaner.enabled",
   "setup.dismissed",
+  "computers.mode",
 ] as const;
 
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
@@ -1489,6 +1499,10 @@ export const lspAutoDiagnosticsEnabledFrom = (s: Settings): boolean => s.lsp?.au
  *  `cleanerEnabledHot` live getter calls it rather than re-deriving the `!== false` shape inline,
  *  so the two can never drift. */
 export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !== false;
+
+/** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
+ *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
+export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place
  *  `settings.computerUse.enabled` is decided, replacing THREE independently hand-spelled copies

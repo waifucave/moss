@@ -15,7 +15,7 @@ const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
 /** One bot on Alpha with Beta paired. `listed`: whether Beta's live folder is listed as a mount (its end unlists it, its start lists it). */
-function make(o: { betaOnline?: boolean; listed?: boolean; before?: (calls: string[]) => Promise<void> } = {}) {
+function make(o: { betaOnline?: boolean; listed?: boolean; before?: (calls: string[]) => Promise<void>; shellMode?: string } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-file-tools-")));
   dirs.push(home);
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
@@ -24,6 +24,7 @@ function make(o: { betaOnline?: boolean; listed?: boolean; before?: (calls: stri
     caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" },
     current: () => bot, memoryBlock: () => "<memory>\nnothing yet\n</memory>",
     mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
+    ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
   };
   mkdirSync(ctx.paths.scratch, { recursive: true });
   const point = join(realpathSync(ctx.paths.scratch), "home", "Beta");
@@ -144,14 +145,14 @@ test("a file tool on the path of a computer that is off fails at once with compu
   ] as [string, Record<string, unknown>][])) {
     const r = denied(await pre(t.h, tool, input));
     expect(r?.permissionDecision).toBe("deny");
-    expect(r?.permissionDecisionReason).toBe("computer offline: Beta is offline");
+    expect(r?.permissionDecisionReason).toBe("environment offline: Beta is offline");
   }
   expect(Date.now() - t0).toBeLessThan(500);
   expect(t.calls).toEqual([]);
   // The tree path form says the same through the hand-off, as before.
   const treePath = { file_path: "home/Beta/project/notes.md" };
   await pre(t.h, "Read", treePath, "tp");
-  expect((await hand(t.h, "Read", treePath, "tp")).hookSpecificOutput.toolResult?.content).toContain("computer offline");
+  expect((await hand(t.h, "Read", treePath, "tp")).hookSpecificOutput.toolResult?.content).toContain("environment offline");
   await t.d.stop();
 });
 
@@ -168,4 +169,22 @@ test("a file tool that arrives while the folder is being made waits for it, then
   expect(denied(await call)?.permissionDecision).toBeUndefined();
   expect((await hand(t.h, "Read", input)).hookSpecificOutput.toolResult?.content).toContain("Read answered by Beta");
   await t.d.stop();
+});
+
+test("an attached session (its recorded mode) starts no live folder: a command, and a file tool whose path is under <scratch>/home, call no `before`", async () => {
+  const t = make({ listed: false, shellMode: "attached" });
+  expect(denied(await pre(t.h, "Bash", { command: "ls home/Beta/project" }, "a1"))?.permissionDecision).toBeUndefined();
+  expect(denied(await pre(t.h, "Read", { file_path: join(t.point, "project", "notes.md") }, "a2"))?.permissionDecision).toBeUndefined();
+  expect(denied(await pre(t.h, "Glob", { pattern: "*.md", path: join(t.point, "project") }, "a3"))?.permissionDecision).toBeUndefined();
+  expect(t.calls).toEqual([]);
+  await t.d.stop();
+});
+
+test("a by-folder session of the same kind still calls `before`, as today (a session with no recorded mode is by-folder)", async () => {
+  for (const shellMode of ["by-folder", undefined]) {
+    const t = make({ listed: false, ...(shellMode === undefined ? {} : { shellMode }) });
+    await pre(t.h, "Bash", { command: "ls home/Beta/project" }, "b1");
+    expect(t.calls).toEqual(["before b_luna true command"]);
+    await t.d.stop();
+  }
 });

@@ -49,10 +49,18 @@ final class CardGateUITests: XCTestCase {
         usleep(400_000)
     }
 
+    /// The bar at the top of the screen: a bot's conversation draws its own (`bot-top`, its face and name) and hides the system's
+    /// navigation bar; every other screen has the navigation bar.
+    private func topBarFrame(_ app: XCUIApplication) -> CGRect {
+        let own = app.descendants(matching: .any).matching(identifier: "bot-top").firstMatch
+        // From the screen's top: what is in the status bar's zone above it is under the bar too.
+        return own.exists ? CGRect(x: 0, y: 0, width: own.frame.width, height: own.frame.maxY) : app.navigationBars.firstMatch.frame
+    }
+
     /// The path lines (`notes/file-N.md`, and the 15th `~/.ssh/authorized_keys`) wholly inside the band a person can see:
     /// from the navigation bar's bottom edge to the composer's top edge.
     private func visiblePaths(_ app: XCUIApplication) -> Set<String> {
-        let top = app.navigationBars.firstMatch.frame.maxY
+        let top = topBarFrame(app).maxY
         let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
         let bottom = composer.exists ? composer.frame.minY : app.windows.firstMatch.frame.maxY
         let lines = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'notes/file-' OR label == '~/.ssh/authorized_keys'"))
@@ -172,8 +180,7 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
         sleep(2)
         let title = app.staticTexts["Run this command?"]
-        let bar = app.navigationBars.firstMatch
-        print("IW tall at start: title \(title.exists ? "\(title.frame)" : "absent") bar \(bar.frame) allow \(allow.isEnabled)")
+        print("IW tall at start: title \(title.exists ? "\(title.frame)" : "absent") bar \(topBarFrame(app)) allow \(allow.isEnabled)")
         XCTAssertFalse(allow.isEnabled, "opened at its bottom, the heading out of sight: Allow waits")
         if !(title.exists && title.isHittable) {
             XCTAssertFalse(allow.isEnabled, "the heading hasn't been on screen: Allow waits")
@@ -191,9 +198,9 @@ final class CardGateUITests: XCTestCase {
             usleep(500_000)
             let second: CGRect? = title.exists ? title.frame : nil
             let heading = (first != nil && second != nil) ? "heading \(span(first!)) then \(span(second!))" : "heading absent"
-            print("IW tall step \(i): \(heading) bar \(span(bar.frame)) allow \(allow.isEnabled)")
+            print("IW tall step \(i): \(heading) bar \(span(topBarFrame(app))) allow \(allow.isEnabled)")
             if title.exists {
-                let t = title.frame, b = bar.frame
+                let t = title.frame, b = topBarFrame(app)
                 if t.maxY > b.minY && t.minY < b.maxY - 1 {
                     XCTAssertFalse(allow.isEnabled, "the heading is under the bar: Allow waits")
                     underBarSeen = true

@@ -128,7 +128,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
       const started = Date.now();
       const second = results(await driver.turn(user(call("Read", { file_path: "home/Beta/x.md" })), control()));
       expect(second[0]?.isError).toBe(true);
-      expect(second[0]?.content).toContain("computer offline");
+      expect(second[0]?.content).toContain("environment offline");
       expect(Date.now() - started).toBeLessThan(15_000);
     } finally {
       await driver.stop();

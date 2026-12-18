@@ -26,6 +26,7 @@ import type { DaemonPlatform } from "../platform/transport";
 import type { MossProfile } from "../profile";
 import type { HostWorldExtras } from "./supervisor";
 import { blocking } from "../loop-watch";
+import { binaryPlistString } from "./plist";
 
 /** macOS's lock-on-open flags (`<sys/fcntl.h>`): `open(2)` takes a flock-style lock atomically with the open. */
 export const DARWIN_O_SHLOCK = 0x10;
@@ -102,11 +103,10 @@ export function appRecordsSource(home: string, exists: (p: string) => boolean = 
 export function bundleRelease(bundlePath: string, read: (path: string) => Buffer = (p) => readFileSync(p)): string | undefined {
   let raw: Buffer;
   try { raw = read(join(bundlePath, "Contents", "Info.plist")); } catch { return undefined; }
-  let xml = raw.toString("utf8");
-  if (raw.subarray(0, 6).toString("latin1") === "bplist") {
-    try { xml = execFileSync("plutil", ["-convert", "xml1", "-o", "-", join(bundlePath, "Contents", "Info.plist")], { encoding: "utf8", timeout: 5_000 }); } catch { return undefined; }
-  }
-  return /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/.exec(xml)?.[1];
+  // A binary plist (what Xcode writes) is read here, never through `plutil`: a child process on the engine's event loop,
+  // at its start, that a busy Mac took seconds to answer (plist.ts).
+  if (raw.subarray(0, 6).toString("latin1") === "bplist") return binaryPlistString(raw, "CFBundleShortVersionString");
+  return /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/.exec(raw.toString("utf8"))?.[1];
 }
 
 /** The host helper's product name per profile: the nested app's name inside each app. */

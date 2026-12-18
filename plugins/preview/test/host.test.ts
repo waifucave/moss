@@ -39,6 +39,18 @@ const tail = (c: { args: readonly string[] }) => c.args.slice(1);
 const flush = () => new Promise((r) => setTimeout(r, 10));
 
 describe("the tool", () => {
+  test("off a Mac the engine refuses the download as not for this computer: the status says mac-only, with no error and nothing run", async () => {
+    const t = make();
+    const refusing = new PreviewHost({
+      outside: { run: t.run.run, stop: async () => {}, spawn: (async () => { throw new Error("no spawn"); }) as never },
+      streams: t.streams.api,
+      downloads: { status: async () => { throw new Error("baguette is not for this computer (it is for darwin-arm64; this is linux-x64)"); }, fetch: async () => ({ base: "" }) },
+    });
+    expect(await refusing.status()).toEqual({ tool: { kind: "mac-only" }, devices: [] });
+    expect(await refusing.open({ udid: UDID })).toMatchObject({ kind: "failed", message: expect.stringContaining("works on a Mac") });
+    expect(t.run.calls).toEqual([]);
+  });
+
   test("until the download exists the status says it needs the tool, with its size; nothing is run", async () => {
     const t = make({ download: { state: "absent", size: 45_994_033 } });
     const s = await t.host.status();

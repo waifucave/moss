@@ -9,6 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
+import { pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
@@ -22,8 +23,11 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
+
+/** The notifier plugin, whose own fields hold the notification switches. */
+const NOTIFIER = "moss/notifications";
 
 /** The pauses before the tries that follow a setup read which got no answer in time (a read already waited 10 s): four more tries. */
 export const SETUP_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
@@ -195,6 +199,47 @@ export class DeliveryLog {
   }
 }
 
+/** The seqs the engine shows what a computer set aside under while it waits to be copied (core `EARLIER_SHOWN_BASE`). */
+export const EARLIER_SHOWN_BASE = 2 ** 50;
+
+/** What a conversation's messages already shown were, by id, so a sign that the engine's log of it was set back on this
+ *  computer (another computer runs the bot now, and this one's own part was set aside for it) is seen: a message at a seq
+ *  this window holds that isn't the one it holds (the runner's records take the places this computer's had), or one the
+ *  engine shows from what was set aside that this window never read. The window then reads the conversation again. */
+export class RebaseWatch {
+  private held = new Map<string, string>();
+
+  /** A message read on a page: remembered. */
+  read(m: Message): void {
+    this.keep(m.id, sigOf(m));
+  }
+
+  /** A message heard live: true when the window must read the conversation again. */
+  heard(m: Message): boolean {
+    if (m.seq === undefined) return false;
+    const was = this.held.get(m.id);
+    if (was === undefined) {
+      this.keep(m.id, sigOf(m));
+      return m.seq >= EARLIER_SHOWN_BASE;
+    }
+    return was !== sigOf(m);
+  }
+
+  clear(): void {
+    this.held.clear();
+  }
+
+  private keep(id: string, sig: string): void {
+    this.held.delete(id);
+    this.held.set(id, sig);
+    if (this.held.size > 4_000) this.held.delete(this.held.keys().next().value!);
+  }
+}
+
+function sigOf(m: Message): string {
+  return `${m.from}\u0000${m.at}`;
+}
+
 /** How a coding agent's end reads after its name (the same words MOSS Code's conversation uses), and how the card is tinted. */
 const AGENT_ENDS: Record<string, { phrase: string; tone: "ok" | "bad" | "quiet" }> = {
   end_turn: { phrase: "finished", tone: "ok" },
@@ -282,7 +327,7 @@ export class MossEngine {
   private summaries = new Map<string, BotSummary>();
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -299,6 +344,10 @@ export class MossEngine {
   private elsewhereSaid = new Set<string>();
   private elsewhereListeners = new Set<(card: { id: string; bot?: string; botName?: string }) => void>();
   private messageListeners = new Set<(bot: string, m: Message) => void>();
+  /** The window reads a bot's conversation again (`RebaseWatch`). */
+  private resetListeners = new Set<(bot: string) => void>();
+  /** Per session, what its messages already shown were (`RebaseWatch`). */
+  private rebases = new Map<string, RebaseWatch>();
   private frameListeners = new Set<(f: PictureFrameView) => void>();
   /** The tool call running now on a bot's main session (the open bot's), for the status line: its name and the safe
    *  detail and title only (status-line.ts), never its arguments. Cleared by its result, a reply or the turn's end. */
@@ -386,7 +435,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -408,6 +457,13 @@ export class MossEngine {
   }
 
   /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
+  /** A change the person made themselves (a device added from another computer, say): when MOSS's window is not in front,
+   *  MOSS leaves the window as it is and shows a silent notification instead; the island never draws it. */
+  onOwnChange(fn: (id: string, notice?: { title: string; body: string }) => void): () => void {
+    this.ownChangeListeners.add(fn);
+    return () => this.ownChangeListeners.delete(fn);
+  }
+  private ownChangeListeners = new Set<(id: string, notice?: { title: string; body: string }) => void>();
   onElsewhere(fn: (card: { id: string; bot?: string; botName?: string }) => void): () => void {
     this.elsewhereListeners.add(fn);
     return () => this.elsewhereListeners.delete(fn);
@@ -415,6 +471,23 @@ export class MossEngine {
 
   /** A placement heard (an event or a snapshot): an `elsewhere` card of MOSS's is said once. */
   private placedAt(id: string, place: CardPlacement): void {
+    if (place.kind === "strip" && place.program === "moss") {
+      const own = this.cards.get(id);
+      if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        for (const l of this.ownChangeListeners) l(id, notice);
+      }
+      return;
+    }
+    if (place.kind === "elsewhere") {
+      // A change the person made themselves (a device added from another computer) waits for a window: MOSS leaves the window as it is and shows a notification; once the person opens MOSS, the router places the card in its strip.
+      const own = this.cards.get(id);
+      if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        for (const l of this.ownChangeListeners) l(id, notice);
+        return;
+      }
+    }
     if (place.kind !== "elsewhere") return;
     if (this.elsewhereSaid.has(id) || !this.sealed.isPending(id)) return;
     MossEngine.remember(this.elsewhereSaid, id);
@@ -442,6 +515,18 @@ export class MossEngine {
   onMessage(fn: (bot: string, m: Message) => void): () => void {
     this.messageListeners.add(fn);
     return () => this.messageListeners.delete(fn);
+  }
+
+  /** A bot's conversation must be read again: the engine's log of it was set back here (`RebaseWatch`). */
+  onConversationReset(fn: (bot: string) => void): () => void {
+    this.resetListeners.add(fn);
+    return () => this.resetListeners.delete(fn);
+  }
+
+  private rebaseOf(session: string): RebaseWatch {
+    let w = this.rebases.get(session);
+    if (w === undefined) { w = new RebaseWatch(); this.rebases.set(session, w); }
+    return w;
   }
 
   /** One request to the engine, for the take-over (rejects with the engine's refusal; an engine not connected rejects too). */
@@ -783,9 +868,9 @@ export class MossEngine {
 
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown };
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
   }
 
   /** The engine's notifications on MOSS's connection: core events and picture frames. */
@@ -906,7 +991,8 @@ export class MossEngine {
   /** A bot's main session's own event: a new bubble in its conversation. */
   private sessionEvent(params: unknown): void {
     const e = params as Record<string, unknown>;
-    if (e?.sessionId === this.attached && typeof e.seq === "number" && e.seq > (this.attachedSeq ?? -1)) this.attachedSeq = e.seq;
+    // A reconnect attaches from the log's own last seq, never from one the engine shows from what was set aside.
+    if (e?.sessionId === this.attached && typeof e.seq === "number" && e.seq < EARLIER_SHOWN_BASE && e.seq > (this.attachedSeq ?? -1)) this.attachedSeq = e.seq;
     const bot = typeof e?.sessionId === "string" ? this.sessionBot.get(e.sessionId) : undefined;
     if (bot === undefined) return;
     // The running call, for the status line only (a tool call is never drawn as a row).
@@ -924,6 +1010,12 @@ export class MossEngine {
     const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
     if (first === undefined) return;
     const m = log.apply(first);
+    if (this.rebaseOf(e.sessionId as string).heard(m)) {
+      // The log was set back here: the window reads the whole conversation again rather than show this beside the old.
+      this.rebaseOf(e.sessionId as string).clear();
+      for (const l of this.resetListeners) l(bot);
+      return;
+    }
     for (const l of this.messageListeners) l(bot, m);
   }
 
@@ -959,13 +1051,17 @@ export class MossEngine {
     // What later events said about messages (a turn took them, they were dropped) is read first, whichever page it is on.
     for (const e of r.events) log.change(e);
     const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot)); return m === undefined ? [] : [e.type === "question_asked" ? m : log.apply(m)]; });
+    const rebase = this.rebaseOf(r.session);
+    if (before === undefined) rebase.clear();
+    for (const m of messages) rebase.read(m);
     const first = r.events.find((e) => typeof e.seq === "number");
     const last = [...r.events].reverse().find((e) => typeof e.seq === "number");
+    const lastOwn = [...r.events].reverse().find((e) => typeof e.seq === "number" && e.seq < EARLIER_SHOWN_BASE);
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
     if (before === undefined) {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
       this.attached = r.session;
-      this.attachedSeq = typeof last?.seq === "number" ? last.seq : undefined;
+      this.attachedSeq = typeof lastOwn?.seq === "number" ? lastOwn.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);
     }
     return { bot, messages, hasMore: r.hasMore, ...(first !== undefined ? { before: first.seq as number } : {}) };
@@ -1256,6 +1352,33 @@ export class MossEngine {
         this.pairingNow = { id: now.id, row: { ended: typeof e.reason === "string" && e.reason !== "" ? `The pairing didn't finish: ${e.reason.slice(0, 200)}` : "The pairing didn't finish." } };
         break;
     }
+  }
+
+  /** The notifier's switches (the `moss/notifications` plugin's own fields, which MOSS Code's Settings edits too). A field the
+   *  engine doesn't list is on, as the plugin's defaults are. Waiting when the engine has no answer or no such plugin. */
+  async notifications(): Promise<NotificationSwitches | { waiting: true }> {
+    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, "Reading the notifications");
+    if (!r.ok) return { waiting: true };
+    const value = (k: NotificationKey): boolean => { const f = r.value.settings.find((s) => s.key === k); return typeof f?.value === "boolean" ? f.value : true; };
+    return { needsYou: value("needsYou"), agentDone: value("agentDone"), routineFailed: value("routineFailed"), sounds: value("sounds") };
+  }
+
+  /** Keeps one switch in the notifier's own field. A change the engine puts on a card isn't kept yet: it says so. */
+  async setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id: NOTIFIER, key, value: on }, "Saving the notification setting");
+    if (!r.ok) return r;
+    return r.value.applied ? { ok: true } : { ok: false, why: "Look for the card to confirm it." };
+  }
+
+  /** The look the person chose (`ui.settings`' appearance); none set is the system's. */
+  async appearance(): Promise<{ theme: "light" | "dark" | "system" } | { waiting: true }> {
+    const r = await this.act<{ appearance?: "light" | "dark" | "system" }>("ui.settings", {}, "Reading the look");
+    return r.ok ? { theme: r.value.appearance ?? "system" } : { waiting: true };
+  }
+
+  /** Keeps the person's pick of the look (`ui.set`, the app's own: no card). */
+  async setAppearance(theme: "light" | "dark" | "system"): Promise<boolean> {
+    return (await this.act("ui.set", { patch: { appearance: theme } }, "Saving the look")).ok;
   }
 
   async setLevel(computer: string, level: string): Promise<boolean> {
@@ -1612,6 +1735,22 @@ export class MossEngine {
   /** The person's press on Allow…: the engine asks macOS for the two grants (`screen.ask`). */
   async askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
     return this.screenCall("screen.ask");
+  }
+
+  /** "Use moss in the terminal": where it stands (the engine reads the shell startup file, or the user's Path). An engine without the call is "waiting". */
+  async cliPath(): Promise<CliPathRow | { waiting: true }> {
+    return this.cliPathCall("cli.path.get", {});
+  }
+
+  /** The person's press on the switch: the engine adds or removes its one line (and the link to itself). */
+  async setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }> {
+    return this.cliPathCall("cli.path.set", { on });
+  }
+
+  private async cliPathCall(method: string, params: Record<string, unknown>): Promise<CliPathRow | { waiting: true }> {
+    const client = this.client;
+    if (client === undefined) return { waiting: true };
+    try { return await client.request<CliPathRow>(method, params, 30_000); } catch { return { waiting: true }; }
   }
 
   private async screenCall(method: string): Promise<ScreenGrantsRow | { waiting: true }> {

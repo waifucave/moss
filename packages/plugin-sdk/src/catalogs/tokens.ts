@@ -111,7 +111,7 @@ export const TOKENS: readonly TokenInfo[] = [
   t("color.unread", "color", "#8A8A8A", "#848484", "The unread dot: a neutral grey."),
   t("color.brand", "color", "#C2387A", "#FF7AB6", "MOSS's mark: the one place the brand pink shows, since the accent follows the OS."),
   t("color.scrim", "color", "#00000033", "#00000080", "Behind a dialog."),
-  t("color.focus", "color", "#0A0A0A", "#F2F2F2", "The keyboard focus ring.", "system"),
+  t("color.focus", "color", "#7A7A7A", "#8C8C8C", "The keyboard focus ring: a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes.", "system"),
   // Messages.
   t("bubble.user.background", "color", "#F0F0F0", "#2A2A2A", "The user's own message."),
   t("bubble.user.text", "color", "#1F1F1F", "#F2F2F2", "Text in the user's message."),
@@ -201,10 +201,13 @@ export const TOKENS: readonly TokenInfo[] = [
   t("state.pressed.text", "color", "#1F1F1F", "#F2F2F2", "A control's text while pressed."),
   t("state.selected.background", "color", "#DFDFDF", "#3D3D3D", "A chosen control's fill (shell `.cl-tab[data-selected]`: `color.selected`)."),
   t("state.selected.text", "color", "#1F1F1F", "#F2F2F2", "A chosen control's text (shell `.cl-tab[data-selected]`: `color.text`)."),
-  // The keyboard focus ring (shell `.cl-window :focus-visible`): neutral ink, never an accent.
-  t("focus.ring.color", "color", "#0A0A0A", "#F2F2F2", "The focus ring's colour: the theme's ink (`color.focus`'s value)."),
-  t("focus.ring.width", "dimension", "2px", undefined, "The focus ring's line."),
-  t("focus.ring.offset", "dimension", "1px", undefined, "The gap between a control and its focus ring (a panel's own ring sits inside it, at -2px)."),
+  // The keyboard focus ring (the base theme's one `:focus-visible` rule): thin, soft neutral grey, never an accent. A text field draws none (its caret shows).
+  t("focus.ring.color", "color", "#7A7A7A", "#8C8C8C", "The focus ring's colour: a soft neutral grey (`color.focus`'s value)."),
+  t("focus.ring.width", "dimension", "1.5px", undefined, "The focus ring's line."),
+  t("focus.ring.offset", "dimension", "-2px", undefined, "The gap between a control and its focus ring: negative, so the ring sits just inside the control's edge and follows its corner."),
+  // The line: every separator (between tabs, the sidebar and the conversation, the conversation and the panel, the bar's bottom rule) is
+  // `color.hairline` at this width (docs/brand.md, "the line"; the shell's gallery reads every separator's computed colour and width).
+  t("line.width", "dimension", "1px", undefined, "A separator's width: between tabs, between the window's columns, the bar's bottom rule (shell `.cl-window__sidebar`, `.cl-window__panel`, `.cl-window__bar`)."),
   // Icons: the 24px grid at stroke 2 that a panel icon is drawn on, and the sizes the shell draws it at (shell `icons.tsx`).
   t("icon.size", "dimension", "24px", undefined, "The icon grid a panel icon is drawn on."),
   t("icon.stroke", "number", 2, undefined, "An icon's stroke on that grid, in the grid's units."),

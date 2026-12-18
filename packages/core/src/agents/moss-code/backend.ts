@@ -50,6 +50,8 @@ import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { PersonReadRules } from "../../fence/person-reads";
 import { coreToolsServer, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { ASK_USER_QUESTION_TOOL } from "../../runtime-sdk/question-bridge";
+import { projectRootsOffLoop } from "../../runtime-sdk/project-keys";
+import type { AgentRouting, AgentRoutingFactory } from "./routing";
 
 export const MOSS_CODE_ID = "moss-code";
 
@@ -58,6 +60,7 @@ interface BridgeCall { tool: string; name: string }
 
 /** What `serve` needs: the session's root (a folder that exists), its model and effort, and its fence. */
 export type CodeAgentServeSpec = Pick<AcpStartSpec, "root" | "model" | "effort" | "fence">;
+
 
 /** The coding agent served to an outside client: the client's lines go in with `feed`; `close` ends it. */
 export interface CodeAgentServed {
@@ -158,6 +161,9 @@ export interface MossCodeDeps {
   /** The session's background tasks that will wake it, as the runtime's task frames say (§9.5 "Waiting"): the session
    *  host's graph. */
   tasks?: SessionTaskReporter;
+  /** A session recorded as attached to a computer gets the door and its tools (`routing.ts`); every other session is what
+   *  it was. Never for the one-off served query. */
+  routing?: AgentRoutingFactory;
 }
 
 /** Where a session's background tasks are told (the session host: `taskStarted`, `taskEnded`, `tasksGone`). */
@@ -392,7 +398,7 @@ export class MossCodeBackend implements AgentBackend {
     // ACP client as ACP's `usage_update` (`used`) before the turn's end, as any agent that reports it does.
     const usage = contextUpdates();
     const tasks = deps.tasks;
-    const { query, options, abort, bridgeCalls, asking } = await this.#agentParts({ ...spec, shellSession: spec.sessionId }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
+    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
       started: (task) => tasks.started(spec.sessionId, task),
       ended: (task) => tasks.ended(spec.sessionId, task),
       gone: () => tasks.gone(spec.sessionId),
@@ -415,7 +421,8 @@ export class MossCodeBackend implements AgentBackend {
       cwd: spec.root,
       // No stdio bridge on the wire: the agent's query serves the in-process one under the session's bridge name.
       mcpServers: [],
-      ...(spec.instructions === undefined ? {} : { instructions: spec.instructions }),
+      // The bridge's essentials, and for an attached session how its computers work (and where it starts, when that isn't where it was).
+      ...((instructions) => (instructions === "" ? {} : { instructions }))([spec.instructions, routing?.instructions].filter((x): x is string => x !== undefined && x !== "").join("\n\n")),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
       ...(spec.model === undefined ? {} : { model: spec.model }),
       ...(spec.effort === undefined ? {} : { effort: spec.effort }),
@@ -476,10 +483,12 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level">> & { shellSession: string; served?: boolean }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level" | "sessionRouting">> & { shellSession: string; served?: boolean }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
+    // Its folder's project roots, off the loop, before anything here reads them (a trusted project's deny rules in its shell).
+    await projectRootsOffLoop(spec.root);
     // How many of its questions wait on the person now: the stall watchdog doesn't count that wait (as a permission card's).
     let asked = 0;
     // The root is a folder that exists: the manager resolved it; one that went away isn't made again here.
@@ -548,7 +557,16 @@ export class MossCodeBackend implements AgentBackend {
         return why === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
       }],
     }];
-    const ownCalls = [...pauseHook, ...fenceHook, ...personReadHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, spec.root), ...escapeHook];
+    // A session recorded as attached to a computer: the door's hooks and tools (`routing.ts`); none otherwise, and none for the
+    // served query.
+    const sr = spec.served === true ? undefined : spec.sessionRouting;
+    const routing: AgentRouting | undefined = sr === undefined ? undefined : deps.routing?.({
+      sessionId: spec.shellSession, kind: sr.kind, ...(spec.bot === undefined ? {} : { bot: spec.bot }), computer: sr.computer,
+      ...(sr.shellMode === undefined ? {} : { shellMode: sr.shellMode }), ...(sr.attachedComputer === undefined ? {} : { attachedComputer: sr.attachedComputer }),
+      ...(spec.level === undefined ? {} : { level: spec.level }), gate, hold: (signal) => holdWhilePaused(gate, AbortSignal.any([signal, abort.signal])),
+      ...(sr.attachedChanged === undefined ? {} : { attachedChanged: sr.attachedChanged }),
+    });
+    const ownCalls = [...pauseHook, ...(routing?.hooks.route ?? []), ...fenceHook, ...personReadHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, spec.root), ...escapeHook];
     // Windows: the core's background commands answer the runtime's task tools (only the first list: it runs once).
     const windowsTask = deps.windowsTask;
     const taskCalls: HookCallbackMatcher[] = windowsTask === undefined ? [] : [{
@@ -561,7 +579,7 @@ export class MossCodeBackend implements AgentBackend {
         return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
       }],
     }];
-    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home!, spec.root), ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: ownCalls } });
+    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls, ...(routing?.hooks.handOff ?? [])], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home!, spec.root), ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: ownCalls } });
     // Spelled as the runtime can check them (`runtimeDenyForms`): a rule's place is also a sandbox deny inside it.
     const denyOs = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
     const denials = [...(base.permissions?.deny ?? []), ...fileToolDenials(runtimeDenyForms(fence.denyRead, { os: denyOs }), runtimeDenyForms(fence.denyWrite, { os: denyOs }))];
@@ -569,7 +587,8 @@ export class MossCodeBackend implements AgentBackend {
     // session's sandbox as drawn below; served by an in-process server under their plain names.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
     const shellTools = deps.windowsShell?.({ sessionId: spec.shellSession, root: spec.root, sandbox: () => sessionSandbox!, served: spec.served === true, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
-    const shellServer = shellTools === undefined ? undefined : coreToolsServer(() => shellTools);
+    const servedTools = [...(shellTools ?? []), ...(routing?.tools ?? [])];
+    const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
     const options: Options = {
       ...base,
       tools: [...(shellTools === undefined ? MOSS_CODE_TOOLS : MOSS_CODE_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL])],
@@ -622,6 +641,12 @@ export class MossCodeBackend implements AgentBackend {
           if (answer?.behavior === "allow" && !(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
           return answer;
         }
+        // A call the door answered on another computer (it already ran there, judged by that computer) and the session's own
+        // computer tools (nothing of them runs here): let through once, after the pause.
+        if (routing !== undefined && (routing.answered(opts.toolUseID) || routing.ownTool(name))) {
+          if (!(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
+          return { behavior: "allow", updatedInput: given as Record<string, unknown> };
+        }
         // A file write is asked about, and runs, with its real path (agent SDK 0.0.77's write roots: `realFileWriteInput`).
         const input = realFileWriteInput(name, given as Record<string, unknown>, spec.root);
         // A bot's child never writes a run-later place: refused before any card, with the bot's own message.
@@ -664,7 +689,7 @@ export class MossCodeBackend implements AgentBackend {
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext);
     };
-    return { query, options, abort, bridgeCalls, asking: () => asked > 0 };
+    return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
 }
 

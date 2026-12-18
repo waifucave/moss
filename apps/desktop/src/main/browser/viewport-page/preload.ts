@@ -7,6 +7,9 @@
 // Main → here:  frame (meta, BGRA pixels), control (bool), cursor (type)
 // Here → main:  input (an Electron input event, or {kind}), ack (seq), size ({w, h})
 
+import { pictureOffset } from "../picture-offset";
+import { tabChord } from "../../shortcuts";
+
 export {};
 
 interface Ipc {
@@ -30,6 +33,15 @@ function sizeCanvas(w: number, h: number): void {
   canvas.height = h;
   canvas.style.width = `${w}px`;
   canvas.style.height = `${h}px`;
+  centre();
+}
+
+/** A picture smaller than the view (the tab keeps another size: another viewer's, or an agent's own) is never stretched: it sits
+ *  in the middle of the view on the page's neutral ground. At the view's own size (a difference of a pixel or two is rounding) it is at 0, 0. */
+function centre(): void {
+  if (canvas === null) return;
+  canvas.style.left = `${pictureOffset(window.innerWidth, canvas.width)}px`;
+  canvas.style.top = `${pictureOffset(window.innerHeight, canvas.height)}px`;
 }
 
 // Frames: the changed rectangle in BGRA, drawn where it goes.
@@ -48,6 +60,11 @@ ipc.on(`${CH}:frame`, (_e, meta: FrameMeta, px: Uint8Array) => {
     ctx.putImageData(out, meta.x, meta.y);
   }
   ipc.send(`${CH}:ack`, meta.seq);
+});
+
+// The loading bar: shown while the tab loads, over the picture, gone when it stops.
+ipc.on(`${CH}:loading`, (_e, on: boolean) => {
+  document.getElementById("loading")?.toggleAttribute("hidden", on !== true);
 });
 
 ipc.on(`${CH}:control`, (_e, on: boolean) => {
@@ -122,6 +139,11 @@ function setup(): void {
     const k = e.key.toLowerCase();
     if (cmd && k === "v") return; // the textarea's paste event carries it
     e.preventDefault();
+    // A plain Escape also tells the shell (it puts the split back while the panel fills the window); the page still gets it.
+    if (e.key === "Escape" && !e.repeat && !cmd && !e.altKey && !e.shiftKey) ipc.send(`${CH}:chord`, "escape");
+    // The window's own tab chords (new, close, next and previous tab) go up to the shell; the page never sees them.
+    const chord = tabChord({ type: "keyDown", key: e.key, control: e.ctrlKey, meta: e.metaKey, alt: e.altKey, shift: e.shiftKey }, process.platform);
+    if (chord !== undefined) { if (!e.repeat) ipc.send(`${CH}:chord`, chord); return; }
     if (cmd && EDIT[k] !== undefined) { send({ kind: "edit", cmd: EDIT[k] }); return; }
     send({ type: "keyDown", keyCode: KEYS[e.key] ?? e.key, modifiers: mods(e) });
     if (e.key.length === 1 && !cmd) send({ type: "char", keyCode: e.key, modifiers: mods(e) });
@@ -131,6 +153,7 @@ function setup(): void {
     const cmd = e.ctrlKey || e.metaKey;
     if (cmd && EDIT[e.key.toLowerCase()] !== undefined) return;
     e.preventDefault();
+    if (tabChord({ type: "keyDown", key: e.key, control: e.ctrlKey, meta: e.metaKey, alt: e.altKey, shift: e.shiftKey }, process.platform) !== undefined) return;
     send({ type: "keyUp", keyCode: KEYS[e.key] ?? e.key, modifiers: mods(e) });
   });
   keys.addEventListener("compositionstart", () => { composing = true; });
@@ -152,7 +175,7 @@ function setup(): void {
     send({ kind: "paste" });
   });
   const tellSize = (): void => ipc.send(`${CH}:size`, { w: window.innerWidth, h: window.innerHeight });
-  window.addEventListener("resize", tellSize);
+  window.addEventListener("resize", () => { tellSize(); centre(); });
   tellSize();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup);

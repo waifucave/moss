@@ -8,7 +8,8 @@
 // conversation keeps at least 360 px. Under 720 px wide the window shows the panel as an overlay drawer (it covers the
 // conversation), whose limits are 320 px up to 92% of the window; where that leaves no room to move (a window under about 350 px),
 // the handle is not drawn.
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Divider, DIVIDER_STEP, DIVIDER_STEP_BIG } from "./Divider";
 import { S } from "./strings";
 
 /** The plugin setting that keeps the width (a hidden device setting in moss.json). */
@@ -17,8 +18,8 @@ export const PANEL_WIDTH_KEY = "panelWidth";
 export const PANEL_MIN = 320;
 export const PANEL_STORE_MAX = 4000;
 /** An arrow key moves the edge this far, and with Shift this far. */
-export const PANEL_STEP = 16;
-export const PANEL_STEP_BIG = 64;
+export const PANEL_STEP = DIVIDER_STEP;
+export const PANEL_STEP_BIG = DIVIDER_STEP_BIG;
 /** The conversation never goes below this, and the panel never takes more than this share of the area right of the sidebar. */
 export const CONVERSATION_MIN = 360;
 export const PANEL_MAX_SHARE = 0.6;
@@ -63,6 +64,8 @@ interface Options {
   root: RefObject<HTMLElement | null>;
   sidebar: RefObject<HTMLElement | null>;
   panel: RefObject<HTMLElement | null>;
+  /** Changes when the sidebar's element comes or goes (the sidebar is hidden or shown): the geometry is read again. */
+  rev?: unknown;
 }
 
 export interface PanelResize {
@@ -75,7 +78,7 @@ export interface PanelResize {
   handle: ReactNode;
 }
 
-export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sidebar, panel }: Options): PanelResize {
+export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sidebar, panel, rev }: Options): PanelResize {
   const [geo, setGeo] = useState({ win: 0, side: 0, panel: 0 });
   useLayoutEffect(() => {
     const els = [root.current, sidebar.current, panel.current];
@@ -89,7 +92,7 @@ export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sid
     const ro = new ResizeObserver(measure);
     for (const el of els) if (el) ro.observe(el);
     return () => ro.disconnect();
-  }, [asideShown, root, sidebar, panel]);
+  }, [asideShown, root, sidebar, panel, rev]);
 
   // The kept width as this window shows it: a drag or key press changes it at once, and it is told on release.
   const [width, setWidth] = useState<number | undefined>(kept);
@@ -122,87 +125,31 @@ export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sid
   const limits = room !== undefined && room.max > room.min ? room : undefined;
   const drawn = limits !== undefined && width !== undefined ? clampPanelWidth(width, limits) : undefined;
 
-  const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null);
-  const pending = useRef(false);
   const current = (): number => {
     if (drawn !== undefined) return drawn;
     const measured = panel.current ? Math.round(panel.current.getBoundingClientRect().width) : 0;
     return limits ? clampPanelWidth(measured || geo.panel, limits) : measured;
   };
 
-  let handle: ReactNode = null;
-  if (limits) {
-    const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      drag.current = { x: e.clientX, from: current(), moved: false };
-      busy.current = true;
-      setResizing(true);
-      try {
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-      } catch {
-        // A pointer that is gone (the capture needs a live one): the drag still follows the events it gets.
-      }
-    };
-    const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-      const d = drag.current;
-      if (!d) return;
+  const handle: ReactNode = limits ? (
+    <Divider
+      which="panel"
+      className="cl-panel-resizer"
+      label={S.resizePanel}
+      now={drawn ?? geo.panel}
+      min={limits.min}
+      max={limits.max}
       // The panel is on the right: the edge moving left makes it wider.
-      d.moved = true;
-      set(clampPanelWidth(d.from + (d.x - e.clientX), limits));
-    };
-    const end = () => {
-      const d = drag.current;
-      if (!d) return;
-      drag.current = null;
-      // A press with no move keeps nothing.
-      if (d.moved) keep(latest.current);
-      else {
-        busy.current = false;
-        setResizing(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      e.preventDefault();
-      const step = e.shiftKey ? PANEL_STEP_BIG : PANEL_STEP;
-      // The edge moves the way the arrow points: left makes the panel wider.
-      set(clampPanelWidth(current() + (e.key === "ArrowLeft" ? step : -step), limits));
-      pending.current = true;
-      busy.current = true;
-    };
-    const release = () => {
-      if (!pending.current) return;
-      pending.current = false;
-      keep(latest.current);
-    };
-    handle = (
-      <div
-        className="cl-panel-resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={S.resizePanel}
-        aria-valuenow={clampPanelWidth(drawn ?? geo.panel, limits)}
-        aria-valuemin={limits.min}
-        aria-valuemax={limits.max}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onKeyDown={onKeyDown}
-        onKeyUp={(e) => {
-          if (e.key === "ArrowLeft" || e.key === "ArrowRight") release();
-        }}
-        onBlur={release}
-        onDoubleClick={() => {
-          drag.current = null;
-          pending.current = false;
-          set(undefined);
-          keep(undefined);
-        }}
-      />
-    );
-  }
+      grows={-1}
+      from={current}
+      onStart={() => { busy.current = true; setResizing(true); }}
+      onMove={set}
+      onEnd={(moved) => {
+        if (moved) keep(latest.current);
+        else { busy.current = false; setResizing(false); }
+      }}
+      onReset={() => { set(undefined); keep(undefined); }}
+    />
+  ) : null;
   return { mode, width: drawn, resizing, handle };
 }

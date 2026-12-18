@@ -16,12 +16,15 @@ export function isInside(parent: string, child: string): boolean {
 }
 
 /** A file in the plugin's folder, by its relative path (`/` separated). Throws for a path that leaves the folder,
- *  directly or through a symlink, or that doesn't exist. */
-export function pluginFile(plugin: Pick<UiPlugin, "assetBase">, path: string): string {
+ *  directly or through a symlink, or that doesn't exist. A path inside one of a bundled plugin's placed folders (`placed`)
+ *  is that folder's file where the engine's copy of the build keeps it, held inside that folder by the same rules. */
+export function pluginFile(plugin: Pick<UiPlugin, "assetBase"> & { readonly placed?: UiPlugin["placed"] }, path: string): string {
   if (path === "" || path.includes("\0") || isAbsolute(path) || /^[A-Za-z]:/.test(path)) throw new Error("not a relative path");
-  const parts = path.split("/");
-  if (parts.some((p) => p === ".." || p === "")) throw new Error("not a plain path");
-  const base = realpathSync(plugin.assetBase);
+  const all = path.split("/");
+  if (all.some((p) => p === ".." || p === "")) throw new Error("not a plain path");
+  const placed = plugin.placed?.find((p) => path.startsWith(`${p.folder}/`));
+  const parts = placed === undefined ? all : all.slice(placed.folder.split("/").length);
+  const base = realpathSync(placed === undefined ? plugin.assetBase : placed.at);
   const full = normalize(join(base, ...parts));
   if (!isInside(base, full)) throw new Error("outside the plugin");
   const real = realpathSync(full);

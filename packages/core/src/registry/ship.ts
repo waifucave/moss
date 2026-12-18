@@ -27,6 +27,7 @@ import { CLIENT_BARE_IMPORTS, MANIFEST_FILE, parseJsonc, validateTree } from "@w
 import type { ValidationIssue } from "@waifucave/moss-protocol";
 import { buildMachineStrings, buildPluginModule, builtModulePath, forbiddenIn, isRuntimeBuiltin, packageOfSpecifier, PluginBuildError, runtimeLoadProblems, type BuildSide, type Forbidden } from "./build";
 import { folderReader } from "./tree";
+import { parsePlacedList, PLACED_FILE } from "./placed";
 
 /** The platforms a release builds for (the daemon's targets). */
 export const SHIP_TARGETS = ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const;
@@ -239,7 +240,15 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
   const botCode = botCodeFolders(units);
   const staged = (o.staged ?? []).map((x) => ({ ...x, folder: x.folder.replace(/\/+$/, "") }));
   const inStaged = (rel: string) => staged.some((x) => rel === x.folder || rel.startsWith(`${x.folder}/`));
-  copyTree(src, out, "", (rel) => include(rel) && !inStaged(rel) && !written.has(rel) && basename(rel) !== MANIFEST_FILE && (basename(rel) !== "package.json" || inFolders(botCode, rel)), written);
+  // The plugin's list of the folders used in place (registry/placed.ts), when it ships one, reads as a list. That every plugin of
+  // this repository that stages folders ships one, naming only folders its build file stages and holding no committed file, is
+  // the repository's test (registry/tests/placed.test.ts). A listed folder this build doesn't stage holds only what an earlier
+  // staging left in the checkout (a dev build of another shard, after a release's staging): it isn't copied.
+  const placedProblems = placedListProblems(src);
+  if (placedProblems.length > 0) throw new PluginBuildError(placedProblems);
+  const leftOver = placedFoldersOf(src).filter((f) => !staged.some((x) => x.folder === f));
+  const inLeftOver = (rel: string) => leftOver.some((f) => rel === f || rel.startsWith(`${f}/`));
+  copyTree(src, out, "", (rel) => include(rel) && !inStaged(rel) && !inLeftOver(rel) && !written.has(rel) && basename(rel) !== MANIFEST_FILE && (basename(rel) !== "package.json" || inFolders(botCode, rel)), written);
   for (const x of staged) copyStaged(src, out, x.folder, written);
   for (const unit of units) {
     const dir = join(out, ...unit.base.split("/").filter(Boolean));
@@ -250,7 +259,9 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
   const shippedNatives = await natives.finish(written);
   // JavaScript the folder ships as it is gets the built modules' checks too (#271's M1).
   const nativePackages = new Set(shippedNatives.map((n) => n.package));
-  const copied = [...written].filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules") && !modules.some((m) => m.file === f)).sort();
+  // A folder the release staged (a pinned fetch's output: another project's program, held to its SHA-256) is that project's code, not the
+  // plugin's: its scripts are not read for imports, unless the folder is a `botCode` runtime, which every check holds for.
+  const copied = [...written].filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules") && !modules.some((m) => m.file === f) && (!inStaged(f) || inFolders(botCode, f))).sort();
   const copiedProblems = copiedScriptProblems(copied, (rel) => readFileSync(join(out, ...rel.split("/")), "utf8"), { nativePackages, forbid, botCode });
   if (copiedProblems.length > 0) throw new PluginBuildError(copiedProblems);
   for (const unit of units) writeRunPackage(src, out, unit, natives.dependenciesOf(unit.base), modules.some((x) => x.file.startsWith(unit.base) && (unit.base !== "" || !x.file.startsWith("plugins/"))), written);
@@ -811,4 +822,20 @@ function readLock(file: string): Map<string, LockedPackage[]> {
     out.set(name, list);
   }
   return out;
+}
+
+/** What is wrong with a plugin's `moss.placed.json`: it isn't a list (registry/placed.ts `parsePlacedList`). No list is nothing
+ *  wrong here (nothing is placed). */
+function placedFoldersOf(src: string): readonly string[] {
+  const file = join(src, PLACED_FILE);
+  if (!existsSync(file)) return [];
+  const list = parsePlacedList(readFileSync(file));
+  return list.ok ? list.folders : [];
+}
+
+export function placedListProblems(src: string): string[] {
+  const file = join(src, PLACED_FILE);
+  if (!existsSync(file)) return [];
+  const list = parsePlacedList(readFileSync(file));
+  return list.ok ? [] : [list.reason];
 }

@@ -56,8 +56,8 @@ export interface TreeLocation {
   /** The real, absolute path on that computer. */
   path: string;
   /** `home` for `home/<Computer>/…`, `bot` for `bots/<bot>/…`, `memory` for `home/memory/…` (the caller's bot's
-   *  memory, synced). */
-  area: "home" | "bot" | "memory";
+   *  memory, synced), `disk` for `disk/<Computer>/…` (anywhere on that computer's disk: an attached session's own paths). */
+  area: "home" | "bot" | "memory" | "disk";
   bot?: string;
 }
 
@@ -78,6 +78,9 @@ export interface TreeCallOptions {
   /** In-process only, never sent: run after the user answered such a card and before the call goes again with the
    *  answer; it throws to stop the call (lane XC: the session's pause and lease, asked again after a card). */
   afterAnswer?: () => Promise<void>;
+  /** In-process only, never sent: told when the card for this call goes up and comes down on this computer (`tree/judge.ts`
+   *  `CardNotice`). */
+  cardNotice?: (n: { state: "up" | "down"; computer: string }) => void;
   /** In-process only, never sent: this computer's judgement of a session's call (`tree/here-judge.ts`); a session's
    *  call on this computer's holder without one is refused. */
   here?: import("../tree/here-judge").HereJudge;
@@ -156,6 +159,9 @@ export interface Tree {
   resolve(path: string): TreeLocation;
   /** A real path inside a computer's home folder, as a tree path; null outside it. */
   toTreePath(computer: string, realPath: string): string | null;
+  /** Any absolute real path on a computer as its `disk/<Computer>/…` tree path (null for one that isn't absolute or has a
+   *  `.`, `..` or empty part). An attached session's file tools use it for a path outside the home folder. */
+  toDiskPath(computer: string, realPath: string): string | null;
   /** `noFollow` (tree protocol 1.1, lane J's `tree/nofollow.ts`): no link anywhere on the way is followed; one is
    *  refused. For the user's own file viewers. To a peer on tree 1.0, which would drop it, it is refused here
    *  (`unsupported`), never sent. */
@@ -195,11 +201,11 @@ export function isReservedComputerName(name: string): boolean {
 
 /** Splits a tree path: `home/Studio/a/b` → `{ area: "home", name: "Studio", rest: "a/b" }`; null for anything that
  *  isn't one, or could climb out of its area (an empty, `.` or `..` segment, a backslash, a NUL). */
-export function splitTreePath(path: string): { area: "home" | "bots"; name: string; rest: string } | null {
+export function splitTreePath(path: string): { area: "home" | "bots" | "disk"; name: string; rest: string } | null {
   if (path.includes("\\") || path.includes("\0")) return null;
   const segments = path.replace(/\/+$/, "").split("/");
   if (segments.some((s) => s === "" || s === "." || s === "..")) return null;
   const [area, name, ...rest] = segments;
-  if ((area !== "home" && area !== "bots") || name === undefined) return null;
+  if ((area !== "home" && area !== "bots" && area !== "disk") || name === undefined) return null;
   return { area, name, rest: rest.join("/") };
 }

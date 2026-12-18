@@ -4,9 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSite, type BuildResult } from "../src/build";
-import { checkSite } from "../src/check";
+import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
+import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
+import { PAIR_APPS, PAIR_LINK_BASE } from "../../../apps/moss/src/window/settings/pair-link";
+import { serveSite } from "../src/serve";
+import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
 import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
@@ -229,7 +233,10 @@ describe("the commands the docs print", () => {
   });
 
   test("every printed command is one the moss command has", () => {
-    const top = new Set([...readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8").matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    const mainText = readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8");
+    const top = new Set([...mainText.matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    // `--help` is no case of its own: main.ts answers it where it turns an unknown word away, with the usage.
+    if (mainText.includes(`cmdKey !== "--help"`)) top.add("--help");
     const pluginVerbs = new Set<string>(["list", "dev", "logs", "new", "validate", ...MOSS_PLUGIN_VERBS]);
     // `moss autostart`'s subcommands, from its own usage line (the command acts on the OS, so it is read, never run, here).
     const usage = /const AUTOSTART_USAGE = "usage: moss autostart ([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8"))![1]!;
@@ -327,6 +334,143 @@ describe("the macOS floor", () => {
   });
 });
 
+describe("pairing links: the files a phone's Camera needs", () => {
+  const REAL = "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89";
+  const filled = { ...base, phones: { appleTeamId: MOSS_TEAM_ID, androidSha256: [REAL] } };
+
+  test("the Apple file is JSON that gives each iPhone app its own path and no other", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const aasa = JSON.parse(readFileSync(join(r.out, ".well-known", "apple-app-site-association"), "utf8"));
+    expect(aasa).toEqual({
+      applinks: {
+        details: [
+          { appIDs: [`${base.phones.appleTeamId}.com.waifucave.moss.ios`], components: [{ "/": "/pair/moss" }, { "/": "/pair/moss/" }] },
+          { appIDs: [`${base.phones.appleTeamId}.com.waifucave.moss.code.ios`], components: [{ "/": "/pair/code" }, { "/": "/pair/code/" }] },
+        ],
+      },
+    });
+    expect(appleAppSiteAssociation(base)).toEqual(aasa);
+  }, 60_000);
+
+  test("the Android file names both packages with their certificate fingerprints once one is known, and nothing before", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    // No fingerprint known yet: the file is an empty list, so Android opens the /pair/ page and nothing false is claimed.
+    expect(base.phones.androidSha256).toEqual([]);
+    expect(JSON.parse(readFileSync(join(r.out, ".well-known", "assetlinks.json"), "utf8"))).toEqual([]);
+    const known = await buildSite({ out: join(root, "known"), config: filled });
+    const links = JSON.parse(readFileSync(join(known.out, ".well-known", "assetlinks.json"), "utf8"));
+    expect(links.map((l: { target: { package_name: string } }) => l.target.package_name)).toEqual(["com.waifucave.moss.android", "com.waifucave.moss.code.android"]);
+    for (const l of links) {
+      expect(l.relation).toEqual(["delegate_permission/common.handle_all_urls"]);
+      expect(l.target.namespace).toBe("android_app");
+      expect(l.target.sha256_cert_fingerprints).toEqual([REAL]);
+    }
+    expect(assetLinks(filled)).toEqual(links);
+    expect(checkSite(known.out).problems).toEqual([]);
+  }, 60_000);
+
+  test("the QR the computers show points at this site, at each app's own path (the computer's and the site's lists agree)", () => {
+    expect(PAIR_LINK_BASE).toBe(`https://${PAIR_HOST}/pair/`);
+    expect(PAIR_APPS.map((a) => a.app)).toEqual(PHONE_APPS.map((a) => a.key));
+    expect(PAIR_APPS.map((a) => a.name)).toEqual(PHONE_APPS.map((a) => a.name));
+  });
+
+  test("the Apple team is the one MOSS's Mac apps are signed by", () => {
+    expect(base.phones.appleTeamId).toBe(MOSS_TEAM_ID);
+  });
+
+  test("both pairing pages have no script at all, name their own app, and are left out of search", async () => {
+    for (const key of ["unreleased", "released"] as const) {
+      const r = await build(key, { state: key });
+      for (const app of PHONE_APPS) {
+        const page = read(r, `/pair/${app.key}/`);
+        expect(page.toLowerCase()).not.toContain("<script");
+        expect(page).toContain(`<h1>Pair this phone with ${app.name}</h1>`);
+        expect(page).toContain('<meta name="robots" content="noindex">');
+        // Nothing here reads the address's fragment: no code, no handler, no form.
+        expect(page).not.toMatch(/location|hash|\bon[a-z]+=|<form|pair:1:/i);
+      }
+      expect(checkSite(r.out).problems).toEqual([]);
+    }
+  }, 60_000);
+
+  test("served as the Worker serves them: the two files as application/json, the page behind its trailing slash", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const s = serveSite(r.out);
+    try {
+      for (const path of ["/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"]) {
+        const res = await fetch(s.url + path);
+        expect([path, res.status, res.headers.get("content-type")]).toEqual([path, 200, "application/json"]);
+        expect(() => JSON.parse(readFileSync(join(r.out, ...path.split("/").filter(Boolean)), "utf8"))).not.toThrow();
+        expect(await res.json()).toBeTruthy();
+      }
+      const shown = await fetch(`${s.url}/pair/moss/`);
+      expect([shown.headers.get("cache-control"), shown.headers.get("referrer-policy")]).toEqual(["no-store", "no-referrer"]);
+      const bare = await fetch(`${s.url}/pair/moss`, { redirect: "manual" });
+      expect([bare.status, bare.headers.get("location")]).toEqual([307, "/pair/moss/"]);
+      const page = await fetch(`${s.url}/pair/code/`);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain("Pair this phone with MOSS Code");
+    } finally {
+      s.stop();
+    }
+  }, 60_000);
+
+  test("a file that claims the other app's path, a missing file or a script in a pairing page is refused", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const dir = join(root, "pairing-refused");
+    const { cpSync } = await import("node:fs");
+    cpSync(r.out, dir, { recursive: true });
+    expect(pairingProblems(dir)).toEqual([]);
+    const aasaFile = join(dir, ".well-known", "apple-app-site-association");
+    const good = readFileSync(aasaFile, "utf8");
+    writeFileSync(aasaFile, good.replace('"/pair/moss/"', '"/pair/code/"'));
+    expect(pairingProblems(dir).join("\n")).toContain("claims");
+    writeFileSync(aasaFile, "{ not json");
+    expect(pairingProblems(dir).join("\n")).toContain("not valid JSON");
+    writeFileSync(aasaFile, good);
+    rmSync(join(dir, ".well-known", "assetlinks.json"));
+    expect(pairingProblems(dir).join("\n")).toContain("assetlinks.json is missing");
+    const pageFile = join(dir, "pair", "moss", "index.html");
+    writeFileSync(pageFile, readFileSync(pageFile, "utf8").replace("</main>", "<script>1</script></main>"));
+    expect(pairingProblems(dir).join("\n")).toContain("has a <script>");
+    writeFileSync(join(dir, "_headers"), "/*\n  Referrer-Policy: no-referrer\n");
+    expect(pairingProblems(dir).join("\n")).toContain("isn't served as application/json");
+    expect(pairingProblems(dir).join("\n")).toContain("no-store");
+  }, 60_000);
+
+  test("a value that isn't real never ships: a placeholder is left out of the files, and the check fails if one is in a file", async () => {
+    const stand = { ...base, phones: { appleTeamId: "REPLACE_WITH_APPLE_TEAM_ID", androidSha256: ["REPLACE_WITH_ANDROID_SIGNING_SHA256"] } };
+    expect(configProblem(stand)).toBeUndefined();
+    expect(placeholdersIn(stand).length).toBe(2);
+    // Both files name no app; a released build passes, and the Camera opens the /pair/ page on each phone.
+    const released = await buildSite({ out: join(root, "stand"), config: withSwitches(stand, { state: "released" }) });
+    expect(JSON.parse(readFileSync(join(released.out, ".well-known", "apple-app-site-association"), "utf8"))).toEqual({ applinks: { details: [] } });
+    expect(JSON.parse(readFileSync(join(released.out, ".well-known", "assetlinks.json"), "utf8"))).toEqual([]);
+    expect(placeholderProblems(released.out)).toEqual([]);
+    expect(checkSite(released.out).problems).toEqual([]);
+    // And a placeholder written into either file is caught.
+    const aasa = join(released.out, ".well-known", "apple-app-site-association");
+    const original = readFileSync(aasa, "utf8");
+    writeFileSync(aasa, original.replace("[]", '[{"appIDs":["REPLACE_WITH_APPLE_TEAM_ID.com.waifucave.moss.ios"]}]'));
+    expect(placeholderProblems(released.out).join("\n")).toContain("REPLACE_WITH_APPLE_TEAM_ID");
+    expect(checkSite(released.out).problems.join("\n")).toContain("a placeholder must never ship");
+    writeFileSync(aasa, original);
+    // With real values both files name both apps.
+    const real = await buildSite({ out: join(root, "filled"), config: withSwitches(filled, { state: "released" }) });
+    expect(placeholdersIn(filled)).toEqual([]);
+    expect(placeholderProblems(real.out)).toEqual([]);
+    expect(checkSite(real.out).problems).toEqual([]);
+  }, 60_000);
+
+  test("site.json's phones: a team id that isn't ten characters or a fingerprint that isn't 32 bytes is named", () => {
+    expect(configProblem({ ...base, phones: { ...base.phones, appleTeamId: "abc" } })).toContain("phones.appleTeamId");
+    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: ["AB:CD"] } })).toContain("phones.androidSha256");
+    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: [] } })).toBeUndefined();
+    expect(configProblem(filled)).toBeUndefined();
+  });
+});
+
 describe("site.json", () => {
   test("the committed switches are valid, and a wrong one is named", () => {
     expect(configProblem(JSON.parse(readFileSync(join(SITE_DIR, "site.json"), "utf8")))).toBeUndefined();
@@ -396,8 +540,10 @@ describe("removing MOSS, as the page says", () => {
     const src = (...p: string[]) => readFileSync(join(REPO_ROOT, ...p), "utf8");
     const archiving = readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8");
     const settings = src("apps", "moss", "src", "window", "settings", "SettingsPage.tsx");
-    expect(settings).toContain(">Delete the conversation with {rec.name}</button>");
-    expect(settings).toContain(">Delete {rec.name}</button>");
+    // A bot's own settings are its panel (bots/BotPanel.tsx); the archived bots are a tab of Settings.
+    const panel = src("apps", "moss", "src", "window", "bots", "BotPanel.tsx");
+    expect(panel).toContain(">Delete the conversation with {rec.name}</button>");
+    expect(panel).toContain(">Delete {rec.name}</button>");
     expect(settings).toContain('<Card title="Archived bots"');
     expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other computers keep their copies until you delete it there too. This computer never takes them back."');
     expect(archiving).toContain("Your other computers keep their copies until you delete it there too, and this computer never takes them back.");

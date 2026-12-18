@@ -54,6 +54,21 @@ export function peerRuntimeSettings(policy: SandboxPolicy): { enabled: true; all
   return { enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [...policy.allowWrite], denyWrite: [...policy.denyWrite], denyRead: [...policy.denyRead] } };
 }
 
+/** The runtime's `onSpawned` for a run whose input another computer feeds: text written first (`FencedRun.stdin`), then the port's writer,
+ *  pieces decoded as a stream so a character split between two pieces reaches the command whole. */
+export function attachInput(port: NonNullable<FencedRun["stdinPort"]>, first: string | undefined): (info: { writeStdin?: (data: string) => Promise<void>; closeStdin?: () => void }) => void {
+  return (info) => {
+    const { writeStdin, closeStdin } = info;
+    if (writeStdin === undefined || closeStdin === undefined) return;
+    const dec = new TextDecoder();
+    if (first !== undefined && first.length > 0) void writeStdin(first).catch(() => {});
+    port.attach({
+      write: (data) => writeStdin(dec.decode(data, { stream: true })),
+      end: () => { const rest = dec.decode(); if (rest.length > 0) void writeStdin(rest).catch(() => {}); closeStdin(); },
+    });
+  };
+}
+
 export interface PeerFolderSpawnerOptions {
   /** The peer fence (`peerFence` over this computer's fence, with the folder): its policy is the run's. */
   readonly fence: Pick<Fence, "policy"> & { readonly mossHome: string; readonly home: string; contextFor?(caller: FencedRun["who"]["caller"]): FenceContext };
@@ -90,6 +105,8 @@ export function peerFolderSpawnerLinux(o: PeerFolderSpawnerOptions): FencedSpawn
       try {
         const res = await e.runCommand({
           ...inputs, command: r.command, timeoutMs: r.timeoutMs, ...(r.signal ? { signal: r.signal } : {}),
+          // A command another computer keeps open for `tool.input`: the runtime's own input pipe (0.0.117), handed to the port as it starts.
+          ...(r.stdinPort === undefined ? {} : { stdin: true, onSpawned: attachInput(r.stdinPort, r.stdin) }),
           // The new-match sweep, for exactly this call's roots: its temp folder and the one folder it was handed.
           sweepRoots: settings.filesystem.allowWrite,
           onStdout: (c) => { stdout += c.toString(); r.onOutput?.(c.toString(), "stdout"); },

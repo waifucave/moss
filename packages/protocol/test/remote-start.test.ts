@@ -10,7 +10,7 @@ import { BOT_FILE_MAX_BYTES, BOT_FILES_MAX } from "../src/app";
 import { BOTS_METHODS, PHONE_BOT_CREATES_PER_DAY } from "../src/bots";
 import { IROH_MAX_FRAME_BYTES, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "../src/methods";
 import { SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
-import { MOSS_METHODS, allowedMethods, peerCallVerdict } from "../src/moss";
+import { MOSS_METHODS, allowedEvents, allowedMethods, peerCallVerdict } from "../src/moss";
 import { BROWSER_INPUT_LABEL, BROWSER_INPUT_LINE_MAX, BROWSER_METHODS, BrowserInputReply } from "../src/browser";
 
 const BEFORE = [
@@ -23,10 +23,10 @@ const BEFORE = [
 ];
 
 describe("the remote role's calls", () => {
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`)", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's three (`settings.list`, `settings.choices`, `settings.set`, G1)", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss"].sort());
-    expect(allowedMethods("remote").size).toBe(66);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.set"].sort());
+    expect(allowedMethods("remote").size).toBe(71);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {
@@ -91,9 +91,31 @@ describe("the remote role's calls", () => {
 
   test("nothing that creates, pairs, installs or configures is on the phone's list", () => {
     const remote = allowedMethods("remote");
-    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m));
+    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m));
     expect(reach.length).toBeGreaterThan(5);
     for (const m of reach) expect([m, remote.has(m)]).toEqual([m, false]);
+  });
+});
+
+describe("the one settings list (G1)", () => {
+  const SETTINGS = ["settings.list", "settings.choices", "settings.set"];
+
+  test("the phone reaches only settings.list, settings.choices and settings.set of the settings calls, and hears settings_changed", () => {
+    const remote = [...allowedMethods("remote")].filter((m) => m.startsWith("settings.") || m.startsWith("setting."));
+    expect(remote.sort()).toEqual([...SETTINGS].sort());
+    expect(allowedEvents("remote").has("settings_changed")).toBe(true);
+  });
+
+  test("each is the person's own call (userOnly) for the app, the terminal and a phone only: a layer, a plugin host, a bridge and the web companion are refused", () => {
+    for (const name of SETTINGS) {
+      const spec = MOSS_METHODS.get(name)!;
+      expect([name, [...spec.roles], spec.userOnly]).toEqual([name, ["app", "cli", "remote"], true]);
+      for (const role of ["layer", "plugin-host", "bridge", "web", "peer"] as const) expect([name, role, allowedMethods(role).has(name)]).toEqual([name, role, false]);
+    }
+  });
+
+  test("a paired environment reaches them only over its own link method: peer.call without the person's signed answer is refused", () => {
+    for (const name of SETTINGS) expect([name, peerCallVerdict(name, "remote", { kind: "user" })]).toEqual([name, "needs-answer"]);
   });
 });
 

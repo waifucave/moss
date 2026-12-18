@@ -15,7 +15,7 @@ import { HandshakeClient } from "../../links/handshake";
 import { startFakeHandshake } from "../../links/handshake-fake";
 import { MemoryNetwork } from "../../links/memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
-import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests } from "../rpc";
+import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests, withHeldBy } from "../rpc";
 import { TerminalChanges } from "../terminal-changes";
 
 const clock = new SystemClock();
@@ -167,14 +167,26 @@ describe("main.set when the lease can't move", () => {
   const mainCards = (d: Awaited<ReturnType<typeof daemon>>) => d.broker.cards().filter((c) => c.change === "main-computer");
   const refusal = (p: Promise<unknown>) => p.then((r) => ({ answered: r }), (e: unknown) => ({ refused: (e as Error).message }));
 
+  test("main.get and lease_changed carry who holds the lease as each computer knows them (heldBy)", async () => {
+    const { a, b } = await heldByStudio();
+    const held = async (x: typeof a) => ((await x.call("main.get", {}, app)) as { lease: { holder: string | null; heldBy?: unknown } }).lease;
+    const onStudio = await held(a);
+    const onLaptop = await held(b);
+    expect(onStudio.holder).toBe(a.links.key.id);
+    expect(onStudio.heldBy).toEqual({ kind: "self" });
+    expect(onLaptop.heldBy).toMatchObject({ kind: "computer" });
+    expect(withHeldBy({ holder: null }, a.links.registry).heldBy).toBeNull();
+    expect(withHeldBy({ holder: "dev_nobody" }, a.links.registry).heldBy).toEqual({ kind: "unknown" });
+  }, 45_000);
+
   test("Make main pressed in the app while this computer can't reach the handshake is refused at the press with a sentence saying what to do, and no card opens", async () => {
     const { a, b, stop } = await heldByStudio();
     stop();
     const r = await refusal(b.call("main.set", { device: b.links.key.id }, app));
     console.log(`Laptop's answer: ${JSON.stringify(r)}`);
     const text = "refused" in r ? r.refused : "";
-    expect(r).toMatchObject({ refused: expect.stringContaining("can't reach the handshake service") });
-    expect(text).toContain("Try again once this computer reaches the service");
+    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this computer can't reach") });
+    expect(text).toContain("or the MOSS service that says which computer runs them. They start again as soon as it reaches either.");
     expect(mainCards(b)).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
     expect(b.links.main!.choice.current()).toBe(a.links.key.id);
@@ -185,7 +197,7 @@ describe("main.set when the lease can't move", () => {
     stop();
     const r = await refusal(b.call("main.set", { device: b.links.key.id }, terminal));
     console.log(`Laptop's answer: ${JSON.stringify(r)}`);
-    expect(r).toMatchObject({ refused: expect.stringContaining("can't reach the handshake service") });
+    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this computer can't reach") });
     expect(mainCards(b)).toEqual([]);
   }, 45_000);
 
@@ -196,8 +208,8 @@ describe("main.set when the lease can't move", () => {
     const r = await refusal(a.call("main.set", { device: b.links.key.id }, app));
     console.log(`Studio's answer: ${JSON.stringify(r)}`);
     const text = "refused" in r ? r.refused : "";
-    expect(text).toContain("Laptop can't become the main computer now: Laptop can't reach the handshake service");
-    expect(text).toContain("Try again once Laptop reaches the service");
+    expect(text).toContain("Your bots are paused: Laptop can't reach");
+    expect(text).toContain("They start again as soon as it reaches either.");
     expect(text).not.toContain("This computer");
     expect([...mainCards(a), ...mainCards(b)]).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
@@ -213,7 +225,7 @@ describe("main.set when the lease can't move", () => {
       console.error(`Laptop's lines: ${JSON.stringify(b.logs)}; Laptop's lease: ${JSON.stringify(b.links.main!.lease.state())}`);
       throw e;
     });
-    expect(b.logs.find((l) => l.includes("couldn't become the main computer"))).toContain("can't reach the handshake service");
+    expect(b.logs.find((l) => l.includes("couldn't become the main computer"))).toContain("or the MOSS service that says which computer runs them");
     expect(a.links.main!.lease.canAct()).toBe(true);
   }, 45_000);
 });

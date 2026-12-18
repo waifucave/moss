@@ -195,15 +195,20 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var needsYou: NeedsYou?
     public var waiting: SessionWaiting?
     public var archived: Bool?
+    /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
+    public var icon: String?
+    /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
+    /// Read only here: the phone may not set it. `PermissionLevel.of(level:)` says which level it is, if any.
+    public var level: String?
 
     public init(id: String, kind: String = "coding", bot: String? = nil, parent: String? = nil, computer: String,
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
-                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil) {
+                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, icon: String? = nil, level: String? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
-        self.waiting = waiting; self.archived = archived
+        self.waiting = waiting; self.archived = archived; self.icon = icon; self.level = level
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
@@ -436,7 +441,7 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, unreachable }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, unreachable, openInOtherApp(PhoneApp) }
 
 /// What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use).
 public enum EngineEvent: Hashable, Sendable {
@@ -461,6 +466,23 @@ public enum EngineEvent: Hashable, Sendable {
     case sessionRemoved(id: String)
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticesChanged([EngineNotice], gone: Bool)
+    /// Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads
+    /// its page again, so nothing that went past unseen stays missing.
+    case eventsMissed
+}
+
+/// The seqs the computer shows records under that it set aside for the computer running a session, while they wait to be
+/// copied there (the engine's `EARLIER_SHOWN_BASE`, 2^50): never a place in the log. A follow resumes from the log's own seq,
+/// and one of these heard live that the conversation doesn't hold means its page is read again.
+public enum EarlierShown {
+    public static let base: Int64 = 1 << 50
+    public static func isShown(_ seq: Int64) -> Bool { seq >= base }
+    public static func isShown(_ seq: UInt64) -> Bool { seq >= UInt64(base) }
+    /// The seq in a message's id (`<session>#<seq>`), when it has one.
+    public static func seq(ofMessage id: String) -> Int64? {
+        guard let hash = id.lastIndex(of: "#") else { return nil }
+        return Int64(id[id.index(after: hash)...])
+    }
 }
 
 

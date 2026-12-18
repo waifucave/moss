@@ -11,7 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -33,7 +36,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
-data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null)
+data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null)
 
 private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor)
 private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFor: String? = null) = Picture("code-$name", true, launch.still(), fontScale, waitFor = waitFor)
@@ -66,6 +69,9 @@ val PICTURES = listOf(
     moss("23-file-chip", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     moss("24-files-row", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
     moss("26-new-bot-refused", FakeLaunch.of(Screen.newBot, scenario = Scenario.botLimit, newBotName = "Hazel"), press = "Create"),
+    // The app opened by the phone's own Camera link (the screen that asks first), and the other app's link (told to open there).
+    moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
+    moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
     moss("29-card-scroll", FakeLaunch.of(Screen.cards, scenario = Scenario.tallCard)),
     moss("31-several-questions", FakeLaunch.of(Screen.conversation, scenario = Scenario.severalQuestions, openID = "luna")),
@@ -92,6 +98,30 @@ val PICTURES = listOf(
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
     moss("42-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
+    // Scrolled under the conversation's top at the largest text (the bot's face and name; a session's title and agent).
+    moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
+    moss("45-conversation-largest", FakeLaunch.of(Screen.conversation), fontScale = 2f),
+    code("25-session-largest", FakeLaunch.of(Screen.session), fontScale = 2f),
+    // A user's bubble (black in light, white in dark) scrolled under the bot's top and behind the composer: its bottom edge at 112, 90, 72 and 32 dp
+    // (the top's solid band ends at 92) and, at the foot, just above the fade, half under the composer and behind it.
+    moss("46-under-top-bottom-112", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 0)),
+    moss("47-under-top-bottom-90", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 22)),
+    moss("48-under-top-bottom-72", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 40)),
+    moss("49-under-top-bottom-32", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 80)),
+    moss("50-under-composer-above-fade", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v5", scrollBy = -665)),
+    moss("51-under-composer-half", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v5", scrollBy = -724)),
+    moss("52-under-composer-behind", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v5", scrollBy = -760)),
+    code("26-session-under-composer-half", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v5", scrollBy = -724)),
+    code("27-session-under-top", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v2", scrollBy = 40)),
+    // The composer at font scale 2.0 with the longest hint a bot can give it; a short conversation; names longer than their rows.
+    moss("53-composer-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot"), fontScale = 2f),
+    code("28-composer-largest", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1"), fontScale = 2f),
+    moss("54-short-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.shortChat)),
+    code("29-short-session", FakeLaunch.of(Screen.session, scenario = Scenario.shortChat, openID = "c3")),
+    moss("55-long-names", FakeLaunch.of(scenario = Scenario.longNames)),
+    moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
+    code("30-long-names", FakeLaunch.of(scenario = Scenario.longNames)),
+    code("31-long-name-session", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1")),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),
@@ -118,7 +148,31 @@ val PICTURES = listOf(
     code("22-delivery", FakeLaunch.of(Screen.session, scenario = Scenario.delivery, openID = "c2")),
     code("23-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
     code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
+    code("25-pair-link", FakeLaunch.of(Screen.pairLink)),
+    code("26-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
+    // MOSS Code's tab bar: four running sessions; seven on a bar the person made (the last one shown, so the bar is scrolled to it);
+    // the icon picker; Edit bar with a search; and the session list with the bar under it.
+    code("30-bar-four", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar)),
+    code("31-bar-seven-scrolled", FakeLaunch.of(Screen.session, scenario = Scenario.tabBarMany, openID = "m2")),
+    code("32-bar-icons", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar)),
+    code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
+    code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
+    code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
+    code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
+    // The composer's controls in MOSS Code: the model with its effort and the approval level in the composer (at two levels), the effort
+    // slider, the model sheet, the level sheet, the confirmation before fully automatic, the largest text; and a session with no level.
+    code("38-controls-resting", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2")),
+    code("39-controls-resting-ask", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c3")),
+    code("40-controls-slider", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "slider"))),
+    code("41-controls-model", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "model"))),
+    code("42-controls-level", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "level"))),
+    code("43-controls-confirm", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "confirm"))),
+    code("44-controls-largest", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2"), fontScale = 2f),
+    code("45-controls-follows", FakeLaunch.of(Screen.session, scenario = Scenario.noLevel, composer = FakeComposer(controls = "level"))),
+    // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
+    Picture("moss-53-list-scrolled", false, FakeLaunch.of().still(), scroll = "bots-list"),
+    Picture("code-37-sessions-scrolled", true, FakeLaunch.of().still(), scroll = "sessions-list"),
 )
 
 /**
@@ -157,6 +211,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.waitForIdle()
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let { compose.onNodeWithText(it).performClick(); compose.waitForIdle() }
+        picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
@@ -165,7 +220,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
 
 /** The phone in light or dark (so resources such as a mark's dark file follow), at a text scale. */
 @Composable
-private fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
+internal fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
     val base = LocalContext.current
     val context = remember(dark) {
         val config = Configuration(base.resources.configuration)

@@ -46,7 +46,7 @@ import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { toolsApi } from "./api/tools";
-import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgram, type StagedPrograms } from "./api/outside";
+import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgramAsync, type StagedPrograms } from "./api/outside";
 import { PluginServers } from "./api/outside-servers";
 import { PluginSpawns } from "./api/outside-spawns";
 import { builtCopy } from "../approvals/bundled-tools";
@@ -56,7 +56,7 @@ import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings"
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
-import { downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
+import { declaredDownloadNames, downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
 import { hostProcessLaunch, spawnHostProcess, type HostProcessLaunch } from "./launch";
@@ -134,6 +134,11 @@ export interface DaemonPluginHost {
   /** Ends the plugin's OWN host process if it has one up, and, for a top-level plugin (its whole tree is going), the tree's shared process too (a
    *  removal moves its data folder, which a running process may hold open on Windows). Answers the pids it ended. */
   stopOwn(pluginId: string): number[];
+  /** Before an update renames the engine's tree (`placeEngineAsync`'s step): stops every server and spawn that runs from a
+   *  bundled plugin's placed folder, and waits for them to exit for at most `boundMs` (an update never hangs on one that
+   *  won't: the rename is tried anyway, and one that fails leaves the old tree in use). Each starts again at its plugin's
+   *  next use. Answers what it stopped and whether all of them exited in time. */
+  stopPlaced(boundMs: number): Promise<{ stopped: string[]; exited: boolean; restart: () => void }>;
   /** The user's side of plugin settings (`plugin.settings.get`/`set`). */
   readonly settings: PluginSettings;
   /** The plugins' synced stores, the one handle the plugin API serves (`storage.synced.*`): the settings sync (lead L12) writes
@@ -228,6 +233,8 @@ export interface StartPluginHostOptions {
   /** The staged copy's folder those digests are of (`stagedBundledDir`): with them, a plugin of the build's copy runs a
    *  file the build staged for its tree outside its sandbox (`staged:<path>`, `outside.run`). */
   bundledStagedDir?: string;
+  /** By top plugin, its folders used in place and the tree they are in (`StageResult.inPlace`): a `staged:` program of one runs there. */
+  bundledInPlace?: ReadonlyMap<string, { tree: string; folders: readonly string[] }>;
   /** False runs plugin processes unfenced (tests of what the fence doesn't cover). Default: fenced where the OS has one. */
   fence?: false;
   /** The origin the USER set for a plugin's provider (`providers.<id>.baseUrl`, runtime-sdk/model-plugins/
@@ -391,8 +398,8 @@ export function hostedRecordOf(registry: Pick<PluginRegistry, "get">, home: stri
 
 /** The build's verified copy for `outside.run`'s staged programs: its folder, its digests, and which plugins are of it
  *  (`builtCopy`, by each manifest's digest). */
-function stagedProgramsOf(registry: Pick<PluginRegistry, "get">, dir: string, digests: ReadonlyMap<string, string>): StagedPrograms {
-  return { dir, digests, built: builtCopy({ record: (id) => registry.get(id), staged: { dir, digests } }) };
+function stagedProgramsOf(registry: Pick<PluginRegistry, "get">, dir: string, digests: ReadonlyMap<string, string>, inPlace?: ReadonlyMap<string, { tree: string; folders: readonly string[] }>): StagedPrograms {
+  return { dir, digests, ...(inPlace !== undefined && inPlace.size > 0 ? { inPlace } : {}), built: builtCopy({ record: (id) => registry.get(id), staged: { dir, digests } }) };
 }
 
 function verifiedTree(verified: ReadonlyMap<string, string> | undefined, tree: string): VerifiedFiles {
@@ -686,14 +693,19 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   });
   // A plugin's pinned downloads (`downloads.*`): fetched when it asks, removed with it.
   const downloads = new PluginDownloads({ home: o.home, log });
+  /** Set below, once the servers and spawns exist: it asks them what still runs from a download. */
+  let sweepDownloads: (id: string) => void = () => {};
   const offDownloadsRegistry = o.registry.watch((c) => {
-    if (c.type === "removed") void downloads.forget(c.id);
+    if (c.type === "removed") return void downloads.forget(c.id);
+    if (c.type === "plugin") sweepDownloads(c.id);
   });
   const syncedStores = new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged });
   // A plugin's own servers (`host.outside.servers`, `outside.serve`): started as the person and kept running by the engine. It
   // follows the registry itself (a plugin removed, off or on a changed tree loses them); a restart reaches the plugin's
   // components as a UI message, as a host half's `ui.send` does.
+  const staged = o.bundledDigests !== undefined && o.bundledStagedDir !== undefined ? stagedProgramsOf(o.registry, o.bundledStagedDir, o.bundledDigests, o.bundledInPlace) : undefined;
   const servers = new PluginServers({
+    ...(staged !== undefined ? { staged } : {}),
     home: o.home, userHome: o.userHome ?? noUserHome(), registry: o.registry, downloads, log,
     notify: (pluginId, event, value) => o.emit?.({ type: "plugin_ui_message", pluginId, event, value }),
     writable: (id) => o.picked?.(id)?.write ?? [],
@@ -704,8 +716,18 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const spawns = new PluginSpawns({
     hub: streams, userHome: o.userHome ?? noUserHome(), registry: o.registry, log,
     declared: (id) => outsideOf(o.registry.get(id)).spawns,
-    resolve: (id, record, program) => resolveOutsideProgram(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: o.picked?.(id)?.write ?? [], downloads }),
+    resolve: (id, record, program) => resolveOutsideProgramAsync(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: o.picked?.(id)?.write ?? [], downloads, ...(staged !== undefined ? { staged } : {}) }),
   });
+  // A manifest the registry loaded and accepted names the downloads that are its own: the folders of any other name are orphans
+  // (a download the manifest dropped) and go, but not while a server or spawn of the plugin runs from them. A manifest that failed to
+  // load names nothing (`declaredDownloadNames`), so nothing is dropped. Asked for every plugin now (those loaded before this watch) and at each change.
+  sweepDownloads = (id) => {
+    const names = declaredDownloadNames(o.registry.get(id));
+    if (names === undefined) return;
+    const running = (name: string) => [...servers.programsOf(id), ...spawns.programsOf(id)].some((p) => p.startsWith(`download:${name}/`));
+    void downloads.dropUndeclared(id, names, running).catch((err) => log(`downloads: ${id}: ${(err as Error).message}`));
+  };
+  for (const r of o.registry.list()) sweepDownloads(r.id);
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(syncedStores),
@@ -718,7 +740,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     outsideApi({
       userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [], downloads,
       // A file the build staged for a tree (`staged:`): only for a plugin of the build's verified copy, checked at each start.
-      ...(o.bundledDigests !== undefined && o.bundledStagedDir !== undefined ? { staged: stagedProgramsOf(o.registry, o.bundledStagedDir, o.bundledDigests) } : {}),
+      ...(staged !== undefined ? { staged } : {}),
     }),
     outsideServersApi(servers, spawns),
     outsideSpawnsApi(spawns),
@@ -943,6 +965,30 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     pluginSecrets: pluginSecretsOf(o.secrets),
     proxyFor,
     helperFor: (pluginId) => (closed ? undefined : helpers.access(pluginId)),
+    async stopPlaced(boundMs) {
+      const folders = [...(o.bundledInPlace?.values() ?? [])].flatMap((p) => p.folders.map((f) => join(p.tree, ...f.split("/"))));
+      const none = () => {};
+      if (folders.length === 0) return { stopped: [], exited: true, restart: none };
+      const why = "MOSS is updating: its tree is being replaced";
+      const a = servers.stopUnder(folders, why);
+      const b = spawns.stopUnder(folders, why);
+      const stopped = [...a.names, ...b.names];
+      if (stopped.length === 0) return { stopped, exited: true, restart: none };
+      // The update didn't happen (the rename failed; the old tree is still in use): the servers start again as they were, so an
+      // open panel reaches its server again with nothing for the person to do. A spawn was one call's program: that call ended.
+      const restart = () => {
+        const again = a.restart("the update's swap failed, so the tree it runs from is still in use");
+        if (again.length > 0) log(`[plugins] after the update's failed swap: started again ${again.join(", ")}`);
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const exited = await Promise.race([
+        Promise.all([a.exited, b.exited]).then(() => true),
+        new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), boundMs); }),
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+      log(`[plugins] before the update's swap: stopped ${stopped.join(", ")}${exited ? "" : ` (not all exited within ${boundMs} ms; the swap is tried anyway)`}`);
+      return { stopped, exited, restart };
+    },
     stopOwn(pluginId) {
       // The servers it keeps running end with its processes (a removal moves its data folder); their pids are named too.
       const ended: number[] = [...servers.pidsOf(pluginId), ...spawns.pidsOf(pluginId)];
@@ -1054,13 +1100,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offStreamsRegistry();
       offMessagesRegistry();
       offDownloadsRegistry();
-      servers.close();
+      // The servers end while the plugins stop; the stop waits for both (a server's children with it, lane CE12).
+      const serversEnded = servers.close();
       spawns.close();
       offStreamsHost();
       offCallEnded?.();
       streams.close();
       const running = o.registry.list().map((p) => p.id);
-      await Promise.allSettled(running.map((id) => host.stop(id, "MOSS is stopping")));
+      await Promise.allSettled([...running.map((id) => host.stop(id, "MOSS is stopping")), serversEnded]);
       for (const p of processes.values()) p.kill();
       for (const p of proxies.values()) p.close();
       proxies.clear();

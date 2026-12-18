@@ -22,6 +22,7 @@ import { scaled } from "./time-scale";
 import type { MossClient } from "./client";
 import type { FakeProvider } from "./fake-anthropic";
 import type { Status } from "./steps";
+import { SCROLL_BARS_STEP, scrollBarsRow } from "./scroll-bars-step";
 
 export const SETUP_OPEN_STEP = "the setup guide on a fresh home (no provider, no default model): MOSS Code and MOSS each open it by themselves (the engine's setup.state says a provider and a model are missing); in MOSS, Skip for now leaves the app usable (a message to MOSS is answered with the plain sentence that leads to adding a provider, no provider called) and the engine keeps the skip for both apps; MOSS's Settings opens it again";
 export const SETUP_ONE_STEP = "the setup guide in MOSS Code: a key typed in the guide's own field adds the provider; its family's default (Claude Opus 5.5 at medium) is the default with nothing to pick, shown chosen with its effort in the guide's model step; Start lands on a new code session, and a code session with no model of its own gets its first reply on that default";
@@ -50,6 +51,8 @@ export interface SetupUnitCtx {
   startCodeApp(port: number, appearance: string): { proc: ChildProcess; log: string };
   startMossApp(port: number): { proc: ChildProcess; log: string };
   freePort(): number;
+  /** `moss-core app <words>` as the user runs it (run.ts `appCli`): MOSS Code's own picture of its window on Linux, where a DevTools picture of the headless window may not answer. */
+  appCli?(words: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
   endChild(proc: ChildProcess): Promise<boolean>;
   alive(proc: ChildProcess): boolean;
   readLog(path: string): string;
@@ -217,9 +220,11 @@ export async function setupUnit(x: SetupUnitCtx): Promise<void> {
     await row(SETUP_ONE_STEP, () => oneRow(s));
     await row(SETUP_PICK_STEP, () => pickRow(s));
     await row(SETUP_CARD_STEP, () => cardRow(s));
+    // Both apps on a set-up home: their own scroll bars (scroll-bars-step.ts), last, as it leaves a long conversation and many sessions.
+    await row(SCROLL_BARS_STEP, () => scrollBarsRow(s));
   } catch (err) {
     const why = `the setup unit's apps couldn't be started and driven: ${x.why(err)}`;
-    for (const name of SETUP_STEPS) if (!done.has(name)) x.record(name, x.statusOf(err), why);
+    for (const name of [...SETUP_STEPS, SCROLL_BARS_STEP]) if (!done.has(name)) x.record(name, x.statusOf(err), why);
   } finally {
     for (const d of cdps) d.close();
     for (const a of apps) await x.endChild(a.proc);

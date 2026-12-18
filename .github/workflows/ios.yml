@@ -8,9 +8,9 @@ on:
   push:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
     branches: ["lane/ia-**", "lane/iw-**"]
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
       pictures:
@@ -19,6 +19,10 @@ on:
         default: false
       pictures_base:
         description: "The commit whose apps/ios the before pictures are drawn from (the lane's merge-base)"
+        type: string
+        default: ""
+      pictures_only:
+        description: "Draw only the pictures whose '<app>-<name>' matches this regular expression (for example '^code-bar-'); empty draws all"
         type: string
         default: ""
       tall_card_repeat:
@@ -137,7 +141,7 @@ jobs:
           FOUND=0
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
             BIN="$APP/$(basename "$APP" .app)"
-            python3 -I Scripts/release_doors.py "$BIN" "$APP"/*.debug.dylib -- -newBotTry -newBot -scenario -screen -confirmUnpair -startNew -scrollTop -scrollTo -draft -picker -focus -stillMotion || FOUND=1
+            python3 -I Scripts/release_doors.py "$BIN" "$APP"/*.debug.dylib -- -newBotTry -newBot -scenario -screen -confirmUnpair -startNew -scrollTop -scrollTo -draft -picker -focus -controls -stillMotion || FOUND=1
           done
           # Nor the fake engine client or its sample data: a scenario name, a sample bot, the sample pairing code.
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
@@ -253,6 +257,8 @@ jobs:
           SIM="$(head/apps/ios/Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
       - name: Draw the screens (apps/ios as at the base commit)
+        env:
+          PICTURES_ONLY: ${{ inputs.pictures_only }}
         run: head/apps/ios/Scripts/pictures.sh before "$GITHUB_WORKSPACE/base/apps/ios" "$SIM" "$RUNNER_TEMP/dd-pics" "$RUNNER_TEMP/pics"
 
   pictures-after:
@@ -277,4 +283,6 @@ jobs:
           SIM="$(apps/ios/Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
       - name: Draw the screens (this head)
+        env:
+          PICTURES_ONLY: ${{ inputs.pictures_only }}
         run: apps/ios/Scripts/pictures.sh after "$GITHUB_WORKSPACE/apps/ios" "$SIM" "$RUNNER_TEMP/dd-pics" "$RUNNER_TEMP/pics"

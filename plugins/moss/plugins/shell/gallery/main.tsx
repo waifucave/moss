@@ -23,12 +23,15 @@ import "../../archive/client/styles.css";
 import "../../archive/gallery/stories.css";
 import "../../sidebar/client/styles.css";
 import "../../sidebar/gallery/stories.css";
+import "../../browser-view/client/styles.css";
 import "../client/styles.css";
+import "../client/panel-tabs.css";
 import "./stories.css";
 import "./theme.css";
 import "./page.css";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { stories as composerStories } from "../../composer/gallery/stories";
 import { stories as conversationStories } from "../../conversation/gallery/stories";
 import { diffStories } from "../../panel-diff/gallery/stories";
@@ -88,7 +91,7 @@ class Boundary extends Component<{ id: string; children: ReactNode }, { error: E
 
 function StoryView({ story }: { story: Story }) {
   return (
-    <section className="g-story" id={story.id} data-story={story.id}>
+    <section className="g-story" id={story.id} data-story={story.id} data-subject={story.subject === undefined ? undefined : JSON.stringify(story.subject)}>
       <h3 className="g-story__title">
         {story.title}
         <span className="g-story__id">{story.id}</span>
@@ -157,6 +160,9 @@ function Gallery() {
     </main>
   );
 }
+
+// The app's thin scroll bars where the OS draws classic ones (theme.css holds the rule, as the app's layer documents do).
+markThinBars(document.documentElement, navigator.platform);
 
 const root = document.getElementById("root");
 if (root) {

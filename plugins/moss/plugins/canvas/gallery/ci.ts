@@ -16,6 +16,17 @@ if (process.env.GITHUB_ACTIONS !== "true") {
   process.exit(2);
 }
 
+// CI shares the galleries between legs (MOSS_GALLERY_SHARD=i/n; the shell's gallery shares its own stories): this one renders in leg 1 only.
+const shard = /^(\d+)\/(\d+)$/.exec(process.env.MOSS_GALLERY_SHARD ?? "1/1");
+if (shard === null || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) {
+  console.error(`gallery: MOSS_GALLERY_SHARD must be i/n with 1 <= i <= n, got ${JSON.stringify(process.env.MOSS_GALLERY_SHARD)}`);
+  process.exit(2);
+}
+if (shard[1] !== "1") {
+  console.log(`gallery: shard ${shard[1]}/${shard[2]}: this gallery is rendered by shard 1`);
+  process.exit(0);
+}
+
 const pkg = join(import.meta.dir, "..");
 const out = join(root, "canvas");
 const page = await buildGallery(join(out, "site", "canvas-gallery.html"));

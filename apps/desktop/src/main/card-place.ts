@@ -340,3 +340,10 @@ export class PlacementBook {
     return this.#places.entries();
   }
 }
+
+/** Whether a change the person made themselves (a device added, a level changed) may have an own fallback card in this program: only once the router has
+ *  placed it in a window (its strip or its conversation). Never on the island, never `elsewhere` (no floating card: a notification tells the person to open the window), never
+ *  before it is placed. */
+export function ownChangeMayDraw(placed: CardPlacement | undefined): boolean {
+  return placed !== undefined && placed.kind !== "island" && placed.kind !== "elsewhere";
+}

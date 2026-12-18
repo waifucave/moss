@@ -104,9 +104,47 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// `events.subscribe`: what happens next, until the stream is dropped.
     func events() async -> AsyncStream<EngineEvent>
+
+    /// `session.setIcon`: the icon the person gives a session (an id of the icon set), or `nil` for none. A change comes back
+    /// to every device as that session's `sessionChanged`.
+    func setSessionIcon(session: String, icon: String?) async throws
+    /// `session.setLevel`: the session's approval level, the same call the computer's own app makes. Throws `LevelNotOffered` when the
+    /// computer's engine is older and refuses it from a phone. `replacedAtIdle`: a running turn keeps the old level until it ends.
+    /// `confirmed`: the person confirmed fully automatic on the phone; the call carries `confirmed: true` for that level only, and the
+    /// engine refuses it from a phone without.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange
+    /// The phone came back to the front (or the network changed): dial the computer again now. The core then follows every
+    /// session it was following again from the last event it saw in each, in one pass. A client with no link does nothing.
+    func networkChanged() async
+    /// The sessions the tab bar keeps live: the client never drops one of them to make room for another conversation.
+    func keepFollowing(_ sessions: [String]) async
+    /// A conversation that is neither on the bar nor on screen any more: no longer followed live.
+    func stopFollowing(session: String) async
+}
+
+/// What `session.setLevel` said: the level is in force now, or (a running turn crossing the fully automatic boundary) at the turn's end.
+public struct LevelChange: Equatable, Sendable {
+    public var appliesWhenTurnEnds: Bool
+    public init(appliesWhenTurnEnds: Bool = false) { self.appliesWhenTurnEnds = appliesWhenTurnEnds }
+}
+/// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
+public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
+    public init() {}
+    public var errorDescription: String? { "Update MOSS on the computer to change this here." }
+}
+
+/// A computer whose MOSS does not keep session icons yet.
+public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
+    public init() {}
+    public var errorDescription: String? { "This computer's MOSS can't keep icons yet." }
 }
 
 public extension EngineClient {
+    func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
+    func networkChanged() async {}
+    func keepFollowing(_ sessions: [String]) async {}
+    func stopFollowing(session: String) async {}
     func send(session: String, text: String, clientMessageId: String) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: [], files: [])
     }

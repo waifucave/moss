@@ -36,6 +36,8 @@ LONG="Could you also write up what changed this week, with the numbers from the 
 
 shoot() { # appearance, prefix, bundle, name, args...
   local ap="$1" pre="$2" bid="$3" name="$4"; shift 4
+  # PICTURES_ONLY (a regular expression over "<app>-<name>"): draw only those, to keep a lane's own run short.
+  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
   if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   # Wait for the screen to settle: at least 10 s, then until two shots 2 s apart are the same picture (up to 15 s more).
@@ -54,10 +56,13 @@ for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP"
   # MOSS
   shoot $AP moss $MOSS home -screen home
+  # The top row stays at the top while the list scrolls under it.
+  shoot $AP moss $MOSS home-scrolled -screen home -scrollTo pip
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
+  shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
@@ -68,6 +73,9 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
+  # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
+  shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
+  shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
@@ -77,6 +85,14 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
+  # A user's bubble (black in light, white in dark) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
+  shoot $AP moss $MOSS under-top-176 -screen conversation -scenario visualReply -scrollTo v2
+  shoot $AP moss $MOSS under-top-150 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 26
+  shoot $AP moss $MOSS under-top-120 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 56
+  shoot $AP moss $MOSS under-top-60 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 116
+  shoot $AP moss $MOSS under-composer-above -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -560
+  shoot $AP moss $MOSS under-composer-half -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -600
+  shoot $AP moss $MOSS under-composer-behind -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -640
   shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
   # Cards in colour: the trip card for three bots (coral, sky, violet), a chart in a bot's colours, a text card with formatted words.
   shoot $AP moss $MOSS colours-trip-coral -screen conversation -scenario cardColours -scrollTo t2
@@ -93,11 +109,14 @@ for AP in light dark; do
   shoot $AP moss $MOSS notices -screen notices -scenario notices
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
+  shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3
   shoot $AP code $CODE session-waiting -screen session
   shoot $AP code $CODE session-running -screen session -open c1
+  # A long session (the visual replies) read from its top, its newest message far below.
+  shoot $AP code $CODE session-top-reconnecting -screen session -open c2 -scenario visualReply -scrollTop -reconnecting
   shoot $AP code $CODE session-question -screen session -open c4
   shoot $AP code $CODE session-long-question -screen session -open c5
   shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus
@@ -105,14 +124,47 @@ for AP in light dark; do
   shoot $AP code $CODE needs-you -screen cards
   shoot $AP code $CODE pair-scan -screen pairScan
   shoot $AP code $CODE pair-words -screen pairWords
+  shoot $AP code $CODE pair-link -screen pairWords -pairLink
+  shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
+  shoot $AP code $CODE under-composer-half -screen session -scenario visualReply -scrollTo v5 -scrollBy -600
   shoot $AP code $CODE colours-lines-picked -screen session -scenario cardColours -open c2 -scrollTo l2
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
+  # MOSS Code's tab bar (icons only, at the very bottom, under the composer): four sessions running; the list with it; seven
+  # on the bar, shown scrolled to the last; the icon picker; and Edit bar with a search over sixty more sessions on three computers.
+  shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
+  shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
+  shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
+  # The composer's controls in MOSS Code: the model and effort and the approval level in the composer, the effort slider, the model
+  # sheet, the approval-level sheet (read only) and the confirmation before fully automatic (a mock).
+  shoot $AP code $CODE controls-resting -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
+  shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
+  shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
+  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
+  shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
+  shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
+  shoot $AP code $CODE controls-confirm -screen session -open c2 -scenario composerControls -controls confirm
+  shoot $AP code $CODE controls-largest -screen session -open c2 -scenario composerControls -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
+  shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
+  shoot $AP moss $MOSS names-home -screen home -scenario longNames
+  shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
+  shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1
+  shoot $AP code $CODE names-edit -screen barEdit -scenario longNames -open ln1
+  # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
+  shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
+  shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

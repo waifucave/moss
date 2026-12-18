@@ -94,7 +94,7 @@ export async function judgePeer(o: {
   // A read-only command runs with no reviewer and no card at every level, as a bot's does here (the bot check allows
   // it before any level's rule); it writes only its own temp folder.
   if (o.readOnly === true) return { by: "read-only", level };
-  if (d === "deny") throw new ContractError("refused", `${o.computer} doesn't let another computer do this at its level`);
+  if (d === "deny") throw new ContractError("refused", `${o.computer} doesn't let another environment do this at its level`);
   if (!o.answer) {
     if (d === "review" && o.reviewer) {
       const verdict = await o.reviewer({ computer: o.computer, method: o.method, params: o.params, as: o.as, effect: o.effect });
@@ -139,8 +139,30 @@ export interface AskContext {
   as: Caller;
   origin?: TurnOrigin;
   signal?: AbortSignal;
+  /** In-process only, never sent: told `up` when the card for this call is shown to the user and `down` when it is answered, refused or
+   *  dropped (always, in a `finally`), with the computer whose card it is. Nothing else about the card or the call. */
+  cardNotice?: CardNotice;
   /** Run after the user's answer, before the call goes again with it; it throws to stop the call (lane XC). */
   afterAnswer?: () => Promise<void>;
+}
+
+/** A card going up or down for a call, as the calling computer knows it: it raises the holder's card itself (`AnswerAsker`),
+ *  so the notice is made here and crosses no link. Carries the state and the computer whose card it is, and nothing else. */
+export interface CardNoticeInfo { state: "up" | "down"; computer: string }
+export type CardNotice = (n: CardNoticeInfo) => void;
+
+/** Asks the user the holder's card (`ask`), telling `ctx.cardNotice` `up` before and `down` after, whatever the answer. A
+ *  notice that throws never fails the call. */
+export async function askWithNotice(ask: AnswerAsker, need: NeedsAnswer, ctx: AskContext): Promise<SignedCardAnswer | null> {
+  const tell = (state: "up" | "down") => {
+    try { ctx.cardNotice?.({ state, computer: need.computer }); } catch { /* a notice never fails the call */ }
+  };
+  tell("up");
+  try {
+    return await ask(need, ctx);
+  } finally {
+    tell("down");
+  }
 }
 
 /** The origin a card shows with when the call didn't say: the user's own surfaces' calls are the user's; anything
@@ -157,8 +179,8 @@ export function askOrigin(ctx: AskContext): TurnOrigin {
 }
 
 /** The ask context for an in-process call. */
-export function askContextOf(call: { as: Caller; origin?: TurnOrigin; signal?: AbortSignal; afterAnswer?: () => Promise<void> }): AskContext {
-  return { as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }) };
+export function askContextOf(call: { as: Caller; origin?: TurnOrigin; signal?: AbortSignal; afterAnswer?: () => Promise<void>; cardNotice?: CardNotice }): AskContext {
+  return { as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }), ...(call.cardNotice === undefined ? {} : { cardNotice: call.cardNotice }) };
 }
 
 /** Runs a call; when the holder says an answer would lift its refusal, asks the user with the holder's card (for
@@ -169,7 +191,7 @@ export async function withAnswer<T>(ask: AnswerAsker | undefined, ctx: AskContex
   } catch (e) {
     const need = answerNeeded(e);
     if (!need || !ask) throw e;
-    const answer = await ask(need, ctx);
+    const answer = await askWithNotice(ask, need, ctx);
     if (!answer) throw e;
     await ctx.afterAnswer?.();
     return run(answer);

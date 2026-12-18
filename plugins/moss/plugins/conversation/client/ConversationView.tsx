@@ -215,8 +215,10 @@ function MessageUnit({
 
 /** One row of the transcript, drawn again only when one of its props changed (`memo`): its unit (kept as the same object
  *  while its data is the same), the shared context, whether it is open, and the stable functions the view hands it. */
-const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, renderToolResult, renderMessageExtra }: {
+const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, renderToolResult, renderMessageExtra }: {
   unit: Exclude<Unit, { type: "day" }>;
+  /** In the stack of waiting cards: this one keeps its words when the room is short (the others fold to their title and buttons). */
+  keeps?: boolean;
   renderers: MessageRenderers;
   ctx: MessageContext;
   expanded: boolean;
@@ -233,6 +235,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
       data-unit={unit.type === "message" ? unit.item.kind : unit.type}
       data-key={unit.key}
       data-pending={unit.type === "message" && unit.item.kind === "approval" && unit.item.state === "pending" ? "" : undefined}
+      data-keeps={keeps === true ? "" : undefined}
     >
       <MessageUnit
         unit={unit}
@@ -247,6 +250,9 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
     </div>
   );
 });
+
+/** A card that waits for the person's answer: it is drawn in the view's pinned stack, not in the transcript. */
+const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind === "approval" && u.item.state === "pending";
 
 /** Brings a waiting card into view, its buttons first: a card taller than the view (a narrow window, a long preview) shows
  *  its buttons rather than its head, since a press counts only on a button that shows; the reader scrolls up for the rest. */
@@ -463,6 +469,25 @@ export function ConversationView(props: ConversationViewProps) {
   };
 
   const status = workingText(turn, bot.name, units[units.length - 1]);
+  // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
+  const [openCard, setOpenCard] = useState<string | undefined>(undefined);
+  const stackedKeys = units.flatMap((u) => (u.type !== "day" && isWaitingCard(u) ? [u.key] : []));
+  const keeper = openCard !== undefined && stackedKeys.includes(openCard) ? openCard : stackedKeys[0];
+  const renderRow = (unit: Exclude<Unit, { type: "day" }>) => (
+    <Row
+      key={unit.key}
+      unit={unit}
+      renderers={renderers}
+      ctx={ctx}
+      expanded={open.has(unit.key)}
+      toggle={toggle}
+      inline={inlineExtra(unit)}
+      keeps={unit.key === keeper}
+      {...(toolResult !== undefined ? { renderToolResult: toolResult } : {})}
+      {...(messageExtra !== undefined ? { renderMessageExtra: messageExtra } : {})}
+    />
+  );
+  const stacked = units.filter((u): u is Exclude<Unit, { type: "day" }> => u.type !== "day" && isWaitingCard(u));
   return (
     <VisualPressContext.Provider value={visualPress}>
     <AccentContext.Provider value={props.accent}>
@@ -480,6 +505,23 @@ export function ConversationView(props: ConversationViewProps) {
       }}
     >
       <div className="cl-conv__viewport" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
+        {/* Every waiting card, in order, in one stack pinned under the title bar: each card is drawn once, here, and the transcript keeps
+            its own line about the wait ("Waiting to run a command"). The stack is as tall as its cards, up to the room; past that each
+            card gives up its share by scrolling its words (title and buttons stay). */}
+        {stacked.length > 0 && (
+          <div
+            className="cl-conv__stack"
+            data-count={stacked.length}
+            onClick={(e) => {
+              // The press on a folded card's "Show what it asks": that card keeps its words, the others fold.
+              const open = (e.target as HTMLElement).closest("[data-open-card]");
+              const key = open?.closest<HTMLElement>("[data-key]")?.dataset.key;
+              if (key !== undefined) setOpenCard(key);
+            }}
+          >
+            {stacked.map(renderRow)}
+          </div>
+        )}
         <div className="cl-conv__column" ref={column}>
           {hasEarlier && onLoadEarlier && (
             <button type="button" className="cl-conv__earlier" onClick={onLoadEarlier}>
@@ -492,18 +534,8 @@ export function ConversationView(props: ConversationViewProps) {
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            ) : (
-              <Row
-                key={unit.key}
-                unit={unit}
-                renderers={renderers}
-                ctx={ctx}
-                expanded={open.has(unit.key)}
-                toggle={toggle}
-                inline={inlineExtra(unit)}
-                {...(toolResult !== undefined ? { renderToolResult: toolResult } : {})}
-                {...(messageExtra !== undefined ? { renderMessageExtra: messageExtra } : {})}
-              />
+            ) : isWaitingCard(unit) ? null : (
+              renderRow(unit)
             ),
           )}
           {hasLater && onLoadLater && (

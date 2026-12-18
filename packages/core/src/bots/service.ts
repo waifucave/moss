@@ -50,6 +50,7 @@ import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { visualAnswersOn, withVisualAnswers } from "./visual-answers";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
+import { newSessionShellMode, type ShellMode } from "../tree/route";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -108,6 +109,16 @@ export interface BotSessionContext {
   readonly paths: BotPaths;
   /** A side thread's level (its routine's, once its card was answered, §7); undefined: the computer's. */
   readonly level?: Level;
+  /** How this session's calls pick their computer, as recorded for it (`shellMode` of its meta): `attached` or `by-folder`.
+   *  Absent, or any value this version doesn't know, is `by-folder`. */
+  readonly shellMode?: string;
+  /** The session this one was started from (a side thread's bot conversation): an attached session starts on its parent's
+   *  current computer. */
+  readonly parentSession?: string;
+  /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
+  readonly attachedComputer?: string;
+  /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
+  attachedChanged?(device: string): void;
   /** Who the session is when it calls anything, its bot named (§5.4; the controller's L-M1 answer): the runtime binds
    *  each tool call's caller from this, never from what a plugin says (R7). */
   readonly caller: Extract<Caller, { kind: "session" }>;
@@ -119,8 +130,9 @@ export interface BotSessionContext {
   /** Whether an agent this session starts may run on `model` (#311 S1): the bot's own user-chosen provider, one granted
    *  for the bot, or the user's yes on the card now. Absent: no check. */
   providerCheck?(model: string, origin?: TurnOrigin): Promise<ProviderConsent>;
-  /** The memory block of the system prompt (§6.5), read fresh each time the driver builds or rebuilds its prompt. */
-  memoryBlock(): string;
+  /** The memory block of the system prompt (§6.5), read fresh each time the driver builds or rebuilds its prompt. `shell`:
+   *  how the session's calls pick their computer, for what the block teaches of the other computers (by-folder when left out). */
+  memoryBlock(o?: { shell?: "attached" | "by-folder" }): string;
   /** Whether the session may start a tool call or a memory write now (§6.4 "Fencing the old main", §9.2): false once
    *  this computer stops running the bots or the pause switch goes on. The driver checks it before each call. */
   mayAct(): boolean;
@@ -207,6 +219,10 @@ export interface BotServiceOptions {
   /** Whether this computer gives a bot's shell the other computers' files as a live folder (lane XC's mount,
    *  `MountManager.canMount`): the memory block then says where. */
   canMount?: () => boolean;
+  /** The person's `computers.mode` as stored, read live (`settings.ts` `computersModeFrom`): a session that starts now records
+   *  the mode it names (not set: the product's default, `DEFAULT_SHELL_MODE`; a value this version doesn't know: `by-folder`). A session already
+   *  recorded keeps its own whatever this says. */
+  shellMode?: () => string | undefined;
   registry: PluginRegistry;
   /** Where the bots come from (`bots/source.ts`, THE switch): `plugins` (today's) unless `records` is given. */
   source?: BotSource;
@@ -618,6 +634,23 @@ export class BotService {
   async sendUserTo(id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
     const live = this.#must(id);
     const runner = this.#remoteRunner();
+    // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
+    // that tell the person what to do, never a refusal naming a code.
+    // Where the lease has a record but its service can't be reached from here and no computer is known to run the bots (the main stopped
+    // past its window, its peer off): refused at once in plain words, the message not taken, so the person's draft stays in the composer.
+    if (this.#botsWaitOnReach()) throw new ContractError("not_main", this.#pausedSentence());
+    if (runner === undefined && !this.#o.gate.main.runsHere() && this.#o.gate.main.noHandshake?.() === true) {
+      const next = this.#o.gate.main.expectedRunner?.();
+      const press = `open Settings > Devices and press "Make main" on ${this.#o.computer} to run ${id} here`;
+      const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;
+      // `detail.runHere` marks the refusal for an app that offers the same takeover as a button, so it never reads the words.
+      throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
+    }
+    // Never the host's own refusal ("the message goes to the computer that does"): where no computer is known to run the bots and this one doesn't,
+    // the person is told so in plain words and the message is not taken.
+    if (runner === undefined && !this.#o.gate.main.runsHere()) {
+      throw new ContractError("not_main", `${plainText(this.#effective(live).name)} isn't running on any of your computers this moment: they're settling which one runs your bots. Send it again in a few seconds.`);
+    }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
@@ -638,10 +671,11 @@ export class BotService {
 
   /** Hands the bots back to the main, which is back (§6.4 "When the main returns"): no new turn starts here, each
    *  bot's running turn ends where it is, and then the lease goes, so the main takes each bot between its turns. */
-  async handBack(): Promise<void> {
+  async handBack(o: { to?: string } = {}): Promise<void> {
     const gate = this.#o.gate;
-    const main = gate.main.main();
-    if (!gate.main.runsHere() || main === undefined || main === gate.main.self || gate.handingBack) return;
+    // `to`: a computer that keeps the bots by an earlier automatic start (lease/coordinator.ts `link.lease.runner`), named by the lease.
+    const main = o.to ?? gate.main.main();
+    if (!gate.main.runsHere() || main === undefined || (o.to === undefined && main === gate.main.self) || gate.handingBack) return;
     gate.setHandingBack(true);
     try {
       const idle = await Promise.race([
@@ -700,10 +734,11 @@ export class BotService {
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
     const startedAt = this.#o.clock.now();
+    const shellMode = this.#newShellMode();
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
-      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level)));
+      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }), shellMode,
+    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode)));
     run.onSession?.(session);
     const ended = new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
@@ -1103,7 +1138,6 @@ export class BotService {
 
   /** The runner when it is another computer. */
   #remoteRunner(): string | undefined {
-    if (this.#o.gate.main.runsHere()) return undefined;
     const runner = this.#o.gate.main.runner();
     return runner === undefined || runner === this.#o.computer ? undefined : runner;
   }
@@ -1240,10 +1274,14 @@ export class BotService {
     const eff = this.#effective(live);
     const runner = this.#runner();
     try {
+      // A conversation made before the field has no recorded mode: it stays by-folder. A new one records the person's now.
+      const known = host.get(live.mainSession);
+      const shellMode = known === undefined ? this.#newShellMode() : known.shellMode;
+      const attachedComputer = known?.attachedComputer;
       host.open({
         id: live.mainSession, kind: "bot", bot: bot.id, computer: runner, title: plainText(eff.name).slice(0, 200), model: eff.model,
-        ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-      }, this.#driver(live, this.#context(live, live.mainSession, "bot", runner)));
+        ...(eff.effort === undefined ? {} : { effort: eff.effort }), ...(shellMode === undefined ? {} : { shellMode }),
+      }, this.#driver(live, this.#context(live, live.mainSession, "bot", runner, undefined, shellMode, attachedComputer)));
     } catch (err) {
       this.#warn(`the bot ${bot.id}'s conversation didn't open: ${err instanceof Error ? err.message : String(err)}`);
       return;
@@ -1467,11 +1505,22 @@ export class BotService {
     return { ...bot, instructions: withVisualAnswers(bot.instructions, true) };
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level): BotSessionContext {
+  /** The mode a session made now records: the person's setting (an unknown value reads as by-folder), else the default. */
+  #newShellMode(): ShellMode {
+    return newSessionShellMode(this.#o.shellMode?.());
+  }
+
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     return {
       ...(level === undefined ? {} : { level }),
+      ...(shellMode === undefined ? {} : { shellMode }),
+      ...(attachedComputer === undefined ? {} : { attachedComputer }),
+      attachedChanged: (device: string) => {
+        try { this.#o.host.update(sessionId, { attachedComputer: device }); } catch { /* a session that has ended records nothing */ }
+      },
+      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}),
       botId: live.id,
       sessionId,
       kind,
@@ -1485,7 +1534,7 @@ export class BotService {
         ),
       }),
       // A live folder is read-only on macOS until a write there can be opened for one command (lane XC, condition 25).
-      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(this.#o.canMount?.() ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
+      memoryBlock: (o) => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),
@@ -1539,6 +1588,21 @@ export class BotService {
     const eff = this.#effective(live);
     if (this.#o.host.get(live.mainSession) === undefined) return;
     this.#o.host.update(live.mainSession, { title: plainText(eff.name).slice(0, 200), model: eff.model, effort: eff.effort ?? null });
+  }
+
+  /** No computer runs the bots and this one can't reach the service that says which does (nor, if it is off, the other computer). */
+  #botsWaitOnReach(): boolean {
+    const main = this.#o.gate.main;
+    // The bots were handed over and the computer that took them hasn't said it runs them: nowhere is running them, whoever the lease names.
+    if (!main.runsHere() && main.waitingOnPeer?.() === true) return true;
+    return this.#remoteRunner() === undefined && !main.runsHere() && main.noHandshake?.() !== true && main.serviceOutOfReach?.() === true;
+  }
+
+  /** What the person is told then, with the other computer's name when there is one other. */
+  #pausedSentence(): string {
+    const others = this.#o.gate.main.otherComputers?.() ?? [];
+    const who = others.length === 1 ? others[0]! : "your other computers";
+    return `Your bots are paused: this computer can't reach ${who}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`;
   }
 
   #state(live: Live): BotView["state"] {

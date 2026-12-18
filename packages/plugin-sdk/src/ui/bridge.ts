@@ -217,8 +217,9 @@ export type LayerMessage =
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
   | { type: "child-size"; child: string; height: number }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
-   *  doesn't put it to sleep (§5.5). */
-  | { type: "child-hold"; child: string; held: boolean }
+   *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
+   *  nothing is asked before it closes. */
+  | { type: "child-hold"; child: string; held: boolean; survivesQuit?: true }
   /** An act of the window a bot's own frame asked for through `shell.*` (main checked the capability, the user's press and whose tab shows), to the main
    *  window's `moss` shell only. */
   | { type: "shell-act"; act: ShellAct }
@@ -322,6 +323,10 @@ export type ShellMethod = (typeof SHELL_READS)[number] | (typeof SHELL_ACTS)[num
 /** What the window's shell says to the app's log besides its state: the last bar press taken and why a panel last left (ids and fixed words only). */
 export interface ShellTrailView { readonly n: number; readonly kind?: string; readonly why?: "press" | "filler" | "pushed" | "plugin"; readonly press?: { readonly id: string; readonly to: "open" | "closed" } }
 
+/** How many tabs the window's shell could close now: the open panel's tabs and the session strip's. The app's key for "close" asks the shell to close one while
+ *  either is above 0, and closes the window itself only when both are 0. */
+export interface ShellTabCounts { readonly panel: number; readonly sessions: number }
+
 export interface LayerBridge {
   /** The mount token this document was loaded with, from its URL. */
   readonly token: string | undefined;
@@ -341,8 +346,9 @@ export interface LayerBridge {
   /** This frame's content height. */
   reportSize(height: number): void;
   /** This frame holds unsaved work (`useHoldAwake`) or doesn't any more: while it does, its parent doesn't put it to
-   *  sleep. Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
-  holdAwake?(held: boolean): void;
+   *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
+   *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
+  holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */
   release(mounts: readonly string[]): void;
   /** A fresh single-use URL for a child frame whose layer stopped. */
@@ -386,7 +392,7 @@ export interface LayerBridge {
    *  the plugin shows its tab, and for an act the user's own key press or click in this frame. */
   shell(mount: string, method: ShellMethod, args?: unknown): Promise<unknown>;
   /** The `moss` shell only: where the window is now (and its sidebar's app buttons); main keeps it for the plugin frames that read it. */
-  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView }): void;
+  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts }): void;
   /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;
   /** A key press or paste in a terminal's own element (`TerminalApi.input`): the core writes only what it derives

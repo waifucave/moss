@@ -55,7 +55,7 @@ async function thrown(p: Promise<unknown>): Promise<unknown> {
 }
 
 /** Two computers on one lease: Studio and Laptop, each with its own home and bot side. */
-async function twoComputers(opts: { holder?: "Studio" | "Laptop"; main?: "Studio" | "Laptop" } = {}) {
+async function twoComputers(opts: { holder?: "Studio" | "Laptop"; main?: "Studio" | "Laptop"; mainFor?: (name: "Studio" | "Laptop", lease: ReturnType<FakeLeaseAuthority["lease"]>, computerOf: (d: string) => string | undefined) => LeaseMainComputer | undefined } = {}) {
   const clock = new FakeClock();
   const devices: Record<string, string> = { Studio: "devstudio000000000", Laptop: "devlaptop000000000" };
   const names: Record<string, string> = { "devstudio000000000": "Studio", "devlaptop000000000": "Laptop" };
@@ -77,7 +77,7 @@ async function twoComputers(opts: { holder?: "Studio" | "Laptop"; main?: "Studio
     },
   });
   for (const name of ["Studio", "Laptop"] as const) {
-    const main = new LeaseMainComputer({ lease: leases[name], self: name, computerOf: (d) => names[d] });
+    const main = opts.mainFor?.(name, leases[name], (d) => names[d]) ?? new LeaseMainComputer({ lease: leases[name], self: name, computerOf: (d) => names[d] });
     sides[name] = await boot({ home: tempDir(), plugins: await alpha(), clock, computer: name, main, relay: relayFrom(name) });
   }
   return { clock, authority, leases, studio: sides.Studio!, laptop: sides.Laptop! };
@@ -120,6 +120,60 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     const laptop = await boot({ home: tempDir(), plugins: await alpha(), clock, computer: "Laptop", main });
     const err = await thrown(laptop.bots.sendUserTo("alpha", { text: "hi", device: "devlaptop000000000", sentAt: clock.now(), clientMessageId: "h" }, msg("hi", "h")));
     expect(isContractError(err) && err.code).toBe("bot_asleep");
+  });
+
+  test("when no computer runs the bot (this one is the main but has not started it), the message is refused in plain words, not with a code", async () => {
+    const clock = new FakeClock();
+    const authority = new FakeLeaseAuthority({ clock, main: "devlaptop000000000" });
+    // No handshake: the lease reports no scope (a fake stands for it).
+    const noScope = new Proxy(authority.lease("devlaptop000000000"), { get: (t, k) => { const v = Reflect.get(t, k) as unknown; if (k === "hasScope") return () => false; return typeof v === "function" ? v.bind(t) : v; } });
+    const main = new LeaseMainComputer({ lease: noScope, self: "Laptop", computerOf: (d) => (d === "devlaptop000000000" ? "Laptop" : undefined) });
+    const laptop = await boot({ home: tempDir(), plugins: await alpha(), clock, computer: "Laptop", main });
+    const err = await thrown(laptop.bots.sendUserTo("alpha", { text: "hi", device: "devlaptop000000000", sentAt: clock.now(), clientMessageId: "h" }, msg("hi", "h")));
+    expect(isContractError(err) && err.code).toBe("not_main");
+    expect(String((err as Error).message)).toContain("No computer is running alpha right now");
+    expect(String((err as Error).message)).not.toContain("-32018");
+  });
+
+  test("while nobody holds the lease, the runner is where the bots are expected (the choice, else where they ran last, else the automatic main): a message goes where the line names", async () => {
+    const clock = new FakeClock();
+    const authority = new FakeLeaseAuthority({ clock, main: "devlaptop000000000" });
+    const names = (d: string) => (d === "devstudio000000000" ? "Studio" : d === "devlaptop000000000" ? "Laptop" : undefined);
+    const withExpected = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: names, expected: () => "devstudio000000000" });
+    expect(withExpected.main()).toBe("Laptop");
+    expect(withExpected.expectedRunner()).toBe("Studio");
+    // With a handshake (a fake stands for the lease with a record) and the holder lapsed, the message goes where it always went: the main.
+    expect(withExpected.runner()).toBe("Laptop");
+    // With no handshake it goes where the bots are expected.
+    const noScope = new Proxy(authority.lease("devlaptop000000000"), { get: (t, k) => { const v = Reflect.get(t, k) as unknown; if (k === "hasScope") return () => false; return typeof v === "function" ? v.bind(t) : v; } });
+    const noHandshake = new LeaseMainComputer({ lease: noScope, self: "Laptop", computerOf: names, expected: () => "devstudio000000000" });
+    expect(noHandshake.noHandshake()).toBe(true);
+    expect(noHandshake.runner()).toBe("Studio");
+    // With a handshake (the lease has a record, or a fake with none to report) the order is the one it always was, whatever is expected: the holder, else the main.
+    expect(withExpected.noHandshake()).toBe(false);
+    // With no memory to offer, the main is the fallback, as before.
+    const without = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: names });
+    expect(without.runner()).toBe("Laptop");
+  });
+
+  test("a computer that lost the bots (the lease is handing over, the keeper named) names the keeper as the runner, and a message sent on it is answered once, by the keeper", async () => {
+    // Studio keeps the bots. Laptop's lease says it is handing over, and the keeper it expects is Studio.
+    const { studio, laptop, clock } = await twoComputers({
+      holder: "Studio",
+      mainFor: (name, lease, computerOf) => {
+        if (name !== "Laptop") return undefined;
+        const handing = new Proxy(lease, { get: (t, k) => { const v = Reflect.get(t, k) as unknown; if (k === "state") return () => ({ ...t.state(), state: "handing-over" as const }); if (k === "hasScope") return () => false; return typeof v === "function" ? v.bind(t) : v; } });
+        return new LeaseMainComputer({ lease: handing, self: "Laptop", computerOf, expected: () => "devstudio000000000" });
+      },
+    });
+    expect(laptop.bots.get("alpha")!.computer).toBe("Studio");
+    const methods = sessionsMethods({ home: laptop.home, computer: "Laptop", bots: laptop.bots, host: laptop.host, clock: laptop.clock, localDevice: "devlaptop000000000" });
+    await methods[M.sessionSend.name]!({ id: "b_alpha", message: msg("during the hand-back", "hb1") }, { caller: theUser });
+    await flush();
+    // Answered once, by the keeper; nothing of it waits on the loser.
+    expect(studio.drivers.for("b_alpha").turns.filter((t) => t.input.text === "during the hand-back")).toHaveLength(1);
+    expect(laptop.host.history("b_alpha").some((r) => r.type === "input")).toBe(false);
+    void clock;
   });
 
   test("a takeover: the old runner stops what it runs; the new one runs what waits and seeds memory", async () => {

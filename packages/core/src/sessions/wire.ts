@@ -31,6 +31,7 @@
 // fields never reach it"), and of the streaming events only the reply's text is sent.
 import { MossSessionEvent, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
+import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
 import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
@@ -77,12 +78,36 @@ export function bridgeToolName(title: string | undefined): string | undefined {
 }
 
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
- *  tool call as a tool call, a call's end as its result. Thoughts and usage stay in the daemon. */
-export function acpRecordEvent(event: { type: string; [key: string]: unknown }): { type: string; [key: string]: unknown } | undefined {
+ *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
+ *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
+ *  `seq` names a thought's block when its record names none (a log written before blocks). */
+export function acpRecordEvent(event: { type: string; [key: string]: unknown }, seq?: number): { type: string; [key: string]: unknown } | undefined {
   const s = (k: string) => (typeof event[k] === "string" ? (event[k] as string) : undefined);
   switch (event.type) {
     case "agent_text":
-      return s("text") === undefined ? undefined : { type: "assistant_message", text: s("text") };
+      if (s("text") === undefined || s("text") === "") return undefined;
+      // A piece of a reply said in several: streaming text (the reply's end is the message).
+      return (s("reply") ?? "") !== "" ? { type: "assistant_delta", delta: s("text") } : { type: "assistant_message", text: s("text") };
+    case "agent_text_end":
+      return s("text") === undefined || s("text") === "" ? undefined : { type: "assistant_message", text: s("text") };
+    case "agent_thought": {
+      const text = s("text");
+      if (text === undefined || text === "") return undefined;
+      const named = s("blockId");
+      const id = named !== undefined && named.length > 0 && named.length <= 256 ? named : `acp-th-${seq ?? 0}`;
+      const blocks = new ThinkingBlocks("", () => 0);
+      blocks.delta({ type: "system", subtype: "reasoning_progress", block_id: id, phase: "delta", kind: "summary", text });
+      const [block] = blocks.end({ type: "system", subtype: "reasoning_progress", block_id: id, phase: "end", kind: "summary" });
+      if (block === undefined) return undefined;
+      // The session and thread are the record's own (the envelope's, and the session's id for an agent's events).
+      const { sessionId: _session, threadId: _thread, ...rest } = block as unknown as { type: string; sessionId?: string; threadId?: string; [key: string]: unknown };
+      const took = event["durationMs"];
+      return {
+        ...rest,
+        ...(event["truncated"] === true ? { truncated: true } : {}),
+        ...(typeof took === "number" && Number.isInteger(took) && took >= 0 ? { durationMs: took } : {}),
+      };
+    }
     case "agent_notice":
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
@@ -201,7 +226,7 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }) };
       }
-      const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event) : undefined;
+      const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
       if (CORE_ONLY_EVENT_TYPES.has(event.type) || !WIRE_EVENT_TYPES.has(event.type) || HOST_EVENT_TYPES.has(event.type)) return undefined;
@@ -272,10 +297,40 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
   return undefined;
 }
 
-/** The events of some records, in order; records with no event are left out. */
+/** An agent's reply text record written before pieces had a reply id (or a whole short reply). */
+function legacyText(r: SessionRecord): string | undefined {
+  if (r.type !== "driver" || r.event.type !== "agent_text" || typeof r.event["text"] !== "string" || r.event["text"] === "") return undefined;
+  const reply = r.event["reply"];
+  return typeof reply === "string" && reply !== "" ? undefined : r.event["text"];
+}
+
+/** The events of some records, in order; records with no event are left out. An agent's reply is ONE message: a reply said
+ *  in pieces (each with its `reply`) is shown by its `agent_text_end` alone, whatever lies between the pieces and wherever a
+ *  page cuts (the core closes a reply a stop or a crash left open, `durable-host`); the pieces are its live streaming text
+ *  and never an event of their own here. Records written before pieces had a reply (consecutive `agent_text`, nothing
+ *  between) are joined, their text as it was said. Nothing is rewritten. */
 export function projectRecords(records: readonly SessionRecord[], opts: ProjectOptions): WireEvent[] {
   const out: WireEvent[] = [];
-  for (const r of records) {
+  const acp = opts.kind === "agent" || opts.kind === "coding";
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i]!;
+    if (acp && r.type === "driver" && r.event.type === "agent_text" && typeof r.event["reply"] === "string" && r.event["reply"] !== "") continue;
+    const first = acp ? legacyText(r) : undefined;
+    if (first !== undefined) {
+      let text = first;
+      let j = i + 1;
+      for (; j < records.length; j++) {
+        const next = records[j]!;
+        if (next.type === "status") continue;
+        const more = legacyText(next);
+        if (more === undefined) break;
+        text += more;
+      }
+      const joined = projectRecord({ ...r, event: { type: "agent_text", text } } as SessionRecord, opts);
+      if (joined !== undefined) out.push(joined);
+      i = j - 1;
+      continue;
+    }
     const e = projectRecord(r, opts);
     if (e !== undefined) out.push(e);
   }

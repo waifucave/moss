@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import type { TabView } from "@waifucave/moss-protocol";
 import { RealInput, tabInputOf, REAL_INPUT_WINDOW_MS } from "../src/main/browser/remote-input";
+import { pictureOffset } from "../src/main/browser/picture-offset";
 import { RemoteViews, type RemoteViewport } from "../src/main/browser/remote-view";
 import type { ViewportInput } from "../src/main/browser/viewport";
 
@@ -13,13 +14,13 @@ function tab(id: string, owner: TabView["owner"], view?: string): TabView {
 function harness() {
   let now = 1_000;
   const calls: { method: string; params: unknown }[] = [];
-  const vps: (RemoteViewport & { drawn: number; destroyed: boolean; send(ev: ViewportInput, focused?: boolean): void })[] = [];
+  const vps: (RemoteViewport & { drawn: number; destroyed: boolean; loading: boolean[]; send(ev: ViewportInput, focused?: boolean): void })[] = [];
   const views = new RemoteViews({
     settleMs: 0,
     request: async (method, params) => { calls.push({ method, params }); return method === "browser.view.open" ? { stream: `s${calls.length}` } : { ok: true }; },
     makeViewport: () => {
       let fn: ((ev: ViewportInput, focused: boolean) => void) | undefined;
-      const vp = { real: new RealInput(() => now), drawn: 0, destroyed: false, place: () => undefined, draw: () => { vp.drawn++; }, onInput: (f: typeof fn) => { fn = f; }, destroy: () => { vp.destroyed = true; }, send: (ev: ViewportInput, focused = false) => fn?.(ev, focused) };
+      const vp = { real: new RealInput(() => now), drawn: 0, destroyed: false, loading: [] as boolean[], setLoading: (on: boolean) => { vp.loading.push(on); }, place: () => undefined, draw: () => { vp.drawn++; }, onInput: (f: typeof fn) => { fn = f; }, destroy: () => { vp.destroyed = true; }, send: (ev: ViewportInput, focused = false) => fn?.(ev, focused) };
       vps.push(vp as never);
       return vp as never;
     },
@@ -113,4 +114,31 @@ test("a tab re-placed several times in a moment is opened once, at the place it 
   await new Promise((r) => setTimeout(r, 80));
   expect(calls).toEqual(["browser.view.open"]);
   views.dispose();
+});
+
+test("the panel's view shows a loading bar while the tab loads, and not once it has", async () => {
+  const h = harness();
+  h.views.enable(true);
+  h.views.setTarget("browser", target);
+  const owner = { kind: "session", session: "s_1" } as TabView["owner"];
+  // The tab is still loading when its view opens: the bar is on from the start.
+  h.views.tabChanged({ ...tab("t1", owner, "browser"), loading: true });
+  await settle();
+  expect(h.vps).toHaveLength(1);
+  expect(h.vps[0]!.loading).toEqual([true]);
+  // Loading ends: the bar goes. Loading starts again (a new page): it comes back.
+  h.views.tabChanged({ ...tab("t1", owner, "browser"), loading: false });
+  h.views.tabChanged({ ...tab("t1", owner, "browser"), loading: true });
+  h.views.tabChanged({ ...tab("t1", owner, "browser"), loading: false });
+  expect(h.vps[0]!.loading).toEqual([true, false, true, false]);
+  // Another tab's loading is not this view's.
+  h.views.tabChanged({ ...tab("other", owner), loading: true });
+  expect(h.vps[0]!.loading).toEqual([true, false, true, false]);
+});
+
+test("a panel press lands on the centred picture, including after a resize", () => {
+  expect(pictureOffset(1281, 800)).toBe(240);
+  expect(pictureOffset(820, 600)).toBe(110);
+  expect(pictureOffset(802, 800)).toBe(0);
+  expect(pictureOffset(600, 800)).toBe(0);
 });

@@ -33,10 +33,12 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
-export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"] }) {
+export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
+  /** How many times the engine said this conversation must be read again whole (its log was set back on this computer). */
+  const [rereads, setRereads] = useState(0);
   const end = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
@@ -62,22 +64,30 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         if (r.ok) { clearTimeout(pressTimer.current); pressTimer.current = setTimeout(() => { pressing.current = false; }, 3_000); } else pressing.current = false;
       });
   }, [id]);
+  useEffect(() => bridge().onConversationReset?.((bot) => { if (bot === id) setRereads((n) => n + 1); }), [id]);
+  const readFor = useRef<{ id: string; rereads: number } | undefined>(undefined);
   useEffect(() => {
     let live = true;
+    // Read again (the same bot, its log set back): what is shown stays until the new read replaces it whole, so nothing
+    // leaves the person's view meanwhile.
+    const again = readFor.current?.id === id && readFor.current.rereads !== rereads;
+    readFor.current = { id, rereads };
     const gen = more.current.gen + 1;
     more.current = { hasMore: false, loading: false, gen };
     anchor.current = undefined;
-    lastId.current = undefined;
-    setState("loading");
-    setOlder("idle");
-    setMessages([]);
-    setPressWhy(undefined);
+    if (!again) {
+      lastId.current = undefined;
+      setState("loading");
+      setOlder("idle");
+      setMessages([]);
+      setPressWhy(undefined);
+    }
     void bridge().conversation(id).then((page) => {
       if (!live) return;
       if ("waiting" in page) { setState("waiting"); return; }
       more.current = { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore && page.before !== undefined, loading: false, gen };
-      if (!more.current.hasMore) setOlder("start");
-      setMessages((now) => merge(page.messages, now));
+      setOlder(more.current.hasMore ? "idle" : "start");
+      setMessages((now) => (again ? page.messages : merge(page.messages, now)));
       setState("ready");
     });
     const off = bridge().onMessage((bot, m) => {
@@ -92,7 +102,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     });
     bridge().markRead(id);
     return () => { live = false; off(); };
-  }, [id]);
+  }, [id, rereads]);
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
     const m = more.current;
@@ -189,6 +199,11 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
           <h1>{props.bot.name}</h1>
           <MoodWords mood={props.bot.mood} {...(props.bot.tool !== undefined ? { tool: props.bot.tool } : {})} />
         </div>
+        {props.onSettings !== undefined ? (
+          <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+          </button>
+        ) : null}
         <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
         </button>

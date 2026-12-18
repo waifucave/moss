@@ -15,6 +15,8 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   useWindowDrag();
   const [provides, setProvides] = useState({ sidebar: false, drag: false });
   const [act, setAct] = useState<ShellProps["act"]>(undefined);
+  const [tabKey, setTabKey] = useState<ShellProps["tabKey"]>(undefined);
+  const [escape, setEscape] = useState(0);
   const [at, setAt] = useState<{ n: number; start?: ShellStart }>({ n: 0 });
   const go = (start: ShellStart) => setAt((s) => ({ n: s.n + 1, start }));
   useLayerMessage((m) => {
@@ -22,6 +24,14 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     if (m.type === "shell-provides") setProvides((p) => (p.sidebar === m.sidebar && p.drag === m.drag ? p : { sidebar: m.sidebar, drag: m.drag }));
     if (m.type !== "command") return;
     const args = m.args ?? {};
+    // The app's tab chords (new, close, next, previous), asked of the shell, which acts on the row the focus is in.
+    if (m.name === "tab-key" && (args.chord === "new" || args.chord === "close" || args.chord === "next" || args.chord === "prev")) {
+      const chord = args.chord;
+      setTabKey((k) => ({ n: (k?.n ?? 0) + 1, chord, ...(args.where === "panel" ? { where: "panel" as const } : {}) }));
+      return;
+    }
+    // Escape pressed in a browser page of the panel (its keys never reach this document): the shell may put the split back.
+    if (m.name === "panel-escape") { setEscape((n) => n + 1); return; }
     if (m.name === "open-settings") {
       go({ route: { route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } } });
     }
@@ -33,6 +43,6 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     }
   });
   const report = useShellReport();
-  const shell: ShellProps = { ...props, report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}) };
+  const shell: ShellProps = { ...props, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />;
 }

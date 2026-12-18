@@ -182,16 +182,13 @@ describe("the view", () => {
 });
 
 describe("user and bot messages", () => {
-  test("attachments draw as thumbnails and chips; the meta says another device or a late arrival", () => {
+  test("attachments draw as thumbnails and chips; the meta says a late arrival, never the device a message came from", () => {
     const { container } = renderView({ items: [...ATTACHMENTS, ...DEVICES] });
     expect(container.querySelectorAll(".cl-conv-user__thumb").length).toBe(2);
     const chips = [...container.querySelectorAll(".cl-conv-user__bubble .cl-conv-user__chip")].map((c) => c.textContent);
     expect(chips).toEqual(["island-a.png", "island-b.png", "notes.md"]);
-    expect(screen.getByText("from iPhone")).toBeTruthy();
-    expect(screen.getByText("from clover.waifucave.com")).toBeTruthy();
     expect(screen.getByText("arrived late")).toBeTruthy();
-    // A message from this device does not repeat where it came from.
-    expect(screen.queryByText(`from ${DEVICE.name}`)).toBeNull();
+    expect([...container.querySelectorAll(".cl-conv-user__meta")].filter((m) => /from /.test(m.textContent ?? ""))).toEqual([]);
   });
 
   test("Markdown shows raw HTML as text, drops unsafe links and hands links to the host", () => {
@@ -969,6 +966,20 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
     const answered = APPROVAL_PENDING.map((i) => (i.kind === "approval" ? { ...i, state: "approved" as const } : i));
     rerenderWith({ items: answered });
     expect(container.querySelector('.cl-conv__unit[data-unit="approval"]')?.hasAttribute("data-pending")).toBe(false);
+  });
+
+  test("waiting cards are one stack, in order and drawn once; the oldest keeps its words when the room is short, and the transcript holds none of them", async () => {
+    const second = approval(at(0, 16, 4), { cardId: "card-second" });
+    const third = approval(at(0, 16, 5), { cardId: "card-third" });
+    const { container } = await renderSettled({ items: [...APPROVAL_PENDING, second, third] });
+    const stack = container.querySelector<HTMLElement>(".cl-conv__stack")!;
+    expect(stack.getAttribute("data-count")).toBe("3");
+    const units = [...stack.querySelectorAll<HTMLElement>(":scope > .cl-conv__unit")];
+    expect(units.map((u) => u.hasAttribute("data-keeps"))).toEqual([true, false, false]);
+    expect(units.every((u) => u.hasAttribute("data-pending"))).toBe(true);
+    expect(units.every((u) => u.querySelector(".cl-conv-approval__buttons > [data-open-card]:first-child") !== null)).toBe(true);
+    // Never drawn twice: no waiting card in the transcript's column.
+    expect(container.querySelectorAll(".cl-conv__column .cl-conv__unit[data-pending]")).toHaveLength(0);
   });
 
   test("a card that starts waiting is brought into view, to the nearest edge below the bar", async () => {

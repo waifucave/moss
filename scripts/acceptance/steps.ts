@@ -1,6 +1,7 @@
 // The acceptance run's result table: its steps, in order, and how a run's recorded results become one row per step.
 // Kept apart from run.ts (which starts a run when loaded) so the table can be unit-tested (steps.test.ts).
 import { SETUP_STEPS } from "./setup-step";
+import { SCROLL_BARS_STEP } from "./scroll-bars-step";
 import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
 import { CANVAS_APP_STEPS } from "./canvas-app-step";
@@ -42,11 +43,13 @@ import { MANIFEST_FIELDS_STEP } from "./manifest-fields-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
 import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
+import { KEEP_STEPS, UPGRADE_KEPT_STEPS } from "./upgrade-kept-step";
 import { BOT_RECORDS_STEP } from "./bot-records-step";
 import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
 import { CREATIVE_STEPS } from "./creative-step";
 import { MEDIA_STEPS } from "./media-step";
+import { EDITOR_STEPS } from "./editor-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 
@@ -176,6 +179,8 @@ export const FULL_STEPS = [
   ...OFFICE_STEPS,
   // The Media plugin (media-step.ts; the `media` unit): the Video panel.
   ...MEDIA_STEPS,
+  // MOSS Editor (editor-step.ts; the `editor` unit): its panel opens with no fetch, a file edited and saved, the server's folder unchanged.
+  ...EDITOR_STEPS,
   // A plugin's own server shown in its panel (outside-servers-step.ts; the `plugin-app` unit): after every row it could renumber but the cold start and the idle row.
   OUTSIDE_SERVERS_STEP,
   // A plugin's own spawned program (outside-spawns-step.ts; the `plugin-app` unit), right after it.
@@ -187,6 +192,11 @@ export const FULL_STEPS = [
   COLD_START_STEP,
   // Lane MR1's live-folder write rows (the `computers` unit, mount-step.ts): here so no row before them changes its number.
   ...MOUNT_WRITES_STEPS,
+  // Both apps' own scroll bars (scroll-bars-step.ts; the `setup` unit's last row): here so no row before it changes its number.
+  SCROLL_BARS_STEP,
+  // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
+  // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
+  ...KEEP_STEPS,
   IDLE_STEP,
 ] as const;
 
@@ -203,6 +213,8 @@ export const UPGRADE_STEPS = [
   "an \"Always allow\" the old build saved still answers the same call (asking again is acceptable; an error is not)",
   "a bundled plugin this build parks (the web companion, on in the old run) is listed as not available, its switch kept on, with no card",
   "the daemon trusts the state the old build signed (plugin registry, device key)",
+  // After the rows above, so none of theirs changes its number: a bot's memory, its schedule and a pairing (upgrade-kept-step.ts).
+  ...UPGRADE_KEPT_STEPS,
 ] as const;
 
 /** The upgrade run's steps over a state the old install's own run left (the build before the rename): the one-time

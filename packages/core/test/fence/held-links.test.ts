@@ -216,7 +216,7 @@ darwinDescribe("macos: a bot's shell settings hold the links of a stow chain (th
     // (The fixture's `viaLink/d` link to the dotfiles folder is a hop of `.profile`'s chain, held, so the runtime resolving that deny holds the whole
     // folder: stricter than needed, never looser. The ordinary file is written in the project.)
     expect(run('echo ok > "$1"', w.at("project", "notes.md"))).toBe(true);
-  });
+  }, slow);
 });
 
 describe("a link loop or a chain past the walk's bound (40 links): held under its own name and every hop it met", () => {

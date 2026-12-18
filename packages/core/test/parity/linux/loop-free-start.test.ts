@@ -14,7 +14,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { USAGE_INERT_ENV } from "../../../src/usage/wiring";
-import { appFirstConnection, busyComputing, pollHellos, slowHelloKind, watchMainThread, type Hold, type HelloTry } from "./loop-probe";
+import { appFirstConnection, busyComputing, heldByItsOwnWork, pollHellos, slowHelloKind, unnamedPartOf, watchMainThread, type Hold, type HelloTry } from "./loop-probe";
 import { KEYRING_ROWS, Session, buildBundledTemplate, sleep, waitUntil } from "./session";
 
 const FLAVOUR = process.env.MOSS_LOOP_ROWS;
@@ -78,6 +78,18 @@ async function watchedStart(s: Session, label: string, start: () => Subprocess):
  *  with the engine's loop lines, and is not late. Busy computing: the main thread read state R each time (it runs), or its CPU time was 20 %
  *  of the hello's or more; otherwise a wait (S or D: it sleeps in a call). A wait of
  *  the main thread of 2 s or more outside the event loop's own is late, and so is a loop line of the engine's over 5 s. */
+/** A second start on the same home: the row's checks, and its engine never holds its loop 1 s or more by its own work
+ *  that no named step accounts for (a named one is printed: the loop watch says what it was, and its own lane slices it). */
+function expectStartNotHeld(label: string, o: Outcome): void {
+  expectLoopFree(label, o);
+  const held = heldByItsOwnWork(o.loopLines);
+  const said = (l: string) => l.replace(/^\S+Z /, "").slice(0, 400);
+  console.log(`[parity] loop ${label}: blocks of 1 s or more with 1 s or more of the engine's own CPU: ${held.length === 0 ? "none" : held.map(said).join(" | ")}`);
+  const unnamed = held.filter((l) => (unnamedPartOf(l) ?? 0) >= 1);
+  if (held.length > unnamed.length) console.log(`[parity] loop ${label}: of them, named for all but under 1 s: ${held.filter((l) => !unnamed.includes(l)).map(said).join(" | ")}`);
+  expect(unnamed).toEqual([]);
+}
+
 function expectLoopFree(label: string, o: Outcome): void {
   const answered = o.tries.filter((t) => t.ms !== null);
   const slowest = Math.max(0, ...answered.map((t) => t.ms ?? 0));
@@ -126,7 +138,7 @@ describe.skipIf(!CHAIN)("the acceptance chain's engine from source answers its h
 
     test("(e) a second start on the same home after the first stopped: a hello answers within 2 s unless the engine is busy computing, and within 5 s always, at boot and while the registry opens", async () => {
       console.log(`[parity] loop (e): the first start on this home ${first === undefined ? "did not finish" : `stopped with exit ${first.exit}`}`);
-      expectLoopFree("(e)", await watchedStart(s, "(e)", () => s.startChainEngine(env())));
+      expectStartNotHeld("(e)", await watchedStart(s, "(e)", () => s.startChainEngine(env())));
     }, ROW_MS);
   });
 
@@ -167,7 +179,7 @@ describe.skipIf(!WRAPPED)("the acceptance chain's engine inside the chain's own 
 
   test("(e) a second start on the same home after the first stopped: a hello answers within 2 s unless the engine is busy computing, and within 5 s always, at boot and while the registry opens", async () => {
     console.log(`[parity] loop wrapped (e): the first start on this home ${first === undefined ? "did not finish" : `stopped with exit ${first.exit}`}`);
-    expectLoopFree("wrapped (e)", await watchedStart(s, "wrapped (e)", () => s.startChainEngine(env())));
+    expectStartNotHeld("wrapped (e)", await watchedStart(s, "wrapped (e)", () => s.startChainEngine(env())));
   }, ROW_MS);
 });
 

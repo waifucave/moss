@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
@@ -155,6 +155,19 @@ export const SessionView = z.object({
   changes: z.number().int().nonnegative().optional(),
   /** A routine run's routine. */
   routine: utf16(128).optional(),
+  /** How the session's calls pick their computer, as recorded when it started: `attached` (one current computer) or
+   *  `by-folder` (the folder a call names). Absent: `by-folder`. A plain string and not an enum on purpose: a value a later
+   *  release records (it may add a third) must still parse here, and reads as `by-folder`. */
+  shellMode: utf16(32).optional(),
+  /** The computer an attached session acts on (`shellMode: "attached"`), as a device id: it survives a restart and a
+   *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
+   *  still parses, and the session starts on its own computer and says so. */
+  attachedComputer: utf16(200).optional(),
+  /** A coding session's own approval level, the one the person chose in its composer (`session.setLevel`); its
+   *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
+   *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
+   *  a later release records must still parse here, and reads as the computer's level. */
+  level: utf16(32).optional(),
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),
@@ -382,6 +395,17 @@ export const SandboxFirstRun = z.object({
 });
 export type SandboxFirstRun = z.infer<typeof SandboxFirstRun>;
 
+/** "Use moss in the terminal" (`cli.path.get`, `cli.path.set`): whether `<home>/bin/moss` is the engine's command and is on the PATH a new
+ *  terminal reads (one marked line in the person's shell startup file; on Windows the user's `Path`), as read from those files now. */
+export const CliPathState = z.object({
+  /** False where it can't be set here (no engine binary to name, a shell MOSS has no line for): `say` tells why. */
+  available: z.boolean(),
+  on: z.boolean(),
+  /** One plain line for the row. */
+  say: Text,
+});
+export type CliPathState = z.infer<typeof CliPathState>;
+
 /** At most this many open questions are answered by `session.openQuestions` (a session asks one at a time; more is a bug, and the answer fits a phone link's frame). */
 export const OPEN_QUESTIONS_MAX = 4;
 /** One question of an open `AskUserQuestion`, as `question_asked` carries it, with its text bounded. */
@@ -537,6 +561,12 @@ export const SESSIONS_METHODS = {
     result: Ok,
     doc: "Switches an agent's or coding session's model mid-session; a bot's model is its user layer (§6.3).",
   }),
+  sessionSetLevel: defineMethod({
+    name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
+    result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
+    doc: "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+  }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ id: SessionId, icon: SessionIcon.nullable() }),
@@ -674,6 +704,18 @@ export const SESSIONS_METHODS = {
     params: z.object({}),
     result: SandboxFirstRun,
     doc: "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
+  }),
+  cliPathGet: defineMethod({
+    name: "cli.path.get", owner: "A", roles: ["app", "cli"],
+    params: z.object({}),
+    result: CliPathState,
+    doc: "\"Use moss in the terminal\": whether `<home>/bin/moss` links to this home's engine and a new terminal finds it on its PATH, read from the shell startup files (Windows: the user's `Path`). Writes nothing.",
+  }),
+  cliPathSet: defineMethod({
+    name: "cli.path.set", owner: "A", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    params: z.object({ on: z.boolean() }),
+    result: CliPathState,
+    doc: "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
   }),
   sessionCompact: defineMethod({
     name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,

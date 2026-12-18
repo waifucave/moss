@@ -14,7 +14,7 @@ import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
+export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -28,12 +28,21 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
     deviceButton.current?.focus();
   };
   const [draft, setDraft] = useState<{ tab: string; text: string } | null>(null);
-  const typed = draft !== null && draft.tab === tab?.id ? draft.text : undefined;
+  const typed = draft !== null && draft.tab === (tab?.id ?? "") ? draft.text : undefined;
   const address = typed ?? tab?.url ?? "";
   useEffect(() => setDraft(null), [tab?.id]);
+  const addressInput = useRef<HTMLInputElement>(null);
+  // A tab with no page and none loading (or a page-less tab a host opened): the address line says where to type, and the words under the frame say no page is coming.
+  const empty = tab === undefined ? canOpen === true : !tab.loading && tab.url === "";
+  useEffect(() => {
+    if (focusAddress !== true) return;
+    addressInput.current?.focus();
+    onFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusAddress]);
 
   const submit = async (text: string) => {
-    if (!tab || !onNavigate || text.trim().length === 0) return;
+    if ((!tab && canOpen !== true) || !onNavigate || text.trim().length === 0) return;
     // A failed address stays in the bar so a typo can be fixed; an opened one hands the bar back to the page.
     const result = await onNavigate(text.trim());
     if (result !== false) setDraft(null);
@@ -50,8 +59,8 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
         {!paused && !live && (
           <div className="cl-browser__placeholder">
             <IconGlobe />
-            <p className="cl-browser__placeholder-title">{tab ? S.placeholderTitle : S.noTab}</p>
-            {tab && <p className="cl-browser__placeholder-text">{S.placeholderText}</p>}
+            <p className="cl-browser__placeholder-title">{tab ? (empty ? S.emptyTabTitle : S.placeholderTitle) : S.noTab}</p>
+            {tab && <p className="cl-browser__placeholder-text">{empty ? S.emptyTabText : S.placeholderText}</p>}
           </div>
         )}
       </div>
@@ -72,6 +81,7 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
             <IconReload />
           </button>
           <input
+            ref={addressInput}
             className="cl-browser__address"
             type="text"
             inputMode="url"
@@ -79,12 +89,13 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
             autoCapitalize="off"
             autoCorrect="off"
             aria-label={S.address}
+            placeholder={empty ? S.addressHint : undefined}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
             value={address}
-            disabled={!tab}
+            disabled={!tab && canOpen !== true}
             onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => tab && setDraft({ tab: tab.id, text: e.target.value })}
+            onChange={(e) => (tab || canOpen === true) && setDraft({ tab: tab?.id ?? "", text: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();

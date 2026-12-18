@@ -94,14 +94,18 @@ describe("no dialog over a waiting card (spec §5.5, review blocker)", () => {
     expect(screen.getByRole("status").textContent).toBe("Answer the waiting card first, then open it again.");
   });
 
-  test("a card arriving closes an open dialog through the host", () => {
+  test("a card arriving leaves an open dialog open, on the same page, and closes nothing", () => {
     const onClose = mock(() => undefined);
     const { rerender } = render(<Host cardPending={false} onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
     rerender(<Host cardPending onClose={onClose} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("");
+    // Answered: still open, and still the same page.
+    rerender(<Host cardPending={false} onClose={onClose} />);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
   });
 
   test("a host that keeps passing its dialog still never shows it over a card, and the note clears once the card is answered", () => {
@@ -139,12 +143,12 @@ function RaisingHost() {
   });
 }
 
-describe("a card raised from a dialog (review round 3, C)", () => {
-  test("closes the dialog that raised it, and the bar says why", () => {
+describe("a card raised from a dialog", () => {
+  test("leaves the dialog open (what the person started in Settings is confirmed there), with no note and no jump", () => {
     render(<RaisingHost />);
     fireEvent.click(screen.getByRole("button", { name: "Remove Laptop" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Answer the waiting card first, then open it again.");
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 });
 
@@ -224,7 +228,8 @@ describe("a bot's shell skin", () => {
     const { container } = render(frame({ skin: { sidebar: "#16132B", "sidebar.text": "#FFFFFF", "sidebar.muted": "#B3A9D2", "sidebar.selected": "#2A2243", "sidebar.hover": "#201A38", accent: "#6A45D4" } }));
     const root = container.querySelector(".cl-window") as HTMLElement;
     expect(root.getAttribute("data-skin")).toBe("accent");
-    expect(root.getAttribute("style") ?? "").not.toContain("sidebar");
+    // No skin colour for the sidebar (the window's own --cl-sidebar-w, its width, is not a skin's).
+    expect((root.getAttribute("style") ?? "").split(";").filter((d) => d.includes("sidebar") && !d.trim().startsWith("--cl-sidebar-w:"))).toEqual([]);
     expect(container.querySelector('.cl-skin-paint[data-for="sidebar"]')).toBeNull();
   });
 
@@ -235,5 +240,93 @@ describe("a bot's shell skin", () => {
     const skinned = render(frame({ skin: skinOf(tokens, "alpha") }));
     expect(skinned.container.querySelector(".cl-window__sidebar-content")?.innerHTML).toBe(before);
     expect(within(skinned.container as HTMLElement).getByRole("toolbar", { name: "Panels" })).toBeTruthy();
+  });
+});
+
+describe("the panel filling the area", () => {
+  const win = (c: HTMLElement) => c.querySelector(".cl-window") as HTMLElement;
+
+  test("with the panel in the column, panelFull marks the frame; without it the frame is as before", () => {
+    const { container, rerender } = render(frame());
+    expect(win(container).hasAttribute("data-panel-full")).toBe(false);
+    rerender(frame({ panelFull: true }));
+    expect(win(container).hasAttribute("data-panel-full")).toBe(true);
+  });
+
+  test("the conversation stays mounted: the same nodes, and a scroll place kept, while the panel fills the area and after", () => {
+    const { container, rerender } = render(frame());
+    const main = container.querySelector(".cl-window__main") as HTMLElement;
+    const conversation = screen.getByText("conversation");
+    main.scrollTop = 40;
+    rerender(frame({ panelFull: true }));
+    expect(container.querySelector(".cl-window__main")).toBe(main);
+    expect(screen.getByText("conversation")).toBe(conversation);
+    expect(main.scrollTop).toBe(40);
+    rerender(frame());
+    expect(container.querySelector(".cl-window__main")).toBe(main);
+    expect(screen.getByText("conversation")).toBe(conversation);
+  });
+
+  test("with no panel open there is nothing to fill", () => {
+    const { container } = render(frame({ panelFull: true, panel: undefined }));
+    expect(win(container).hasAttribute("data-panel-full")).toBe(false);
+  });
+});
+
+describe("the sidebar hidden", () => {
+  const hiddenFrame = (props: Partial<WindowProps> = {}) => frame({ sidebarHidden: true, onShowSidebar: () => undefined, ...props });
+
+  test("no sidebar element is drawn: no strip, nothing of the sidebar seen, and the frame says so", () => {
+    const { container } = render(hiddenFrame());
+    expect(container.querySelector(".cl-window__sidebar")).toBeNull();
+    expect(container.querySelector(".cl-window")?.getAttribute("data-sidebar")).toBe("hidden");
+    const held = container.querySelector(".cl-window__sidebar-held") as HTMLElement;
+    expect(held.hidden).toBe(true);
+    expect(held.textContent).toBe("sidebar");
+    expect(screen.getByText("conversation")).toBeTruthy();
+  });
+
+  test("the spot stays mounted while hidden: the same node comes back when the sidebar is shown", () => {
+    let mounted = 0;
+    const Probe = () => { useState(() => { mounted += 1; }); return <span>probe</span>; };
+    const { rerender } = render(hiddenFrame({ sidebar: <Probe /> }));
+    rerender(frame({ sidebar: <Probe /> }));
+    rerender(hiddenFrame({ sidebar: <Probe /> }));
+    expect(mounted).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("probe")).toBeTruthy();
+  });
+
+  test("a button in the bar shows it again; with the sidebar shown there is none", () => {
+    const onShow = mock(() => undefined);
+    const { container, rerender } = render(hiddenFrame({ onShowSidebar: onShow }));
+    const button = screen.getByRole("button", { name: "Show the sidebar" });
+    expect(button.closest(".cl-window__main")).not.toBeNull();
+    fireEvent.click(button);
+    expect(onShow).toHaveBeenCalledTimes(1);
+    rerender(frame());
+    expect(container.querySelector(".cl-window__reveal")).toBeNull();
+    expect(container.querySelector(".cl-window__sidebar")).not.toBeNull();
+  });
+
+  test("a waiting question marks the button with a small neutral dot and says so in its name; none, no dot", () => {
+    const { container, rerender } = render(hiddenFrame());
+    expect(container.querySelector(".cl-window__reveal-mark")).toBeNull();
+    rerender(hiddenFrame({ sidebarNotice: true }));
+    expect(container.querySelector(".cl-window__reveal-mark")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Show the sidebar: something is waiting for you" })).toBeTruthy();
+  });
+
+  test("the button is the bot's own where its controls provide one", () => {
+    const { container } = render(hiddenFrame({ provides: { sidebar: true, drag: false } }));
+    expect(container.querySelector(".cl-window__reveal")).toBeNull();
+  });
+
+  test("the sidebar's width is said as 0 while hidden, and its own again when shown", () => {
+    const told: number[] = [];
+    const { rerender } = render(hiddenFrame({ onSidebarWidth: (px) => told.push(px) }));
+    expect(told.at(-1)).toBe(0);
+    rerender(frame({ onSidebarWidth: (px) => told.push(px) }));
+    rerender(hiddenFrame({ onSidebarWidth: (px) => told.push(px) }));
+    expect(told.at(-1)).toBe(0);
   });
 });

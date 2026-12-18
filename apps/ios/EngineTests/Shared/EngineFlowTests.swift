@@ -142,6 +142,31 @@ class EngineFlowTests: XCTestCase {
         try await eventually("the reply") { conversation.messages.contains { $0.text == expected } }
         XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "Hello from the phone" })
 
+        if app == .code, let sid = codingSession {
+            // An icon the person picks goes to the real engine and comes back on the session's row; clearing it leaves none,
+            // and the phone draws its default pick for it.
+            try await client.setSessionIcon(session: sid, icon: "rocket")
+            var row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.icon != "rocket" { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertEqual(row?.icon, "rocket", "the icon shows on the session's row")
+            try await client.setSessionIcon(session: sid, icon: nil)
+            row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.icon != nil { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertNil(row?.icon, "cleared")
+            XCTAssertEqual(SessionIcons.shown(icon: row?.icon, session: sid), SessionIcons.defaultID(for: sid))
+            print("IW icon: set, read back on the row, cleared")
+
+            // The session's own approval level goes to the real engine: "ask" is taken (at once or at the turn's end) and reads back on the
+            // session's row; fully automatic is taken with the phone's one confirmation.
+            let asked = try await client.setSessionLevel(session: sid, level: "ask", confirmed: false)
+            print("IW level: ask taken, applies when the turn ends: \(asked.appliesWhenTurnEnds)")
+            row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.level != "ask" { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertEqual(row?.level, "ask", "the level shows on the session's row")
+            _ = try await client.setSessionLevel(session: sid, level: "automatic", confirmed: true)
+            print("IW level: automatic taken after the confirmation")
+        }
+
         if app == .moss {
             // A reply with interface, through the real engine: the bot echoes an openui-lang block, the phone draws it
             // (a "Tuesday" button, not code), and a press of it is the person's next message, which the bot echoes.

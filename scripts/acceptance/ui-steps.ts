@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import type { Cdp } from "./cdp";
-import { closeOwnPanel, openNextOwnMenu, openOwnPanel, type AimTrace } from "./example-steps";
+import { closeOwnPanel, openOwnPanel, type AimTrace } from "./example-steps";
 import { wrongLanding } from "./press-landing";
 import type { MossClient } from "./client";
 import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FIELDS_IDS, MIC_IDS, OFFICE_ID, OFFICE_REFUSAL, writeBackground, writeBotParts, writeMicrophone, writeOfficePanels } from "./manifest-fields-step";
@@ -289,6 +289,12 @@ export async function failureShot(cdp: Cdp, n: number | string): Promise<string>
     }
     writeFileSync(join(dir, `failed-step-${n}.txt`), `${lines.join("\n")}\n`);
     kept.push(`failed-step-${n}.txt`);
+    // The same lines in the job's log, so a failure reads without the run's files (a grouped block, cut to 40 KB).
+    // A page that threw names the throw: its uncaught errors and console errors, the latest 30 (each cut to 600 characters).
+    const errors = cdp.console.filter((e) => e.level === "exception" || e.level === "error" || e.level === "log.error").slice(-30);
+    if (errors.length > 0) lines.push("errors (latest last):", ...errors.map((e) => `  ${e.level} ${e.url.slice(0, 80)}: ${e.text.slice(0, 600)}`));
+    const text = lines.join("\n").slice(0, 40_000);
+    console.error(`::group::failed-step-${n}.txt\n${text}\n::endgroup::`);
   } catch { /* the window is gone */ }
   return kept.length === 0 ? "" : ` [kept: ${kept.join(", ")}]`;
 }
@@ -311,12 +317,12 @@ export async function frameChain(cdp: Cdp): Promise<string> {
 async function panelState(cdp: Cdp): Promise<string> {
   const bars: string[] = [];
   for (const d of await treeDocs(cdp)) {
-    const v = await cdp.evaluate(d.session, `[...document.querySelectorAll('button.cl-panel-toggle[aria-label=${JSON.stringify(PANEL_TITLE)}], [role=menuitemcheckbox]')].filter((b) => (b.getAttribute('aria-label') || b.innerText || '').includes(${JSON.stringify(PANEL_TITLE)})).map((b) => (b.getAttribute('role') || 'bar') + ' pressed=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked'))).join(',')`).catch(() => "");
+    const v = await cdp.evaluate(d.session, `[...document.querySelectorAll('[data-panel-tab] [role=tab], [data-panel-option]')].filter((b) => (b.getAttribute('title') || b.innerText || '').includes(${JSON.stringify(PANEL_TITLE)})).map((b) => (b.getAttribute('role') || 'option') + ' pressed=' + (b.getAttribute('aria-selected') ?? 'false')).join(',')`).catch(() => "");
     if (String(v) !== "") bars.push(String(v));
   }
   const docs = (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://acceptance-media/"));
   const per = await Promise.all(docs.map(async (d) => String(await cdp.evaluate(d.session, "document.readyState + ' marker=' + (document.querySelector('[data-acceptance-media]')?.getAttribute('data-acceptance-media') ?? 'none')").catch(() => "unreadable"))));
-  return `the panel's button: ${bars.join(" | ") || "not found"}; ${docs.length} acceptance-media frame(s): ${per.join(" | ") || "none"}`;
+  return `the panel's tab or option: ${bars.join(" | ") || "not found"}; ${docs.length} acceptance-media frame(s): ${per.join(" | ") || "none"}`;
 }
 
 export async function dumpFrames(cdp: Cdp): Promise<string> {
@@ -700,7 +706,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     for (const end = Date.now() + scaled(15_000); flipped.on === first.on && Date.now() < end;) { await sleep(300); flipped = await readSwitch(); }
     if (flipped.on === first.on) fail(`the switch didn't flip (still ${first.on})`);
     // The daemon has it.
-    const readKept = async (): Promise<unknown> => (await rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/settings" })).settings.find((s) => s.key === "notifications.needsYou")?.value;
+    const readKept = async (): Promise<unknown> => (await rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" })).settings.find((s) => s.key === "needsYou")?.value;
     let kept = await readKept();
     for (const end = Date.now() + scaled(10_000); kept !== flipped.on && Date.now() < end;) { await sleep(300); kept = await readKept(); }
     if (kept !== flipped.on) fail(`the daemon keeps notifications.needsYou = ${String(kept)}, the switch shows ${flipped.on}`);
@@ -1947,14 +1953,12 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (herTab >= 1000 && (roomSaid !== "wide" || leadShown !== true)) fail(`her tab is ${herTab} px (the window ${inner} less the sidebar ${sideWidth}), her wide room's width, but her room says ${roomSaid} and her layout ${leadShown ? "wide" : "not wide"}`);
       if (inset !== "16px") fail(`her controls start ${inset} in from her tab's edge beside the open sidebar, not her 16 px margin`);
       const sizeSaid = `her ${herTab} px tab (the window ${inner} less the sidebar's measured ${sideWidth}) drawn as her ${roomSaid} room by her room and her layout alike, her controls ${inset} in`;
-      // 2. Her toggle folds the window's own sidebar to its rail and opens it again (shell.setSidebar, given the state she read).
+      // 2. Her toggle hides the window's own sidebar (no element, no strip) and shows it again (shell.setSidebar, given the state she read).
       const collapsed = async () => (await win("w.dataset.collapsed === 'true'")) === "true";
       await press("her sidebar toggle", ".ac__btn", "Hide the sidebar");
-      await until("the stock sidebar folded", 10_000, async () => ((await collapsed()) && (await inTree<boolean>(cdp, "!!document.querySelector('.cl-sidebar[data-collapsed]')")) !== undefined ? true : undefined));
-      const railWidth = Number(await win("Math.round(document.querySelector('.cl-window__sidebar').getBoundingClientRect().width)"));
-      if (!(railWidth > 0 && railWidth <= 100)) fail(`the folded sidebar is ${railWidth} px wide, not the stock rail`);
+      await until("the stock sidebar hidden", 10_000, async () => ((await collapsed()) && (await win("document.querySelector('.cl-window__sidebar') === null && document.querySelector('.cl-sidebar') === null")) === "true" ? true : undefined));
       await press("her sidebar toggle again", ".ac__btn", "Show the sidebar");
-      await until("the stock sidebar open again", 10_000, async () => (!(await collapsed()) && (await inTree<boolean>(cdp, "!!document.querySelector('.cl-sidebar:not([data-collapsed])')")) !== undefined ? true : undefined));
+      await until("the stock sidebar open again", 10_000, async () => (!(await collapsed()) && (await inTree<boolean>(cdp, "!!document.querySelector('.cl-sidebar')")) !== undefined ? true : undefined));
       // (2b and 2c, her bubble placed from the figure's box and her stage tools drawn from its catalogue, left with the figure:
       // the platform has no figure API, and the avatar plugin's figure stands beside a session; the figure rows prove it.)
       // 3. Her panel control opens the panel sheet and closes it: the Browser panel, which the bundled browser view fills (her
@@ -2015,7 +2019,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (stageIn(plain.tools).length > 0) fail(`${name}'s turn was offered Alpha's stage tools: ${stageIn(plain.tools).join(", ")}`);
       const toolsSaid = `her stage tools (${STAGE_TOOLS.join(", ")}) were offered to her turn and none to ${name}'s (offered ${plain.tools.length} others)`;
       const rows = (JSON.parse(herSide) as { rows: string[] }).rows.length;
-      return `${side}; ${toolsSaid}; on Alpha's tab no stock bar (bar-mode none), her own controls, ${sizeSaid}, and the window's own sidebar beside it exactly as beside ${name}'s (box, ground, rule, material, its accent and text tokens and ${rows} rows the same; her skin "${skin}" reaches the bar and panels only); her toggle folded the stock sidebar to its ${railWidth} px rail and opened it again; ${panels}; more scoped wins: her composer kept her own color.surface (${herTokens.surface}) and composer.background (${herTokens.composer}) against an all-bots style, which ${name}'s composer took (${plainTokens.surface}, ${plainTokens.composer}); ${name}'s tab kept the stock bar, and Alpha's brought her chrome back`;
+      return `${side}; ${toolsSaid}; on Alpha's tab no stock bar (bar-mode none), her own controls, ${sizeSaid}, and the window's own sidebar beside it exactly as beside ${name}'s (box, ground, rule, material, its accent and text tokens and ${rows} rows the same; her skin "${skin}" reaches the bar and panels only); her toggle hid the stock sidebar entirely and opened it again; ${panels}; more scoped wins: her composer kept her own color.surface (${herTokens.surface}) and composer.background (${herTokens.composer}) against an all-bots style, which ${name}'s composer took (${plainTokens.surface}, ${plainTokens.composer}); ${name}'s tab kept the stock bar, and Alpha's brought her chrome back`;
     } finally {
       for (const pid of installed.reverse()) await rpc.request("plugin.remove", { id: pid }).catch(() => undefined);
       rmSync(parent, { recursive: true, force: true });
@@ -2197,21 +2201,18 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       const menuHolds = async (): Promise<string> => {
         const items: string[] = [];
         for (const d of await treeDocs(cdp)) {
-          const tried = new Set<string>();
-          for (let i = 0; i < 4 && (await openNextOwnMenu(cdp, d.session, tried)); i++) {
-            const got = await cdp.evaluate(d.session, "[...document.querySelectorAll('[role=menuitemcheckbox]')].map((e) => (e.innerText || e.getAttribute('aria-label') || '').trim() + '=' + e.getAttribute('aria-checked')).join(',')").catch(() => "");
-            if (String(got) !== "") items.push(String(got));
-          }
+          const got = await cdp.evaluate(d.session, "[...document.querySelectorAll('[data-panel-option]')].map((e) => (e.innerText || '').trim() + '=' + (e.getAttribute('aria-pressed') ?? 'false')).join(',')").catch(() => "");
+          if (String(got) !== "") items.push(String(got));
         }
         return items.join(" | ");
       };
       const seen = async (): Promise<string> => {
         const state = await panelState(cdp);
         const waited = `after ${Math.round((Date.now() - startedAt) / 1000)} s`;
-        if (/button: not found/.test(state)) {
+        if (/tab or option: not found/.test(state)) {
           const menu = await menuHolds();
-          if (menu.split(/[|,]/).some((i) => i.trim().startsWith(`${PANEL_TITLE}=`))) return `(c) the panel's button was in the Other-panels menu, not the bar (the open said ${openError === "" ? "nothing" : openError}); ${waited}; the menus' items: ${menu}; ${state}`;
-          return `(c) panel not offered: its button is in neither the bar nor the Other-panels menu (the menus' items: ${menu || "none"}; the open said ${openError === "" ? "nothing" : openError}); ${waited}; ${state}; ${await frameChain(cdp)}`;
+          if (menu.split(/[|,]/).some((i) => i.trim().startsWith(`${PANEL_TITLE}=`))) return `(c) the panel's panel was on the options page, not open as a tab (the open said ${openError === "" ? "nothing" : openError}); ${waited}; the options page items: ${menu}; ${state}`;
+          return `(c) panel not offered: it is neither a tab nor on the options page (the options page items: ${menu || "none"}; the open said ${openError === "" ? "nothing" : openError}); ${waited}; ${state}; ${await frameChain(cdp)}`;
         }
         if (openError !== "" || /pressed=false/.test(state)) return `(a) press not registered: ${openError !== "" ? `the open failed with the button present (${openError})` : "the button still reads unpressed"}; ${waited}; ${state}`;
         return `(b) pressed, frame not drawn: ${waited}; ${state}; ${await frameChain(cdp)}`;
@@ -2653,7 +2654,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       };
       let drawn: string | undefined;
       for (let attempt = 0; attempt < 4 && drawn === undefined; attempt++) {
-        await until("the Files toggle", 30_000, async () => ((await clickIn("button.cl-panel-toggle[aria-label=Files][aria-pressed=false]")) || (await inTree<boolean>(cdp, "!!document.querySelector('button.cl-panel-toggle[aria-label=Files][aria-pressed=true]')")) !== undefined ? true : undefined), async () => `the toggles: ${JSON.stringify((await inTree<string>(cdp, "document.querySelector('.cl-window__bar') ? [...document.querySelectorAll('.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') + '=' + b.getAttribute('aria-pressed')).join(',') : null"))?.value)}`);
+        // The Files tab in front of the open panel: the bar draws its shortcuts only while the panel is closed, so with it open on another tab the
+        // panel button closes it first and the Files shortcut then shows it with Files in front.
+        await until("the Files toggle", 30_000, async () => {
+          if ((await inTree<boolean>(cdp, "!!document.querySelector('.cl-panel__view[data-view=files]:not([hidden])')")) !== undefined) return true;
+          if (!(await clickIn("button.cl-panel-toggle[aria-label=Files]"))) await clickIn("button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
+          return undefined;
+        }, async () => `the toggles: ${JSON.stringify((await inTree<string>(cdp, "document.querySelector('.cl-window__bar') ? [...document.querySelectorAll('.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') + '=' + b.getAttribute('aria-pressed')).join(',') : null"))?.value)}`);
         await until("tiny.png in the Files tree", 20_000, async () => ((await clickIn("[role=treeitem]", "tiny.png")) ? true : undefined), () => dumpFrames(cdp)).catch(() => undefined);
         for (let i = 0; i < 12 && drawn === undefined; i++) {
           await sleep(1_000);
@@ -2798,13 +2805,17 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       said.push("on Alpha's tab her controls drew a Sheets button and none for Slides; Sheets opened, drew from the plugin's layer and stayed open beside the stock Browser panel");
       await press("Alpha's Sheets button (close)", alphaButton("Sheets"));
       await press("Alpha's Browser button (close)", alphaButton("Browser"));
-      // 2. A coding session: the stock bar has both buttons, the Slides one opens and draws.
+      // 2. A coding session: no button of its own for either panel (the side panel is one row of tabs); the options page lists both, and Slides opens as a tab and draws.
       const codeId = await ensureCodingSession(ctx, {}) ?? fail("this run could not start a coding session");
       await toCodingSession(cdp, codeId, press);
-      await until("the coding session's bar with both buttons", 30_000, async () => ((await has(ownButton(sheets))) && (await has(ownButton(slides))) ? true : undefined), () => dumpFrames(cdp));
-      await openOwn(ownButton(slides), slides, OFFICE_ID, "[data-office-slides]");
-      await press("the Slides button (close)", ownButton(slides));
-      said.push("on a coding session the stock bar had a button for Sheets and one for Slides, and Slides opened and drew");
+      const option = (id: string) => `[data-panel-option=${JSON.stringify(id)}]`;
+      if (!(await has("[data-panel-options]"))) await press("the panel button", "button[data-panel-button]");
+      await until("the options page with Sheets and Slides", 30_000, async () => ((await has(option(sheets))) && (await has(option(slides))) ? true : undefined), () => dumpFrames(cdp));
+      if (await has(ownButton(slides))) fail("a plugin's panel has a button of its own in the bar");
+      await press("Slides on the options page", option(slides));
+      await until("Slides open and drawn", 30_000, async () => ((await has(view(slides))) && (await layerHas(OFFICE_ID, "[data-office-slides]")) ? true : undefined), () => dumpFrames(cdp));
+      await press("Slides' close mark", `button.cl-panel-tabs__close[aria-label="Close Slides"]`);
+      said.push("on a coding session the side panel's options page listed Sheets and Slides (no button of their own in the bar), and Slides opened as a tab and drew");
       // 3. Juniper (a bot plugin): Scene inside her, Desk beside her.
       const folder = writeBotParts(join(parent, "bot"), "anthropic/claude-sonnet-5-5", { client: BOT_PARTS_CLIENT.own, settings: BOT_PARTS_SETTINGS, ownPanels: true });
       await install(bot, folder);

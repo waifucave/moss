@@ -15,7 +15,6 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconClose,
-  IconFolder,
   IconGear,
   IconGlobe,
   IconGrid,
@@ -62,6 +61,26 @@ function Count({ count, label }: { count: number | undefined; label: (n: number)
 }
 
 
+/** A name that fades out at its end when it does not fit (docs/brand.md, "the fade"; never an "…"): measured, so one that fits never fades.
+ *  The fade's length is the window's `--cl-fade`. */
+function Fade({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const e = ref.current;
+    if (e === null) return;
+    const measure = () => {
+      if (e.scrollWidth > e.clientWidth + 0.5) e.setAttribute("data-cut", "");
+      else e.removeAttribute("data-cut");
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(e);
+    return () => ro.disconnect();
+  }, [children]);
+  return <span className={className} ref={ref}>{children}</span>;
+}
+
 function SessionRow({ session, props }: { session: SidebarSession; props: SidebarProps }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
@@ -76,7 +95,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         title={session.title}
         onClick={() => props.onNavigate(target)}
       >
-        <span className="cl-sidebar__title">{session.title}</span>
+        <Fade className="cl-sidebar__title">{session.title}</Fade>
         {session.branch && (
           <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes)} title={S.branch(session.branch, session.changes)}>
             <IconBranch />
@@ -117,7 +136,7 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           title={project.path}
           onClick={onFold}
         >
-          <span className="cl-sidebar__project-name">{project.name}</span>
+          <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
         {props.onNewSession && (
@@ -152,7 +171,6 @@ interface Banner {
   key: string;
   icon: ReactNode;
   text: string;
-  short: string;
   action?: { label: string; onClick: () => void };
   tone: "attention" | "info";
 }
@@ -164,7 +182,6 @@ function banners(props: SidebarProps): Banner[] {
       key: "safe",
       icon: <IconShield />,
       text: S.safeMode,
-      short: S.safeModeShort,
       action: props.onOpenPluginManager ? { label: S.pluginManager, onClick: props.onOpenPluginManager } : undefined,
       tone: "attention",
     });
@@ -174,7 +191,6 @@ function banners(props: SidebarProps): Banner[] {
       key: "paused",
       icon: <IconPause />,
       text: S.paused,
-      short: S.pausedShort,
       action: props.onResume ? { label: S.resume, onClick: props.onResume } : undefined,
       tone: "attention",
     });
@@ -182,13 +198,12 @@ function banners(props: SidebarProps): Banner[] {
   const link = props.link;
   if (link && link.state !== "connected") {
     const text = link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
-    out.push({ key: "link", icon: <IconLink />, text, short: S.linkShort, tone: link.state === "takeover" ? "info" : "attention" });
+    out.push({ key: "link", icon: <IconLink />, text, tone: link.state === "takeover" ? "info" : "attention" });
   }
   return out;
 }
 
 export function Sidebar(props: SidebarProps) {
-  const { collapsed = false } = props;
   // The folded projects and the list's scroll are the user's place: kept across a reload of the window's document (installing
   // a plugin with its own layer loads it again), so the list comes back where it was (`useKept`).
   const [foldedKept, setFoldedKept] = useKept<string[]>("sidebar.folded", () => [...(props.initialFoldedProjects ?? [])]);
@@ -220,9 +235,9 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-label={collapsed ? label : undefined} title={collapsed ? label : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" onClick={onClick}>
           {icon}
-          {!collapsed && <span className="cl-sidebar__title">{label}</span>}
+          <Fade className="cl-sidebar__title">{label}</Fade>
         </button>
       </li>
     ) : null;
@@ -231,9 +246,9 @@ export function Sidebar(props: SidebarProps) {
     <button
       type="button"
       className="cl-sidebar__icon-button cl-sidebar__toggle"
-      aria-label={collapsed ? S.expand : S.collapse}
-      title={collapsed ? S.expand : S.collapse}
-      aria-expanded={!collapsed}
+      aria-label={S.collapse}
+      title={S.collapse}
+      aria-expanded
       onClick={props.onToggleCollapsed}
     >
       <IconSidebar />
@@ -241,18 +256,15 @@ export function Sidebar(props: SidebarProps) {
   );
 
   return (
-    <nav className="cl-sidebar" aria-label={S.nav} data-collapsed={collapsed || undefined} data-side="code">
+    <nav className="cl-sidebar" aria-label={S.nav} data-side="code">
       {/* The window's own controls (the traffic lights on macOS) draw over this row's start. */}
       <div className="cl-sidebar__top">
         <span className="cl-sidebar__controls" aria-hidden="true" />
-        {!collapsed && toggle}
-        {!collapsed && (
-          <span className="cl-sidebar__brand" title={S.app}>
-            <MossMark size={16} />
-          </span>
-        )}
+        {toggle}
+        <span className="cl-sidebar__brand" title={S.app}>
+          <MossMark size={16} />
+        </span>
       </div>
-      {collapsed && toggle && <div className="cl-sidebar__rail-toggle">{toggle}</div>}
 
       <ul className="cl-sidebar__actions">
         {action("new", <IconPlus />, S.newSession, props.onNew)}
@@ -263,40 +275,17 @@ export function Sidebar(props: SidebarProps) {
       </ul>
 
       <div className="cl-sidebar__scroll" ref={scroller} onScroll={onScroll}>
-        {(
-          <section className="cl-sidebar__section" aria-label={S.projects}>
-            {collapsed ? (
-              <ul className="cl-sidebar__list cl-sidebar__projects">
-                {(props.projects ?? []).map((project) => (
-                  <li key={project.id}>
-                    <button
-                      type="button"
-                      className="cl-sidebar__row cl-sidebar__action"
-                      aria-label={`${project.name}: ${project.sessions.length}`}
-                      title={project.name}
-                      onClick={() => {
-                        const first = project.sessions[0];
-                        if (first) props.onNavigate({ kind: "agent", agentId: first.id });
-                      }}
-                    >
-                      <IconFolder />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <ul className="cl-sidebar__list cl-sidebar__projects">
-                {(props.projects ?? []).map((project) => (
-                  <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
+        <section className="cl-sidebar__section" aria-label={S.projects}>
+          <ul className="cl-sidebar__list cl-sidebar__projects">
+            {(props.projects ?? []).map((project) => (
+              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />
+            ))}
+          </ul>
+        </section>
 
         {props.apps && props.apps.length > 0 && (
           <section className="cl-sidebar__section" aria-label={S.apps}>
-            {!collapsed && <h2 className="cl-sidebar__heading">{S.apps}</h2>}
+            <h2 className="cl-sidebar__heading">{S.apps}</h2>
             <ul className="cl-sidebar__list">
               {props.apps.map((app) => {
                 const target: SidebarRoute = { kind: "app", appId: app.id };
@@ -306,14 +295,12 @@ export function Sidebar(props: SidebarProps) {
                       type="button"
                       className="cl-sidebar__row cl-sidebar__action"
                       aria-current={sameRoute(props.route, target) ? "page" : undefined}
-                      aria-label={collapsed ? app.title : undefined}
-                      title={collapsed ? app.title : undefined}
                       onClick={() => props.onNavigate(target)}
                     >
                       <AppIcon app={app} />
-                      {!collapsed && <span className="cl-sidebar__title">{app.title}</span>}
-                      {!collapsed && app.badge ? <span className="cl-sidebar__count">{app.badge}</span> : null}
-                      {!collapsed && app.badgeRef !== undefined && props.renderAppBadge ? <span className="cl-sidebar__app-badge">{props.renderAppBadge(app)}</span> : null}
+                      <Fade className="cl-sidebar__title">{app.title}</Fade>
+                      {app.badge ? <span className="cl-sidebar__count">{app.badge}</span> : null}
+                      {app.badgeRef !== undefined && props.renderAppBadge ? <span className="cl-sidebar__app-badge">{props.renderAppBadge(app)}</span> : null}
                     </button>
                   </li>
                 );
@@ -323,33 +310,22 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
 
-      {list.length > 0 &&
-        (collapsed ? (
-          <ul className="cl-sidebar__marks">
-            {list.map((b) => (
-              <li key={b.key}>
-                <button type="button" className="cl-sidebar__mark" data-tone={b.tone} aria-label={b.text} title={b.text} onClick={b.action?.onClick}>
-                  {b.icon}
+      {list.length > 0 && (
+        <div className="cl-sidebar__banners">
+          {list.map((b) => (
+            <div key={b.key} className="cl-sidebar__banner" data-tone={b.tone} role="status">
+              {b.icon}
+              <span className="cl-sidebar__banner-text">{b.text}</span>
+              {b.action && (
+                <button type="button" className="cl-sidebar__banner-action" onClick={b.action.onClick}>
+                  {b.action.label}
+                  <IconArrow />
                 </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="cl-sidebar__banners">
-            {list.map((b) => (
-              <div key={b.key} className="cl-sidebar__banner" data-tone={b.tone} role="status">
-                {b.icon}
-                <span className="cl-sidebar__banner-text">{b.text}</span>
-                {b.action && (
-                  <button type="button" className="cl-sidebar__banner-action" onClick={b.action.onClick}>
-                    {b.action.label}
-                    <IconArrow />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        ))}
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="cl-sidebar__footer">
         <button
@@ -362,13 +338,11 @@ export function Sidebar(props: SidebarProps) {
           <span className="cl-sidebar__avatar" aria-hidden="true">
             {props.account.name.slice(0, 1).toUpperCase()}
           </span>
-          {!collapsed && (
-            <span className="cl-sidebar__account-names">
-              <span className="cl-sidebar__title">{props.account.name}</span>
-              {props.account.detail && <span className="cl-sidebar__account-detail">· {props.account.detail}</span>}
-              <IconChevronDown />
-            </span>
-          )}
+          <span className="cl-sidebar__account-names">
+            <Fade className="cl-sidebar__title">{props.account.name}</Fade>
+            {props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
+            <IconChevronDown />
+          </span>
         </button>
         <button type="button" className="cl-sidebar__icon-button" aria-label={S.settings} title={S.settings} onClick={props.onOpenSettings}>
           <IconGear />

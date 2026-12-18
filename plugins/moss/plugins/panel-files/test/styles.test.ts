@@ -7,12 +7,23 @@ import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./cs
 const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
-const LEAVES: string[] = [];
+const LEAVES: string[] = [
+  // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
+  ".cl-files__match-text", ".cl-files__name", ".cl-files-title__name",
+];
 
 /** None. */
 const POSITIONED: string[] = [];
 
 describe("the panel-files stylesheet", () => {
+  test("the header's title never draws outside its row: it is capped at the row's width and clips, and the folder's name keeps at least 40px", () => {
+    const rules = parseCss(css);
+    const decl = (selector: string, property: string) => rules.find((r) => r.prelude.trim() === selector)?.declarations.find((d) => d.property === property)?.value.trim();
+    expect(decl(".cl-files-title", "max-width")).toBe("100%");
+    expect(decl(".cl-files-title", "overflow")).toBe("hidden");
+    expect(decl(".cl-files-title__name", "min-width")).toBe("40px");
+  });
+
   test("uses exactly the tokens tokens.ts names", () => {
     const used = new Set([...css.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]));
     const listed = new Set(TOKENS.map(cssVariable));

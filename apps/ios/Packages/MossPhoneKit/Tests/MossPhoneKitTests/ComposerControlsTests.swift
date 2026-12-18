@@ -1,0 +1,140 @@
+import XCTest
+@testable import MossPhoneKit
+
+@MainActor
+final class ComposerControlsTests: XCTestCase {
+    func testASessionsLevelIsTheLevelItNamesAndAnAbsentOrUnknownOneIsNone() {
+        XCTAssertEqual(PermissionLevel.of(level: "read-only"), .readOnly)
+        XCTAssertEqual(PermissionLevel.of(level: "ask"), .ask)
+        XCTAssertEqual(PermissionLevel.of(level: "ask-risky"), .askRisky)
+        XCTAssertEqual(PermissionLevel.of(level: "accept-edits"), .acceptEdits)
+        XCTAssertEqual(PermissionLevel.of(level: "automatic"), .automatic)
+        XCTAssertNil(PermissionLevel.of(level: nil), "absent: the session follows its computer's level, shown read only")
+        XCTAssertNil(PermissionLevel.of(level: "something-newer"), "an unknown value is treated as absent")
+        XCTAssertNil(PermissionLevel.of(level: "bypass"), "the old policy names are not levels")
+    }
+
+    /// A session with no level (an older engine) draws no level and the sheet cannot change it; with one, it can.
+    func testWithoutALevelTheSheetShowsTheComputersLevelReadOnly() {
+        var row = SampleData.sessions.first { $0.id == "c2" }!
+        row.level = nil
+        let m = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
+        XCTAssertNil(PermissionLevel.of(level: m.level))
+        XCTAssertFalse(ComposerControls.phoneMaySetPermission && PermissionLevel.of(level: m.level) != nil)
+        XCTAssertFalse(ComposerControls.permissionReadOnlyLine.isEmpty)
+        XCTAssertEqual(m.computerName, row.computer)
+        XCTAssertEqual(ComposerControls.followsLine("Studio"), "Follows Studio's level")
+        XCTAssertEqual(ComposerControls.followsLine(nil), "Follows your computer's level")
+        row.level = "ask"
+        let known = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
+        XCTAssertEqual(PermissionLevel.of(level: known.level), .ask)
+    }
+
+    func testThePhoneMaySetTheApprovalLevel() {
+        XCTAssertTrue(ComposerControls.phoneMaySetPermission, "one flag: the controller ruled the phone may set the level")
+        XCTAssertFalse(ComposerControls.permissionReadOnlyLine.isEmpty)
+    }
+
+    func testTheSliderHasOneStopPerLevelTheModelOffersInItsOrder() {
+        // Six levels (the last "persistent"): a touch at each stop's place means that stop; past either end it clamps.
+        let width: CGFloat = 330, knob: CGFloat = 40, step = (width - 12 - knob) / 5
+        for i in 0..<6 { XCTAssertEqual(EffortSlider.stop(at: 6 + knob / 2 + step * CGFloat(i), width: width, count: 6), i) }
+        XCTAssertEqual(EffortSlider.stop(at: -50, width: width, count: 6), 0)
+        XCTAssertEqual(EffortSlider.stop(at: 9_999, width: width, count: 6), 5)
+        XCTAssertEqual(EffortSlider.stop(at: 100, width: width, count: 1), 0, "one level: nothing to choose")
+        XCTAssertEqual(EffortSlider.stop(at: 100, width: width, count: 0), 0)
+    }
+
+    func testTheSessionsPolicyFollowsWhatTheComputerSaysAndAChangeDuringATurnSaysWhenItTakesEffect() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let row = SampleData.sessions.first { $0.id == "c2" }!
+        let m = ConversationModel(source: .session(row), client: c)
+        XCTAssertEqual(m.level, "ask-risky")
+        await m.loadComposer()
+        XCTAssertEqual(m.offers?.model, "astra-6-3")
+        XCTAssertEqual(m.offers?.efforts, ["none", "low", "medium", "high", "xhigh", "persistent"], "the stops are the model's own, in its own order")
+        // Another device switched the session to a model with two levels and raised its level: the computer's row says so.
+        var changed = row; changed.level = "automatic"; changed.model = "kimi-k3"
+        m.apply(.sessionChanged(changed))
+        XCTAssertEqual(m.level, "automatic")
+        XCTAssertEqual(m.offers?.model, "kimi-k3")
+        XCTAssertEqual(m.offers?.efforts, ["medium", "high"], "a model with other levels has other stops")
+        changed.model = "astra-6-3"
+        m.apply(.sessionChanged(changed))
+        XCTAssertEqual(m.offers?.efforts.count, 6)
+        await m.setEffort("xhigh")
+        XCTAssertNil(m.changeNote, "idle: it takes effect at once, nothing to say")
+        m.apply(.statusLine(subject: "c2", line: "Working"))
+        await m.setEffort("low")
+        XCTAssertEqual(m.changeNote, "Takes effect from the next message.")
+        XCTAssertEqual(m.offers?.effort, "low")
+    }
+}
+
+@MainActor
+final class PermissionChangeTests: XCTestCase {
+    private func model(_ c: FakeEngineClient) -> ConversationModel {
+        ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c2" }!), client: c)
+    }
+
+    func testEveryLevelHasItsPolicyAndOnlyFullyAutomaticAsksFirst() {
+        XCTAssertEqual(PermissionLevel.allCases.map(\.level), ["read-only", "ask", "ask-risky", "accept-edits", "automatic"])
+        for level in PermissionLevel.allCases { XCTAssertEqual(PermissionLevel.of(level: level.level), level) }
+        XCTAssertEqual(PermissionLevel.allCases.filter(\.needsConfirmation), [.automatic])
+    }
+
+    func testAPhoneSetsALevelAndTheComputerShowsIt() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        await m.setPermission(.acceptEdits)
+        let calls = await c.levelCalls
+        XCTAssertEqual(calls.first?.session, "c2"); XCTAssertEqual(calls.first?.level, "accept-edits")
+        XCTAssertEqual(m.level, "accept-edits")
+        let row = try? await c.sessions().first { $0.id == "c2" }
+        XCTAssertEqual(row?.level, "accept-edits", "the computer's own row says the same")
+        XCTAssertNil(m.permissionNote)
+    }
+
+    /// Raising during a turn applies at the turn's end and says so; lowering applies at once and says nothing.
+    func testRaisingDuringATurnSaysItAppliesWhenTheTurnEnds() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)                                         // c2 is at ask-risky
+        try? await c.send(session: "c2", text: "go", clientMessageId: "x")      // a turn starts (status line)
+        await m.setPermission(.acceptEdits)
+        XCTAssertEqual(m.permissionNote, "Applies when this turn ends.")
+    }
+
+    func testLoweringDuringATurnSaysNothingAboutTheTurnsEnd() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        try? await c.send(session: "c2", text: "go", clientMessageId: "x")
+        await m.setPermission(.ask)
+        XCTAssertNil(m.permissionNote)
+        XCTAssertEqual(m.level, "ask")
+    }
+
+    /// Fully automatic goes with `confirmed: true` only after the confirmation; without it nothing is sent; no other level carries it.
+    func testFullyAutomaticIsSentConfirmedOnlyAfterTheConfirmation() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        await m.setPermission(.automatic)                       // no confirmation yet
+        var calls = await c.levelCalls
+        XCTAssertTrue(calls.isEmpty, "not sent before the person confirmed")
+        await m.setPermission(.automatic, confirmed: true)      // after the confirmation
+        calls = await c.levelCalls
+        XCTAssertEqual(calls.map(\.level), ["automatic"]); XCTAssertEqual(calls.map(\.confirmed), [true])
+        await m.setPermission(.ask, confirmed: true)            // a level that needs none never carries it
+        calls = await c.levelCalls
+        XCTAssertEqual(calls.last?.level, "ask"); XCTAssertEqual(calls.last?.confirmed, false)
+    }
+
+    func testAnOlderEngineSaysSoPlainlyAndNothingChanges() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        await c.setOlderEngine(true)
+        let m = model(c)
+        let before = m.level
+        await m.setPermission(.readOnly)
+        XCTAssertEqual(m.permissionNote, "Update MOSS on the computer to change this here.")
+        XCTAssertEqual(m.level, before, "the level shown is still the one in force")
+    }
+}

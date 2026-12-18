@@ -54,6 +54,9 @@ cpSync(join(root, "src", "window", "pages.css"), join(windowOut, "pages.css"));
 // The conversation parts MOSS reuses from MOSS Code's conversation (a reply's Markdown, a bot's question): its own stylesheet, copied
 // as it is, and the tokens it wears given MOSS's colours (parts.css, last).
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "conversation", "client", "styles.css"), join(windowOut, "conversation.css"));
+// MOSS's Settings is MOSS Code's settings dialog (the settings plugin's SettingsModal): its stylesheet, copied as it is (settings.css),
+// before parts.css, which gives its tokens MOSS's values.
+cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "settings", "client", "styles.css"), join(windowOut, "settings.css"));
 cpSync(join(root, "src", "window", "parts.css"), join(windowOut, "parts.css"));
 
 // The screen add-on (macOS; native/input/macos/screen.mm, lane RT's): the overlap check's window list (`windowsAbove`,

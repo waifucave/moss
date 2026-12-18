@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -84,15 +84,48 @@ export async function runSmoke(o: { win: BrowserWindow; engine: MossEngine; file
   app.exit(0);
 }
 
+/** The pairing scenes' checks, after the real press that starts the pairing: the page's one line and the card's frame, then (`line`) the pairing block in view
+ *  or (otherwise) the card at the top of the window. */
+const PAIR_WAIT = (line: boolean): string => `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 80 && !document.querySelector("[data-pair-checking]"); i++) await sleep(100);
+  if (!document.querySelector("[data-pair-checking]")) throw new Error("no line for the card on the Devices page");
+  for (let i = 0; i < 80 && !document.querySelector("iframe[data-card-frame]"); i++) await sleep(100);
+  if (!document.querySelector("iframe[data-card-frame]")) throw new Error("the card's frame is not in the window");
+  await sleep(1500);
+  ${line ? `document.querySelector("[data-pairing]").scrollIntoView({ block: "center" });` : `document.querySelector("iframe[data-card-frame]").scrollIntoView({ block: "start" });`}
+  await sleep(300);
+})()`;
+/** Types a code into the Join field (the page's own input event). */
+const PAIR_CODE = (code: string): string => `(async () => { await new Promise((r) => setTimeout(r, 600)); const i = document.querySelector("[data-pair-code]"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, ${JSON.stringify(code)}); i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 200)); })()`;
+/** Settings once a device is paired: the page says so and the list holds the device. */
+const PAIR_DONE = `(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  document.querySelector("[data-pairing]").scrollIntoView({ block: "center" });
+  await new Promise((r) => setTimeout(r, 300));
+})()`;
+
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
   /** Page script run once the scene has loaded (a press on Edit, a folder opened), then a beat for it to draw. */
   run?: string;
+  /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
+  press?: string;
+  after?: string;
+  /** Pressed first, when it is there (a pairing the last scene left is cancelled or closed). */
+  clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
   account?: "signed-out";
+  /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
+  cards?: "three" | "long";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
+  /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
+  barProbe?: boolean;
+  /** The pointer rests on this handle (real input from main) and drags it 48 px; the picture is taken mid-drag, then the drag ends and
+   *  a double click puts the default back (see POINTER). Skipped, with a line in the log, where the handle is not drawn (narrow). */
+  pointer?: "sidebar" | "panel";
 }
 
 /** The scenes for the owner's renders (the brief's list). */
@@ -128,10 +161,280 @@ const README_APPROVAL = `(async () => {
   await new Promise((r) => setTimeout(r, 1200));
 })()`;
 
+/** The strip's layer rules, read off the drawn window (it throws, and the render fails, when one breaks): its height is its cards'
+ *  up to the column above the composer and never covers the composer; each card's frame can be brought wholly inside the strip's
+ *  visible box (so its buttons are reachable: a strip that scrolls inside itself shows the frame's foot at its end); and its
+ *  bottom edge is a rule in the line token with a short fade under it. */
+const STRIP_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 800));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const col = strip.parentElement.getBoundingClientRect();
+  const box = strip.getBoundingClientRect();
+  const composer = document.querySelector("[data-composer]");
+  if (composer && box.bottom > composer.getBoundingClientRect().top + 1) throw new Error("the strip (" + box.bottom + ") covers the composer (" + composer.getBoundingClientRect().top + ")");
+  const frames = [...strip.querySelectorAll("iframe[data-card-frame]")];
+  if (frames.length === 0) throw new Error("the strip holds no card frame");
+  strip.scrollTop = 0;
+  for (const f of frames) {
+    f.scrollIntoView({ block: "end" });
+    const r = f.getBoundingClientRect();
+    const s = strip.getBoundingClientRect();
+    if (r.bottom > s.bottom + 1) throw new Error("a card's foot (" + r.bottom + ") is below the strip's visible box (" + s.bottom + ") even scrolled to it");
+  }
+  strip.scrollTop = 0;
+  const list = document.querySelector(".messages");
+  if (list && list.getBoundingClientRect().top < box.bottom - 1) throw new Error("the strip covers the conversation under it: its bottom is " + box.bottom + ", the list starts at " + list.getBoundingClientRect().top);
+  const cs = getComputedStyle(strip);
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:absolute;visibility:hidden;border-bottom:1px solid var(--line)";
+  document.body.append(probe);
+  const rule = getComputedStyle(probe).borderBottomColor;
+  probe.remove();
+  if (cs.borderBottomWidth !== "1px" || cs.borderBottomColor !== rule) throw new Error("the strip's edge is not a 1px rule in the line token: " + cs.borderBottomWidth + " " + cs.borderBottomColor + " vs " + rule);
+  if (cs.boxShadow === "none") throw new Error("the strip has no fade under its edge");
+})()`;
+
+/** Before the bar is read: a heavy line (ink, 14 px tall) is laid just under the bar, across the middle of it, where nothing else of
+ *  the bar is. Returns where the line is (CSS px) and where the bar's own fill is read beside it. */
+const BAR_PROBE_ON = `(() => {
+  const bar = [...document.querySelectorAll(".conversation__head, .page__head")].find((e) => getComputedStyle(e).position === "absolute");
+  if (!bar) throw new Error("no floating bar to probe");
+  const b = bar.getBoundingClientRect();
+  const ink = getComputedStyle(document.body).color;
+  const line = document.createElement("div");
+  line.id = "__bar_probe";
+  const x = b.left + b.width * 0.45, w = b.width * 0.25;
+  line.style.cssText = "position:fixed;z-index:1;pointer-events:none;left:" + x + "px;width:" + w + "px;top:" + (b.top + 8) + "px;height:14px;background:" + ink;
+  document.body.append(line);
+  return { x, w, y: b.top + 8, h: 14, refY: b.top + 36, refH: 14 };
+})()`;
+const BAR_PROBE_OFF = `(() => { document.getElementById("__bar_probe")?.remove(); })()`;
+/** The most a ink line under the bar may change the bar's own fill, per channel (of 255): it is only a trace, never a readable line. */
+export const BAR_PROBE_TOLERANCE = 8;
+
+/** The mean of a rectangle (CSS px) of a picture, per channel. */
+export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; height: number } }, scale: number, r: { x: number; y: number; w: number; h: number }): number[] {
+  const { width, height } = image.getSize();
+  const bmp = image.toBitmap();
+  const x0 = Math.max(0, Math.round(r.x * scale)), x1 = Math.min(width, Math.round((r.x + r.w) * scale));
+  const y0 = Math.max(0, Math.round(r.y * scale)), y1 = Math.min(height, Math.round((r.y + r.h) * scale));
+  let c0 = 0, c1 = 0, c2 = 0, n = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * width + x) * 4; c0 += bmp[i] ?? 0; c1 += bmp[i + 1] ?? 0; c2 += bmp[i + 2] ?? 0; n++; }
+  return n === 0 ? [0, 0, 0] : [c0 / n, c1 / n, c2 / n];
+}
+
+/** The strip's fold rules, read off the drawn window (it throws, and the render fails, when one breaks): every card drawn whole has its buttons in view
+ *  with the strip not scrolling; a folded card is its line (who needs you, Open and the press) with no frame in the page at all; pressing a folded
+ *  card gives it its frame whole and folds the other; and when the window is too short for every card (the strip's room), only one is whole. */
+/** The conversation kept in view above waiting cards (the same number as CONVERSATION_FLOOR in window/cards/CardFrame.tsx and `.messages` in window.css; layers.test.ts holds the three together). */
+export const CONVERSATION_FLOOR_PX = 120;
+const CONVERSATION_FLOOR = CONVERSATION_FLOOR_PX;
+const expectStrip = (n: number, press = true) => `window.__expectStrip = ${n}; window.__stripPress = ${press};`;
+const STRIP_FOLD_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const items = () => [...strip.querySelectorAll(".strip__item")];
+  const n = items().length;
+  if (window.__expectStrip !== undefined && n !== window.__expectStrip) throw new Error("the strip holds " + n + " cards, the scene expects " + window.__expectStrip);
+  const folded = () => items().filter((e) => e.hasAttribute("data-folded"));
+  // The strip and the composer never overlap, however tall the composer is; and with no card opened by the person the conversation keeps its floor (120 px).
+  const composer = document.querySelector("[data-composer]");
+  const box0 = strip.getBoundingClientRect();
+  if (composer && box0.bottom > composer.getBoundingClientRect().top + 1) throw new Error("the strip (bottom " + box0.bottom + ") overlaps the composer (top " + composer.getBoundingClientRect().top + ", " + composer.getBoundingClientRect().height + " px tall)");
+  if (!strip.hasAttribute("data-opened")) {
+    const list0 = document.querySelector(".messages");
+    if (list0 && list0.getBoundingClientRect().height < ${CONVERSATION_FLOOR} - 1) throw new Error("the waiting cards take the conversation: it shows " + list0.getBoundingClientRect().height + " px, under its floor of ${CONVERSATION_FLOOR}");
+  }
+  // At the real rest position (the conversation scrolled to its end, as the app leaves it) its last line stands whole in the room under the strip.
+  const restLine = async () => {
+  const list1 = document.querySelector(".messages");
+  if (list1) {
+    list1.scrollTop = list1.scrollHeight;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const lb = list1.getBoundingClientRect();
+    if (lb.top < strip.getBoundingClientRect().bottom - 1) throw new Error("the conversation (top " + lb.top + ") starts under the strip (bottom " + strip.getBoundingClientRect().bottom + ")");
+    let last = null;
+    const walker = document.createTreeWalker(list1, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.textContent || t.textContent.trim() === "") continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) if (r.height > 0 && (last === null || r.bottom >= last.bottom)) last = r;
+    }
+    if (!last) throw new Error("no line of the conversation is drawn at its end");
+    if (last.top < lb.top - 0.5 || last.bottom > lb.bottom + 0.5) throw new Error("the conversation's last line (" + last.top + "-" + last.bottom + ") is not whole in the room under the strip (" + lb.top + "-" + lb.bottom + ")");
+  }
+  };
+  await restLine();
+  for (const e of items()) {
+    if (e.hasAttribute("data-folded")) {
+      if (e.querySelector("iframe")) throw new Error("a folded card still has its frame in the page");
+      if (!e.querySelector(".strip__who strong") || ![...e.querySelectorAll("button")].some((b) => b.textContent === "Open")) throw new Error("a folded card lacks who needs you and Open");
+      const press = e.querySelector("[data-open-card]");
+      if (!press || press.textContent !== "Show what it asks") throw new Error("a folded card lacks its press");
+      // The press sits on the who line right after Open, on its baseline.
+      const openBtn = [...e.querySelectorAll("button")].find((b) => b.textContent === "Open").getBoundingClientRect();
+      const pressBox = press.getBoundingClientRect();
+      if (pressBox.left - openBtn.right > 16 || pressBox.left < openBtn.right) throw new Error("a folded card's press starts " + (pressBox.left - openBtn.right) + " px after Open's right edge (at most 16)");
+      if (Math.abs((pressBox.top + pressBox.bottom) / 2 - (openBtn.top + openBtn.bottom) / 2) > 2) throw new Error("a folded card's press is not on Open's line");
+          } else {
+      const f = e.querySelector("iframe[data-card-frame]");
+      if (!f) throw new Error("a card that is not folded draws no frame");
+      const r = f.getBoundingClientRect();
+      const s = strip.getBoundingClientRect();
+      // Whole or folded, never cut: a drawn card's frame is inside the strip, its buttons in view.
+      if (r.bottom > s.bottom + 1 || r.top < s.top - 1) throw new Error("a whole card's frame (" + r.top + "-" + r.bottom + ") is not inside the strip (" + s.top + "-" + s.bottom + "): its buttons are out of view [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
+    }
+  }
+  if (strip.scrollHeight > strip.clientHeight + 1 && n > 1) throw new Error("the strip scrolls (" + strip.scrollHeight + " in " + strip.clientHeight + ") [room " + strip.dataset.room + "]");
+  const press = strip.querySelector("[data-open-card]");
+  if (press && window.__stripPress !== false) {
+    const target = press.closest(".strip__item");
+    const keeper = items().find((e) => !e.hasAttribute("data-folded"));
+    const wholeBefore = items().length - folded().length;
+    press.click();
+    await new Promise((r) => setTimeout(r, 1200));
+    if (target.hasAttribute("data-folded") || !target.querySelector("iframe")) throw new Error("pressing a folded card did not give it its frame");
+    // The same room holds as many whole cards as before (the cards are about as tall as each other): the opened one took a place, so another gave way, or all still fit.
+    if (items().length - folded().length !== wholeBefore) throw new Error("pressing a folded card changed how many cards are whole (" + wholeBefore + " before, " + (items().length - folded().length) + " after) [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
+    if (strip.scrollHeight > strip.clientHeight + 1) throw new Error("pressing a folded card left the strip scrolling [room " + strip.dataset.room + "]");
+    const back = keeper.querySelector("[data-open-card]");
+    if (back) back.click();
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  await restLine();
+})()`;
+
+/** A composer of about six lines (the textarea is stretched and holds six lines of words), as a long message typed while cards wait would make it. */
+const COMPOSER_SIX = `(() => {
+  const t = document.querySelector("[data-composer] textarea");
+  if (!t) throw new Error("no composer");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(t, Array.from({ length: 6 }, (_, i) => "Line " + (i + 1) + " of a long message the person is still writing").join("\\n"));
+  t.dispatchEvent(new Event("input", { bubbles: true }));
+  t.style.height = "132px";
+})();`;
+
+/** The long card pressed open (the scene `long-strip-open`): it is the keeper, its frame whole inside the strip with its buttons in view, the strip grown as
+ *  far as the column above the composer allows before it scrolls; only a card taller than the whole column leaves the strip scrolling (said in the page's
+ *  `data-strip-tall`, the card's height). */
+const LONG_OPEN_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const press = strip.querySelector("[data-open-card]");
+  if (!press) {
+    // A long card's own page shortens it (its words box scrolls, "Show everything" opens the rest), so it is no taller than a short one and fits beside Juniper's: it is whole, its buttons in view.
+    const whole = strip.querySelector("[data-card=card_cobalt_long] iframe[data-card-frame], [data-card^=card_cobalt_long] iframe[data-card-frame]");
+    if (!whole) throw new Error("the long card is neither folded nor drawn");
+    if (whole.getBoundingClientRect().bottom > strip.getBoundingClientRect().bottom + 1) throw new Error("the long card is drawn whole but its buttons are out of the strip's view");
+    document.body.dataset.stripTall = "fits";
+    return;
+  }
+  press.click();
+  await new Promise((r) => setTimeout(r, 1500));
+  const f = strip.querySelector("iframe[data-card-frame]");
+  if (!f) throw new Error("the opened card draws no frame");
+  const r = f.getBoundingClientRect();
+  const s = strip.getBoundingClientRect();
+  const composer = document.querySelector("[data-composer]");
+  const limit = composer ? composer.getBoundingClientRect().top - s.top : s.height;
+  if (r.bottom > s.bottom + 1) {
+    if (s.height < limit - 4) throw new Error("the opened card's buttons are out of view (" + r.bottom + " past " + s.bottom + ") though the strip (" + s.height + " px) could grow to " + limit);
+    document.body.dataset.stripTall = String(Math.round(r.height));
+  }
+})()`;
+/** The owner's points 3, 7 and 8, read off the drawn window (they throw, and the render fails, when one breaks). */
+// 3: every dividing line (a 1 px border on one to three sides, drawn in a colour that is not the ground's) is the line token.
+const POLISH_LINES = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:absolute;visibility:hidden;border-top:1px solid var(--line)";
+  document.body.append(probe);
+  const line = getComputedStyle(probe).borderTopColor;
+  probe.remove();
+  const ground = (e) => { for (let n = e; n; n = n.parentElement) { const b = getComputedStyle(n).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return getComputedStyle(document.body).backgroundColor; };
+  const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/).join(".") : "");
+  const bad = [];
+  let lines = 0;
+  for (const e of document.querySelectorAll("*")) {
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const cs = getComputedStyle(e);
+    const sides = ["Top", "Right", "Bottom", "Left"].filter((s) => cs["border" + s + "Style"] !== "none" && cs["border" + s + "Width"] !== "0px" && cs["border" + s + "Color"] !== "rgba(0, 0, 0, 0)");
+    if (sides.length === 0 || sides.length === 4) continue;
+    for (const s of sides) {
+      const c = cs["border" + s + "Color"], w = cs["border" + s + "Width"];
+      if (c === ground(e.parentElement || e)) continue;
+      lines++;
+      if (w !== "1px" || c !== line) bad.push(name(e) + " " + s.toLowerCase() + ": " + w + " " + c);
+    }
+  }
+  if (lines === 0) throw new Error("no dividing line drawn");
+  if (bad.length > 0) throw new Error("dividing lines that are not the one line (1px " + line + "): " + [...new Set(bad)].slice(0, 12).join("; "));
+})()`;
+// 7: every name or line the list cuts fades at its end (a mask, its overflow clipped), never an ellipsis; at the usual size one is cut.
+const POLISH_NAMES = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const narrow = window.innerWidth <= 900;
+  const cut = [...document.querySelectorAll(".list .row__name, .list .row__last")].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1);
+  if (!narrow && cut.length === 0) throw new Error("no name or line in the list is cut at this width");
+  for (const e of cut) {
+    const cs = getComputedStyle(e);
+    const mask = cs.webkitMaskImage || cs.maskImage;
+    if (cs.textOverflow !== "clip") throw new Error("a cut line ends in " + cs.textOverflow + ": " + e.textContent);
+    if (!mask || mask === "none") throw new Error("a cut line has no fade: " + e.textContent);
+  }
+})()`;
+// 8: the list starts at its default width (LIST_DEFAULT, 300 px: wider than the shell's 264 already); folded to faces when narrow.
+const POLISH_WIDTH = `(async () => {
+  await new Promise((r) => setTimeout(r, 300));
+  const w = Math.round(document.querySelector(".list").getBoundingClientRect().width);
+  const want = window.innerWidth <= 900 ? 84 : 300;
+  if (w !== want) throw new Error("the list is " + w + " px wide, not its default " + want + " px");
+})()`;
+
+/** The handle under the pointer, for main's input events: its middle column, and a height 40% down the window. Null when not drawn. */
+const HANDLE_AT = (which: string) => `(() => {
+  const h = document.querySelector('[data-divider="${which}"]');
+  if (!h || h.getClientRects().length === 0 || getComputedStyle(h).display === "none") return null;
+  const r = h.getBoundingClientRect();
+  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.4), width: Math.round(col.getBoundingClientRect().width) };
+})()`;
+/** Mid-drag: the circle is drawn, its centre at the pointer's height, and the column has followed the pointer. */
+const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `(() => {
+  const h = document.querySelector('[data-divider="${which}"]');
+  const knob = h && h.querySelector(".cl-divider__knob");
+  if (!knob || getComputedStyle(knob).display === "none") throw new Error("no circle on the ${which} handle under the pointer");
+  const k = knob.getBoundingClientRect();
+  if (Math.abs(k.top + k.height / 2 - ${y}) > 2) throw new Error("the circle's centre is at " + (k.top + k.height / 2) + ", the pointer at ${y}");
+  if (knob.querySelectorAll("svg").length !== 2) throw new Error("the circle holds " + knob.querySelectorAll("svg").length + " chevrons, not two");
+  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  const w = Math.round(col.getBoundingClientRect().width);
+  if (Math.abs(w - ${from + by}) > 1) throw new Error("dragging the ${which} handle ${by} px made the column " + w + " px, not ${from + by}");
+})()`;
+
 export const SCENES: readonly Scene[] = [
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
-  { name: "strip", go: { bot: "kite", panel: false } },
+  { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
+  // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
+  { name: "strip-two", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
+  // Three cards waiting (the render adds Cobalt's when this scene is asked for by its name: MOSS_RENDER_SCENES=three-strip).
+  { name: "strip-composer", go: { bot: "maple", panel: false }, run: COMPOSER_SIX + expectStrip(2) + STRIP_FOLD_CHECK },
+  { name: "three-strip-closed", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3, false) + STRIP_FOLD_CHECK },
+  // The same, then the second folded card pressed and the first pressed back (a press and its undo; the strip may use the column once a card is opened).
+  { name: "three-strip-opened", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3) + STRIP_FOLD_CHECK },
+  // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
+  { name: "long-strip", cards: "long", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
+  // The same strip with the long card pressed open: it is the keeper now, whole with its buttons in view; the strip takes the room it needs (up to the column above the composer) before anything scrolls.
+  { name: "long-strip-open", cards: "long", go: { bot: "maple", panel: false }, run: LONG_OPEN_CHECK },
+  // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.
+  { name: "bar-backing", go: { bot: "maple", panel: false, strip: false }, barProbe: true },
+  { name: "bar-backing-page", go: { page: "settings", strip: false }, barProbe: true },
   // A reply in Markdown, and a question the bot waits on, in her conversation (no strip: the question is the conversation's own).
   { name: "question", go: { bot: "kite", panel: false, strip: false } },
   { name: "question-answered", go: { bot: "cobalt", panel: false, strip: false } },
@@ -149,9 +452,28 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },
   // The Screen card (MOSS Screen's two macOS grants) in view, as a Mac that has allowed neither shows it: "Screen Recording is off" and Allow….
-  { name: "settings-screen", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=screen]"); if (!c) throw new Error("no Screen card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-screen", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=screen]"); if (!c) throw new Error("no Screen card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  // A device's add card (MOSS_RENDER_SCENES=pair-, the fake engine's pairing): Settings stays open on the page that began it, with one
+  // line saying what to do, and the engine's card with the four words stands in the window's strip over it; then Settings once the device is paired.
+  { name: "pair-card-short", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
+  { name: "pair-card-long", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: PAIR_CODE("LONG-1"), press: "[data-pair-join]", after: PAIR_WAIT(false) },
+  { name: "pair-settings-line", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
+  { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
-  { name: "settings-relay", go: { page: "settings", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  // Settings as MOSS Code's dialog, one scene per tab, and a bot's own panel and menu (MOSS_RENDER_SCENES=settings-tab-).
+  { name: "settings-tab-account", go: { page: "settings", section: "account", strip: false } },
+  { name: "settings-tab-keys", go: { page: "settings", section: "keys", strip: false } },
+  { name: "settings-tab-keys-add", go: { page: "settings", section: "keys", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const b = document.querySelector("[data-keys-add-open]"); if (!b) throw new Error("no Add a provider on Keys and sign-ins"); b.click(); })()` },
+  { name: "settings-tab-devices", go: { page: "settings", section: "devices", strip: false } },
+  { name: "settings-tab-appearance", go: { page: "settings", section: "appearance", strip: false } },
+  { name: "settings-tab-notifications", go: { page: "settings", section: "notifications", strip: false } },
+  { name: "settings-tab-levels", go: { page: "settings", section: "levels", strip: false } },
+  { name: "settings-tab-archived", go: { page: "settings", section: "archived", strip: false } },
+  { name: "settings-tab-help", go: { page: "settings", section: "account", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-help-mark] button"); if (!m) throw new Error("no question mark on Account"); m.focus(); })()` },
+  // One row style in a bot's panel: every row label in one font, every switch at its row's right edge.
+  { name: "settings-tab-bot-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const p = document.querySelector("[data-bot-panel]"); if (!p) throw new Error("no bot panel"); const fonts = new Set([...p.querySelectorAll(".ma2-row__label")].map((e) => { const c = getComputedStyle(e); return c.fontSize + " " + c.fontWeight + " " + c.color; })); if (fonts.size !== 1) throw new Error("row labels in " + fonts.size + " styles: " + [...fonts].join(" | ")); for (const sw of p.querySelectorAll(".ma2-switch")) { const row = sw.closest(".ma2-row"); if (!row) throw new Error("a switch outside a row"); const a = sw.getBoundingClientRect(), b = row.getBoundingClientRect(); if (Math.abs(a.right - b.right) > 2) throw new Error("a switch not at its row's right (" + Math.round(b.right - a.right) + "px)"); } })()` },
+  { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // A running turn's one line: thinking, the browser, a file's name, a site's host.
   { name: "status-thinking", go: { bot: "maple", panel: false, strip: false } },
@@ -162,6 +484,15 @@ export const SCENES: readonly Scene[] = [
   { name: "memory", go: { page: "settings", bot: "juniper", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
+  // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
+  // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
+  // or line fades; 8, the list's default width.
+  { name: "polish-lines", go: { bot: "juniper", panel: true }, run: POLISH_LINES },
+  { name: "polish-lines-settings", go: { page: "settings", strip: false }, run: POLISH_LINES },
+  { name: "polish-drag-list", go: { bot: "maple", panel: true, strip: false }, pointer: "sidebar" },
+  { name: "polish-drag-panel", go: { bot: "maple", panel: true, strip: false }, pointer: "panel" },
+  { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
+  { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
@@ -170,9 +501,9 @@ export const SCENES: readonly Scene[] = [
   { name: "readme-approval", go: { bot: "juniper", panel: false, strip: false }, run: README_APPROVAL },
 ];
 
-/** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's. */
+/** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
-  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-")) : SCENES.filter((x) => x.name.startsWith(only));
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
 /** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,
@@ -193,7 +524,7 @@ export function sceneFile(scene: string, theme: string, size: string): string {
   return `${scene.startsWith("ma2-") ? "" : "moss-"}${scene}-${theme}-${size}.png`;
 }
 
-export const SIZES = [{ name: "usual", width: 1280, height: 820 }, { name: "narrow", width: 760, height: 820 }] as const;
+export const SIZES = [{ name: "usual", width: 1280, height: 820 }, { name: "narrow", width: 760, height: 820 }, { name: "wide", width: 1440, height: 900 }] as const;
 /** The widths the layout measure covers: usual and narrow, just above the narrow breakpoint, and the window's minimum. */
 const MEASURE_SIZES = [...SIZES, { name: "w1000", width: 1000, height: 820 }, { name: "w901", width: 901, height: 820 }, { name: "w640", width: 640, height: 480 }] as const;
 
@@ -242,9 +573,23 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   let scriptFailed = false;
   if (ready) {
     win.webContents.setFrameRate(30);
+    let cardSetNow: string = "default";
+    rmSync(join(o.dir, CARD_SET_FILE), { force: true });
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
+    /** A real press (the window's own input events, as a person's click) on the first element that matches `selector`, brought into view; false when there is none. */
+    const pressOn = async (selector: string): Promise<boolean> => {
+      const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
+      if (at === null) return false;
+      await sleep(200);
+      win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+      await sleep(100);
+      win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      win.webContents.sendInputEvent({ type: "mouseUp", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      await sleep(300);
+      return true;
+    };
     // Layout does not depend on the colours: the measure looks at the light theme only.
     for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || readme ? ["light" as const] : ["light", "dark"] as const) {
       nativeTheme.themeSource = theme;
@@ -258,10 +603,22 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
+          const wantCards = scene.cards ?? "default";
+          if (wantCards !== cardSetNow) {
+            writeFileSync(join(o.dir, CARD_SET_FILE), wantCards);
+            cardSetNow = wantCards;
+            await sleep(1_500);
+          }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.
           await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
+          if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
+          if (scene.press !== undefined) {
+            if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
+            else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
+          }
           if (scene.said !== undefined) { win.webContents.send("moss:card-said", scene.said.card, scene.said.words); await sleep(500); }
           if (process.env.MOSS_RENDER_MEASURE === "1") {
             // Layout, not a picture: with classic (always shown, space-taking) scroll bars styled onto this page only (never a
@@ -271,11 +628,63 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await reset(scene);
             continue;
           }
+          // The pointer on a handle: real input events, so the page's :hover and pointer handlers run as a person's would.
+          let held: { x: number; y: number; by: number } | undefined;
+          if (scene.pointer !== undefined) {
+            const at = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { x: number; y: number; width: number } | null;
+            if (at === null) o.log(`render: ${scene.name} ${theme} ${size.name}: no ${scene.pointer} handle at this width (the list is folded, the panel lies over)`);
+            else {
+              const by = 48;
+              const dx = scene.pointer === "sidebar" ? by : -by;
+              win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+              await sleep(200);
+              win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+              for (let i = 1; i <= 6; i++) { win.webContents.sendInputEvent({ type: "mouseMove", x: at.x + Math.round((dx * i) / 6), y: at.y, button: "left", modifiers: ["leftbuttondown"] }); await sleep(40); }
+              await sleep(300);
+              held = { x: at.x + dx, y: at.y, by };
+              await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
+            }
+          }
           const image = await win.webContents.capturePage();
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
           o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
+          if (held !== undefined && scene.pointer !== undefined) {
+            // The drag ends; a double click puts the default back (the check reads it), and the pointer leaves for the next scene.
+            win.webContents.sendInputEvent({ type: "mouseUp", x: held.x, y: held.y, button: "left", clickCount: 1 });
+            await sleep(200);
+            const back = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { x: number; y: number; width: number } | null;
+            if (back !== null) {
+              win.webContents.sendInputEvent({ type: "mouseDown", x: back.x, y: back.y, button: "left", clickCount: 1 });
+              win.webContents.sendInputEvent({ type: "mouseUp", x: back.x, y: back.y, button: "left", clickCount: 1 });
+              win.webContents.sendInputEvent({ type: "mouseDown", x: back.x, y: back.y, button: "left", clickCount: 2 });
+              win.webContents.sendInputEvent({ type: "mouseUp", x: back.x, y: back.y, button: "left", clickCount: 2 });
+              await sleep(300);
+            }
+            win.webContents.sendInputEvent({ type: "mouseMove", x: Math.round(size.width / 2), y: Math.round(size.height / 2) });
+            const reset = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { width: number } | null;
+            const want = scene.pointer === "sidebar" ? 300 : 340;
+            if (reset === null || Math.abs(reset.width - want) > 1) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: a double click left the ${scene.pointer} at ${reset?.width} px, not its default ${want}`); }
+            await win.webContents.executeJavaScript(`(() => { try { localStorage.removeItem("moss.listWidth"); localStorage.removeItem("moss.panelWidth"); } catch {} })()`).catch(() => undefined);
+          }
+          // The probe comes after the scene's own picture is taken: the line it lays under the bar is never in a picture.
+          if (scene.barProbe === true) {
+            // The line under the bar and the bar's pixels there, against the bar's own fill beside it.
+            const at = await win.webContents.executeJavaScript(BAR_PROBE_ON).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} bar probe failed: ${String(err)}`); return undefined; }) as { x: number; w: number; y: number; h: number; refY: number; refH: number } | undefined;
+            if (at !== undefined) {
+              await sleep(400);
+              const shot = await win.webContents.capturePage();
+              const scale = shot.getSize().width / size.width;
+              const under = meanOf(shot, scale, { x: at.x, y: at.y, w: at.w, h: at.h });
+              const fill = meanOf(shot, scale, { x: at.x, y: at.refY, w: at.w, h: at.refH });
+              const worst = Math.max(...under.map((v, i) => Math.abs(v - fill[i]!)));
+              o.log(`render: ${scene.name} ${theme} ${size.name}: a line under the bar shows ${worst.toFixed(1)} of 255 over its own fill (at most ${BAR_PROBE_TOLERANCE})`);
+              if (worst > BAR_PROBE_TOLERANCE) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: text under the bar is readable through it (${worst.toFixed(1)} of 255)`); }
+              await win.webContents.executeJavaScript(BAR_PROBE_OFF).catch(() => undefined);
+              await sleep(300);
+            }
+          }
           if (scene.name.startsWith("readme-")) {
             // The words of every frame (the sealed card's too) beside the picture, and none of them may be a leak.
             const parts: string[] = [];

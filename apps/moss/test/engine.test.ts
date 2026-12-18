@@ -442,6 +442,40 @@ describe("MOSS with the background host (lane HS)", () => {
   });
 });
 
+describe("a change the person made themselves (a device added)", () => {
+  const addCard = async () => {
+    const { ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD } = await import("@waifucave/moss-protocol");
+    const { sealedCard } = await import("./fake-engine/fixtures");
+    return sealedCard({
+      id: "card_pair_x", kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
+      fields: {
+        title: { type: "text", text: "Add this device?" },
+        what: { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` },
+        detail: { type: "rows", rows: [{ label: ADD_CARD_ROW_LABELS.name, value: "Pixel", name: true }, { label: ADD_CARD_ROW_LABELS.kind, value: "phone" }] },
+      },
+      options: [{ id: "deny", kind: "deny", label: "Don't add" }, { id: "approve", kind: "approve", label: "Add" }],
+    } as never);
+  };
+
+  test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
+    const { engine } = await setup();
+    const told: { id: string; notice?: { title: string; body: string } }[] = [];
+    const elsewhere: string[] = [];
+    engine.onOwnChange((id, notice) => told.push({ id, ...(notice !== undefined ? { notice } : {}) }));
+    engine.onElsewhere((c) => elsewhere.push(c.id));
+    engine.notification("core.event", { type: "card_requested", card: await addCard() });
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "moss", window: "main" } });
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "elsewhere" } });
+    expect(told.map((t) => t.id)).toEqual(["card_pair_x", "card_pair_x"]);
+    expect(told[0]!.notice?.title).toBe("Pixel wants to join");
+    expect(JSON.stringify(told)).not.toMatch(/apple|river|lantern|cobalt/);
+    expect(elsewhere).toEqual([]);
+    // A strip in the other program's window is that program's to handle.
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "code", window: "main" } });
+    expect(told).toHaveLength(2);
+  });
+});
+
 describe("the status line's inputs", () => {
   test("the open bot's running call gives its safe detail only; its result clears it; no message is made of either", async () => {
     const { engine } = await setup([], undefined, { running: { juniper: { name: "mcp__moss__Browser", argsJson: JSON.stringify({ url: "https://www.example.com/a?secret=1" }), displayTitle: "Page reader" } } });

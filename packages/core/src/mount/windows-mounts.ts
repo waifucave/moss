@@ -23,7 +23,7 @@ import { MountError, MountLink, type MountRequests } from "./link";
 import type { MountHandle, MountStarter } from "./manager";
 import { mountTrace, mountTraceOn } from "./trace";
 import { ACCOUNT_SID_RE } from "./windows-leases";
-import { blocking } from "../loop-watch";
+import { blocking, point as passed } from "../loop-watch";
 
 /** What a person reads when WinFsp isn't on this computer (the bot passes it on). */
 export const WINFSP_MISSING = "WinFsp isn't installed on this computer; install it from https://winfsp.dev (the free installer, as it comes), and the other computers' folders appear here at the next command";
@@ -47,6 +47,20 @@ function readInstallDir(): string | null {
   return r.status === 0 ? winfspInstallDirOf(r.stdout ?? "") : null;
 }
 
+/** `readInstallDir` off the engine's main thread: `reg query` as a child process the engine does not wait on (up to 5 s), its answer awaited. */
+async function readInstallDirAsync(): Promise<string | null> {
+  if (process.platform !== "win32") return null;
+  const reg = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
+  return new Promise<string | null>((resolve) => {
+    let out = "";
+    const child = nodeSpawn(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    const timer = setTimeout(() => { child.kill(); resolve(null); }, 5_000);
+    child.stdout?.on("data", (d: Buffer) => { out += d.toString("utf8"); });
+    child.on("error", () => { clearTimeout(timer); resolve(null); });
+    child.on("close", (code) => { clearTimeout(timer); resolve(code === 0 ? winfspInstallDirOf(out) : null); });
+  });
+}
+
 let installedSeen: { at: number; v: boolean } | undefined;
 /** Whether WinFsp is installed: its DLL in the folder its installer recorded (read again at most every 30 s). */
 export function winfspInstalled(o: { installDir?: () => string | null; exists?: (p: string) => boolean; now?: () => number } = {}): boolean {
@@ -57,6 +71,17 @@ export function winfspInstalled(o: { installDir?: () => string | null; exists?: 
   const exists = o.exists ?? existsSync;
   const v = dir !== null && (exists(win32.join(dir, "bin", "winfsp-x64.dll")) || exists(win32.join(dir, "bin", "winfsp-a64.dll")));
   if (cached) installedSeen = { at: now, v };
+  return v;
+}
+
+/** Whether WinFsp is installed, read fresh WITHOUT waiting on the engine's main thread: the registry through a child process awaited
+ *  (`readInstallDirAsync`), then the DLL's presence. What it finds is what the cached `winfspInstalled` then says (the 30 s memory is
+ *  refreshed), so a decision made after an install sees it at once. */
+export async function winfspInstalledAsync(o: { installDir?: () => Promise<string | null>; exists?: (p: string) => boolean; now?: () => number } = {}): Promise<boolean> {
+  const dir = await (o.installDir ?? readInstallDirAsync)();
+  const exists = o.exists ?? existsSync;
+  const v = dir !== null && (exists(win32.join(dir, "bin", "winfsp-x64.dll")) || exists(win32.join(dir, "bin", "winfsp-a64.dll")));
+  if (o.installDir === undefined && o.exists === undefined) installedSeen = { at: (o.now ?? Date.now)(), v };
   return v;
 }
 
@@ -197,17 +222,18 @@ export class WindowsStarter implements MountStarter {
     if (helper === undefined) throw new Error("no mount helper for this computer");
     const mountId = `m_${randomBytes(12).toString("base64url")}`;
     const token = randomBytes(32).toString("hex");
-    const job = (this.o.job ?? (() => AgentJob.create()))();
+    passed("live folder helper: start asked");
+    const job = blocking("live folder helper: job made", () => (this.o.job ?? (() => AgentJob.create()))());
     if (job === null) throw new Error("the mount helper couldn't be given a job of its own");
     let child: WinHelper;
     try {
       // `--trace` under the test seam (as Form A passes it on Linux): the helper's own per-request and per-file lines.
-      child = (this.o.spawn ?? spawnWinHelper)([helper, "--mount", s.point, "--expect", s.expect, ...(mountTraceOn ? ["--trace"] : [])]);
+      child = blocking("live folder helper: spawn", () => (this.o.spawn ?? spawnWinHelper)([helper, "--mount", s.point, "--expect", s.expect, ...(mountTraceOn ? ["--trace"] : [])]));
     } catch {
       job.close();
       throw new Error("the mount helper could not start");
     }
-    if (child.pid === undefined || !job.assign(child.pid)) {
+    if (child.pid === undefined || !blocking("live folder helper: job assign", () => job.assign(child.pid!))) {
       child.kill();
       job.close();
       throw new Error("the mount helper couldn't be held in the engine's job");
@@ -251,9 +277,10 @@ export class WindowsStarter implements MountStarter {
     c.onData((chunk) => link.receive(chunk));
     c.write(`${token}\n`);
     const fail = async (why: string): Promise<never> => {
+      passed("live folder helper: start failed");
       link.lost(why);
-      c.kill();
-      job.close();
+      blocking("live folder helper: kill", () => c.kill());
+      blocking("live folder helper: job close", () => job.close());
       await c.exit.catch(() => null);
       throw new Error(why);
     };
@@ -268,6 +295,7 @@ export class WindowsStarter implements MountStarter {
     if (outcome === "late") return fail("the mount helper didn't mount in time");
     if (typeof outcome === "object" && "exited" in outcome) return fail(firstLine(c.stderr())?.replace(/^moss-mount:\s*/, "") ?? `the mount helper exited (${outcome.exited ?? "signal"})`);
     if (typeof outcome === "object" && "lost" in outcome) return fail(`the mount helper's link ended: ${outcome.lost}`);
+    passed("live folder helper: mounted");
 
     // The leases: each account's count of commands holding it, the set sent whole with a new generation; the generation
     // that put each held account in, so every command holding it waits for that one (at once when it is in force).
@@ -297,9 +325,10 @@ export class WindowsStarter implements MountStarter {
     const m: WindowsMount = {
       mountId, point: s.point, computer: s.computer,
       gone: Promise.race([link.closed, c.exit.then((code) => `the mount helper exited (${code ?? "signal"})`)]).then((why) => {
+        passed("live folder helper: gone");
         this.#mounts.delete(m);
-        link.lost(why);
-        if (!ending) { c.kill(); job.close(); }
+        blocking("live folder helper: link lost", () => link.lost(why));
+        if (!ending) { blocking("live folder helper: kill", () => c.kill()); blocking("live folder helper: job close", () => job.close()); }
         return why;
       }),
       alive: () => c.running() && !ending,
@@ -321,7 +350,7 @@ export class WindowsStarter implements MountStarter {
           // A helper that doesn't take a lease off in time is ended (its folder with it): no account stays leased past its command.
           await send().catch((e: unknown) => {
             this.o.log?.(`mount: ${s.computer}: a lease wasn't let go in time (${e instanceof Error ? e.message : String(e)}); its helper is ended`);
-            c.kill();
+            blocking("live folder helper: kill", () => c.kill());
           });
         };
         // Late: still held (taken off with the command, so a late answer never leaves it leased), and the caller told.
@@ -329,17 +358,20 @@ export class WindowsStarter implements MountStarter {
         return letGo;
       },
       end: async (reason) => {
+        passed("live folder helper: end asked");
         ending = true;
         this.#mounts.delete(m);
-        link.end(reason, true);
+        blocking("live folder helper: end sent", () => link.end(reason, true));
         let t: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([c.exit, new Promise<void>((r) => { t = setTimeout(r, this.o.endMs ?? 5_000); })]);
         if (t !== undefined) clearTimeout(t);
-        if (c.running()) { c.kill(); await c.exit.catch(() => null); }
-        link.lost(reason);
+        passed(c.running() ? "live folder helper: end, still running after the wait" : "live folder helper: end, exited");
+        if (c.running()) { blocking("live folder helper: kill", () => c.kill()); await c.exit.catch(() => null); passed("live folder helper: end, killed and exited"); }
+        blocking("live folder helper: link lost", () => link.lost(reason));
         // The job ends whatever is left of it; the helper removes its junction on its way out (and `clearLeftover` takes a
         // left one down before the next mount at the point).
-        job.close();
+        blocking("live folder helper: job close", () => job.close());
+        passed("live folder helper: ended");
       },
     };
     this.#mounts.add(m);
@@ -384,6 +416,7 @@ export function windowsLeaser(o: {
     if (key !== undefined) o.holds(account, key);
     const lets: (() => Promise<void>)[] = [];
     for (const m of mounts) {
+      passed("live folder: lease asked");
       try { lets.push(await m.lease(account)); } catch (e) {
         if (e instanceof LeaseLate) lets.push(e.letGo);
         o.log?.(`mount: ${m.computer}: ${e instanceof Error ? e.message : String(e)}`);
@@ -391,6 +424,7 @@ export function windowsLeaser(o: {
         o.tell?.(session, leaseLateLine(m.computer));
       }
     }
+    passed("live folder: leases held");
     return async () => {
       await Promise.all(lets.map((f) => f().catch(() => { /* logged by the mount */ })));
       if (key !== undefined) { o.holds(account, undefined); await o.releaseGrants?.(key); }

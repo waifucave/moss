@@ -28,6 +28,7 @@ import type { HostProcess } from "@waifucave/moss-protocol";
 import { STREAM_CHUNK_MAX } from "@waifucave/moss-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import { chmodSync, statSync } from "node:fs";
+import { sep } from "node:path";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
@@ -59,7 +60,7 @@ export interface PluginSpawnsOptions {
   /** The spawns a plugin's manifest lists (`host.outside.spawns`). */
   declared(pluginId: string): readonly { name: string; program: string }[];
   /** Where a program named there is, checked as `outside.run` checks one (throws a `ContractError` saying why not). */
-  resolve(pluginId: string, record: PluginRecord, program: string): { at: string; downloadDir?: string };
+  resolve(pluginId: string, record: PluginRecord, program: string): { at: string; downloadDir?: string; cwd?: string } | Promise<{ at: string; downloadDir?: string; cwd?: string }>;
   log?: (line: string) => void;
   world?: SpawnWorld;
   restart?: Partial<RestartRules>;
@@ -117,6 +118,8 @@ interface Spawn {
   program: string;
   treeHash: string | undefined;
   argv: string[];
+  /** Where it runs when not in the user's home: a staged program's own folder. */
+  cwd?: string;
   env: Record<string, string>;
   wanted: boolean;
   run?: Run;
@@ -204,6 +207,11 @@ export class PluginSpawns {
     return run === undefined ? undefined : { ended: run.ended, get onExit() { return run.onExit; } };
   }
 
+  /** The programs (as the manifest names them) of the running ones of `pluginId`, whose download folder must not be removed. */
+  programsOf(pluginId: string): string[] {
+    return [...this.#spawns.values()].filter((s) => s.pluginId === pluginId && s.run !== undefined).map((s) => s.program);
+  }
+
   /** The pids of the running spawns of `pluginId` and of its children (a removal waits for them to end). */
   pidsOf(pluginId: string): number[] {
     const out: number[] = [];
@@ -257,7 +265,7 @@ export class PluginSpawns {
       s = undefined;
     }
     if (s === undefined) {
-      const resolved = this.#o.resolve(who.pluginId, r, program);
+      const resolved = await this.#o.resolve(who.pluginId, r, program);
       // A download's files are placed without the execute bit: its declared program gets it (its size and time stay).
       if (resolved.downloadDir !== undefined) {
         const mode = statSync(resolved.at).mode;
@@ -266,6 +274,7 @@ export class PluginSpawns {
       const values: Record<string, string> = resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {};
       s = {
         pluginId: who.pluginId, name, program, treeHash: now.treeHash,
+        ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
         argv: [resolved.at, ...args.map((a) => fill(a, values))],
         env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
         wanted: true, restarts: new RestartTracker(), waiters: [],
@@ -312,6 +321,19 @@ export class PluginSpawns {
     return true;
   }
 
+  /** Stops every spawn whose program is inside one of `folders` (real paths), as `PluginServers.stopUnder`. */
+  stopUnder(folders: readonly string[], why: string): { names: string[]; exited: Promise<unknown> } {
+    const names: string[] = [];
+    const exits: Promise<unknown>[] = [];
+    for (const s of [...this.#spawns.values()]) {
+      const at = s.argv[0] ?? "";
+      if (!folders.some((f) => at.startsWith(f + sep))) continue;
+      names.push(`${s.pluginId}/${s.name}`);
+      exits.push(this.#halt(s, why));
+    }
+    return { names, exited: Promise.all(exits) };
+  }
+
   /** Stops every spawn of `pluginId` (and of its children). */
   stopPlugin(pluginId: string, why: string): void {
     for (const s of [...this.#spawns.values()]) if (s.pluginId === pluginId || s.pluginId.startsWith(`${pluginId}/`)) this.stop(s.pluginId, s.name, why);
@@ -338,7 +360,7 @@ export class PluginSpawns {
     s.run = undefined;
     if (run === undefined) return;
     this.#log(`[plugins] ${s.pluginId}: spawn ${s.name} stopped (pid ${run.child.pid}): ${why}`);
-    endChild(run.child, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
+    void endChild(run.child, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
     const limit = new Promise<void>((resolve) => { const t = setTimeout(resolve, (this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS) + 1_000); (t as { unref?: () => void }).unref?.(); });
     await Promise.race([run.ended.then(() => undefined), limit]);
   }
@@ -468,7 +490,7 @@ export class PluginSpawns {
 
   /** Starts the process. Throws when it can't be started. */
   #launch(s: Spawn, again: boolean): void {
-    const child = this.#world.spawn(s.argv, { cwd: this.#o.userHome, env: s.env });
+    const child = this.#world.spawn(s.argv, { cwd: s.cwd ?? this.#o.userHome, env: s.env });
     const ring = new Ring();
     let finish!: (x: { code: number | null; signal: string | null }) => void;
     const ended = new Promise<{ code: number | null; signal: string | null }>((resolve) => { finish = resolve; });

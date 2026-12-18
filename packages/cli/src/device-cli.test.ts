@@ -28,6 +28,9 @@ function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; mainHolde
         }
         case "device.pair.cancel": return { ok: true } as T;
         case "device.list": return { devices: [{ id: "d1", name: "Server", isThis: true, runsCore: true }, { id: "d2", name: "Laptop", runsCore: true }] } as T;
+        case "device.relay.get": return { mode: "n0" } as T;
+        case "device.relay.set": return params as T;
+        case "device.rename":
         case "device.revoke": return { applied: true } as T;
         case "main.get": return { lease: { ...(o.main === undefined ? {} : { main: o.main }), holder: o.mainHolder === undefined ? null : o.mainHolder } } as T;
         // This computer from its own terminal: at once; another computer: its own sealed card there.
@@ -137,7 +140,7 @@ describe("moss device main (lane XC 5c: the person's way back after a main compu
   });
 
   test("main set prints the engine's sentence when the main computer can't move there, and says nothing changed", async () => {
-    const sentence = "This computer can't become the main computer now: it can't reach the handshake service, which the main computer's lease moves through. Try again once this computer reaches the service.";
+    const sentence = "Your bots are paused: this computer can't reach your other computers, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.";
     const d = fakeDaemon();
     const conn: DeviceConn = { ...d.conn, request: async <T>(method: string, params?: unknown): Promise<T> => {
       if (method === "main.set") throw Object.assign(new Error(sentence), { code: -32600 });
@@ -255,4 +258,20 @@ describe("moss device folders (lane PW)", () => {
     expect((await runDevice(["folders", "clear", "C:\\x"], silent.conn, { print: () => {} })).output).toBe("not cleared");
     expect((await runDevice(["folders", "clear"], fakeDaemon().conn, io([]))).code).toBe(2);
   });
+});
+
+test("rename resolves the device name before applying the new name", async () => {
+  const d = fakeDaemon();
+  expect((await runDevice(["rename", "Server", "Studio"], d.conn, io([]))).code).toBe(0);
+  expect(d.calls.at(-1)).toEqual({ method: "device.rename", params: { id: "d1", name: "Studio" } });
+});
+
+test("relay reads the current choice and only sends complete changes", async () => {
+  expect((await runDevice(["relay", "get"], fakeDaemon().conn, io([]))).output).toBe("n0");
+  const d = fakeDaemon();
+  await runDevice(["relay", "set", "custom", "https://relay.example"], d.conn, io([]));
+  expect(d.calls).toEqual([{ method: "device.relay.set", params: { mode: "custom", url: "https://relay.example" } }]);
+  const bad = fakeDaemon();
+  expect((await runDevice(["relay", "set", "custom"], bad.conn, io([]))).code).toBe(2);
+  expect(bad.calls).toEqual([]);
 });

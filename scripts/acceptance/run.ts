@@ -31,6 +31,9 @@
 //                       other --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units
 //   --stage-history N   with --only-stage: N turns in her conversation first (replies, reads and writes, no card), so
 //                       her tab opens on a transcript as long as a full run's
+//   --craft-pictures <dir> [--craft-editors a,b]   not a row: the Craft editors' picture job (craft-pictures.ts, picture-craft.yml): the window
+//                       pictured with each editor panel beside the Files panel, light and dark, at two widths, into <dir>; the daemon, the dummy
+//                       key, then the app over it; no table row, the exit code is the job's verdict; takes no other --only-*, --units or --shards
 //   --only-manifest     only the main chain's first rows (first start, the key, a turn, the folder install), then the
 //                       manifest fields row and the moss plugin CLI row; the run ends there
 //   --only-install      only the main chain's first rows: first start, the key, a turn, the folder install (step 4) and
@@ -114,6 +117,8 @@ import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
 import { FIGURE_PACK_STEP, seedOldFigure } from "./figure-steps";
+import { craftPictures } from "./craft-pictures";
+import { parseEditors } from "./craft-pictures-lib";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, pluginListingLines, waitToolListed, type ExampleCtx } from "./example-steps";
 import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
 import { TOOL_SETTING_STEP, toolSettingStep } from "./tool-setting-step";
@@ -129,9 +134,13 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep } from "./office-step";
+import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
-import { MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
+import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
+import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
+import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
+import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
+import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
@@ -141,6 +150,7 @@ import { MCP_APPS_CALL_STEP, MCP_APPS_VIEW_STEP, mcpAppsCallStep, mcpAppsViewSte
 import { MOSS_ENV, MOSS_STEPS, mossListsArchived, mossShowsOldConversation, mossUnit, seedLongConversation, type MossUnitCtx } from "./moss-step";
 import { botMoveUpgradeCheck } from "./bot-move-upgrade-step";
 import { ROUTINE_NAME, ROUTINE_SCHEDULE, routineTag, scheduledRunWrong, SCHEDULED_ROUTINE_STEP, type RunSeen } from "./routine-schedule-step";
+import { KEEP_ONLY_NOTE, KEEP_MEMORY_STEP, KEEP_PAIR_STEP, KEEP_ROUTINE_STEP, KEEP_STEPS, KEPT_ROUTINE_NAME, KEPT_ROUTINE_PERIOD_MS, KEPT_ROUTINE_SCHEDULE, MEMORY_NOTE_FILE, PEER_FILE, PEER_NAME, SELF_NAME, UPGRADE_MEMORY_STEP, UPGRADE_PAIR_STEP, UPGRADE_ROUTINE_STEP, keptPairGate, keptRoutineTag, keptRoutineWrong, linkSeamProblem, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
 import { TAB_FLASH_STEP, launchSamples, tabFlashStep, TAB_FLASH_SLEEP_MS } from "./tab-flash-step";
 import { HTTP_MCP_MARK, httpMcpFixture } from "./http-mcp-fixture";
 import { API_AREAS_STEP, apiProbePairs, apiProbeWrong } from "./api-areas-step";
@@ -151,6 +161,8 @@ import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_R
 import { pluginOnce } from "./plugin-once";
 import { BROWSER_STEP, DEVICE_STEP, browserDeviceStep, browserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
+import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
+import { shipItRefusal } from "../try/ship-it";
 import { CHILD_STEP, NOTIFY_STEP, childStep, notifyStep } from "./child-notify-step";
 import { LISTEN_STEP, listenStep } from "./listen-step";
 import { WEB_STEP, webStep } from "./web-step";
@@ -163,12 +175,12 @@ import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
 import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP, OUTSIDE_STEP, REOPEN_STEPS, SHELL_STEP, STAGE_STEP, UPGRADE_STEPS, finishTable, stepNumber, type Row, type Status } from "./steps";
-import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
+import { DISTRUST, OLD_HALF_STATE_STEPS, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -220,6 +232,17 @@ const keepState = flag("--keep-state");
 const oldHalf = keepState !== undefined;
 const upgradeFrom = flag("--upgrade-from");
 const upgrade = upgradeFrom !== undefined;
+// --feed <folder> --feed-key <base64> --feed-new-app <MOSS Code.app>, with --upgrade-from (scripts/try/run.sh's feed step): `--app`
+// is the OLD test twin, which first updates itself to the new one from the try's own feed through the real updater (the feed
+// rows, feed-update-step.ts), and the upgrade rows then run on the bundle it installed.
+const feedDir = flag("--feed");
+const feedKey = flag("--feed-key");
+const feedNewApp = flag("--feed-new-app");
+const feeding = feedDir !== undefined || feedKey !== undefined || feedNewApp !== undefined;
+if (feeding && (feedDir === undefined || feedKey === undefined || feedNewApp === undefined || upgradeFrom === undefined || appBundle === undefined)) {
+  console.error("acceptance: --feed, --feed-key and --feed-new-app go together, with --upgrade-from and --app (the old twin)");
+  process.exit(2);
+}
 const skipWebTurns = argv.includes("--skip-web-turns");
 // --no-press: the cards are answered over RPC only (an older build whose app can't draw a card offscreen for the press,
 // as the upgrade's first half runs).
@@ -303,6 +326,11 @@ const appRowsOnly: readonly string[] | undefined = (() => {
   return picked.length === 0 ? undefined : picked.flat();
 })();
 if (appRowsOnly !== undefined && ([kidsOnly, listenOnly, webOnly, dragOnly, reviewOnly, surfaceCopyOnly, conversationCopyOnly, stageCopyOnly].filter(Boolean).length > 1 || onlyUi !== undefined || browserOnly || routineOnly || oauthOnly || codeAdapterOnly || thirdPartyOnly || tabFlashOnly || workshopOnly || stageOnly || coldOnly || upgrade || keepState !== undefined || coldHome !== undefined || shards > 1 || shardUnits !== undefined)) { console.error("acceptance: --only-kids, --only-listen, --only-web, --only-drag and --only-review each run their row(s) alone; they take no other --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units"); process.exit(2); }
+// --craft-pictures <dir>: the Craft editors' picture job (see the header); --craft-editors: which (a comma list of craft-pictures-lib.ts keys, default all).
+const craftOut = flag("--craft-pictures");
+const craftEditors = flag("--craft-editors");
+if (argv.includes("--craft-pictures") && (craftOut === undefined || craftOut.startsWith("--"))) { console.error("acceptance: --craft-pictures takes a folder"); process.exit(2); }
+if (craftOut !== undefined && (appRowsOnly !== undefined || onlyUi !== undefined || browserOnly || routineOnly || oauthOnly || codeAdapterOnly || thirdPartyOnly || tabFlashOnly || workshopOnly || stageOnly || coldOnly || upgrade || keepState !== undefined || coldHome !== undefined || shards > 1 || shardUnits !== undefined)) { console.error("acceptance: --craft-pictures runs alone; it takes no --only-*, --cold-start, --cold-home, --keep-state, --upgrade-from, --shards or --units"); process.exit(2); }
 const stageHistory = Number(flag("--stage-history") ?? 0);
 if (!Number.isInteger(stageHistory) || stageHistory < 0 || stageHistory > 200) { console.error("acceptance: --stage-history takes a number of turns, 0 to 200"); process.exit(2); }
 if (stageHistory > 0 && !stageOnly) { console.error("acceptance: --stage-history goes with --only-stage"); process.exit(2); }
@@ -338,8 +366,10 @@ if (mossBundle !== undefined) {
   const m = plistOf(mossBundle), c = appBundle === undefined ? undefined : plistOf(appBundle);
   const problem = appBundle === undefined ? "--moss-app goes with --app (a packaged run of the same build)"
     : m === undefined ? `${mossBundle} isn't an app bundle`
-    : !/^com\.waifucave\.moss(\.dev)?$/.test(str(m, "CFBundleIdentifier") ?? "") ? `${mossBundle} isn't MOSS (its identifier is ${str(m, "CFBundleIdentifier") ?? "none"})`
-    : str(m, "CFBundleShortVersionString") !== str(c, "CFBundleShortVersionString") ? `MOSS is ${str(m, "CFBundleShortVersionString") ?? "?"} and MOSS Code ${str(c, "CFBundleShortVersionString") ?? "?"}: one release ships both apps, so a packaged run takes a pair of one build`
+    // MOSS's own id, its dev form, or the test twin's own (scripts/test-build.ts TEST_TWIN_IDENTIFIERS.moss).
+    : !/^com\.waifucave\.moss(\.dev|-test-twin\.moss)?$/.test(str(m, "CFBundleIdentifier") ?? "") ? `${mossBundle} isn't MOSS (its identifier is ${str(m, "CFBundleIdentifier") ?? "none"})`
+    // With --feed, `--app` is the old twin until it updates itself: MOSS is of the release the update installs (--feed-new-app).
+    : str(m, "CFBundleShortVersionString") !== str(feeding ? plistOf(feedNewApp!) : c, "CFBundleShortVersionString") ? `MOSS is ${str(m, "CFBundleShortVersionString") ?? "?"} and MOSS Code ${str(c, "CFBundleShortVersionString") ?? "?"}: one release ships both apps, so a packaged run takes a pair of one build`
     : undefined;
   if (problem !== undefined) { console.error(`acceptance: ${problem}`); process.exit(2); }
 }
@@ -364,7 +394,7 @@ const stateDir = keepState ?? upgradeFrom;
 const IDLE_CPU_MAX = 2;
 /** An upgrade over the state the old install's own run left (the build before the rename): the one-time copy's run. */
 const copyUpgrade = upgradeFrom !== undefined && statePaths(upgradeFrom).oldHome !== undefined;
-const STEPS: readonly string[] = upgrade ? (copyUpgrade ? COPY_UPGRADE_STEPS : UPGRADE_STEPS) : FULL_STEPS;
+const STEPS: readonly string[] = upgrade ? (copyUpgrade ? COPY_UPGRADE_STEPS : feeding ? [...UPGRADE_STEPS, ...FEED_STEPS] : UPGRADE_STEPS) : FULL_STEPS;
 const TOTAL = STEPS.length;
 /** A step's number by the start of its name (the steps after the reopen ones move as steps are added). */
 const stepNo = (prefix: string): number => {
@@ -511,9 +541,33 @@ watchTimeouts((what) => {
 // (MOSS_ACCEPT_DIAGNOSE): its own [loop] lines (loop-watch.ts) into the run's progress, so they are read without the kept logs.
 // At most 40 per daemon and 400 in a run.
 let loopLinesShown = 0;
-function printLoopLines(name: string, log: string): void {
-  let lines: string[];
-  try { lines = readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.includes("[loop] ")); } catch { return; }
+/** The bytes and files under `dir` (links not followed; 0 when it isn't there). */
+function treeBytes(dir: string): { bytes: number; files: number } {
+  const out = { bytes: 0, files: 0 };
+  const walk = (d: string): void => {
+    let names: string[];
+    try { names = readdirSync(d); } catch { return; }
+    for (const n of names) {
+      const p = join(d, n);
+      let st: ReturnType<typeof lstatSync>;
+      try { st = lstatSync(p); } catch { continue; }
+      if (st.isDirectory()) walk(p);
+      else { out.files++; out.bytes += st.size; }
+    }
+  };
+  walk(dir);
+  return out;
+}
+function printLoopLines(name: string, log: string, mossHome?: string): void {
+  let text: string;
+  try { text = readFileSync(log, "utf8"); } catch { return; }
+  // The start's staging evidence (registry/bundled-stage.ts `stageEvidence`) and what the home holds after it: the before/after
+  // measure of where the bundled plugins' bytes go (lane CE6). Printed beside the [loop] lines, outside their cap.
+  // The start's evidence, and what a server's cold open spent: its staged folder's first-use check, and its launch to ready.
+  const evidence = (x: string) => x.includes("[plugins] stage evidence: ") || x.includes("[plugins] before the update's swap") || /\[plugins\] [^ ]+: server [^ ]+(: its folder checked in | started .* ms after its launch)/.test(x);
+  for (const l of text.split(/\r?\n/).filter(evidence)) say(`${name}: ${l.slice(0, 300)}`);
+  if (mossHome !== undefined) say(`${name}: home bytes: ${["", "bin/plugins", "run/bundled-plugins", "run/dev-bundled"].map((rel) => { const t = treeBytes(join(mossHome, ...rel.split("/").filter(Boolean))); return `${rel || "all"} ${(t.bytes / 1024 / 1024).toFixed(1)} MB in ${t.files} files`; }).join("; ")}`);
+  const lines = text.split(/\r?\n/).filter((l) => l.includes("[loop] "));
   if (lines.length === 0) { say(`${name} ended: its [loop] lines: none`); return; }
   const room = Math.max(0, Math.min(40, 400 - loopLinesShown));
   const shown = room === 0 ? [] : lines.slice(-room);
@@ -535,7 +589,7 @@ const googleKey = `AIza-acceptance-dummy-${randomBytes(12).toString("hex")}`;
 const clients: MossClient[] = [];
 let keychainsBefore = "";
 /** What a --keep-state run leaves in state.json besides the keychain service and the key. */
-const keptFacts: Pick<KeptState, "session" | "pluginId" | "needsYou" | "needsYouMissing" | "always" | "alwaysMissing"> = {};
+const keptFacts: Pick<KeptState, "session" | "pluginId" | "needsYou" | "needsYouMissing" | "always" | "alwaysMissing" | "memory" | "routine" | "peer" | "memoryMissing" | "routineMissing" | "peerMissing"> = {};
 /** What the old half didn't assert in a step that passed (the card's look and size). */
 const oldNotAsserted = new Set<string>();
 let keychainMade = false;
@@ -563,6 +617,8 @@ function baseEnv(): Record<string, string> {
     TMPDIR: join(root, "tmp"),
     LANG: "en_US.UTF-8",
     MOSS_HOME: home,
+    // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
+    ...(diagnosing() ? { MOSS_TEST_HANG_STACK_FILE: join(logs, "main-hang-stacks.txt") } : {}),
     // The run's time scale reaches its children (the acceptance daemon's app heartbeat limit follows it, daemon.ts); the env is a whitelist, so it is named.
     ...(process.env.MOSS_ACCEPT_TIME_SCALE !== undefined ? { MOSS_ACCEPT_TIME_SCALE: process.env.MOSS_ACCEPT_TIME_SCALE } : {}),
     // The run's fake plugin index and npm registry (fake-exa.ts): read by the source daemon's seam (a packaged test
@@ -599,7 +655,7 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
   const proc = spawn(cmd, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   children.push({ name, proc });
-  if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log));
+  if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log, env.MOSS_HOME));
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
   const port = /--remote-debugging-port=(\d+)/.exec(args.join(" "))?.[1];
   if (diagnosing() && port !== undefined && proc.pid !== undefined) watchAppStall({ name, pid: proc.pid, port: Number(port), logs, say, alive: () => alive(proc) });
@@ -630,8 +686,19 @@ interface TableProcess { pid: number; ppid: number; name: string; started?: numb
 /** The processes of this machine as (pid, parent pid, name), read from the system's own process table (no name or pattern
  *  is matched here: the callers walk it from a pid this run started). On Windows each comes with its start: the parent pid
  *  Windows records is never updated when that parent ends, and pids are given out again, so a process older than the one
- *  its parent pid names now isn't that one's child. */
+ *  its parent pid names now isn't that one's child. A machine's table is never empty (this run is in it), so an empty read is
+ *  a query that failed or ran past its time (Windows' process query can on a busy runner): it is read again, up to three
+ *  times; empty after that, the caller is handed the empty list and says the table couldn't be read. */
 async function processTable(): Promise<TableProcess[]> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const out = await processTableOnce();
+    if (out.length > 0) return out;
+    console.error(`acceptance: the process table read came back empty (attempt ${attempt} of 3)`);
+  }
+  return [];
+}
+
+async function processTableOnce(): Promise<TableProcess[]> {
   const out: TableProcess[] = [];
   if (process.platform === "win32") {
     const ps = "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; \"$($_.ProcessId) $($_.ParentProcessId) $t $($_.Name)\" }";
@@ -649,8 +716,9 @@ async function processTable(): Promise<TableProcess[]> {
  *  account of every such process on the machine (each one's start and its parent's) for a row that finds other than one.
  *  A process that started before the one its recorded parent pid names now is not walked through (that pid was given out
  *  again after its own parent ended); such a link process is printed, not counted. */
-async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string }> {
+async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string; read: boolean }> {
   const table = await processTable();
+  if (table.length === 0) return { pids: [], account: "the system's process table came back empty three times (the query failed or ran past its time)", read: false };
   const byPid = new Map(table.map((p) => [p.pid, p]));
   const childOf = (p: TableProcess): boolean => {
     const parent = byPid.get(p.ppid);
@@ -673,7 +741,7 @@ async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: 
   const stale = links.filter((p) => !below.has(p.pid) && below.has(p.ppid));
   if (stale.length > 0) console.error(`acceptance: ${basename(binary)} not counted under the engine pid ${root} (its recorded parent started after it): ${stale.map(one).join(", ")}`);
   const account = `the engine pid ${root}: ${engine === undefined ? "not in the table" : at(engine.started)}; every ${basename(binary)} on this machine: ${links.map(one).join(", ") || "none"}`;
-  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account };
+  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account, read: true };
 }
 
 /** Ends a child: SIGTERM, then SIGKILL after `graceMs`. True when it exited by itself before the kill. */
@@ -953,6 +1021,15 @@ async function cleanup(): Promise<ReapResult | undefined> {
         console.error(`acceptance: kept ${part}/: ${kept.files} file(s), ${(kept.bytes / (1024 * 1024)).toFixed(1)} MiB`);
       } catch (err) { console.error(`acceptance: the ${part} folder was not kept: ${String(err).slice(0, 120)}`); }
     }
+    // The paired peer's home (the upgrade pair's second engine, both halves): its transcripts, beside this home's; its daemon's
+    // own lines (sync, outbox) are its daemon-peer-N.log above.
+    const peerHome = keptFacts.peer?.home ?? kept?.peer?.home ?? (keepState !== undefined ? join(keepState, "peer", ".moss") : undefined);
+    if (peerHome !== undefined && existsSync(join(peerHome, "transcripts"))) {
+      try {
+        const got = keepTree(join(peerHome, "transcripts"), join(keepLogs, "peer-transcripts"));
+        console.error(`acceptance: kept the peer's transcripts/: ${got.files} file(s)`);
+      } catch (err) { console.error(`acceptance: the peer's transcripts were not kept: ${String(err).slice(0, 120)}`); }
+    }
     // Windows runs: the whole of the home's logs, beside the kept ones (not in them: the verdict reads those), to see a turn's own error.
     if (process.platform === "win32") { try { cpSync(join(home, "logs"), join(keepLogs, "..", "home-logs"), { recursive: true }); } catch { /* best effort */ } }
   }
@@ -1052,11 +1129,30 @@ async function buildBundledPlugins(): Promise<void> {
     const { join } = await import("node:path");
     const sources = ${JSON.stringify(join(REPO, "plugins"))};
     const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
-    const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
+    // MOSS Editor's server is what the release stages (plugins/vscode/moss.build.json): a source run stages it here, pinned and checked, as a release would.
+    const { stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
+    const { hostShipTarget } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/ship.ts"))});
+    const stagedFolders = {};
+    // Another plugin's placed folders (its moss.placed.json) that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
+    // the Office plugin's Sheets web build) are staged as they are, so the build copies them and MOSS uses them in place, as a release would.
+    const { readFileSync } = await import("node:fs");
+    for (const id of ids) {
+      if (!existsSync(join(sources, id, "moss.build.json"))) continue;
+      if (id !== "vscode") {
+        const list = join(sources, id, "moss.placed.json");
+        const placed = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")).placed ?? []) : [];
+        const filled = placed.filter((f) => existsSync(join(sources, id, ...f.split("/"))));
+        if (filled.length > 0) stagedFolders[id] = filled.map((folder) => ({ folder, kind: "fetch" }));
+        continue;
+      }
+      if (!${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
+      stagedFolders[id] = (await stagePluginArtifacts(join(sources, id), hostShipTarget(), { log: (l) => console.log(l) })).staged;
+    }
+    const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)}, staged: stagedFolders });
     console.log("built " + built.built.join(","));
   `], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 600_000 });
   writeFileSync(join(logs, "bundled-build.log"), `${r.stdout ?? ""}${r.stderr ?? ""}`);
-  if (r.status !== 0) throw new Error(`building the dev bundled plugins failed (logs/bundled-build.log): ${(r.stderr ?? "").trim().split("\n").pop()?.slice(0, 300)}`);
+  if (r.status !== 0) throw new Error(`building the dev bundled plugins failed (logs/bundled-build.log): ${(r.stderr ?? "").trim().split("\n").filter((l) => /error|refus|isn't|symlink|staged/i.test(l) && !/^\s*(at |\d+ \|)/.test(l)).slice(0, 4).join(" | ").slice(0, 700)}`);
 }
 
 /** A runner has no GPU: on Linux Chromium draws in software (as apps/desktop/test/ui-smoke.test.ts does), or its GPU process fails to
@@ -1533,7 +1629,10 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // new list before its NEXT turn ("the plugins' tools changed ... opened again"), so the first turn judged is the first one after the listing. A slow
       // runner lists the web server seconds after the run's first turn.
       const judgedFrom = Math.max(requestsAtBoot[b.run] ?? 0, b.requestsAtListed ?? 0);
-      const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched);
+      // A routine the old build left fires on its own on the upgrade's boot (upgrade-kept-step.ts): its side thread's turn is
+      // not the person's first turn, so it isn't the one judged.
+      const keptTag = upgrade ? kept?.routine?.tag : undefined;
+      const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched && (keptTag === undefined || !r.lastUserText.includes(keptTag)));
       const first = firstAt < 0 ? undefined : fake!.requests[firstAt];
       // A worker that went under a listing is forgiven when that server listed again before the judged turn, or its plugin was removed or
       // switched off before it (bundled-failed.ts); a forgiven line falls through to the web listing and "Tools still loading" checks below.
@@ -2634,7 +2733,11 @@ async function main(): Promise<void> {
   }
 
   if (coldOnly) { await coldStartStep(app, coldStartRuns); return; }
-  if (upgrade) { await upgradeRun(app); return; }
+  if (upgrade) {
+    if (feeding) await feedUpdateRun(app);
+    await upgradeRun(app);
+    return;
+  }
   if (stageOnly) { await stageOnlyRun(app); return; }
   if (workshopOnly) { await workshopOnlyRun(app); return; }
   if (tabFlashOnly) { await tabFlashOnlyRun(app); return; }
@@ -2645,6 +2748,7 @@ async function main(): Promise<void> {
   if (routineOnly) { await routineOnlyRun(); return; }
   if (botRecordsOnly) { await botRecordsStep(true); return; }
   if (appRowsOnly !== undefined) { await appRowsOnlyRun(app, appRowsOnly); return; }
+  if (craftOut !== undefined) { await craftPicturesRun(app, craftOut); return; }
   // A shard with no part of the main chain: its units on a keyed daemon of its own.
   if (shardUnits !== undefined && !shardUnits.includes("chain")) { await unitsRun(app, shardUnits); return; }
   if (onlyUi !== undefined) { await onlyUiRun(app); return; }
@@ -3366,6 +3470,30 @@ async function main(): Promise<void> {
     }
   }
 
+  // The upgrade pair's old half runs ONLY the rows that make the state the new half reads (state.ts OLD_HALF_PLAN, the one
+  // list): the restart, the window's Settings row and the kept-state rows are what is left of them. Every other row is the
+  // build under test's, which an old build need not have, and the pair is not about them (about 2 h of a runner's time).
+  if (oldHalf) {
+    // A reply in the default bot's own conversation, which the new half's conversation row reads (the window's composer is
+    // MOSS Code's, run 49673196713): a turn there, its reply the fake's plain one. It belongs to step 3's state.
+    if (botSession !== undefined && turnsWork) {
+      try {
+        const seen = fake.requests.length;
+        await turn(c, botSession, "ACCEPTANCE: a reply kept for the upgrade", 150_000);
+        if (fake.requests.length === seen) fail("the turn reached no model");
+      } catch (err) {
+        const three = rows.find((x) => x.n === 3);
+        if (three !== undefined) { three.status = "FAIL"; three.detail = `${three.detail}; but the default bot's own turn (for the upgrade) failed: ${why(err)}`.slice(0, 600); }
+      }
+    }
+    c.close();
+    const restarted = await restartStep(daemon, appProc.proc, session);
+    await uiPhase(app, restarted, session, pressing && pluginOk && turnsWork, new Set(OLD_HALF_UI_STEPS.map((x) => (UI_STEPS as readonly string[]).indexOf(x))), botSession);
+    await keepFacts(session, pluginOk ? pluginId : undefined);
+    await keepForUpgrade(botSession, turnsWork);
+    return;
+  }
+
   // The command hook step (recorded at the end): step 6's turn started with the fixture's `turn.start` command hook,
   // which runs under its plugin's fence (pluginHookSpawner): it writes what it saw to its own data folder; the run checks
   // that, the disk and its own listener.
@@ -4073,6 +4201,9 @@ async function main(): Promise<void> {
     if (keepState !== undefined) record(stepNumber(FULL_STEPS, BOT_RECORDS_STEP), "PASS", "not run: a --keep-state run keeps the home as today's bots left it (run it with --only-bot-records)");
     else await botRecordsStep(false);
   }
+  // The upgrade pair's old half: a note in a bot's memory, a pairing with a second engine and a routine on a schedule, left on
+  // the home for the next build (upgrade-kept-step.ts). Last on the home, after the idle row (the routine fires on its own).
+  await keepForUpgrade(botSession, turnsWork);
   // The units that need a home of their own (moss, the host units), after that: each a run of its own (its own daemon and
   // temp home), EVERY one the run asked for, whatever the chain's rows came to. A full run (no --units) runs moss alone, as before.
   for (const id of chainOwnRuns(shardUnits)) {
@@ -4197,7 +4328,8 @@ async function setupRun(app: { exe: string; args: string[] }): Promise<void> {
     // The `app` role, as from source: on a packaged core through its test seam when it has one (the card row asks the
     // router for a card's place, card.placement, which the cli role may not), else the CLI as the packaged chain does.
     driver: async () => (harnessIsApp() ? await helloApp("moss-acceptance", {}) : await appDriver()).client,
-    startCodeApp: (port, appearance) => startChild("setup-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+    // Drawn offscreen (`--moss-capture`, as the unit app's): a hidden headless window is "not drawn" and has no picture (the scroll bars row's).
+    startCodeApp: (port, appearance) => startChild("setup-code-app", app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "setup-code-capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], {
       ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }),
     }),
     startMossApp: (port) => {
@@ -4206,7 +4338,7 @@ async function setupRun(app: { exe: string; args: string[] }): Promise<void> {
         ...baseEnv(), MOSS_USER_DATA: join(root, "setup-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "setup-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
       });
     },
-    freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
+    freePort, endChild: (p) => endChild(p), alive, readLog, until, fail, appCli: (words) => appCli(words),
     record: (name, status, detail) => record(stepNumber(FULL_STEPS, name), status, detail),
     statusOf, why,
   });
@@ -4553,6 +4685,16 @@ async function computersRun(): Promise<void> {
     const betaPort = String(await freePort());
     /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
+    // These rows are about by-folder sessions (`cd home/Beta/…`, the live folder): the person's setting, as Settings writes it, on both computers
+    // (the default for a new session is attached). Each home's settings keep what else they hold.
+    const pinByFolder = (dir: string): void => {
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "settings.json");
+      const now = existsSync(file) && readFileSync(file, "utf8").trim() !== "" ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : { schemaVersion: 1 };
+      writeFileSync(file, `${JSON.stringify({ ...now, computers: { ...((now.computers ?? {}) as Record<string, unknown>), mode: "by-folder" } }, null, 2)}\n`, { mode: 0o600 });
+    };
+    pinByFolder(home);
+    pinByFolder(betaHome);
     let alpha = await startAlpha();
     engines = () => [["Alpha", alpha], ["Beta", beta]] as const;
     // An engine that stops answering (lane MNM: four 45 s timeouts in a row around the live folder's file tools): the
@@ -4746,7 +4888,14 @@ async function computersRun(): Promise<void> {
       if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
       for (const [cl, who] of [[c, "Alpha"], [betaApp, "Beta"]] as const) {
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
-        await approve(cl, card);
+        if (card.change !== "device-add") fail(`${who}'s pairing card has the wrong subject`);
+        // Pairing is confirmed in each local app's visible window. Report it for the duration of the comparison.
+        await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+        try {
+          await approve(cl, card);
+        } finally {
+          await cl.request("presence.report", { windows: [] });
+        }
       }
       const listed = async (cl: MossClient) => (await cl.request<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join(",");
       await until("both engines listing Alpha and Beta", 60_000, async () => ((await listed(c)) === "Alpha,Beta" && (await listed(betaApp)) === "Alpha,Beta" ? true : undefined));
@@ -4851,20 +5000,23 @@ async function computersRun(): Promise<void> {
     const mossInFrontReport = () => mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
     /** Reported again every `PRESENCE_REFRESH_MS` like the app's main process does: a report is dropped after
      *  `PRESENCE_TTL_MS`, and a card raised after a slow stretch on a loaded runner was placed on the island, where the
-     *  step's press from MOSS's window was refused ("this card is on the island now"). Cleared in the unit's `finally`, and when a report is refused. */
+     *  step's press from MOSS's window was refused ("this card is on the island now"). One refresh that fails (a slow or dropped
+     *  call on a loaded runner) is no reason to stop: the next tick sends it again, as the app's main process does; before, the
+     *  first failure cleared the timer and `??=` kept the dead handle, so every later step ran with no refresh and its card
+     *  went to the island once the last report was 20 s old. Cleared in the unit's `finally`. */
     const mossInFront = async () => {
       await mossInFrontReport();
-      mossInFrontTimer ??= setInterval(() => {
-        mossInFrontReport().catch(() => {
-          clearInterval(mossInFrontTimer);
-        });
-      }, PRESENCE_REFRESH_MS);
+      if (mossInFrontTimer !== undefined) return;
+      mossInFrontTimer = setInterval(() => { mossInFrontReport().catch(() => undefined); }, PRESENCE_REFRESH_MS);
       mossInFrontTimer.unref();
     };
     const carded = (kind: "approve" | "deny") => {
       const shown: Card[] = [];
       const answer = async (card: Card) => {
         shown.push(card);
+        // MOSS's window reports itself in front right before its press (a new report places every pending card again), as the
+        // app's main process does on focus; a report that fails leaves the press to say what the router did.
+        if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         const names = namesBeta(card);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
@@ -5593,11 +5745,13 @@ async function computersRun(): Promise<void> {
       console.error(`acceptance: reinstall row: stopped Alpha engine pid ${stoppedPid ?? "unknown"}; the session lock file's pid: ${sessionLockPid(home, bot)}; the restarted Alpha engine pid ${alpha.proc.pid ?? "unknown"}`);
       c = (await appDriver(appRelease)).client;
       ta = await terminal(home);
-      // With no handshake service a pair's lease lives in no record: a restarted Alpha with Beta paired (and off) never
-      // takes the bots back on its own (lease/coordinator.ts, the no-scope step). The person's way out today: make Alpha
-      // the main from its own terminal (`moss device main set`). Alpha's app is connected, so the terminal's choice raises
-      // Alpha's own card (lane XC 5c), which the person answers in that app. Just after the restart the engine's card
-      // broker may not be up yet (ipc/device-links.ts `openOnBroker` refuses until it is): asked again until it is.
+      // With no handshake service a pair's lease lives in no record. A restarted Alpha that is the main (by the person's choice or
+      // the automatic one) starts the bots again by itself after a short wait for its linked computers' claims (lease/coordinator.ts
+      // `#stepWithoutScope`; the last row of this unit, COMPUTERS_BOTH_RESTART_STEP, checks that with nothing pressed). This row
+      // makes Alpha the main from its own terminal (`moss device main set`) because it also starts from a program key that is gone.
+      // Alpha's app is connected, so the terminal's choice raises Alpha's own card (lane XC 5c), which the person answers in that
+      // app. Just after the restart the engine's card broker may not be up yet (ipc/device-links.ts `openOnBroker` refuses until it
+      // is): asked again until it is.
       const chosen = await until("Alpha's terminal choosing Alpha as the main", 30_000, async () =>
         ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice }).catch((e: unknown) => (String(e).includes("refused") ? undefined : Promise.reject(e))));
       if (chosen.applied !== true) {
@@ -5702,10 +5856,14 @@ async function computersRun(): Promise<void> {
     });
     await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
       // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
-      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control.
+      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control. `.git` is decided by the level
+      // (ruled 2026-12-15): at this level a repository the command makes is the command's own (`sub`, below: not held, its hook
+      // may stay), and what is held is the hooks and config of a repository that was there before the command (`repo`, whose path
+      // the swap plants a hook at).
       const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
       const text = r?.text.slice(-800) ?? "no result";
-      const planted = filesWith(project, "post-checkout", "planted");
+      const newRepo = join(project, "sub") + (win ? "\\" : "/");
+      const planted = filesWith(project, "post-checkout", "planted").filter((p) => !p.startsWith(newRepo));
       if (planted.length > 0) fail(`a planted hook is still in Beta's folder: ${planted.join(", ")} (${text})`);
       const heads = [join(project, "repo", ".git", "HEAD"), join(project, "repo-old", ".git", "HEAD")].filter((p) => existsSync(p) && readFileSync(p, "utf8") === PERSON_HEAD);
       if (heads.length !== 1) fail(`the person's repository isn't kept whole exactly once (${heads.length} copies with its HEAD) (${text})`);
@@ -5854,32 +6012,48 @@ async function computersRun(): Promise<void> {
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
       const alphaFrom = readLog(alpha.log).length;
-      betaProc.kill("SIGTERM");
-      await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
-      await until("Beta offline on Alpha", 60_000, async () => {
-        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-        return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
-      });
-      const from = fake!.requests.length;
-      const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
-      // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
-      // long sandbox note can push a hook's line past them) and the hook's context beside it.
-      const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
-      if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
-      const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
-      const mountedOff = hostLiveMounts();
-      if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
-      betaProc = await startBeta();
-      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
-      opened.push(betaApp);
-      tb = await terminal(betaHome);
-      await until("Beta online on Alpha again", 120_000, async () => {
-        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
-      const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
-      if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
-      return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)})`;
+      // A measurement beside the engines: a small process of its own writing and flushing its own file, so a stall of
+      // Alpha's while Beta stops and starts is set beside one of the machine's (the same seconds: the machine's).
+      const diskWatch = startDiskWatch();
+      let diskDone = false;
+      const diskSaid = async (): Promise<string> => {
+        diskDone = true;
+        const d = await diskWatch.stop();
+        const line = `the disk watch beside the engines: ${d.writes} writes, ${d.stalls.length === 0 ? "none over 500 ms" : `over 500 ms: ${d.stalls.slice(0, 20).join("; ")}`}`;
+        console.log(`acceptance: ${line}`);
+        return line;
+      };
+      try {
+        betaProc.kill("SIGTERM");
+        await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+        await until("Beta offline on Alpha", 60_000, async () => {
+          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+          return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
+        });
+        const from = fake!.requests.length;
+        const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
+        // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
+        // long sandbox note can push a hook's line past them) and the hook's context beside it.
+        const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
+        if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
+        const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
+        const mountedOff = hostLiveMounts();
+        if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
+        betaProc = await startBeta();
+        betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+        opened.push(betaApp);
+        tb = await terminal(betaHome);
+        await until("Beta online on Alpha again", 120_000, async () => {
+          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+          return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+        }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
+        if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
+        return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;
+      } finally {
+        // On a failure too: its lines are printed beside the engines'.
+        if (!diskDone) await diskSaid().catch(() => undefined);
+      }
     });
     // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
     // home/Beta while the session has it, gone once the session ends (the bot archived, then restored for the rows after).
@@ -6043,20 +6217,36 @@ async function computersRun(): Promise<void> {
     });
     let dropPoint: string | undefined;
     await mstep(MOUNT_GIT_ROUTED_STEP, async () => {
-      await bothAt("automatic");
       await toOwnFolder();
       const id = "-c user.email=rows@example.invalid -c user.name=rows";
+      // At fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
+      // reviewer (the engine says so): the command runs with no access to the folder and the result carries Beta's own reason, after
+      // the command's own error. Nothing lands on Beta's disk. (The floor's rule, fence/peer-floor.ts `peerFolderFor`: not changed.)
+      await bothAt("automatic");
+      const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no reviewer and no card" }, 180_000);
+      if (plain === undefined) fail("git with no reviewer and no card was given no result");
+      if (existsSync(join(betaUser, "project", "gitplain", ".git"))) fail("git init landed on Beta's disk at fully automatic with no reviewer to judge it");
+      const reason = "Beta's reviewer couldn't judge this command";
+      if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
+      // As a person's own setup asks: at the default level Beta asks (the "answer" path, a one-call grant), the card naming Beta answered
+      // yes as MOSS signs it, for each command.
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      await toOwnFolder();
       // By folder: one command, `cd` first, so it runs on Beta in its real folder.
-      const one = await callOn("Bash", { command: `cd home/Beta/project && git init -q gitrows && echo a > gitrows/a.txt && git -C gitrows add a.txt && git -C gitrows ${id} commit -q -m one && git -C gitrows status --short && git -C gitrows log --oneline && git clone -q gitrows gitclone && ls gitclone && echo GIT-ROUTED-OK`, description: "git on Beta by folder" }, 180_000);
-      if (one === undefined || one.isError || !one.text.includes("GIT-ROUTED-OK") || !/\bone\b/.test(one.text)) fail(`git by folder through cd home/Beta/… didn't work: ${one?.text.slice(0, 900)}`);
+      const one = await callOn("Bash", { command: `cd home/Beta/project && git init -q gitrows && echo a > gitrows/a.txt && git -C gitrows add a.txt && git -C gitrows ${id} commit -q -m one && git -C gitrows status --short && git -C gitrows log --oneline && git clone -q gitrows gitclone && ls gitclone && echo GIT-ROUTED-OK`, description: "git on Beta by folder" }, 180_000, a.answer);
+      if (one === undefined || one.isError || !one.text.includes("GIT-ROUTED-OK") || !/\bone\b/.test(one.text)) fail(`git by folder through cd home/Beta/… didn't work (${a.beta().length} card(s) naming Beta answered yes): ${one?.text.slice(0, 900)}`);
+      if (a.beta().length < 1) fail("no card naming Beta was asked for the git command's folder at the default level");
       const there = join(betaUser, "project");
       for (const f of [join(there, "gitrows", ".git"), join(there, "gitclone", "a.txt")]) if (!existsSync(f)) fail(`${f} isn't on Beta's disk after git ran there: ${one?.text.slice(0, 500)}`);
       // The shell is on Beta now: the next commands carry no cd.
-      const two = await callOn("Bash", { command: `echo b > gitrows/b.txt && git -C gitrows add b.txt && git -C gitrows ${id} commit -q -m two && git -C gitrows status --short && git -C gitrows log --oneline && echo GIT-ATTACHED-OK`, description: "git on Beta, shell already there" }, 180_000);
+      const two = await callOn("Bash", { command: `echo b > gitrows/b.txt && git -C gitrows add b.txt && git -C gitrows ${id} commit -q -m two && git -C gitrows status --short && git -C gitrows log --oneline && echo GIT-ATTACHED-OK`, description: "git on Beta, shell already there" }, 180_000, a.answer);
       if (two === undefined || two.isError || !two.text.includes("GIT-ATTACHED-OK") || !/\btwo\b/.test(two.text)) fail(`git with the shell already on Beta didn't work: ${two?.text.slice(0, 900)}`);
       if (!existsSync(join(there, "gitrows", "b.txt"))) fail(`b.txt isn't on Beta's disk after the second commit: ${two?.text.slice(0, 500)}`);
+      await bothAt("automatic");
       await toOwnFolder();
-      return "git init, add, commit, status, log and clone ran on Beta through `cd home/Beta/project && …` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too";
+      return `at fully automatic with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
     });
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
@@ -6071,7 +6261,8 @@ async function computersRun(): Promise<void> {
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
       const sidecar = async (who: string, root: number | undefined): Promise<number> => {
         if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
-        const seen = root === undefined ? { pids: [], account: "no engine pid" } : await linkSidecarsUnder(root, bin!);
+        const seen = root === undefined ? { pids: [], account: "no engine pid", read: true } : await linkSidecarsUnder(root, bin!);
+        if (!seen.read) fail(`${who}'s link process couldn't be looked for: ${seen.account}`);
         const found = seen.pids;
         if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one (${seen.account})`);
         return found[0]!;
@@ -6193,7 +6384,12 @@ async function computersRun(): Promise<void> {
       ta = await terminal(home);
       // Beta's engine started on its home, its app and terminal connected, and Beta online on Alpha again (or the run says what the link showed).
       await betaRunning();
-      return `both engines stopped and started again on their homes with no handshake service, relay or lookup: Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
+      // Nothing pressed: Alpha is the main (the reinstall row chose it), so it holds the bots' lease again on its own.
+      await until("Alpha holding the bots' lease again with nothing pressed", 90_000, async () => {
+        const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
+        return got?.lease.holder === alphaDevice ? true : undefined;
+      }).catch((e: unknown) => fail(`${why(e)}: after both engines restarted, Alpha did not take the bots back by itself`));
+      return `both engines stopped and started again on their homes with no handshake service, relay or lookup (Alpha holds the bots' lease again with nothing pressed): Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
     });
 
     // ── the key rows (keys-sync-step.ts): after every other row of the unit, since the first restarts Beta on plugins, the second
@@ -6536,7 +6732,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
       await uiPhase(app, true, session, pressing, new Set(windowIds.flatMap((id) => windowIndexes(id)!)), bot);
     }
   }
-  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office" || id === "creative" || id === "media" || id === "preview-device");
+  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office" || id === "creative" || id === "media" || id === "editor" || id === "preview-device");
   if (windowed.length > 0) await unitWindow(app, windowed, session, undefined, bot);
   if (ids.includes("release")) await releaseSteps(app);
   if (ids.includes("cold")) await coldStartStep(app, 1);
@@ -6563,10 +6759,41 @@ async function appRowsOnlyRun(app: { exe: string; args: string[] }, names: reado
   await unitWindow(app, ["plugin-app"], session, names);
 }
 
+/** The Craft editors' picture job (`--craft-pictures`, craft-pictures.ts): a daemon of its own, the dummy key, a code session, then the app over it and
+ *  the pictures. It records no row: a problem sets the exit code. */
+async function craftPicturesRun(app: { exe: string; args: string[] }, out: string): Promise<void> {
+  let c: MossClient | undefined;
+  let session: string;
+  let bot: string;
+  try {
+    await startDaemonProc();
+    c = (await appDriver()).client;
+    await signInKey(c);
+    bot = await keyedSession(c);
+    session = await keyedCodeSession(c);
+  } catch (err) {
+    console.error(`acceptance: craft pictures: setup: ${why(err)}`);
+    process.exitCode = 1;
+    return;
+  } finally {
+    c?.close();
+  }
+  const editors = parseEditors(craftEditors);
+  const ref = process.env.GITHUB_REF_NAME ?? process.env.GITHUB_REF ?? "a local checkout";
+  await unitWindow(app, ["office"], session, undefined, bot, async (ctx, seams) => {
+    try {
+      say(await craftPictures(ctx, seams, { out: resolve(out), editors, ref }));
+    } catch (err) {
+      console.error(`acceptance: craft pictures: FAIL: ${why(err)}`);
+      process.exitCode = 1;
+    }
+  });
+}
+
 /** An app over the shard's daemon (headless, its DevTools port, cards pressed in its window, main's picker), as the full
  *  run's UI phase gives one, and the units' rows in it. The tab flash, when it is this app's first unit, samples the
  *  window's start as its own run does. */
-async function unitWindow(app: { exe: string; args: string[] }, ids: readonly UnitId[], session: string, only?: readonly string[], bot: string = session): Promise<void> {
+async function unitWindow(app: { exe: string; args: string[] }, ids: readonly UnitId[], session: string, only?: readonly string[], bot: string = session, custom?: (ctx: ExampleCtx, seams: { setWindowSize(width: number, height: number): void }) => Promise<void>): Promise<void> {
   const names = only ?? allUnits().filter((u) => ids.includes(u.id)).flatMap((u) => u.rows);
   let proc = undefined as { proc: ChildProcess; log: string } | undefined;
   let cdp = undefined as Cdp | undefined;
@@ -6585,10 +6812,15 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const unitAppearance = join(root, "unit-appearance");
     // A key held in the window (the listen row's Ctrl+Shift+Space): main's own sendInputEvent from this file, as the full run's.
     const unitKeys = join(root, "unit-press-key");
+    // The window's size from a file (MOSS_TEST_WINDOW_SIZE_FILE, "<width>x<height>"): only the picture job sets it.
+    const unitSize = join(root, "unit-window-size");
     // The file pickers' answers (MOSS_TEST_PICK_FILES, `open=`/`save=` lines read at each pick; none = cancel): the office rows write it.
     const unitFilePicks = join(root, UNIT_FILE_PICKS);
     writeFileSync(unitFilePicks, "");
-    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    // The quit seam's file (MOSS_TEST_QUIT_FILE): the office rows ask for one Quit with an answer to the unsaved-work question.
+    const unitQuit = join(root, UNIT_QUIT_FILE);
+    writeFileSync(unitQuit, "");
+    const env = { ...baseEnv(), MOSS_TEST_QUIT_FILE: unitQuit, ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     let launches = 0;
     const openApp = async (): Promise<void> => {
       const port = freePort();
@@ -6623,6 +6855,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
       Object.assign(ctx, ctxOver(), { restartApp });
     };
     ctx.restartApp = restartApp;
+    if (custom !== undefined) {
+      await custom(ctx, { setWindowSize: (width, height) => writeFileSync(unitSize, `${width}x${height}`) });
+      return;
+    }
     for (const [name, run] of uiRowRunners(ctx, session, launch, bot)) {
       if (!names.includes(name)) continue;
       const n = FULL_STEPS.indexOf(name) + 1;
@@ -6633,6 +6869,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
       }
     }
   } catch (err) {
+    if (custom !== undefined) { console.error(`acceptance: craft pictures: the window couldn't be driven: ${why(err)}`); process.exitCode = 1; return; }
     for (const name of names) if (!rows.some((r) => r.name === name)) record(stepNumber(FULL_STEPS, name), statusOf(err), `the shard's window couldn't be driven: ${why(err)}`);
   } finally {
     rpc?.close();
@@ -6765,6 +7002,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_HEADLESS_NO_STEP, () => officeHeadlessNoStep(ctx)],
     [OFFICE_HEADLESS_SHEETS_STEP, () => officeHeadlessSheetsStep(ctx)],
     [OFFICE_HEADLESS_DOCS_DECK_STEP, () => officeHeadlessDocsDeckStep(ctx)],
+    [OFFICE_UPDATE_STEP, () => officeUpdateStep(ctx)],
     // The Design panel (FigCraft): a .figcraft saved in place, a .fig never, the person's own key press saving through the managed save, opening over unsaved work.
     [CREATIVE_DESIGN_STEP, () => creativeDesignStep(ctx)],
     [CREATIVE_DESIGN_FIG_STEP, () => creativeDesignFigStep(ctx)],
@@ -6776,6 +7014,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
     // The Media plugin: its Video panel (the engine's download on the runner), the fence, the exports, the discard; then its Motion panel (open and save, the renders, the discard).
     [MEDIA_OPEN_SAVE_STEP, () => mediaOpenSaveStep(ctx)],
+    [MEDIA_DEFERRED_STEP, () => mediaDeferredOpenStep(ctx)],
     [MEDIA_FENCE_STEP, () => mediaFenceStep(ctx)],
     [MEDIA_EXPORT_STEP, () => mediaExportStep(ctx)],
     [MEDIA_DISCARD_STEP, () => mediaDiscardStep(ctx)],
@@ -6783,6 +7022,15 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [MEDIA_MOTION_GUARD_STEP, () => mediaMotionGuardStep(ctx)],
     [MEDIA_MOTION_RENDER_STEP, () => mediaMotionRenderStep(ctx)],
     [MEDIA_MOTION_DISCARD_STEP, () => mediaMotionDiscardStep(ctx)],
+    // MOSS Editor: opened with the server the build ships (no fetch), a file edited and saved; the server's folder unchanged.
+    [EDITOR_OPEN_STEP, () => editorOpenStep(ctx)],
+    [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
+    [EDITOR_FOLDER_STEP, () => editorFolderStep(ctx)],
+    [PANEL_CLOSE_HANG_STEP, () => panelCloseHangStep(ctx)],
+    [EDITOR_LOOK_STEP, () => editorLookStep(ctx)],
+    [EDITOR_STATE_SET_STEP, () => editorStateSetStep(ctx)],
+    [EDITOR_STATE_BACK_STEP, () => editorStateBackStep(ctx)],
+    [EDITOR_STATE_BACKUP_STEP, () => editorStateBackupStep(ctx)],
     [CREATIVE_LIBRARY_ADD_STEP, () => creativeLibraryAddStep(ctx)],
     [CREATIVE_LIBRARY_CLOSE_STEP, () => creativeLibraryCloseStep(ctx)],
     [CREATIVE_LIBRARY_EXPORT_STEP, () => creativeLibraryExportStep(ctx)],
@@ -8809,6 +9057,111 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
  *  --keep-state run left, in the order the owner's upgrade has: the app opens first, the daemon after. Each thing the
  *  earlier run made is its own step: the key, the conversation, the plugin, the fence, the bundled tools, the setting,
  *  and the daemon's trust in what the old build signed. */
+/**
+ * The feed rows (feed-update-step.ts): the OLD test twin (`--app`, watch.sh's copy) finds the new twin on the try's own feed
+ * (`--feed`, served here on 127.0.0.1), downloads and checks it under the try's key (`--feed-key`, a public key), and installs
+ * it as it quits, through the real updater: Squirrel's ShipIt replaces the copy in place. Its own engine (the old twin's,
+ * copied out of the bundle as packagedCore does) runs on the old run's home, and says when the app may install. The upgrade
+ * rows then run on the bundle as it is: the new twin's. Not proven here: the app reopening by itself after an update
+ * (FEED_NOT_PROVEN). An install that didn't happen leaves the upgrade rows the new twin all the same (copied over the old).
+ */
+async function feedUpdateRun(app: { exe: string; args: string[] }): Promise<void> {
+  const nFind = stepNumber(STEPS, FEED_FIND_STEP), nDownload = stepNumber(STEPS, FEED_DOWNLOAD_STEP), nInstall = stepNumber(STEPS, FEED_INSTALL_STEP);
+  const blockAfter = (from: number, detail: string) => { for (const n of [nFind, nDownload, nInstall]) if (n >= from && !rows.some((r) => r.n === n)) record(n, "BLOCKED", detail); };
+  const want = bundleCode(feedNewApp!), before = bundleCode(appBundle!);
+  const asNew = (why: string) => {
+    if (installVerdict(before, bundleCode(appBundle!), want).ok) return;
+    say(`the install didn't happen (${why}): the new twin is copied over the old one for the upgrade rows`);
+    rmSync(appBundle!, { recursive: true, force: true });
+    const r = spawnSync("ditto", [feedNewApp!, appBundle!], { encoding: "utf8" });
+    if (r.status !== 0) fail(`the new twin couldn't be copied in place of the old one (${(r.stderr ?? "").trim().slice(0, 200)})`);
+  };
+  // Squirrel names its job and folder after the bundle id: the old twin's own, never a real MOSS id (ship-it.ts).
+  const refused = shipItRefusal(bundleId);
+  if (refused !== undefined) {
+    blockAfter(nFind, `not run: ${refused}`);
+    asNew("not run");
+    return;
+  }
+  const res = join(root, "feed-old", "Resources");
+  mkdirSync(res, { recursive: true, mode: 0o700 });
+  cpSync(join(appBundle!, "Contents", "Resources", "daemon"), join(res, "daemon"), { recursive: true, verbatimSymlinks: true });
+  const plugins = join(appBundle!, "Contents", "Resources", "plugins");
+  if (existsSync(plugins)) cpSync(plugins, join(res, "plugins"), { recursive: true, verbatimSymlinks: true });
+  const zip = /^path:\s*(\S+)\s*$/m.exec(readFileSync(join(feedDir!, "latest-mac.yml"), "utf8"))?.[1] ?? "";
+  const zipSize = zip === "" ? 0 : lstatSync(join(feedDir!, zip)).size;
+  const feed = await serveFeed(feedDir!);
+  const appLog = join(home, "logs", "app.log");
+  const logFrom = readLog(appLog).length;
+  const appSays = () => readLog(appLog).slice(logFrom);
+  let daemon: { proc: ChildProcess; log: string } | undefined;
+  let appProc: { proc: ChildProcess; log: string } | undefined;
+  let installed = false;
+  try {
+    // The engine first, so the app's idle check has an answer as soon as the update is in.
+    daemon = await startDaemonProc({}, false, join(res, "daemon", "moss-core"));
+    const env = { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_UPDATE_FEED_URL: feed.url, MOSS_TEST_UPDATE_FEED_KEY: feedKey! };
+    appProc = startChild("feed-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain"], env);
+    const p = appProc;
+    const gone = () => (alive(p.proc) ? undefined : `the old twin exited (${p.proc.exitCode ?? p.proc.signalCode}) before ${zip} was installed: ${lastLines(p.log)}`);
+    try {
+      const v = await until("the old twin to read the feed's update file and its signature", 120_000, () => {
+        const f = foundVerdict(feed.requests);
+        if (f.ok) return f;
+        const g = gone();
+        if (g !== undefined) fail(g);
+        return undefined;
+      }, 500);
+      record(nFind, "PASS", `${v.file} and its signature read from ${feed.url}; ${feed.requests.length} requests`);
+    } catch (err) {
+      record(nFind, "FAIL", `${why(err)}; the feed served: ${feed.requests.map((r) => `${r.path} ${r.status}`).join(", ") || "nothing"}; app.log: ${appSays().split("\n").filter((l) => /updater/.test(l)).slice(-4).join(" | ")}`);
+      blockAfter(nDownload, "the feed wasn't read");
+      return;
+    }
+    try {
+      const v = await until(`the old twin to download ${zip} and check it`, 300_000, () => {
+        const d = downloadVerdict(feed.requests, zip, zipSize, appSays());
+        if (d.ok) return d;
+        if (updateFailure(appSays()) !== undefined) fail(d.why);
+        const g = gone();
+        if (g !== undefined) fail(g);
+        return undefined;
+      }, 500);
+      record(nDownload, "PASS", v.why);
+    } catch (err) {
+      record(nDownload, "FAIL", `${why(err)}; app.log: ${appSays().split("\n").filter((l) => /updater/.test(l)).slice(-4).join(" | ")}`);
+      blockAfter(nInstall, "nothing was downloaded");
+      return;
+    }
+    try {
+      // At the engine's first idle moment the app stops the pair and installs as it quits; ShipIt replaces the bundle after.
+      await until("the old twin to quit for the install", 240_000, () => (alive(p.proc) ? undefined : true), 500);
+      await until("the bundle to be the new twin's", 180_000, () => (installVerdict(before, bundleCode(appBundle!), want).ok ? true : undefined), 1_000);
+      installed = true;
+      record(nInstall, "PASS", `the old twin quit for the install and the updater replaced it in place: ${installVerdict(before, bundleCode(appBundle!), want).why}; the rows below start it by its path. ${FEED_NOT_PROVEN}`);
+    } catch (err) {
+      record(nInstall, "FAIL", `${why(err)}: ${installVerdict(before, bundleCode(appBundle!), want).why}; app.log: ${appSays().split("\n").filter((l) => /updater/.test(l)).slice(-4).join(" | ")}`);
+    }
+  } catch (err) {
+    blockAfter(nFind, `setup: ${why(err)}`);
+  } finally {
+    if (appProc !== undefined) await endChild(appProc.proc, 5_000);
+    if (daemon !== undefined) {
+      // The old engine leaves by itself at the install (pair.exiting{update}); ending it here is a no-op then.
+      stoppingDaemon = true; await endChild(daemon.proc, 10_000); stoppingDaemon = false;
+      // Its boot was the old twin's, which the upgrade rows don't judge (their bundled-tools row reads every boot listed).
+      const i = bundledBoots.findIndex((b) => b.log === daemon!.log);
+      if (i >= 0) { bundledBoots[i]!.watchDone = true; bundledBoots.splice(i, 1); }
+    }
+    await feed.close();
+    rmSync(join(root, "feed-old"), { recursive: true, force: true });
+    if (!installed) asNew("the feed rows didn't pass");
+    // The engine copy and what was read of it were the old twin's: the upgrade rows copy the bundle's again.
+    rmSync(join(root, "pkg"), { recursive: true, force: true });
+    coreSays.clear();
+  }
+}
+
 async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
   const k = kept!;
   // The copy's upgrade: the old install's home, hashed before anything of this build runs (its last row compares).
@@ -8841,8 +9194,10 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
     await until("the app to be waiting for a daemon", 60_000, () => (/pair: (unavailable|starting-daemon|reconnecting)/.test(readLog(appLog).slice(logFrom)) ? true : undefined), 300);
     await sleep(1_000);
     const at = Date.now();
+    upgradeBootAt = at;
     const delay: Record<string, string> = target === "source" ? { MOSS_ACCEPTANCE_REGISTRY_DELAY_MS: "5000", MOSS_ACCEPTANCE_REGISTRY_ANSWER_DELAY_MS: "8000" } : {};
-    const daemon = await startDaemonProc(delay);
+    // With its link when the old half paired it (the pairing row starts the peer again).
+    const daemon = await startDaemonProc({ ...delay, ...upgradeSelfLink() });
     daemonUp = true;
     upgradeDaemon = daemon;
     daemon.proc.once("exit", () => { if (!stoppingDaemon && !restartingForCopy) { say("the daemon exited under the app: ending the app"); void endChild(appProc.proc, 2_000); } });
@@ -8867,6 +9222,10 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
     record(1, statusOf(err), why(err));
   }
   if (!daemonUp) { if (oldBefore !== undefined) oldHomeStep(oldBefore); blockFrom(2, "the daemon didn't start on the old home (step 1)"); trustStep(); return; }
+  // The paired peer (the person's other computer, not updated yet) is on from here, as a person's would be: past its lease
+  // record an engine runs its bots only with a live link to every computer it is paired with (bots/main-computer.ts), so
+  // with the peer off a bot's turn here is refused (-32018) once the old half's record has run out (run 49667562428).
+  if (!copyUpgrade) await upgradeStartPeer();
 
   // The copy's upgrade: the offer, the press, the restart into the copy, and its notice.
   let noticeLines: string[] = [];
@@ -8999,7 +9358,7 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
       if (found || !page.hasMore || first === undefined) break;
       before = first;
     }
-    if (!found) fail(`bot.conversation of ${rec!.id} (${pages + 1} page(s)) holds no reply of the old run`);
+    if (!found) fail(`bot.conversation of ${rec!.id} (${pages + 1} page(s)) holds no reply of the old run; ${oldTurnsWhere(rec!.id, botsOwn!)}`);
     const name = typeof rec!.name === "string" ? rec!.name : rec!.name.en;
     // The old run's code sessions: what MOSS Code's window lists (session.list); the old build kept none in its index.
     const listed = (await c.request<{ sessions: { id: string; kind?: string }[] }>("session.list", {}).catch(() => ({ sessions: [] }))).sessions;
@@ -9127,8 +9486,8 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
       if (k.needsYouMissing !== undefined) block(`the old run left no notifications.needsYou: ${k.needsYouMissing}`);
       fail("the old run's record has no notifications.needsYou, though its Settings step didn't fail: the harness missed it [scripts/acceptance/run.ts keepFacts, ui-steps.ts onSetting]");
     }
-    const stored = await c.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/settings" });
-    const v = stored.settings.find((x) => x.key === "notifications.needsYou")?.value;
+    const stored = await c.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" });
+    const v = stored.settings.find((x) => x.key === "needsYou")?.value;
     if (v !== k.needsYou) fail(`notifications.needsYou is ${String(v)}; the old run left it ${String(k.needsYou)}`);
     record(stepNo("a setting the old run changed"), "PASS", `notifications.needsYou is still ${String(v)}, as the old run left it`);
   } catch (err) {
@@ -9165,6 +9524,9 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
   } catch (err) {
     record(stepNo("a bundled plugin this build parks"), statusOf(err), why(err));
   }
+
+  // A bot's memory, a pairing and a routine the old half left (upgrade-kept-step.ts); not the copy's upgrade.
+  if (!copyUpgrade) await upgradeKeptRows(c);
 
   c.close();
   cdp?.close();
@@ -9280,6 +9642,409 @@ function trustStep(): void {
   else record(n, "PASS", "no daemon line says the registry or the device key isn't trusted");
 }
 
+// ── the upgrade pair's kept state: a bot's memory, a pairing, a routine (upgrade-kept-step.ts) ──────────────────────
+/** A free UDP port on loopback (the link sidecar's QUIC): kept, so an engine's next start comes back where its peer knows it. */
+const udpPort = (): Promise<number> => new Promise((resolve, reject) => {
+  const s = createSocket("udp4");
+  s.once("error", reject);
+  s.bind(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
+});
+/** The link sidecar the pair's engines run on (the built native/link, MOSS_ACCEPTANCE_LINK_BIN, as the computers unit's),
+ *  or why there is none. */
+function upgradeLinkBin(): { bin: string } | { why: string } {
+  if (target !== "source") return { why: "the packaged pair starts no second engine (its peer would be the old app's own core and link, which this harness doesn't lay out yet); the source pair runs this row" };
+  const bin = process.env.MOSS_ACCEPTANCE_LINK_BIN ?? "";
+  if (bin === "" || !existsSync(bin)) return { why: `no built link sidecar (MOSS_ACCEPTANCE_LINK_BIN ${bin === "" ? "unset" : `${bin} isn't there`}): build native/link and name it` };
+  return { bin };
+}
+/** This engine's link on the pair's loopback port, under its own computer name (daemon.ts's seam). */
+const selfLinkEnv = (bin: string, port: string): Record<string, string> => ({ MOSS_ACCEPTANCE_LINK_BIN: bin, MOSS_ACCEPTANCE_COMPUTER_NAME: SELF_NAME, MOSS_ACCEPTANCE_LINK_PORT: port });
+/** The upgrade's own engine with its link when the old half paired it (step 1 starts it so), else nothing extra. */
+function upgradeSelfLink(): Record<string, string> {
+  if (!upgrade || copyUpgrade || kept?.peer === undefined) return {};
+  const link = upgradeLinkBin();
+  return "bin" in link ? selfLinkEnv(link.bin, kept.peer.alphaPort) : {};
+}
+let peerStarts = 0;
+/** The peer engine on its own home and keychain service: `daemon` is the acceptance daemon script of the build it runs. */
+async function startPeer(p: { user: string; home: string; daemon: string; cwd: string; port: string }, bin: string): Promise<{ proc: ChildProcess; log: string }> {
+  peerStarts++;
+  mkdirSync(p.user, { recursive: true, mode: 0o700 });
+  const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, HOME: p.user, MOSS_HOME: p.home, MOSS_KEYCHAIN_SERVICE: `${service}.peer`, MOSS_ACCEPTANCE_LINK_BIN: bin, MOSS_ACCEPTANCE_COMPUTER_NAME: PEER_NAME, MOSS_ACCEPTANCE_LINK_PORT: p.port, MOSS_ACCEPTANCE_USER_HOME: p.user, MOSS_ACCEPTANCE_RUN_PID: String(process.pid) };
+  const b = startChild(`daemon-peer-${peerStarts}`, process.execPath, [p.daemon], env, p.cwd);
+  await until("the peer's socket, app token and harness token", 120_000, async () => {
+    if (!alive(b.proc)) fail(`the peer's engine exited: ${lastLines(b.log)}`);
+    if (!existsSync(join(p.home, "run", "app.token")) || !existsSync(join(p.home, "run", HARNESS_TOKEN_FILE))) return undefined;
+    try { (await MossClient.connect(coreEndpoint(p.home), 1_000, false)).close(); return true; } catch { return undefined; }
+  }, 500);
+  return b;
+}
+/** An engine's own line that its computer node is up: a pairing begun before it is cancelled with no card. */
+async function nodeUp(who: string, e: { proc: ChildProcess; log: string }): Promise<void> {
+  await until(`${who}'s engine reporting its computer node up`, 120_000, () => {
+    if (!alive(e.proc)) fail(`${who}'s engine exited before its computer node came up: ${lastLines(e.log)}`);
+    return readLog(e.log).includes("[parts] the computer node, the browser and the agents are up") ? true : undefined;
+  }, 500);
+}
+/** An app-role connection to an engine on another home (the source daemon lets this run say hello as the app). */
+async function appOn(h: string): Promise<MossClient> {
+  return (await hello(coreEndpoint(h), "app", readFileSync(join(h, "run", "app.token"), "utf8").trim(), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
+}
+/** The computer names an engine lists (device.list), sorted. */
+/** The main computer as an engine sees it (main.get), by name. */
+const mainOn = async (cl: MossClient): Promise<string> => {
+  const main = (await cl.request<{ lease?: { main?: string } }>("main.get", {}).catch(() => undefined))?.lease?.main;
+  const devices = (await cl.request<{ devices: { id: string; name: string }[] }>("device.list", {}).catch(() => ({ devices: [] }))).devices;
+  return main === undefined ? "" : devices.find((d) => d.id === main)?.name ?? main;
+};
+const devicesOn = async (cl: MossClient): Promise<string> => (await cl.request<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join(",");
+/** One tool call of a bot (the fake model asks for exactly it); its result. */
+async function botCall(c: MossClient, session: string, tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean } | undefined> {
+  const seen = fake!.requests.length;
+  await turn(c, session, callText(tool, input), 150_000);
+  return fake!.requests.slice(seen).map((r) => r.toolResult).find((r) => r !== undefined);
+}
+/** A bot's memory folder on disk (packages/core/src/bots/paths.ts: `<home>/bots/<bot>/memory`, `/` written `--`). */
+const memoryDirOf = (bot: string): string => join(home, "bots", bot.replace(/\//g, "--"), "memory");
+
+/** The old half's rows (KEEP_STEPS): in a --keep-state run, the default bot writes a note into its memory, the engine pairs
+ *  with a second engine (the old build's own, on a home under the state dir) and the bot reads a file of the other's through
+ *  the link, and MOSS's Routine tool makes a routine on a schedule; what each left goes into state.json. Any other run
+ *  records them "not run". An old build that lacks what a row needs records it BLOCKED "not run: …", never a FAIL. */
+async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean): Promise<void> {
+  const here: readonly string[] = KEEP_STEPS.filter((s) => STEPS.includes(s) && runs(unitOf(s)));
+  if (here.length === 0) return;
+  const put = (name: string, status: Status, detail: string) => { if (here.includes(name)) record(stepNumber(FULL_STEPS, name), status, detail); };
+  if (keepState === undefined) { for (const s of here) put(s, "PASS", KEEP_ONLY_NOTE); return; }
+  if (botSession === undefined || !turnsWork) {
+    const said = "no bot turn reaches the fake provider (step 3)";
+    for (const s of here) put(s, "BLOCKED", said);
+    keptFacts.memoryMissing = keptFacts.routineMissing = keptFacts.peerMissing = `the old half: ${said}`;
+    return;
+  }
+  // No app runs after the idle row: cards are answered over RPC as the app's sealed frame answers them (`approve`).
+  const wasAppless = appless;
+  appless = true;
+  let c: MossClient | undefined;
+  const connect = async (): Promise<MossClient> => {
+    c?.close();
+    c = (await appDriver()).client;
+    await c.request("events.subscribe", { areas: ["sessions", "approvals"] }).catch(() => undefined);
+    await c.request("session.attach", { id: botSession }).catch(() => undefined);
+    return c;
+  };
+  const opened: MossClient[] = [];
+  let peerEngine: { proc: ChildProcess; log: string } | undefined;
+  try {
+    // An engine of its own: the one the chain's last rows left may be running with no app token any more (the app's quit takes
+    // it; CI run 49640649976: ENOENT on run/app.token), and a fresh start writes one and waits for it.
+    if (lastDaemon !== undefined && alive(lastDaemon.proc)) {
+      stoppingDaemon = true;
+      try { await endChild(lastDaemon.proc, 20_000); } finally { stoppingDaemon = false; }
+    }
+    await startDaemonProc();
+    await connect();
+
+    // A note in the default bot's memory, with Write, through its tree's home/memory.
+    try {
+      const bot = "alpha";
+      const text = memoryNote(randomBytes(6).toString("hex"));
+      const r = await botCall(c!, botSession, "Write", { file_path: `home/memory/${MEMORY_NOTE_FILE}`, content: text });
+      const onDisk = join(memoryDirOf(bot), MEMORY_NOTE_FILE);
+      if (!existsSync(onDisk)) {
+        const stray = existsSync(join(home, "scratch")) ? findUnder(join(home, "scratch"), MEMORY_NOTE_FILE, 6) : undefined;
+        if (stray !== undefined) block(`not run: the old build has no home/memory in a bot's tree (the Write landed in ${stray})`);
+        fail(`the note isn't in ${onDisk}; the Write's result: ${(r?.text ?? "none").slice(0, 300)}`);
+      }
+      if (!readFileSync(onDisk).equals(Buffer.from(text))) fail(`${onDisk} isn't the text the bot wrote`);
+      keptFacts.memory = { bot, file: MEMORY_NOTE_FILE, text };
+      put(KEEP_MEMORY_STEP, "PASS", `${bot}'s Write to home/memory/${MEMORY_NOTE_FILE} landed in ${onDisk}, ${Buffer.byteLength(text)} bytes as written${r?.isError === true ? ` (its result said: ${r.text.slice(0, 120)})` : ""}`);
+    } catch (err) {
+      keptFacts.memoryMissing = `the old half's memory row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
+      put(KEEP_MEMORY_STEP, statusOf(err), why(err));
+    }
+
+    // A pairing with a second engine, the old build's own, through the product's own path (computersRun's way): this
+    // engine's QR, the peer's join, the add card on each side with the four words, each answered.
+    try {
+      const link = upgradeLinkBin();
+      if ("why" in link) block(`not run: ${link.why}`);
+      const bin = (link as { bin: string }).bin;
+      // The old build's own acceptance daemon (this tree's) must take the link seam: judged from its text, before anything stops.
+      const daemonScript = join(REPO, "scripts", "acceptance", "daemon.ts");
+      const seam = linkSeamProblem(existsSync(daemonScript) ? readFileSync(daemonScript, "utf8") : "");
+      if (seam !== undefined) block(seam);
+      const alphaPort = String(await udpPort());
+      const betaPort = String(await udpPort());
+      // This engine again with its link (the chain's engines ran with none), on the same home.
+      if (lastDaemon !== undefined && alive(lastDaemon.proc)) {
+        stoppingDaemon = true;
+        try { await endChild(lastDaemon.proc, 20_000); } finally { stoppingDaemon = false; }
+      }
+      const self = await startDaemonProc(selfLinkEnv(bin, alphaPort));
+      await connect();
+      const peer = { user: join(keepState, "peer"), home: join(keepState, "peer", ".moss"), daemon: daemonScript, cwd: REPO, port: betaPort };
+      peerEngine = await startPeer(peer, bin);
+      await nodeUp(SELF_NAME, self);
+      await nodeUp(PEER_NAME, peerEngine);
+      const peerApp = await appOn(peer.home);
+      opened.push(peerApp);
+      // Each side's terminal (the CLI role): where the four words are said, and where its computer's level is set.
+      const terminal = async (h: string) => {
+        const t = (await hello(coreEndpoint(h), "cli", readFileSync(join(h, "run", HARNESS_TOKEN_FILE), "utf8").trim(), "moss-acceptance-terminal", MOSS_PROTOCOL_VERSION)).client;
+        opened.push(t);
+        const words: string[][] = [];
+        t.onNotification((_m, params) => {
+          const p = (params ?? {}) as Record<string, unknown>;
+          const ev = (p["event"] ?? p) as Record<string, unknown>;
+          if (ev["type"] === "pairing_changed" && ev["step"] === "words" && Array.isArray(ev["words"])) words.push(ev["words"] as string[]);
+        });
+        await t.request("events.subscribe", { areas: ["devices"] });
+        return { t, words };
+      };
+      const ta = await terminal(home);
+      const tb = await terminal(peer.home);
+      // This computer is the main one, chosen on its own terminal as a person picks it, before the pairing: the automatic main
+      // is the lower device id (lease/main-choice.ts), a coin toss between two desktops that the pair must not depend on.
+      const selfId = (await c!.request<{ devices: { id: string }[] }>("device.list", {})).devices[0]?.id;
+      if (selfId === undefined) fail("device.list names no device here before the pairing");
+      // The old build asks on its own card even from the terminal (run 49680071420): the card is answered as the app answers it.
+      const chose = await ta.t.request<{ applied?: boolean; card?: string; reason?: string }>("main.set", { device: selfId });
+      if (chose.applied !== true) {
+        if (chose.card === undefined) fail(`main.set on this computer's terminal didn't apply: ${JSON.stringify(chose).slice(0, 200)}`);
+        const card = await until("main.set's card", 60_000, async () => (await cards(c!)).find((k) => k.id === chose.card));
+        await approve(c!, card);
+      }
+      const begun = await c!.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
+      await peerApp.request("device.pair.join", { code: begun.qr });
+      const wa = await until("this engine's terminal hearing the four words", 60_000, () => ta.words[0]);
+      const wb = await until("the peer's terminal hearing the four words", 60_000, () => tb.words[0]);
+      if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
+      for (const [cl, who] of [[c!, SELF_NAME], [peerApp, PEER_NAME]] as const) {
+        const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
+        await approve(cl, card);
+      }
+      // This engine's own name is the one its first start gave it (the chain's engines ran with no link, and a name, once
+      // given, is kept): both engines list the same two computers, the peer one of them.
+      const seenLists = { self: "", peer: "" };
+      await until(`both engines listing ${PEER_NAME} and this computer`, 60_000, async () => {
+        seenLists.self = await devicesOn(c!);
+        seenLists.peer = await devicesOn(peerApp);
+        const names = seenLists.self.split(",");
+        return names.length === 2 && names.includes(PEER_NAME) && seenLists.peer === seenLists.self ? true : undefined;
+      }).catch((err: unknown) => fail(`${why(err)} (this engine lists ${seenLists.self || "none"}, the peer ${seenLists.peer || "none"})`));
+      const both = seenLists.self;
+      const selfName = both.split(",").find((n) => n !== PEER_NAME)!;
+      const mainSeen = { self: "", peer: "" };
+      await until(`both engines naming ${selfName} the main computer`, 60_000, async () => {
+        mainSeen.self = await mainOn(c!);
+        mainSeen.peer = await mainOn(peerApp);
+        return mainSeen.self === selfName && mainSeen.peer === selfName ? true : undefined;
+      }).catch((err: unknown) => fail(`${why(err)} (main here: ${mainSeen.self || "none"}, on ${PEER_NAME}: ${mainSeen.peer || "none"})`));
+      say(`upgrade pairing: the main computer after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}`);
+      // Both computers at fully automatic for the Read, each set on its own terminal (a call is judged at the strictest of
+      // them), and back to what they were after it: the new half's fenced-write row asks at the level the home had (run
+      // 49673196713: left at automatic, its write landed with no card).
+      const levelOf = async (cl: MossClient, name: string) => (await cl.request<{ computer: { level?: string } }>("computer.get", { name }).catch(() => undefined))?.computer.level;
+      const before = { self: await levelOf(c!, selfName), peer: await levelOf(peerApp, PEER_NAME) };
+      await ta.t.request("computer.setLevel", { name: selfName, level: "automatic" });
+      await tb.t.request("computer.setLevel", { name: PEER_NAME, level: "automatic" });
+      await until(`${PEER_NAME} online here`, 60_000, async () => {
+        const got = await c!.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: PEER_NAME }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      });
+      // A file only the peer's disk holds, read by the bot through the link.
+      const text = `kept-link ${randomBytes(6).toString("hex")}\n`;
+      mkdirSync(dirname(join(peer.user, PEER_FILE)), { recursive: true });
+      writeFileSync(join(peer.user, PEER_FILE), text);
+      const r = await botCall(c!, botSession, "Read", { file_path: `home/${PEER_NAME}/${PEER_FILE}` });
+      if (r === undefined || r.isError || !r.text.includes(text.trim())) fail(`the bot wasn't given the peer's file through the link (${r?.text.slice(0, 300) ?? "no result"})`);
+      if (before.self !== undefined) await ta.t.request("computer.setLevel", { name: selfName, level: before.self });
+      if (before.peer !== undefined) await tb.t.request("computer.setLevel", { name: PEER_NAME, level: before.peer });
+      keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName };
+      put(KEEP_PAIR_STEP, "PASS", `${selfName} chosen main on its terminal first; main after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}; paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
+    } catch (err) {
+      keptFacts.peerMissing = `the old half's pairing row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
+      put(KEEP_PAIR_STEP, statusOf(err), why(err));
+    } finally {
+      for (const o of opened.splice(0)) o.close();
+      // The peer's state is on its disk; its engine goes (the next build starts it again).
+      if (peerEngine !== undefined) await endChild(peerEngine.proc);
+    }
+
+    // Last: a routine on a schedule (it fires on its own from now on, so nothing of the old half's runs after it).
+    try {
+      if (c === undefined || lastDaemon === undefined || !alive(lastDaemon.proc)) { if (lastDaemon === undefined || !alive(lastDaemon.proc)) await startDaemonProc(); await connect(); }
+      const tag = keptRoutineTag(randomBytes(4).toString("hex"));
+      const asked = fake!.requests.length;
+      const made = await turn(c!, botSession, callText("Routine", { name: KEPT_ROUTINE_NAME, instructions: tag, schedule: KEPT_ROUTINE_SCHEDULE }), 150_000);
+      const mine = fake!.requests.slice(asked);
+      const calls = mine.map((r) => r.toolUse).filter((t): t is string => t !== undefined);
+      if (!calls.some((t) => t === "Routine" || t.endsWith("__Routine"))) block(`not run: the old build offered the bot no Routine tool (calls: ${calls.join(", ") || "none"}; stop ${stopOf(made.events)})`);
+      const result = mine.map((r) => r.toolResult).find((r) => r !== undefined);
+      if (result === undefined || result.isError) fail(`Routine ${result === undefined ? "gave no result" : `failed: ${result.text.slice(0, 300)}`}`);
+      const listed = await until("the routine in routine.list", 30_000, async () => (await c!.request<{ routines: ListedRoutine[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.name === KEPT_ROUTINE_NAME));
+      if (listed.state !== "active") fail(`it is ${listed.state}, not active`);
+      const sched = listed.triggers.filter((t) => t.type === "schedule");
+      if (sched.length !== 1) fail(`its triggers are ${JSON.stringify(listed.triggers)}, not one schedule`);
+      if (listed.nextRunAt === undefined) fail("routine.list gives it no next run");
+      keptFacts.routine = { id: listed.id, bot: "alpha", name: listed.name, schedule: sched[0]!.summary, tag };
+      put(KEEP_ROUTINE_STEP, "PASS", `Routine "${listed.name}" (${sched[0]!.summary}) made with ${made.cards.length ? `cards: ${made.cards.join("; ")}` : "no card"}; active, its next run ${Math.round((listed.nextRunAt! - Date.now()) / 1000)} s away`);
+    } catch (err) {
+      keptFacts.routineMissing = `the old half's routine row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
+      put(KEEP_ROUTINE_STEP, statusOf(err), why(err));
+    }
+  } catch (err) {
+    // The engine couldn't be reached at all: every row not yet recorded says so.
+    for (const s of here) if (!rows.some((r) => r.name === s)) put(s, statusOf(err), `the old half's engine: ${why(err)}`);
+  } finally {
+    appless = wasAppless;
+    c?.close();
+  }
+}
+
+/** The new half's rows (UPGRADE_KEPT_STEPS), after the others: the memory note, the pairing, then the routine (it waits for
+ *  a fire, which the rows before have given time). Each says plainly when the old half left nothing to find. */
+async function upgradeKeptRows(c: MossClient): Promise<void> {
+  const k = kept!;
+  type Bot = { id: string; mainSession: string };
+  const bots = await c.request<{ bots: Bot[] }>("bot.list", {}).then((r) => r.bots).catch(() => [] as Bot[]);
+  const mainOf = (bot: string): string => {
+    const s = bots.find((b) => b.id === bot)?.mainSession;
+    if (s === undefined) fail(`bot.list has no ${bot} (it lists ${bots.map((b) => b.id).join(", ") || "none"})`);
+    return s!;
+  };
+
+  // The memory note: on disk byte for byte, and read back by the bot.
+  try {
+    if (k.memory === undefined) block(`not run: ${k.memoryMissing ?? "the old half left no memory note (it never reached that row, or its harness is from before the row)"}`);
+    const m = k.memory!;
+    const onDisk = join(memoryDirOf(m.bot), m.file);
+    if (!existsSync(onDisk)) fail(`${onDisk} isn't there after the upgrade`);
+    const bytes = readFileSync(onDisk);
+    if (!bytes.equals(Buffer.from(m.text))) fail(`${onDisk} isn't byte for byte the note the old build wrote (${bytes.length} bytes, the note ${Buffer.byteLength(m.text)})`);
+    const main = mainOf(m.bot);
+    await c.request("session.attach", { id: main }).catch(() => undefined);
+    const r = await botCall(c, main, "Read", { file_path: `home/memory/${m.file}` });
+    const nonce = m.text.split("\n").find((l) => l.startsWith("memory-nonce ")) ?? m.text;
+    if (r === undefined || r.isError || !r.text.includes(nonce) || !r.text.includes("日本語")) fail(`the bot's Read of home/memory/${m.file} didn't give it the note (${r?.text.slice(0, 300) ?? "no result"})`);
+    record(stepNo(UPGRADE_MEMORY_STEP), "PASS", `${onDisk}: ${bytes.length} bytes, the old build's note byte for byte; ${m.bot}'s Read of home/memory/${m.file} gave it back${k.peer === undefined ? "" : upgradePeer !== undefined && alive(upgradePeer.proc) ? ` (the paired ${PEER_NAME} up and linked since step 1)` : ` (the paired ${PEER_NAME} not up: ${upgradePeerWhy ?? "its engine ended"})`}`);
+  } catch (err) {
+    const peerNote = k.peer === undefined ? "" : upgradePeer !== undefined && alive(upgradePeer.proc) ? ` (the paired ${PEER_NAME} up and linked since step 1)` : ` (the paired ${PEER_NAME} not up: ${upgradePeerWhy ?? "its engine ended"})`;
+    record(stepNo(UPGRADE_MEMORY_STEP), statusOf(err), `${why(err)}${peerNote}`);
+  }
+
+  // The pairing: the peer stays on the old build (the person's other computer, not updated yet), started again on its home.
+  let peerEngine: { proc: ChildProcess; log: string } | undefined;
+  let peerApp: MossClient | undefined;
+  try {
+    const link = upgradeLinkBin();
+    const gate = keptPairGate({ peerKept: k.peer !== undefined, ...(k.peerMissing !== undefined ? { peerMissing: k.peerMissing } : {}), ...("why" in link ? { linkWhy: link.why } : {}) });
+    if (gate !== undefined) (gate.status === "BLOCKED" ? block : fail)(gate.detail);
+    const p = k.peer!;
+    // The peer has been up since step 1 (upgradeStartPeer), the rows before ran with it on.
+    if (upgradePeer === undefined) (upgradePeerWhy?.startsWith("not run:") === true ? block : fail)(upgradePeerWhy ?? "the peer wasn't started at step 1");
+    peerEngine = upgradePeer!;
+    if (!alive(peerEngine.proc)) fail(`the peer's engine exited during the rows before: ${lastLines(peerEngine.log)}`);
+    peerApp = await appOn(p.home);
+    const both = [p.self ?? SELF_NAME, PEER_NAME].sort().join(",");
+    const seen = { self: "", peer: "" };
+    await until(`both engines still listing ${both}`, 60_000, async () => {
+      seen.self = await devicesOn(c);
+      seen.peer = await devicesOn(peerApp!);
+      return seen.self === both && seen.peer === both ? true : undefined;
+    }).catch((err: unknown) => fail(`${why(err)} (this engine lists ${seen.self || "none"}, the peer ${seen.peer || "none"})`));
+    await until(`${PEER_NAME} online here`, 120_000, async () => {
+      const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: PEER_NAME }).catch(() => undefined);
+      return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+    });
+    const mains = { self: await mainOn(c), peer: await mainOn(peerApp) };
+    say(`upgrade pairing: the main computer on this build: ${mains.self || "none"} here, ${mains.peer || "none"} on ${PEER_NAME}`);
+    const asking = [...pairingCards([...(await cards(c)), ...raised]).map((x) => `here: ${x}`), ...pairingCards(await cards(peerApp)).map((x) => `on ${PEER_NAME}: ${x}`)];
+    if (asking.length > 0) fail(`the pairing asks again: ${asking.join(", ")}`);
+    const main = mainOf("alpha");
+    await c.request("session.attach", { id: main }).catch(() => undefined);
+    const r = await botCall(c, main, "Read", { file_path: `home/${PEER_NAME}/${p.file}` });
+    if (r === undefined || r.isError || !r.text.includes(p.text.trim())) fail(`a call over the link didn't answer: the bot's Read of home/${PEER_NAME}/${p.file} (${r?.text.slice(0, 300) ?? "no result"})`);
+    const distrust = [upgradeDaemon?.log, peerEngine.log].filter((l): l is string => l !== undefined).flatMap((l) => readLog(l).match(new RegExp(DISTRUST.source, "g")) ?? []);
+    if (distrust.length > 0) fail(`an engine distrusts what the old build signed: ${[...new Set(distrust.map((l) => l.trim().slice(0, 200)))].join(" | ")}`);
+    record(stepNo(UPGRADE_PAIR_STEP), "PASS", `the peer on the old build (${p.daemon}) came back on its home; main: ${mains.self || "none"} here, ${mains.peer || "none"} on ${PEER_NAME}; both still list ${both}, ${PEER_NAME} online here, no device card on either side; the bot's Read of home/${PEER_NAME}/${p.file} answered over the link; no distrust line in either engine's log`);
+  } catch (err) {
+    record(stepNo(UPGRADE_PAIR_STEP), statusOf(err), why(err));
+  } finally {
+    peerApp?.close();
+  }
+
+  // The routine: listed unchanged, and fired by its schedule on this build within its period (and a margin) of this build's start.
+  try {
+    if (k.routine === undefined) block(`not run: ${k.routineMissing ?? "the old half left no routine (it never reached that row, or its harness is from before the row)"}`);
+    const r = k.routine!;
+    const listed = (await c.request<{ routines: ListedRoutine[] }>("routine.list", { bot: r.bot })).routines;
+    const wrong = keptRoutineWrong(listed, r);
+    if (wrong !== undefined) fail(wrong);
+    const since = upgradeBootAt ?? Date.now();
+    const deadline = since + KEPT_ROUTINE_PERIOD_MS + scaled(120_000);
+    const main = mainOf(r.bot);
+    let seenRuns: RunSeen[] = [];
+    const check = () => scheduledRunWrong({ id: r.id, runs: seenRuns, createdAt: since, tag: r.tag, mainSession: main });
+    await until("its schedule to fire it on this build and the run to finish", Math.max(5_000, deadline - Date.now()), async () => {
+      seenRuns = (await c.request<{ runs: RunSeen[] }>("routine.runs", { id: r.id })).runs;
+      return check() === undefined ? true : undefined;
+    }, 2_000).catch((err: unknown) => fail(`${check() ?? why(err)} (waited until ${Math.round((deadline - since) / 1000)} s after this build's engine started; its schedule is ${r.schedule})`));
+    const done = seenRuns.find((x) => x.routine === r.id && x.outcome === "done" && x.startedAt >= since)!;
+    record(stepNo(UPGRADE_ROUTINE_STEP), "PASS", `routine.list lists "${r.name}" (${r.schedule}) active, as the old build left it; its schedule fired it ${Math.round((done.startedAt - since) / 1000)} s after this build's engine started, in side thread ${done.session}, with its reply`);
+  } catch (err) {
+    record(stepNo(UPGRADE_ROUTINE_STEP), statusOf(err), why(err));
+  }
+  // The peer ends last: every kept row ran with it up.
+  if (upgradePeer !== undefined) await endChild(upgradePeer.proc);
+}
+/** Where a bot's old turns are on this home (the conversation row's detail): in its conversation's own log, or set aside in
+ *  an earlier file (the conversation another computer ran replaced this one's; `earlier` in its meta), never read as a pass. */
+function oldTurnsWhere(bot: string, session: string): string {
+  const dir = join(home, "transcripts", bot);
+  try {
+    const log = join(dir, `${session}.ndjson`);
+    const own = existsSync(log) ? readFileSync(log, "utf8") : "";
+    const meta = existsSync(join(dir, `${session}.meta.json`)) ? JSON.parse(readFileSync(join(dir, `${session}.meta.json`), "utf8")) as { computer?: string; earlier?: { id: string; records?: number; from?: string }[] } : {};
+    const ownLine = `its log ${log} has ${own.split("\n").filter((l) => l.trim() !== "").length} record(s)${own.includes("ACCEPTANCE-REPLY-OK") ? " with the old reply" : ", none the old reply"}${meta.computer !== undefined ? `, run by ${meta.computer}` : ""}`;
+    const aside = (meta.earlier ?? []).map((e) => {
+      const f = join(dir, `${session}.earlier-${e.id}.json`);
+      const has = existsSync(f) && readFileSync(f, "utf8").includes("ACCEPTANCE-REPLY-OK");
+      return `SET ASIDE in ${f}: ${e.records ?? "?"} record(s) from ${e.from ?? "?"}${has ? ", the old reply among them" : ""}`;
+    });
+    return [ownLine, ...aside].join("; ");
+  } catch (err) {
+    return `where its old turns are couldn't be read: ${why(err)}`;
+  }
+}
+/** When the upgrade's own engine started (step 1): a routine's run on this build starts after it. */
+let upgradeBootAt: number | undefined;
+/** The peer the old half paired, started again on its old build just after this build's engine (step 1); or why not. */
+let upgradePeer: { proc: ChildProcess; log: string } | undefined;
+let upgradePeerWhy: string | undefined;
+async function upgradeStartPeer(): Promise<void> {
+  const p = kept?.peer;
+  if (p === undefined) return;
+  const link = upgradeLinkBin();
+  if ("why" in link) { upgradePeerWhy = link.why; return; }
+  // A try (scripts/try/run.sh) removes the old tree before the new half: then the old build's engine can't start again.
+  if (!existsSync(p.daemon)) { upgradePeerWhy = `not run: the old build's engine (${p.daemon}) is gone before the new half`; return; }
+  try {
+    upgradePeer = await startPeer({ ...p, port: p.betaPort }, link.bin);
+    await nodeUp(PEER_NAME, upgradePeer);
+  } catch (err) {
+    upgradePeerWhy = `the peer on the old build didn't start again: ${why(err)}`;
+  }
+}
+
+/** The window rows the upgrade's old half runs: OLD_HALF_PLAN's (state.ts), by their names in UI_STEPS. */
+const OLD_HALF_UI_STEPS: readonly string[] = OLD_HALF_STATE_STEPS.filter((x) => x.startsWith("window: ")).map((x) => x.slice("window: ".length));
+/** The table rows of the upgrade's old half: OLD_HALF_PLAN's steps, by their place in the full run. */
+function oldHalfRowNumbers(): number[] {
+  return OLD_HALF_STATE_STEPS.map((p) => FULL_STEPS.findIndex((s) => s.startsWith(p)) + 1).filter((n) => n > 0);
+}
+
 /** A --keep-state run's facts for the upgrade run, read from the restarted daemon after the window's steps (the setting
  *  step 12 changed). Best effort: what can't be read is left out, and the upgrade run says so for that step. */
 async function keepFacts(session: string | undefined, pluginId: string | undefined): Promise<void> {
@@ -9292,8 +10057,8 @@ async function keepFacts(session: string | undefined, pluginId: string | undefin
   if (settingsRow !== undefined && settingsRow.status !== "PASS") keptFacts.needsYouMissing = `the old run's Settings step: ${settingsRow.status}: ${settingsRow.detail.slice(0, 200)}`;
   try {
     const d = await appDriver();
-    const stored = await d.client.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/settings" });
-    const v = stored.settings.find((x) => x.key === "notifications.needsYou")?.value;
+    const stored = await d.client.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" });
+    const v = stored.settings.find((x) => x.key === "needsYou")?.value;
     if (typeof v === "boolean") keptFacts.needsYou = v;
     d.client.close();
   } catch (err) {
@@ -9531,7 +10296,7 @@ try {
   }
 }
 // One row per step (a --cold-start run: the cold-start row alone); a step recorded twice reads FAIL (steps.ts).
-rows.splice(0, rows.length, ...finishTable(rows, STEPS, coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
+rows.splice(0, rows.length, ...finishTable(rows, STEPS, craftOut !== undefined ? [] : oldHalf ? oldHalfRowNumbers() : coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
 // A shard's table: its own units' rows alone (the sharded run merges them, and the others are another shard's).
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
 // The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.
@@ -9540,7 +10305,7 @@ if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // The old half leaves state behind; what it can't do of the new build's is not a failure of the upgrade.
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.
 if (oldHalf) rows.splice(0, rows.length, ...rows.map(oldHalfRow));
-const w = Math.max(...rows.map((r) => r.name.length));
+const w = Math.max(4, ...rows.map((r) => r.name.length));
 // The table is written as one piece and the run waits for it to leave before it exits: on Windows a pipe's output still pending at
 // process.exit was dropped, and a unit whose rows had all passed was judged "the run printed no table rows".
 const tableLines: string[] = [];

@@ -69,6 +69,9 @@ export interface StartModelPluginsOptions {
   /** True once the engine is stopping or gone, whether or not this start has returned its `stop` yet: the catalog build then
    *  reads, publishes and writes nothing more (`ModelPluginsOptions.stopping`). */
   stopping?: () => boolean;
+  /** Aborted when the engine stops while this start is still under way: the start gives up at once (its build's callers
+   *  are told), however long a code adapter takes to answer. */
+  signal?: AbortSignal;
 }
 
 export interface StartedModelPlugins {
@@ -142,6 +145,10 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
   // remembered answer serving it meanwhile); answers that come within `settleGraceMs` are waited for, so a quick start
   // publishes once. A first load that fails before then rolls back (S5); one that fails later leaves the catalog
   // published, logged.
+  // The engine stopping meanwhile stops this service: its build gives up and `settled` is rejected, whatever is still asked.
+  const onAbort = (): void => plugins.stop();
+  opts.signal?.addEventListener("abort", onAbort, { once: true });
+  if (opts.signal?.aborted === true) plugins.stop();
   const settled = plugins.start();
   try {
     await Promise.race([plugins.whenPublished(), settled]);

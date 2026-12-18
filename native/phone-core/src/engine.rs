@@ -263,6 +263,11 @@ pub struct SessionRow {
     /// other). `None`: none chosen. Kept last, with a default, so a constructor written before it still compiles.
     #[uniffi(default = None)]
     pub icon: Option<String>,
+    /// The coding session's own approval level (`SessionView.level`: one of `SESSION_LEVELS`). `None`: not given, or a value this
+    /// core does not know (a newer engine's, an older one's absence): the session then follows its computer's level and the phone
+    /// shows it read only. Set by `set_session_level`.
+    #[uniffi(default = None)]
+    pub level: Option<String>,
 }
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
@@ -310,6 +315,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
         archived: boolean(v, "archived").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
+        level: value(v, "level", 16).filter(|l| SESSION_LEVELS.contains(&l.as_str())),
         id,
     })
 }
@@ -1014,25 +1020,100 @@ fn limit(n: u32) -> u32 {
     n.clamp(1, 500)
 }
 
-/// `bot.list` with each bot's face from `bot.records`.
+/// `bot.list` with each bot's face from `bot.records` (a connection's own [`Faces`] keeps them across calls and events).
 pub async fn bots(c: &impl Caller) -> Result<Vec<Bot>, CoreError> {
+    Ok(bots_kept(c, &std::sync::Mutex::new(Faces::default())).await?.0)
+}
+
+/// The most bots whose looks a connection keeps: a computer naming endless ids costs a fixed amount.
+pub const FACES_KEPT_MAX: usize = 2048;
+
+/// The last known look of each bot, and the last view of it, kept by a connection across calls, reconnects and events.
+///
+/// `bot_changed` carries a `BotView`, which has no face: without this a bot's first state change would arrive faceless and
+/// the app would draw the name's own look in place of the face the person chose. `bot.records` and `bot_record_changed`
+/// carry the record, whose face is the truth (no face there: the person cleared it). A failed `bot.records` changes nothing.
+#[derive(Default, Debug)]
+pub struct Faces {
+    /// Per bot id: its face as its record has it (`None`: the record has none). Absent: not known yet.
+    known: HashMap<String, Option<BotFace>>,
+    /// The last view of each bot the app was given, so a record's change can be passed on with the bot's state kept.
+    last: HashMap<String, Bot>,
+}
+
+impl Faces {
+    fn room(&self, id: &str) -> bool {
+        self.known.contains_key(id) || self.last.contains_key(id) || self.known.len().max(self.last.len()) < FACES_KEPT_MAX
+    }
+
+    fn set_face(&mut self, id: &str, f: Option<BotFace>) -> bool {
+        if !self.room(id) {
+            return false;
+        }
+        let was = self.known.insert(id.to_string(), f.clone());
+        was.as_ref() != Some(&f)
+    }
+
+    /// A bot view (`bot.list`, `bot_changed`): its face filled from the record when the view has none.
+    pub fn view(&mut self, mut b: Bot) -> Bot {
+        match &b.face {
+            Some(f) => {
+                self.set_face(&b.id, Some(f.clone()));
+            }
+            None => b.face = self.known.get(&b.id).cloned().flatten(),
+        }
+        if self.room(&b.id) {
+            self.last.insert(b.id.clone(), b.clone());
+        }
+        b
+    }
+
+    /// `bot.records` answered: every listed record's face is taken. Returns the bots already shown whose look changed.
+    pub fn records(&mut self, r: &Value) -> Vec<Bot> {
+        arr(r, "bots").iter().filter_map(|rec| self.record(rec)).collect()
+    }
+
+    /// One record (`bot.records`' entry, `bot_record_changed`'s `bot`): its face is the bot's. Returns the bot as last shown
+    /// with that face when it is shown and its look changed; nothing for a bot not shown yet (its face waits for its view).
+    pub fn record(&mut self, rec: &Value) -> Option<Bot> {
+        let id = raw_str(rec, "id").filter(|i| is_bot_id(i))?.to_string();
+        let f = face(get(rec, "face"));
+        if !self.set_face(&id, f.clone()) {
+            return None;
+        }
+        let b = self.last.get_mut(&id)?;
+        if b.face == f {
+            return None;
+        }
+        b.face = f;
+        Some(b.clone())
+    }
+
+    /// A bot removed (`bot_removed`, `bot_record_removed`).
+    pub fn removed(&mut self, id: &str) {
+        self.known.remove(id);
+        self.last.remove(id);
+    }
+
+    /// A bot's known face, if any (for tests and the apps' own checks).
+    pub fn face_of(&self, id: &str) -> Option<BotFace> {
+        self.known.get(id).cloned().flatten()
+    }
+}
+
+/// `bot.list` with each bot's face from `bot.records`, kept in `faces`. A `bot.records` that fails leaves the known faces as
+/// they were; the second value says it failed, so the caller can ask again.
+pub async fn bots_kept(c: &impl Caller, faces: &std::sync::Mutex<Faces>) -> Result<(Vec<Bot>, bool), CoreError> {
     let list = c.call_json("bot.list", json!({})).await?;
     answer_of(&list, "bot.list")?;
-    // Faces are a nicety: a computer that won't list records still lists bots.
-    let faces: HashMap<String, BotFace> = match c.call_json("bot.records", json!({})).await {
-        Ok(r) => arr(&r, "bots").iter().filter_map(|b| Some((raw_str(b, "id")?.to_string(), face(get(b, "face"))?))).collect(),
-        Err(_) => HashMap::new(),
-    };
-    Ok(arr(&list, "bots")
-        .iter()
-        .filter_map(bot)
-        .map(|mut b| {
-            if b.face.is_none() {
-                b.face = faces.get(&b.id).cloned();
-            }
-            b
-        })
-        .collect())
+    // Faces are a nicety: a computer that won't list records still lists bots, with the faces it gave before.
+    let records = c.call_json("bot.records", json!({})).await.ok().filter(Value::is_object);
+    let failed = records.is_none();
+    let mut f = faces.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(r) = &records {
+        f.records(r);
+    }
+    Ok((arr(&list, "bots").iter().filter_map(bot).map(|b| f.view(b)).collect(), failed))
 }
 
 pub async fn bot_summaries(c: &impl Caller) -> Result<Vec<BotSummary>, CoreError> {
@@ -1093,6 +1174,42 @@ pub async fn set_session_icon(c: &impl Caller, session: &str, icon: Option<Strin
         }
     }
     c.call_json("session.setIcon", json!({ "id": session, "icon": icon })).await.map(|_| ())
+}
+
+/// What `session.setLevel` answered: lowering applies at once, raising at the turn's end (`applies: "at-turn-end"`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LevelOutcome {
+    pub applies_when_turn_ends: bool,
+}
+
+/// The levels a coding session has, in the order the sheet lists them (`SessionView.level`, `session.setLevel`).
+pub const SESSION_LEVELS: [&str; 5] = ["read-only", "ask", "ask-risky", "accept-edits", "automatic"];
+
+/// The engine's call for a coding session's own approval level (per session, never a bot's).
+pub const SET_LEVEL_METHOD: &str = "session.setLevel";
+
+/// Its params: the session, the level, and `confirmed: true` for "automatic" only.
+pub fn level_params(session: &str, level: &str, confirmed: bool) -> Value {
+    let mut params = json!({ "id": session, "level": level });
+    if level == "automatic" && confirmed {
+        params["confirmed"] = json!(true);
+    }
+    params
+}
+
+/// Sets a coding session's approval level. "automatic" goes only after the person confirmed it on the phone, and then carries
+/// `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the caller shows the
+/// update line).
+pub async fn set_session_level(c: &impl Caller, session: &str, level: &str, confirmed: bool) -> Result<LevelOutcome, CoreError> {
+    need_session(session)?;
+    if !SESSION_LEVELS.contains(&level) {
+        return Err(CoreError::invalid("not an approval level"));
+    }
+    if level == "automatic" && !confirmed {
+        return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
+    }
+    let v = c.call_json(SET_LEVEL_METHOD, level_params(session, level, confirmed)).await?;
+    Ok(LevelOutcome { applies_when_turn_ends: raw_str(&v, "applies") == Some("at-turn-end") })
 }
 
 pub async fn composer(c: &impl Caller, session: &str) -> Result<ComposerOffers, CoreError> {
@@ -1577,6 +1694,7 @@ impl SessionRow {
             + opt(&self.root)
             + opt(&self.branch)
             + opt(&self.icon)
+            + opt(&self.level)
             + 64
     }
 }

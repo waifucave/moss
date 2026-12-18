@@ -34,6 +34,8 @@ export interface TabView {
   loading: boolean;
   /** The user holds it in the view; an agent's commands are refused meanwhile. */
   heldByUser: boolean;
+  /** The site's own icon, a data: URL (`TabView.icon`): absent until the page's declared icon loaded, and for a site with none. */
+  icon?: string;
 }
 
 export type Unsubscribe = () => void;
@@ -91,6 +93,31 @@ export interface BrowserSpotProps {
   /** Whether the person used this panel last (lane F's `PanelHost`): of two panels showing browser tabs, the one used
    *  last has the live view (ruling R8), so becoming the one used last takes the live view back. */
   usedLast?: boolean;
+  /** Present when the host draws each page as a tab of its own (the shell's side panel): the panel then shows the ONE page the
+   *  host names, draws no row of tabs, and tells the host which pages there are. Absent: the panel keeps its own row. */
+  pages?: PageHost;
+}
+
+/** The host's side of a page-per-tab panel (mirrored in the shell's `page-host.ts`). */
+export interface PageInfo { title: string; url: string; loading: boolean; held: boolean; /** The site's own icon (`TabView.icon`), when it has one. */ icon?: string }
+export interface PageHost {
+  /** The host's tab this view serves; a tab with no `page` asks to be given one. */
+  tab: string | undefined;
+  /** The page to show. */
+  page: string | undefined;
+  /** Pages other tabs already show. */
+  taken: readonly string[];
+  /** A tab with no page took this one. */
+  onPage(tab: string, page: string): void;
+  /** Every page the browser holds for this owner, once it has answered. */
+  onList(pages: readonly string[]): void;
+  /** Each page's title and state, for its tab's name. */
+  onInfo(info: Readonly<Record<string, PageInfo>>): void;
+  /** Set while the panel is mounted: closing a tab closes its page through it. */
+  control: { current: { close(page: string): Promise<void> } | null };
+  /** The person just opened this tab: the address line takes the focus once, then says so. */
+  focus?: boolean;
+  onFocused?(): void;
 }
 
 /** What lane E's runtime gives every component (`EntryProps` in `ui-api.ts`): its spot's props, the resolved tokens
@@ -111,6 +138,8 @@ export interface BrowserTab {
   loading?: boolean;
   /** The user holds it in the view: the bot's commands wait. */
   held?: boolean;
+  /** The site's own icon (a data: URL), drawn in place of the globe. */
+  icon?: string;
 }
 
 export type AnnotateTool = "pointer" | "pen" | "box" | "text";
@@ -126,6 +155,11 @@ export interface BrowserTabsProps {
 /** The chrome around the live view: back, forward, reload, the address bar, the frame, and the annotate strip. */
 export interface BrowserChromeProps {
   tab: BrowserTab | undefined;
+  /** No page yet, but an address typed opens one (a host's page-less tab): the address line is live without a tab. */
+  canOpen?: boolean;
+  /** Takes the focus into the address line (once per true), and says so through `onFocused`. */
+  focusAddress?: boolean;
+  onFocused?: () => void;
   /** Whether the browser's live view is on screen in the frame (the tab is `shown`): nothing then sits under it. */
   live?: boolean;
   onBack?: () => void;

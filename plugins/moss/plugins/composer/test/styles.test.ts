@@ -22,7 +22,7 @@ describe("the composer stylesheet", () => {
   });
 
   test("fades only its own icons", () => {
-    expect(frameUnsafeRules(css, [".cl-composer-icon"])).toEqual([]);
+    expect(frameUnsafeRules(css, [".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__slash-plugin", ".cl-composer__attachment-name"])).toEqual([]);
   });
 
   test("nothing leaves the part: the one positioned element is the drop hint inside the box (review item 1)", () => {
@@ -40,17 +40,26 @@ describe("the footer row stays on one line", () => {
   const decl = (selector: string, property: string) =>
     rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
 
-  test("a pill never wraps and may shrink; its labels cut with an ellipsis", () => {
+  test("a pill never wraps and may shrink; its words take the room and fade, never an ellipsis", () => {
     expect(decl(".cl-composer__pill", "white-space")).toBe("nowrap");
     expect(decl(".cl-composer__pill", "min-width")).toBe("0");
-    expect(decl(".cl-composer__pill-label", "text-overflow")).toBe("ellipsis");
-    expect(decl(".cl-composer__pill-detail", "text-overflow")).toBe("ellipsis");
-    expect(decl(".cl-composer__pill-label", "white-space")).toBe("nowrap");
+    expect(decl(".cl-composer__pill", "flex")).toBe("0 1 auto");
+    for (const part of [".cl-composer__pill-label", ".cl-composer__pill-detail"]) {
+      expect([part, decl(part, "flex"), decl(part, "min-width"), decl(part, "white-space"), decl(part, "max-width")]).toEqual([part, "0 1 auto", "0", "nowrap", undefined]);
+      expect([part, decl(part, "animation")]).toEqual([part, "cl-fade-end linear both"]);
+    }
+    expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
+    expect(decl(".cl-composer__spacer", "flex")).toBe("1 1 auto");
   });
 
-  test("the computer's name (the level pill's detail) gives way first, and is capped", () => {
-    expect(decl(".cl-composer__pill[data-level] .cl-composer__pill-detail", "flex")).toBe("0 100 auto");
-    expect(decl(".cl-composer__pill[data-level] .cl-composer__pill-detail", "max-width")).toBe("18ch");
-    expect(Number(decl(".cl-composer__pill[data-level]", "flex-shrink"))).toBeGreaterThan(1);
+  test("the level and the model are one size: no rule on a plain button outranks a pill's own text size", () => {
+    expect(decl(".cl-composer__pill", "font-size")).toBe("var(--moss-font-size-label)");
+    const onButtons = rules.filter((r) => /\bbutton\b/.test(r.prelude) && r.declarations.some((d) => d.property === "font" || d.property === "font-size")).map((r) => r.prelude.trim());
+    expect(onButtons).toEqual([":where(.cl-composer) button"]);
+  });
+
+  test("the effort word gives way whole first, then the computer's name", () => {
+    expect(decl('.cl-composer__under[data-drop="1"] [data-drop-order="1"]', "display")).toBe("none");
+    expect(decl('.cl-composer__under[data-drop="2"] [data-drop-order]', "display")).toBe("none");
   });
 });

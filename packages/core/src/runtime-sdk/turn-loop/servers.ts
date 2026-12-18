@@ -39,6 +39,8 @@ export interface CoreToolResult {
    *  (`AppScreenshot`; the item-10 probe pins an image item reaching the model's input). */
   images?: readonly { data: string; mimeType: string }[];
   meta?: Record<string, unknown>;
+  /** The same answer as fields, for a caller that reads them (a script tool): MCP `structuredContent`. The model reads `text`. */
+  fields?: Record<string, unknown>;
   endTurn?: { note: string };
 }
 
@@ -112,7 +114,7 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
         const r = await def.run(args, extra?.signal === undefined ? undefined : { signal: extra.signal });
         const images = (r.images ?? []).filter((i) => /^image\/[a-z0-9.+-]+$/i.test(i.mimeType) && /^[A-Za-z0-9+/=]+$/.test(i.data)).map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType.toLowerCase() }));
         const out = text(r.text, r.isError);
-        return { content: [...out.content, ...images], isError: out.isError, ...(r.meta === undefined ? {} : { _meta: r.meta }) };
+        return { content: [...out.content, ...images], isError: out.isError, ...(r.fields === undefined ? {} : { structuredContent: r.fields }), ...(r.meta === undefined ? {} : { _meta: r.meta }) };
       } catch (err) {
         return text(err instanceof Error ? err.message : String(err), true);
       }

@@ -26,6 +26,8 @@ export interface Device { udid: string; name: string; state: string; runtime: st
 
 export type ToolState =
   | { kind: "ready" }
+  /** This computer is not a Mac (the tool is for macOS only): nothing here can be fetched or run. */
+  | { kind: "mac-only" }
   | { kind: "needs-tool"; state: "absent" | "fetching" | "failed"; size: number; got?: number; error?: string };
 
 /** `problem`: why the list of simulators is empty when xcrun could not give it (Xcode isn't on this computer). */

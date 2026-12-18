@@ -206,6 +206,8 @@ export class RecordStream<V> {
   readonly #signed: Vv = {};
   readonly #offs: Unsubscribe[] = [];
   readonly #watchers = new Set<(ids: string[]) => void>();
+  /** The versions `#apply` is writing through the source right now, by record id (`meta` answers with them). */
+  readonly #arriving = new Map<string, Version>();
   /** Records changed and not yet pushed: the id, and the computer the change came from (not pushed back). */
   readonly #dirty = new Map<string, string | undefined>();
   readonly #up = new Set<string>();
@@ -339,6 +341,10 @@ export class RecordStream<V> {
 
   /** A record's current version, without its value; undefined when there is none. */
   meta(id: string): RecordMeta | undefined {
+    // A version being put in place: its value can already be in the store (and read as signed in) before the records
+    // hold it, so the computer it came from is told from the first moment the value shows, not after the write ends.
+    const arriving = this.#arriving.get(id);
+    if (arriving) return { by: arriving.by, ts: arriving.ts, deleted: arriving.deleted };
     const t = this.#records.get(id);
     return t && !t.quiet ? { by: t.cur.by, ts: t.cur.ts, deleted: t.cur.deleted } : undefined;
   }
@@ -583,11 +589,14 @@ export class RecordStream<V> {
     const mac = c.text === undefined ? undefined : this.#mac(c.text);
     const firstMeeting = !t || (!leq(t.cur.vv, c.v.vv) && Object.keys(t.ctx).every((w) => w === this.#o.self));
     const put = async (): Promise<"locked" | "failed" | undefined> => {
+      this.#arriving.set(c.id, c.v);
       try {
         await this.#o.source.apply(c.id, c.value, { writer: c.v.by, via, firstMeeting });
         return undefined;
       } catch (e) {
         return isLocked(e) ? "locked" : "failed";
+      } finally {
+        this.#arriving.delete(c.id);
       }
     };
     if (!t) {

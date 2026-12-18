@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { netMove, replacement, windowShowsCard, APP_EVENT_AREAS, previewMainState, subscribeThenListCards, mossFront, FrontWatcher, islandMayDraw, placeCard, placeFromEngine, placeLine, presenceOf, pressMayBeTaken, cardPlaceName, pressSourceName, pressRefusal, showingOf, type WatchedWindow } from "../src/main/card-place";
+import { netMove, replacement, windowShowsCard, APP_EVENT_AREAS, previewMainState, subscribeThenListCards, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeCard, placeFromEngine, placeLine, presenceOf, pressMayBeTaken, cardPlaceName, pressSourceName, pressRefusal, showingOf, type WatchedWindow } from "../src/main/card-place";
 import { SealedFrames } from "../src/main/sealed";
 
 /** The app's bookkeeping for where a pending card is drawn, as index.ts keeps it, over a fake front state: the three
@@ -479,5 +479,15 @@ describe("the words for where a card is and where a press came from", () => {
     expect(pressRefusal("window", { kind: "elsewhere" }).log).toBe("sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this computer (no window of MOSS's is in front))");
     expect(pressRefusal("fallback", { kind: "strip", ...moss }).log).toBe("sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)");
     expect(pressRefusal("fallback", undefined)).toEqual({ log: "sealed: answer refused (a press from MOSS Code's own card for a card the router has not placed yet)", reason: "this card has no place yet; try again in a moment" });
+  });
+});
+
+describe("a change the person made themselves (a device added)", () => {
+  test("has its own fallback card only once a window has it: never on the island, never elsewhere (no floating card and the window is not opened), never before it is placed", () => {
+    expect(ownChangeMayDraw(undefined)).toBe(false);
+    expect(ownChangeMayDraw({ kind: "island" })).toBe(false);
+    expect(ownChangeMayDraw({ kind: "elsewhere" })).toBe(false);
+    expect(ownChangeMayDraw({ kind: "strip", program: "code", window: "main" })).toBe(true);
+    expect(ownChangeMayDraw({ kind: "conversation", program: "code", window: "main" })).toBe(true);
   });
 });

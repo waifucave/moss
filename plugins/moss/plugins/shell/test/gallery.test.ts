@@ -119,16 +119,35 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(73); // with the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
-    expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
+    expect(screenStories.length).toBe(129); // with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
+    expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
-    for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
+    // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
+    const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden");
+    for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
+    for (const story of screenStories.filter((s) => hiddenSide(s.id))) {
+      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__sidebar, [data-story="${story.id}"] .cl-sidebar`) === null]).toEqual([story.id, true]);
+      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__bar ~ .cl-window__reveal, [data-story="${story.id}"] .cl-window__main > .cl-window__reveal`) !== null]).toEqual([story.id, true]);
+    }
     for (const story of tabScreens) {
       const frame = root!.querySelector(`[data-story="${story.id}"]`);
-      expect(frame?.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
+      if (!hiddenSide(story.id)) expect(frame?.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
+    }
+  });
+
+  test("the tab-titles screen: tabs named after what they show, a site's icon, and the sheet's document light", () => {
+    for (const width of [1024, 1440]) {
+      const frame = root!.querySelector(`[data-story="screen/tab-titles-${width}"]`)!;
+      const tabs = [...frame.querySelectorAll<HTMLElement>(".cl-window__panel [data-panel-tab]")];
+      const names = tabs.map((t) => t.querySelector("[role=tab]")!.getAttribute("aria-label") ?? t.querySelector("[role=tab]")!.textContent);
+      // The terminal is named after the session's folder; the page the session's browser holds joins the row with its title.
+      expect([width, names]).toEqual([width, ["moss", "MOSS Editor", "Spring campaign poster.design", "Budget.xlsx", "Example Domain"]]);
+      const page = tabs.find((t) => t.textContent?.includes("Example Domain") || t.querySelector("[role=tab]")?.getAttribute("aria-label") === "Example Domain")!;
+      expect(page.querySelector("img[data-site-icon]")?.getAttribute("src")).toStartWith("data:image/svg+xml;base64,");
+      expect(frame.querySelector('[data-doc-area="Sheets"]')).toBeTruthy();
     }
   });
 
@@ -136,9 +155,8 @@ describe("the gallery", () => {
     const frame = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
     expect(frame("terminal").querySelector(".cl-panel .cl-term")).toBeTruthy();
     expect(frame("diff").querySelector(".cl-panel .cl-diff")).toBeTruthy();
-    // No browser plugin is in this build: no toggle for it, and a browser panel asked for is not left open on the placeholder.
-    expect(frame("browser").querySelector(".cl-panel")).toBeNull();
-    expect(frame("browser").querySelector('.cl-panel-toggle[aria-label="Browser"]')).toBeNull();
+    // The browser screen has the Browser plugin on: its toggle, and its panel open with the tab row and the address line.
+    expect(frame("browser").querySelector(".cl-panel .cl-browser-panel .cl-browser")).toBeTruthy();
     expect(frame("files").querySelector(".cl-panel .cl-files")).toBeTruthy();
     expect(frame("two-panels").querySelectorAll(".cl-panel__view")).toHaveLength(2);
     expect(frame("code").querySelector(".cl-window__side .cl-session")).toBeTruthy();
@@ -159,50 +177,47 @@ describe("the gallery", () => {
   });
 
   test("no screen shows a bot's tab (MOSS Code's window has none); a code session has the terminal, the changes and the files (the owner's scope ruling)", () => {
-    const OWN_BAR = ["screen/own-panels-900", "screen/own-panels-other-900", "screen/own-panels-1024", "screen/own-panels-1440", "screen/own-panels-menu-1440"];
-    const OWN_PLUGIN_BUTTONS = ["Office", "Creative", "Media", "Mochi Maker", "Device preview", "Screen", "3D", "MOSS Editor"];
-    const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
+    // The bar draws only the shortcuts and the panel button: with the panel closed, Session, Terminal, Changes, Files and Panel; open, Session and Panel, and the
+    // shortcuts are in the panel's row. No plugin has a button of its own in the bar, and there is no "Other panels".
+    const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle:not(.cl-panel-toggle--slot)")].map((b) => b.getAttribute("aria-label"));
+    const OPEN_PANEL = ["screen/panel-options-1024", "screen/panel-options-1440", "screen/panel-tabs-1024", "screen/panel-tabs-1440"];
     for (const story of screenStories) {
       const frame = root!.querySelector(`[data-story="${story.id}"]`)!;
       const kind = frame.querySelector(".cl-panel-toggles")?.getAttribute("data-kind");
+      expect([story.id, frame.querySelector(".cl-panel-toggles--own, [data-own-menu]") === null]).toEqual([story.id, true]);
       if (PAGES.includes(story.id)) {
         expect([story.id, kind]).toEqual([story.id, undefined]);
-      } else if (kind === "bot") {
-        // The avatar plugin's own panel (a plugin's panel, offered beside any tab) is there too.
-        expect([story.id, toggles(frame).filter((t) => t !== "Avatar")]).toEqual([story.id, ["Details"]]);
-        expect([story.id, frame.querySelector(".cl-term, .cl-diff, .cl-files")]).toEqual([story.id, null]);
-        // The slim column, if open, has nothing about a folder.
-        expect([story.id, frame.querySelector('.cl-session[data-kind="coding"]')]).toEqual([story.id, null]);
       } else if (kind === "agent") {
-        expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Avatar"]]);
-      } else if (story.id.startsWith("screen/own-panels-corner")) {
-        // The stacking stories: the session's corner and several-panel plugins (Office's story: Office and Creative; Creative's: Creative
-        // alone, as its acceptance job installs it), one side panel open at 1024 wide.
-        expect([story.id, toggles(frame).filter((t) => !["Office", "Creative"].includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
-        expect([story.id, toggles(frame).filter((t) => ["Office", "Creative"].includes(t!)).sort()]).toEqual([story.id, story.id.includes("creative") ? ["Creative"] : ["Creative", "Office"]]);
-        expect([story.id, frame.querySelector(".cl-agent-tab__corner")?.textContent]).toEqual([story.id, "Show on the canvas"]);
-      } else if (OWN_BAR.includes(story.id)) {
-        // The plugins' panel buttons beside the stock ones and the Avatar (all fit: this test has no layout; the pictures show the narrow bar).
-        const all = toggles(frame);
-        expect([story.id, all.filter((t) => !OWN_PLUGIN_BUTTONS.includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
-        expect([story.id, all.filter((t) => OWN_PLUGIN_BUTTONS.includes(t!)).sort()]).toEqual([story.id, [...OWN_PLUGIN_BUTTONS].sort()]);
-        // Every plugin's button draws its own picture, never the stock glyph (the row for "the same icon on every button").
-        const bare = [...frame.querySelectorAll(".cl-panel-toggles--own button.cl-panel-toggle")].filter((b) => b.querySelector(".cl-panel-toggle__image") === null && b.getAttribute("aria-label") !== "Other panels").map((b) => b.getAttribute("aria-label"));
-        expect([story.id, bare]).toEqual([story.id, []]);
+        expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Panel"]]);
       } else {
-        expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
+        const open = frame.querySelector(".cl-window__panel .cl-panel") !== null;
+        // The polish screens have the browser plugin too (its Browser shortcut joins the bar's).
+        const browser = story.id.startsWith("screen/polish-") || story.id.startsWith("screen/browser-") ? ["Browser"] : [];
+        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", ...browser, "Panel"]]);
+        // The shortcuts are the bar's while the panel is closed; the panel's row draws none.
+        if (open) expect([story.id, frame.querySelectorAll(".cl-panel-tabs [data-shortcut]").length]).toEqual([story.id, 0]);
+        if (OPEN_PANEL.includes(story.id)) expect([story.id, open]).toEqual([story.id, true]);
       }
     }
+    // The options page lists every plugin's panel with its own picture, and the mixed tabs hold four.
+    const options = root!.querySelector('[data-story="screen/panel-options-1440"]')!;
+    expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(8);
+    expect(root!.querySelector('[data-story="screen/panel-tabs-1440"]')!.querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
+    // Every story that names a subject draws it (the picture-taker fails the run otherwise).
+    // A subject is a selector or a list of them (JSON on the section).
+    for (const el of root!.querySelectorAll("[data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
+    // Every screen names one.
+    for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 64]); // with the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 120]); // with the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
     const frame = root!.querySelector('[data-story="screen/card-under-bar-1512"]')!;
-    const units = [...frame.querySelectorAll(".cl-window__content .cl-conv__unit")];
-    const pending = units.findIndex((u) => u.hasAttribute("data-pending"));
-    expect(pending).toBeGreaterThan(0);
-    expect(units.length - pending).toBeGreaterThan(3);
+    // The waiting card is drawn once, in the pinned stack; the transcript goes on under it.
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit").length).toBeGreaterThan(3);
     expect(frame.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
   });
 
@@ -219,6 +234,14 @@ describe("the gallery", () => {
     const parts = [composerTokens, conversationTokens, diffTokens, filesTokens, terminalTokens, panelTokens, settingsTokens, shellTokens, sidebarTokens, pluginIndexTokens, archiveTokens];
     const missing = parts.flatMap((t) => t.TOKENS.map(t.cssVariable)).filter((v) => !theme.includes(`${v}:`));
     expect(missing).toEqual([]);
+  });
+
+  test("the gallery's stand-in for the theme engine carries the base theme's two focus rules, word for word", () => {
+    const gallery = readFileSync(join(import.meta.dir, "../gallery/theme.css"), "utf8");
+    const theme = readFileSync(join(import.meta.dir, "../../base-theme/theme.css"), "utf8");
+    const rules = (css: string) => [...css.matchAll(/^(:focus-visible|:where\(textarea[^\n]*:focus-visible) \{[^}]*\}/gm)].map((m) => m[0].replace(/\s+/g, " "));
+    expect(rules(theme)).toHaveLength(2);
+    expect(rules(gallery)).toEqual(rules(theme));
   });
 
   test("no part's source holds a raw hidden character (bidi controls, zero-width ones, tags, variation selectors): escapes only", () => {
@@ -260,8 +283,14 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(plugins.textContent).toContain("Stopped after three crashes in two minutes");
     // What each may do is the Plugins page's (one plugin opened), not Settings' list.
     expect(plugins.textContent).toContain("Details");
-    const levels = [...frame("settings-levels").querySelectorAll('.cl-window__dialog [role="radiogroup"][aria-label$="\'s level"] [aria-checked="true"]')].map((r) => r.textContent);
+    // MOSS Code can't change a level (the core takes one only from MOSS): each is said, not drawn as a choice.
+    const levels = [...frame("settings-levels").querySelectorAll(".cl-window__dialog [data-level]")].map((r) => r.textContent);
     expect(levels).toEqual(["Ask before risky actions", "Ask before every action", "Fully automatic"]);
+    expect(frame("settings-levels").querySelector('.cl-window__dialog [role="radiogroup"]')).toBeNull();
+    // Keys and sign-ins: the two connected listed, the rest behind Add a provider.
+    const keys = frame("settings-keys").querySelector(".cl-window__dialog .cl-settings")!;
+    expect([...keys.querySelectorAll("[data-key-row]")].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0", "story-mode#0"]);
+    expect(keys.querySelector("[data-keys-add-open]")).not.toBeNull();
     const devices = frame("settings-devices").querySelector(".cl-window__dialog .cl-settings")!;
     // Making a computer the main one is offered (lane XC 5c), ending in that computer's own sealed card.
     expect(devices.querySelector('[aria-label="Make Laptop the main computer"]') !== null).toBe(true);
@@ -329,8 +358,9 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
     const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
     fireEvent.click(within(frame).getByRole("button", { name: "Approval level" }));
-    await until(() => within(frame).queryByRole("radiogroup", { name: "Studio's level" }) !== null, 2000);
-    expect(within(within(frame).getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    // Said, not a choice: MOSS Code shows each computer's level as text, and offers no control that changes it.
+    await until(() => frame.querySelector(".cl-window__dialog [data-level]") !== null, 2000);
+    expect(within(frame).queryByRole("radiogroup", { name: "Studio's level" })).toBeNull();
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
     fireEvent.click(within(wide).getByRole("button", { name: "Devices" }));
     await until(() => within(wide).queryByText(/Laptop/) !== null, 2000);

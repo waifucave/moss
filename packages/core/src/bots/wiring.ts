@@ -79,6 +79,8 @@ export interface AgentHooks {
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
+  /** `session.setLevel` on an agent or coding session: says when the new level applies. */
+  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
   /** A restart's dormant agent and coding sessions, reattached. */
   reattach(views: readonly SessionView[]): void | Promise<void>;
 }
@@ -102,6 +104,8 @@ export interface BotSideOptions {
   computer: string;
   /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
   canMount?: () => boolean;
+  /** The person's stored `computers.mode`, live (`BotServiceOptions.shellMode`). */
+  shellMode?: () => string | undefined;
   clock: Clock;
   registry: PluginRegistry;
   drivers: DriverFactory;
@@ -450,6 +454,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     source, ...(records === undefined ? {} : { records }), ...(o.defaultBot === undefined ? {} : { defaultBot: o.defaultBot }),
     home: o.home, computer: o.computer, registry: o.registry, host, gate, drivers: o.drivers, clock: o.clock,
     ...(o.canMount === undefined ? {} : { canMount: o.canMount }),
+    ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
     providerConsent: o.providerConsent ?? new BotProviderConsent(grants === undefined ? {} : { grants }),
     defaultModel: o.defaultModel, cacheCold: (id) => compaction.cacheCold(id),
     ...(o.relay === undefined ? {} : { relay: o.relay }),
@@ -562,7 +567,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       const sessions = sessionsMethods({
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
-        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }) }),
+        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level) => hooks.setAgentLevel!(id, level) }) }),
         questions,
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),

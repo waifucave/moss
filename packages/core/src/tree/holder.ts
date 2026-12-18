@@ -63,6 +63,7 @@ import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { botFolders } from "../fence/layout";
+import { blocking } from "../loop-watch";
 
 /** How long a peer's allowed fence verdict for one file is reused by its next writes or reads to that same file (ms, from
  *  the verdict the fence itself gave), and the most such verdicts kept. */
@@ -125,6 +126,8 @@ export interface HolderCall {
   signal?: AbortSignal;
   /** In-process only, never sent: run after the user's answer to such a card, before the call goes again (`withAnswer`). */
   afterAnswer?: () => Promise<void>;
+  /** In-process only, never sent: told when the card for this call goes up and comes down on this computer (`tree/judge.ts` `CardNotice`). */
+  cardNotice?: (n: { state: "up" | "down"; computer: string }) => void;
   /** In-process only, never sent: this computer's own bot check for a session's call (`here-judge.ts`). A session's call
    *  without one is refused at every operation (lane XC's C). */
   here?: HereJudge;
@@ -285,7 +288,7 @@ export function memoryBotOf(as: Caller): string | undefined {
 export const MOSS_HOME_NAME = ".moss";
 
 interface Located {
-  area: "home" | "bot" | "moss" | "memory";
+  area: "home" | "bot" | "moss" | "memory" | "disk";
   /** The area's real root. */
   root: string;
   segments: string[];
@@ -321,7 +324,7 @@ export function diskError(err: unknown, what: string): ContractError {
     case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`, { errno: "ENOTDIR" });
     case "EISDIR": return new ContractError("invalid", `${what} is a folder`, { errno: "EISDIR" });
     case "ELOOP": return new ContractError("refused", `${what} goes through a link that can't be followed`);
-    case "EACCES": case "EPERM": return new ContractError("refused", `this computer refused ${what}`);
+    case "EACCES": case "EPERM": return new ContractError("refused", `this environment refused ${what}`);
     case "ENAMETOOLONG": return new ContractError("invalid", `${what} is too long a path`);
     default: return new ContractError("failed", `${what}: ${code ?? (err as Error)?.message ?? "failed"}`);
   }
@@ -330,6 +333,10 @@ export function diskError(err: unknown, what: string): ContractError {
 /** A path's real path, when it exists (`exact`); otherwise its nearest existing folder's real path with the rest
  *  joined on, which is what it will be once made. */
 function realOrNearest(path: string): { real: string; exact: boolean } {
+  return blocking("tree holder: real path", () => realOrNearestNow(path));
+}
+
+function realOrNearestNow(path: string): { real: string; exact: boolean } {
   const rest: string[] = [];
   for (let p = path; ; ) {
     try {
@@ -463,7 +470,7 @@ export class LocalHolder implements Holder {
 
   /** A folder's real path, for a command run there: it must exist, be a folder, and pass the fence for a listing. */
   async realFolder(path: string, call: HolderCall): Promise<string> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -473,7 +480,7 @@ export class LocalHolder implements Holder {
   }
 
   async watch(path: string, call: HolderCall, fn: (e: TreeWatchEvent) => void): Promise<Unsubscribe> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     // A project's folder, never a whole home or a bot's whole folder (review minor 2): a recursive watch of those
     // costs the disk everything.
@@ -486,7 +493,7 @@ export class LocalHolder implements Holder {
   /** An entry's real path for the direct path (`transfer.ts`): resolved, inside its area and through the fence for
    *  `op`, as a write, a read or a delete would be. */
   async realEntry(path: string, call: HolderCall, op: "read" | "write" | "delete"): Promise<{ real: string; root: string; exists: boolean; dir: boolean }> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: false, create: op === "write" });
     if (r.real === r.root && op !== "read") throw new ContractError("invalid", `${path} is a whole area of the tree`);
     this.#fenced({ op, path: r.real }, call);
@@ -533,9 +540,9 @@ export class LocalHolder implements Holder {
     try {
       rule = (moving ? personReadDeniedMoving : personReadDenied)(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os, ...(call === undefined ? {} : { idents: this.#identsOf(call) }) });
     } catch {
-      return `${real} can't be read here: this computer's read rules could not be checked`;
+      return `${real} can't be read here: this environment's read rules could not be checked`;
     }
-    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot on every computer. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
+    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot in every environment. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
   }
 
   /** Whether `call` may see (and so take) a real path here: the fence's read-denied items are hidden. */
@@ -570,7 +577,7 @@ export class LocalHolder implements Holder {
   }
 
   async stat(path: string, call: HolderCall & { noFollow?: boolean }): Promise<FileStat | null> {
-    this.#caller(call);
+    this.#caller(call, path);
     if (call.noFollow) {
       const w = await this.#walkNoFollow(path, call, "stat");
       await this.#sessionRead(call, [w.real]);
@@ -605,7 +612,7 @@ export class LocalHolder implements Holder {
   }
 
   async #read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }, laps: Laps | undefined): Promise<TreeData> {
-    this.#caller(call);
+    this.#caller(call, path);
     let fh: fsp.FileHandle;
     // A peer's read leaves its file open for the next piece of a large read (`#takeKept`); see `KEEP_OPEN_MS`.
     const keepKey = this.#keepKey(path, call);
@@ -705,7 +712,7 @@ export class LocalHolder implements Holder {
   }
 
   async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("write", call, [path]);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
@@ -745,7 +752,7 @@ export class LocalHolder implements Holder {
   }
 
   async #writeAt(path: string, offset: number, data: TreeData, call: HolderCall, laps: Laps | undefined): Promise<FileStat> {
-    this.#caller(call);
+    this.#caller(call, path);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
     laps?.lap("decode");
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
@@ -817,7 +824,7 @@ export class LocalHolder implements Holder {
   }
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("create", call, [path]);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     const fencedAt = performance.now();
@@ -860,7 +867,7 @@ export class LocalHolder implements Holder {
   }
 
   async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("setattr", call, [path]);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "write", path: r.real }, call);
@@ -919,7 +926,7 @@ export class LocalHolder implements Holder {
   }
 
   async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("mkdir", call, [path]);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
@@ -940,7 +947,7 @@ export class LocalHolder implements Holder {
   }
 
   async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -1013,7 +1020,7 @@ export class LocalHolder implements Holder {
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -1043,7 +1050,7 @@ export class LocalHolder implements Holder {
   }
 
   async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("remove", call, [path]);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "delete", path: r.real }, call);
@@ -1077,7 +1084,7 @@ export class LocalHolder implements Holder {
   }
 
   async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, from, to);
     this.#namesChanged("move", call, [from, to]);
     const src = await this.#resolve(from, call, { follow: false });
     const dst = await this.#resolve(to, call, { follow: false, create: true });
@@ -1171,12 +1178,12 @@ export class LocalHolder implements Holder {
           // program" only when Windows named a holder: EPERM and EACCES also come from a read-only file or an access list.
           const found = ask(to);
           console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holdersText(found)}`);
-          if (found === null || found.length === 0) throw new ContractError("refused", `this computer refused ${shown}`, { errno: code });
+          if (found === null || found.length === 0) throw new ContractError("refused", `this environment refused ${shown}`, { errno: code });
           // This engine itself (a read of the file still running here, or a handle it hasn't let go of yet): there is no other
           // program for the person to close; the same retry, a moment later, gets through.
           const others = found.filter((h) => h.pid !== process.pid);
-          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS on this computer, so it can't be replaced yet; try again in a moment`, { errno: code });
-          throw new ContractError("refused", `${shown} is open in another program on this computer (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
+          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment`, { errno: code });
+          throw new ContractError("refused", `${shown} is open in another program in this environment (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
         }
         await new Promise((r) => setTimeout(r, waits[i]));
       }
@@ -1184,7 +1191,7 @@ export class LocalHolder implements Holder {
   }
 
   async readlink(path: string, call: HolderCall): Promise<string> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "read", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -1194,7 +1201,7 @@ export class LocalHolder implements Holder {
   }
 
   async symlink(path: string, target: string, call: HolderCall): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("symlink", call, [path]);
     if (target === "" || target.includes("\0") || isAbsolute(target) || /^[A-Za-z]:/.test(target) || target.includes("\\")) {
       throw new ContractError("invalid", "a link's target is a relative path inside the tree");
@@ -1216,7 +1223,7 @@ export class LocalHolder implements Holder {
   }
 
   async glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }> {
-    this.#caller(call);
+    this.#caller(call, call.cwd, pattern);
     if (pattern.includes("\0") || pattern.split("/").includes("..") || isAbsolute(pattern)) throw new ContractError("invalid", "a glob stays inside its folder");
     const r = await this.#resolve(call.cwd, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
@@ -1247,7 +1254,7 @@ export class LocalHolder implements Holder {
   }
 
   async grep(pattern: string, call: HolderCall & { cwd: string; glob?: string; ignoreCase?: boolean; limit?: number }): Promise<{ matches: { path: string; line: number; text: string }[]; truncated: boolean }> {
-    this.#caller(call);
+    this.#caller(call, call.cwd);
     let re: RegExp;
     try {
       re = new RegExp(pattern, call.ignoreCase ? "i" : "");
@@ -1312,14 +1319,27 @@ export class LocalHolder implements Holder {
       if (alias !== undefined) throw new ContractError("refused", `${path}: "${alias}" may be another file's name on Windows (a stream or a short name)`);
     }
     const treePath = path.replace(/\/+$/, "");
+    if (parts.area === "disk") {
+      // Anywhere on this computer's disk, for another computer's file tools of a session attached here (`disk/<Computer>/…`): judged as
+      // a command there is, by the same fence, rules and level (`#fenced`, the judge), and never for anyone else.
+      if (as?.kind !== "peer") throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+      const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
+      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this environment`);
+      if (this.os === "windows") {
+        const [drive, ...below] = segments;
+        if (drive === undefined || !/^[A-Za-z]$/.test(drive)) throw new ContractError("invalid", `${path}: on Windows the first part of a disk path is the drive letter (disk/${parts.name}/C/…)`);
+        return { area: "disk", root: `${drive.toUpperCase()}:\\`, segments: below, treePath };
+      }
+      return { area: "disk", root: "/", segments, treePath };
+    }
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
-      if (bot === undefined || !this.#o.botsRoot) throw new ContractError("not_found", `no computer ${MEMORY_FOLDER}`);
+      if (bot === undefined || !this.#o.botsRoot) throw new ContractError("not_found", `no environment ${MEMORY_FOLDER}`);
       return { area: "memory", root: join(this.#o.botsRoot, pluginIdToSegment(bot), MEMORY_FOLDER), segments, treePath };
     }
     if (parts.area === "home") {
       const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
-      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this computer`);
+      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this environment`);
       // `.moss` is this computer's MOSS home, wherever it is on disk.
       if (this.#o.mossHome !== undefined && segments.length > 0 && foldName(segments[0]!, this.os) === MOSS_HOME_NAME) {
         return { area: "moss", root: this.#o.mossHome, segments: segments.slice(1), treePath };
@@ -1327,7 +1347,7 @@ export class LocalHolder implements Holder {
       return { area: "home", root: this.#o.home, segments, treePath };
     }
     const bot = pluginIdFromSegment(parts.name);
-    if (!this.#o.botsRoot || !this.#o.runsBot?.(bot)) throw new ContractError("not_found", `this computer doesn't run ${bot}`);
+    if (!this.#o.botsRoot || !this.#o.runsBot?.(bot)) throw new ContractError("not_found", `this environment doesn't run ${bot}`);
     return { area: "bot", root: join(this.#o.botsRoot, pluginIdToSegment(bot)), segments, treePath };
   }
 
@@ -1411,8 +1431,8 @@ export class LocalHolder implements Holder {
       return await fsp.realpath(loc.root);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw diskError(e, loc.treePath);
-      if (!create || loc.area === "home") {
-        if (loc.area !== "home") return loc.root; // nothing there yet; every name under it is missing
+      if (!create || loc.area === "home" || loc.area === "disk") {
+        if (loc.area !== "home" && loc.area !== "disk") return loc.root; // nothing there yet; every name under it is missing
         throw new ContractError("not_found", `${loc.treePath} doesn't exist`);
       }
       await fsp.mkdir(loc.root, { recursive: true, mode: 0o700 });
@@ -1665,8 +1685,13 @@ export class LocalHolder implements Holder {
    *    reads meet that check's read refusals, and its only change is a transfer landing here, judged as the session's
    *    own Write of each path that lands (`landingsAllowed`); any other change is refused;
    *  - any other kind: refused. */
-  #caller(call: HolderCall | undefined): void {
+  #caller(call: HolderCall | undefined, ...paths: string[]): void {
     if (!call || typeof call.as !== "object" || call.as === null) throw new ContractError("invalid", "a tree call says whom it is for (`as`)");
+    // Who may name the disk area is settled before any fence: only another computer's call gets a `disk/<Computer>/…` path, and the rest are told it isn't in the tree.
+    if (call.as.kind !== "peer") {
+      const disk = paths.find((p) => splitTreePath(p)?.area === "disk");
+      if (disk !== undefined) throw new ContractError("invalid", `${disk} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    }
     switch (call.as.kind) {
       case "user": case "core": case "peer": case "plugin":
         return;
@@ -1674,7 +1699,7 @@ export class LocalHolder implements Holder {
         // Its call judged by this computer's bot check (`here`), or the files of an MCP call this computer ran and judged
         // for it (`approved`, `computers/mcp.ts`'s `saveFiles`; in-process only, never from the link).
         if (isHereJudge(call.here) || call.approved === true) return;
-        throw new ContractError("fenced", "a session reaches this computer's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
+        throw new ContractError("fenced", "a session reaches this environment's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
       default:
         throw new ContractError("refused", "this computer's holder serves no such caller", { computer: this.#o.name(), reason: "unknown-caller" });
     }
@@ -1686,7 +1711,7 @@ export class LocalHolder implements Holder {
     // `approved`: in-process only, a call this computer already took for the session (an MCP call's files saved in its
     // own scratch folder); the fence still judges it.
     if (call.as.kind !== "session" || call.approved === true) return;
-    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this computer");
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this environment");
     await call.here.judge({ effect: "read", paths: reals, top: false });
   }
 
@@ -1696,7 +1721,7 @@ export class LocalHolder implements Holder {
    *  call this computer ran and judged (`approved`) aren't judged again. */
   async #sessionChange(call: HolderCall, effect: "write" | "delete", reals: readonly string[]): Promise<void> {
     if (call.as.kind !== "session" || call.approved === true) return;
-    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this environment");
     await call.here.judge({ effect, paths: reals, top: false });
   }
 
@@ -2019,7 +2044,7 @@ export class LocalHolder implements Holder {
     const home = realOrNearest(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME)).real;
     const folder = peerFilesDir(home, device);
     try {
-      if (foldPath(realpathSync.native(folder), this.os) !== foldPath(folder, this.os)) return undefined;
+      if (foldPath(blocking("tree holder: peer files real path", () => realpathSync.native(folder)), this.os) !== foldPath(folder, this.os)) return undefined;
     } catch {
       return undefined;
     }
@@ -2091,7 +2116,7 @@ export class LocalHolder implements Holder {
         // Only a transfer's landing here (its destination, a copy or a move's): judged entry by entry where it lands.
         // Each path it changes is judged where the change is made (`#sessionChange`, `landingsAllowed`).
         if (call.approved === true || isHereJudge(call.here)) return;
-        throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+        throw new ContractError("fenced", "a session's change here wasn't judged by this environment");
       case "peer":
         break;
       default:

@@ -5,6 +5,7 @@
 import { showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 interface RootBridge {
   frameMetrics(m: { top: number; start: number; end: number }): void;
@@ -21,6 +22,8 @@ declare global {
   }
 }
 
+// MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows): the core's own pages and the Notices list scroll here.
+markThinBars(document.documentElement, navigator.platform);
 const bridge = window.mossLayer as LayerBridge;
 const root = window.mossRoot as RootBridge;
 const stage = document.getElementById("moss-stage")!;

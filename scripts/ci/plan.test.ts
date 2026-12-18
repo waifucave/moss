@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TIP_AREAS, type CiArea, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
-import { evaluate, ownTests, planFor, planForFiles, planForOwn } from "./plan";
+import { allReads, asChange, tracked } from "./test-reads";
+import { coreReadsTests, evaluate, ownTests, planFor, planForFiles, planForOwn, readWorkflow } from "./plan";
 
 const ids = (files: string[] | undefined, event: "workflow_dispatch" | "push" | "pull_request" | "merge_group" = "workflow_dispatch", only = "all"): string[] =>
   planForFiles(files, event, only).jobs.map((j) => j.id);
@@ -73,6 +74,24 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(["plugins/preview/host/index.ts"]).jobs.map((j) => j.id)).toContain("preview-device");
   });
 
+  test("acceptance-upgrade runs only when named", () => {
+    const has = (p: { jobs: { id: string }[] }): boolean => p.jobs.some((j) => j.id === "acceptance-upgrade");
+    // Named: one macOS runner, and none of the acceptance matrices beside it.
+    const named = planForFiles(undefined, "workflow_dispatch", "acceptance-upgrade");
+    expect(named.jobs.find((j) => j.id === "acceptance-upgrade")).toMatchObject({ checks: 1, macos: 1 });
+    for (const id of ["acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows"]) expect([id, named.jobs.some((j) => j.id === id)]).toEqual([id, false]);
+    // Not named: every other `only`, a full, scoped or own run, a push, a pull request and a merge-queue group never start it.
+    const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ci.yml"), "utf8")) as { on: { workflow_dispatch: { inputs: { only: { options: string[] } } } } };
+    const others = ci.on.workflow_dispatch.inputs.only.options.filter((o) => o !== "acceptance-upgrade");
+    expect(others).toContain("all");
+    for (const only of others) expect([only, has(planForFiles(undefined, "workflow_dispatch", only, undefined, "all"))]).toEqual([only, false]);
+    expect(has(planForFiles(["scripts/acceptance/upgrade-kept-step.ts"], "workflow_dispatch"))).toBe(false);
+    expect(has(planForOwn(["scripts/acceptance/upgrade-kept-step.ts"], { parked: "all" }))).toBe(false);
+    for (const event of ["push", "pull_request", "merge_group"] as const) expect([event, has(planForFiles(undefined, event))]).toEqual([event, false]);
+    // The twice-a-day workflow dispatches its own list of runs, and this is not one of them.
+    expect(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8")).not.toContain("acceptance-upgrade");
+  });
+
   test("a document starts the names-and-layout check and the gates, and no runner but Linux's", () => {
     const p = planForFiles(["docs/moss-spec.md"]);
     expect(p.jobs.map((j) => j.id)).toEqual(["changes", "names", "lane-gate", "gate"]);
@@ -96,10 +115,10 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(["scripts/ci/weston.sh"]).macos).toBe(0);
     expect(planForFiles(["scripts/acceptance/sealed-press.test.ts"]).macos).toBe(0);
     // ...except the one file the workspaces' file-log test loads (the evidence list, which the driver loads too): the workspaces' macOS leg
-    // and every acceptance unit's (the 29 units, the computers unit's packaged form and that one leg)
+    // and every acceptance unit's (the 30 units, the computers unit's packaged form and that one leg)
     const evidence = planForFiles(["scripts/acceptance/evidence-lines.ts"]);
-    expect(evidence.units.length).toBe(29);
-    expect(evidence.macos).toBe(31);
+    expect(evidence.units.length).toBe(30);
+    expect(evidence.macos).toBe(32);
     const p = planForFiles(["scripts/acceptance/canvas-step.ts"]);
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(1);
     expect(p.macos).toBe(1);
@@ -272,7 +291,14 @@ describe("own: a lane's own checks", () => {
   test("own: builds, packages and acceptance only for their own sources; the window's own code starts the units that press on it", () => {
     // The shell plugin's code (MOSS Code's window): the window units and the cards unit, on macOS and Linux; its test or gallery alone: none.
     const shell = own(["plugins/moss/plugins/shell/client/own-bar.ts"]);
-    expect(shell.units).toEqual(["window-1", "window-2", "window-3", "cards"]);
+    expect(shell.units).toEqual(["window-1", "window-2", "window-3", "cards", "moss"]);
+    // The base theme's colours and the shell's bar start the `moss` unit, on macOS and on Linux (`acceptance` and `acceptance-linux` take one list); a test or the gallery of either alone: none
+    for (const f of ["plugins/moss/plugins/base-theme/theme.css", "plugins/moss/plugins/base-theme/theme.json"]) {
+      const theme = own([f]);
+      expect([f, theme.units]).toEqual([f, ["moss"]]);
+      expect(jobIds(theme)).toEqual(expect.arrayContaining(["acceptance", "acceptance-linux"]));
+    }
+    expect(own(["plugins/moss/plugins/base-theme/test/theme.test.ts"]).units).toEqual([]);
     expect(jobIds(shell)).toEqual(expect.arrayContaining(["workspaces-pr", "gallery", "acceptance", "acceptance-linux"]));
     for (const id of ["machine", "machine-windows", "packages", "installers", "parity", "macos", "computers-windows"]) expect([id, jobIds(shell).includes(id)]).toEqual([id, false]);
     expect(own(["plugins/moss/plugins/shell/gallery/screens.tsx"]).units).toEqual([]);
@@ -332,4 +358,79 @@ test("own-tests: a change to release.yml lists scripts/release/release.test.ts, 
   expect(t.find((x) => x.test === "scripts/release/release.test.ts")).toMatchObject({ why: "reads .github/workflows/release.yml", job: "scripts · linux", os: ["linux"] });
   // a changed test is listed, and a test beside a changed source
   expect(ownTests(["scripts/ci/plan.ts"]).map((x) => x.test)).toEqual(expect.arrayContaining(["scripts/ci/plan.test.ts"]));
+});
+
+// An own run whose diff leaves the core's own sources alone runs `core · linux` as ONE job of the core tests that read the change (corelinux_reads).
+describe("own: the core's Linux job for a diff that only feeds its scans", () => {
+  const stand = (p: string) => (p === "x" ? undefined : "export const x = 1;\n");
+  const own = (files: string[], force: string[] = []) => planForOwn(files, { read: stand, force });
+  const core = (p: { jobs: Array<{ id: string; checks: number }> }) => p.jobs.find((j) => j.id === "core-linux")?.checks;
+
+  test("an own run of a plugin-only diff runs the core tests that read it, not the three shards", () => {
+    for (const f of ["plugins/moss/plugins/companion-web/src/web-host.ts", "plugins/moss/plugins/shell/client/Shell.tsx", "scripts/dev-daemon.ts", "examples/sample-echo/src/index.ts", "docs/claude/usage.md"]) {
+      const p = own([f]);
+      expect([f, p.own.areas.corelinux, p.own.outputs.corelinux_reads, core(p)]).toEqual([f, true, true, 1]);
+      expect(p.jobs.map((j) => j.id)).not.toContain("core-linux-old-bwrap");
+      expect(ownScopeOf({ changed: [f], own: p.own, why: "x" }).scope).toContain("core · linux ran as one job of the core tests that read the change (the full run and the queue run the three shards)");
+    }
+  });
+
+  test("an own run that changes packages/core runs the three shards", () => {
+    for (const files of [["packages/core/src/sessions/store.ts"], ["packages/core/test/sessions/rename.test.ts"], ["packages/core/test/fixtures/x.json", "plugins/moss/plugins/shell/client/Shell.tsx"], ["packages/protocol/src/events.ts"]]) {
+      const p = own(files);
+      expect([files.join(), p.own.outputs.corelinux_reads, core(p)]).toEqual([files.join(), false, 3]);
+      expect(p.jobs.map((j) => j.id)).toContain("core-linux-old-bwrap");
+    }
+    // the lane naming core or corelinux asks for the whole suite, and a run that fails closed is as big as a scoped run
+    for (const force of [["core"], ["corelinux"]]) expect([force, core(own(["plugins/moss/plugins/shell/client/Shell.tsx"], force))]).toEqual([force, 3]);
+    const closed = planForOwn(undefined, { read: stand });
+    expect([closed.own.mode, closed.own.outputs.corelinux_reads, core(closed)]).toEqual(["full", false, 3]);
+    expect(core(own(["brand-new-top/x.ts"]))).toBe(3);
+  });
+
+  test("the full run and the queue always run the three shards", () => {
+    const f = ["plugins/moss/plugins/shell/client/Shell.tsx"];
+    expect(core(planForFiles(undefined, "workflow_dispatch"))).toBe(3);
+    expect(core(planForFiles(undefined, "merge_group"))).toBe(3);
+    expect(core(planForFiles(f, "merge_group"))).toBe(3);
+    expect(core(planForFiles(f, "pull_request"))).toBe(3);
+    expect(core(planForFiles(f, "workflow_dispatch"))).toBe(3);
+    expect(core(planFor(areasFor(undefined), [], "push"))).toBe(3);
+    // the workflow's own form of the axis is the one read: a leg count that the output decides
+    expect(core(planFor({ ...areasFor(f), corelinux_reads: true }, [], "workflow_dispatch"))).toBe(1);
+    expect(() => evaluate("needs.changes.outputs.corelinux_reads == 'true' || x", { event: "push", only: "all", areas: {} })).toThrow();
+  });
+
+  test("the core-reads step cannot hide plan.ts's failure", () => {
+    const wf = readWorkflow() as unknown as { jobs: Record<string, { steps: Array<{ name?: string; run?: string; shell?: string }> }> };
+    const step = wf.jobs["core-linux"]!.steps.find((x) => (x.run ?? "").includes("plan.ts --core-reads"))!;
+    const line = step.run!.split("\n").find((l) => l.includes("plan.ts --core-reads"))!;
+    // a pipe without pipefail (the default shell is `bash -e`) takes the last command's status: the list would be empty and the step green
+    expect(line).not.toContain("|");
+    expect(line).toMatch(/>\s*"\$RUNNER_TEMP\/core-reads\.txt"/);
+  });
+
+  test("the files are those a read, an import or a neighbour reaches, the core's own, none of the macOS-only ones", () => {
+    const t = coreReadsTests(["plugins/moss/plugins/companion-web/src/web-host.ts"]);
+    expect(t.length).toBeGreaterThan(0);
+    expect(t.every((x) => x.startsWith("packages/core/") && !x.endsWith(".darwin.test.ts"))).toBe(true);
+    expect(t).toContain("packages/core/src/agents/tests/plugin-reach.test.ts");
+    // a file nothing reads: none, and the job says so and passes
+    expect(coreReadsTests(["VERSIONS.json.nothing"])).toEqual([]);
+  });
+
+  // The scans are found from the tests' own text (test-reads.ts), so a new core test that walks a top-level folder is in the list with no entry
+  // here; this row fails if the list ever misses one of them (a change of the scan, of the filter, of how a folder read is matched).
+  test("every core test that walks a whole top-level folder is in the job for a change in that folder", () => {
+    const t = tracked();
+    const walkers = allReads().filter((r) => r.test.startsWith("packages/core/") && !r.test.endsWith(".darwin.test.ts") && r.owners.includes("corelinux") && /^[a-z]+\/$/.test(r.read));
+    expect(walkers.length).toBeGreaterThan(5);
+    for (const dir of [...new Set(walkers.map((w) => w.read))]) {
+      const changed = [...t.files].filter((f) => f.startsWith(dir) && !f.startsWith("packages/")).sort()[0] ?? [...t.files].filter((f) => f.startsWith(dir) && !f.startsWith("packages/core/") && !/^packages\/(protocol|plugin-sdk|update-feed)\//.test(f)).sort()[0];
+      if (changed === undefined || !planForOwn([changed], { read: stand }).own.outputs.corelinux_reads) continue;
+      const got = new Set(coreReadsTests([changed]));
+      for (const w of walkers.filter((x) => x.read === dir)) expect([dir, w.test, got.has(w.test)]).toEqual([dir, w.test, true]);
+    }
+    expect(asChange("scripts/")).toBe("scripts/__any__");
+  }, 120_000);
 });

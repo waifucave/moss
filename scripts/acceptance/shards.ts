@@ -67,8 +67,10 @@ import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
 import { CREATIVE_STEPS } from "./creative-step";
 import { MEDIA_STEPS } from "./media-step";
+import { EDITOR_STEPS } from "./editor-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
 import { SETUP_STEPS } from "./setup-step";
+import { SCROLL_BARS_STEP } from "./scroll-bars-step";
 import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
 import { CANVAS_APP_STEPS } from "./canvas-app-step";
@@ -78,7 +80,7 @@ import { MOUNT_STEPS } from "./mount-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
 
-export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app" | "office" | "creative" | "media" | "preview-device";
+export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app" | "office" | "creative" | "media" | "editor" | "preview-device";
 
 export interface Unit {
   id: UnitId;
@@ -142,7 +144,8 @@ const OTHERS: readonly Unit[] = [
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.
   { id: "moss", rows: MOSS_STEPS, phase: "parallel", estimate: 240, ownHome: true },
   // Lane SG: the setup guide in MOSS Code and MOSS on a home no other unit has used (no provider, no default model).
-  { id: "setup", rows: SETUP_STEPS, phase: "parallel", estimate: 150, ownHome: true },
+  // Its last row: both apps' own scroll bars on that home (scroll-bars-step.ts: twelve sessions, two long conversations, four pictures each).
+  { id: "setup", rows: [...SETUP_STEPS, SCROLL_BARS_STEP], phase: "parallel", estimate: 270, ownHome: true },
   // The session canvas (spec revision 20, §9.5; canvas-step.ts): the rows that run in the shared home (lane CM's), left out of `units()` while empty.
   { id: "canvas", rows: [...CANVAS_STEPS, ...MCP_APPS_STEPS], phase: "parallel", estimate: 120 },
   // Lane CA's canvas rows (canvas-app-step.ts): MOSS Code from source with a plugin's start page, and a MOSS it starts when a part asks "Open in MOSS"; a home of its own.
@@ -161,6 +164,11 @@ const OTHERS: readonly Unit[] = [
   // The Media plugin (media-step.ts): its Video panel and its Motion panel, each editor downloaded by the engine on the runner (the three Motion
   // rows add a second download of 28 MB, two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
   { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 900 },
+  // MOSS Editor (editor-step.ts): its panel opens with the server the build ships (no fetch), a file is edited and saved, and the server's folder is unchanged. The server's
+  // start is the long part (a cold open is printed; the limit is 120 s), the rest about a minute. The panel-close row (panel-close-hang-step.ts)
+  // runs about four minutes; the three state rows (editor-state-step.ts) add an app restart, a second folder's editor and the trust page read
+  // twice: about three minutes, not yet measured.
+  { id: "editor", rows: EDITOR_STEPS, phase: "parallel", estimate: 840 },
   // The device preview plugin against the real tool (preview-device-step.ts): its OK card and the engine's fetch of the tool, on a runner's macOS only (its own CI job).
   { id: "preview-device", rows: PREVIEW_DEVICE_STEPS, phase: "parallel", estimate: 240 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
@@ -188,7 +196,9 @@ export function units(steps: readonly string[] = FULL_STEPS): Unit[] {
   const others = OTHERS.map((u) => ({ ...u, rows: u.rows.filter(here) }));
   const taken = new Set([...OTHERS, ...windows].flatMap((u) => u.rows));
   // A unit all of whose rows run elsewhere is left out (a unit whose rows all went elsewhere is removed from the table).
-  return [{ id: "chain", rows: steps.filter((s) => !taken.has(s) && here(s)), phase: "parallel", estimate: 270 }, ...windows, ...others.filter((u) => u.rows.length > 0)];
+  // 270 s measured, and 270 for the upgrade pair's kept-state rows (upgrade-kept-step.ts; about 2 min in the old half and 2 in
+  // the new, not yet measured, with margin).
+  return [{ id: "chain", rows: steps.filter((s) => !taken.has(s) && here(s)), phase: "parallel", estimate: 540 }, ...windows, ...others.filter((u) => u.rows.length > 0)];
 }
 
 /** Which unit runs a row (by name). */

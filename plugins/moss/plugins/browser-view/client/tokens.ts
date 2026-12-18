@@ -8,7 +8,6 @@ export const CATALOG_TOKENS = [
   "color.accent.soft",
   "color.accent.text",
   "color.danger",
-  "color.focus",
   "color.hairline",
   "color.hairline.raised",
   "color.hover",
@@ -23,6 +22,7 @@ export const CATALOG_TOKENS = [
   "font.size.body",
   "font.size.control",
   "font.size.label",
+  "line.width",
   "radius.large",
   "radius.medium",
   "radius.small",
@@ -30,6 +30,8 @@ export const CATALOG_TOKENS = [
   "space.s",
   "space.xl",
   "space.xs",
+  "state.selected.background",
+  "state.selected.text",
 ] as const;
 
 /** The `moss` plugin's own tokens (`plugin.moss.<name>`, B's rule for a plugin's own). `bar.height` is the

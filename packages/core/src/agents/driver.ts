@@ -7,7 +7,8 @@
 //   returns at once"). A sign-in the agent needs, a crash, or a stall ends the turn `failed` with that reason, and the
 //   agent's process is ended with it, since the host gives a failed session no further turns.
 // * The agent's events are recorded in the session's log as the driver's own (`ctl.record`): text and thinking
-//   coalesced into runs of at most a quarter second, tool calls and their updates as they come. That log is the live
+//   coalesced into runs of at most a quarter second (a thought is one run until the kind of output switches, shown live as
+//   `thinking_delta`), tool calls and their updates as they come. That log is the live
 //   transcript a client follows (`session.attach`); `acp.ndjson` is the raw wire.
 // * The user's interrupt is ACP's `session/cancel`; `stop` cancels, then ends the agent's process group.
 // * Everything recorded and the turn's final text pass `redact` first (review 9): the bridge's token must not reach the
@@ -15,7 +16,8 @@
 import type { AgentEvent, AgentSession, AgentTurnEnd } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
-import type { ToolApp, ToolDisplay, TurnOrigin } from "@waifucave/moss-protocol";
+import { THINKING_TEXT_MAX_LENGTH, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
 export const LATE_RESULT_TASK = "late-result";
@@ -61,6 +63,8 @@ export interface AgentDriverOptions {
   released?(): void;
   /** How long text may wait before it is recorded. */
   coalesceMs?: number;
+  /** The session's id: the thread its live thinking events are on (the wire reads an ACP session's events on its own id). */
+  threadId?: string;
   /** Applied to every record and to each turn's text before they leave the driver. */
   redact?: <T>(value: T) => T;
   /** Before each prompt: what changed since the last turn reaches the agent (the pause switch, its computer's level).
@@ -72,6 +76,9 @@ export interface AgentDriverOptions {
   /** A turn starts, from this input and origin (before the agent is started or asked anything): what the conversation
    *  saw, as a bot's turn reports it (the addresses the user gave, the fetch budget's reset). */
   turnStarted?(input: TurnInput, origin: TurnOrigin | undefined): void;
+  /** A turn has ended, whatever way (the session is idle again unless another begins): a raise of the approval level that waited for
+   *  this moment takes effect. */
+  turnEnded?(): void;
   /** The agent answered on its own after its last turn, with no turn running (its background work finished): start a
    *  turn for it (an input of task `LATE_RESULT_TASK`), whose end carries that answer to the bot. Absent: the answer
    *  waits for the next turn. */
@@ -80,6 +87,10 @@ export interface AgentDriverOptions {
    *  title by the call's title (`tool_call.displayTitle`), and what its successful result showed, taken once
    *  (`tool_result.display`). Display only. */
   toolShows?: AgentToolShows;
+  /** THE ONE HONEST GUARD (`bridge/attached.ts`): while the session is attached to another computer, a call the agent made with its
+   *  OWN tool (an ACP call of kind execute, edit, delete or move that isn't one of MOSS's group) is shown with this plain
+   *  word beside it (`ran on this computer`). Display only: nothing is blocked, hidden or rerouted. Undefined: nothing extra. */
+  ownCallNote?(call: { kind: string; title: string }): string | undefined;
 }
 
 /** How a session's agent calls find their plugin tool's display (the manager's, from the bridge). */
@@ -97,8 +108,16 @@ const CALLS_KEPT = 256;
 
 /** What the driver records in the session's log. */
 export type AgentLogEvent =
-  | { type: "agent_text"; text: string }
-  | { type: "agent_thought"; text: string }
+  /** A piece of the agent's reply. With `reply` it is one of several the reply was recorded in as it came (a crash keeps what
+   *  was said); the reply's `agent_text_end` closes it. With none it is the whole reply (a short one, or a log from before). */
+  | { type: "agent_text"; text: string; reply?: string }
+  /** The end of a reply recorded in pieces: its whole text, one message on the wire (the pieces show live as streaming text). */
+  | { type: "agent_text_end"; reply: string; text: string }
+  /** One thought, closed where the agent's kind of output switched; `blockId` is the live `thinking_delta`s' block. */
+  | { type: "agent_thought"; text: string; blockId?: string; truncated?: boolean; durationMs?: number }
+  /** The live half of a thought (TRANSIENT: the host broadcasts it and never stores it); the wire shows the stored
+   *  `agent_thought` as the block's `thinking_block`. */
+  | { type: "thinking_delta"; [key: string]: unknown }
   | { type: "agent_tool_call"; id: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
   | { type: "agent_tool_call_update"; id: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
@@ -241,6 +260,7 @@ export class AgentDriver implements SessionDriver {
       return { reason: "end_turn", text: "(Its background work's answer went with its previous report.)" };
     }
     const end = await this.#turn(input, ctl);
+    try { this.#opts.turnEnded?.(); } catch { /* the level's follow-up never changes how a turn ended */ }
     // A failed turn says why in the conversation (the wire's turn end carries no text): the provider's own words, or MOSS's, as a
     // notice the person reads before they send again. The session is open, so what to do next is theirs to see.
     if (end.reason === "failed" && end.text !== undefined && end.text.trim() !== "") this.#record(ctl, { type: "agent_notice", text: end.text.trim().slice(0, 600) });
@@ -252,8 +272,25 @@ export class AgentDriver implements SessionDriver {
     ctl.record(this.#opts.redact ? this.#opts.redact(shown) : shown);
   }
 
-  /** A plugin tool's call with its title, and its successful end with what it showed (`toolShows`). */
+  /** The record as the conversation shows it: a plugin tool's title and result (`toolShows`), and the guard's word on a call the
+   *  agent made with its own tool while the session is attached elsewhere (`ownCallNote`). */
   #shown(e: AgentLogEvent): AgentLogEvent {
+    const out = this.#shownByPlugin(e);
+    if (e.type !== "agent_tool_call" || out.type !== "agent_tool_call" || out.displayTitle !== undefined || this.#opts.ownCallNote === undefined) return out;
+    try {
+      const note = this.#opts.ownCallNote({ kind: e.kind, title: e.title });
+      if (note === undefined) return out;
+      const suffix = ` — ${note}`;
+      const title = e.title.replace(/\s+/g, " ").trim();
+      const room = 60 - suffix.length;
+      return { ...out, displayTitle: `${title.length > room ? `${title.slice(0, Math.max(1, room - 1))}…` : title}${suffix}` };
+    } catch {
+      return out;
+    }
+  }
+
+  /** A plugin tool's call with its title, and its successful end with what it showed (`toolShows`). */
+  #shownByPlugin(e: AgentLogEvent): AgentLogEvent {
     const shows = this.#opts.toolShows;
     if (shows === undefined) return e;
     try {
@@ -267,7 +304,8 @@ export class AgentDriver implements SessionDriver {
       if (e.type === "agent_tool_call_update" && (e.status === "completed" || e.status === "failed")) {
         const call = this.#calls.get(e.id);
         this.#calls.delete(e.id);
-        if (call === undefined || e.status !== "completed" || e.refused === true) return e;
+        if (call === undefined || e.refused === true) return e;
+        // A failed call keeps what the group showed beside it too (a plugin tool's display is put only on success, so none waits for it).
         const display = shows.take(call.title, call.rawInput);
         const app = shows.takeApp?.(call.title, call.rawInput, e.id);
         return display === undefined && app === undefined ? e : { ...e, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };
@@ -321,7 +359,7 @@ export class AgentDriver implements SessionDriver {
     }
     const notice = this.#opts.noticeBeforeTurn?.();
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
-    const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250);
+    const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
     const off = session.onEvent((e) => { if (e.type !== "progress") heard = true; flusher.push(e); });
     const onAbort = () => {
@@ -446,28 +484,74 @@ export class AgentDriver implements SessionDriver {
   }
 }
 
+/** The most one reply's message holds. */
+const REPLY_MAX = 200_000;
+
 /** Coalesces text and thinking chunks into runs, so the log isn't one record per word. */
 class TextRuns {
   #kind: "agent_text" | "agent_thought" | undefined;
   #text = "";
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** The thought being shown live: its block's id, and the state that titles it as a runtime's thinking is titled. */
+  #block: { id: string; blocks: ThinkingBlocks } | undefined;
+  #blocksMade = 0;
+  #startedAt = 0;
+  #truncated = false;
+  /** The reply being said: its id, the pieces recorded so far, and all its text. */
+  #reply: { id: string; pieces: number; whole: string } | undefined;
+  #repliesMade = 0;
 
   constructor(
     readonly record: (e: AgentLogEvent) => void,
     readonly ms: number,
+    readonly threadId?: string,
   ) {}
+
+  #frame(id: string, phase: ReasoningProgressFrame["phase"], text?: string): ReasoningProgressFrame {
+    return {
+      type: "system", subtype: "reasoning_progress", block_id: id, phase, kind: "summary",
+      ...(text === undefined ? {} : { text }), ...(this.threadId === undefined ? {} : { parent_tool_use_id: this.threadId }),
+    };
+  }
+
+  /** A thought's chunk: shown live as the runtime's thinking is, kept whole (never cut on the timer) until the kind
+   *  switches or the turn ends, so one thought is one block. */
+  #thought(text: string): void {
+    if (text === "") return;
+    if (this.#block === undefined) {
+      this.#startedAt = Date.now();
+      this.#truncated = false;
+      const id = `acp-th-${Date.now().toString(36)}-${++this.#blocksMade}`;
+      this.#block = { id, blocks: new ThinkingBlocks(this.threadId ?? "", () => Date.now()) };
+      for (const e of this.#block.blocks.start(this.#frame(id, "start"))) this.record(e as unknown as AgentLogEvent);
+    }
+    const room = THINKING_TEXT_MAX_LENGTH - this.#text.length;
+    if (room > 0) this.#text += sliceUnits(text, room);
+    if (text.length > room) this.#truncated = true;
+    for (const e of this.#block.blocks.delta(this.#frame(this.#block.id, "delta", text))) this.record(e as unknown as AgentLogEvent);
+  }
 
   push(e: AgentEvent): void {
     if (e.type === "text" || e.type === "thought") {
       const kind = e.type === "text" ? "agent_text" : "agent_thought";
       if (this.#kind !== kind) this.flush();
       this.#kind = kind;
+      if (kind === "agent_thought") {
+        this.#thought(e.text);
+        return;
+      }
+      if (e.text === "") return;
+      this.#reply ??= { id: `acp-r-${Date.now().toString(36)}-${++this.#repliesMade}`, pieces: 0, whole: "" };
+      this.#reply.whole += e.text;
       this.#text += e.text;
-      if (this.#text.length >= 4096) this.flush();
-      else this.#timer ??= setTimeout(() => this.flush(), this.ms);
+      // A reply is one message of at most this much (then the next words are a new one), so what the host keeps stays bounded.
+      if (this.#reply.whole.length >= REPLY_MAX) this.flush();
+      else if (this.#text.length >= 4096) this.#piece();
+      else this.#timer ??= setTimeout(() => this.#piece(), this.ms);
       return;
     }
-    this.flush();
+    // Only what the person reads in order closes a reply: a tool call or its end, a subagent. Usage and progress don't.
+    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent") this.flush();
     switch (e.type) {
       case "tool_call":
         this.record({ type: "agent_tool_call", id: e.id, kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }) });
@@ -486,10 +570,38 @@ class TextRuns {
     }
   }
 
-  flush(): void {
+  /** The text said since the last piece, recorded as a piece of the open reply (what a crash keeps; the app shows it as
+   *  streaming text). The reply stays open. */
+  #piece(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = undefined;
-    if (this.#kind && this.#text) this.record({ type: this.#kind, text: this.#text });
+    if (this.#reply === undefined || this.#text === "") return;
+    this.#reply.pieces++;
+    this.record({ type: "agent_text", text: this.#text, reply: this.#reply.id });
+    this.#text = "";
+  }
+
+  /** Closes what is open: a thought's block, or a reply (one record if it was said in one piece, else its last piece and
+   *  its end with the whole text). */
+  flush(): void {
+    if (this.#kind === "agent_text" && this.#reply !== undefined) {
+      if (this.#timer) clearTimeout(this.#timer);
+      this.#timer = undefined;
+      if (this.#reply.pieces === 0) {
+        if (this.#text !== "") this.record({ type: "agent_text", text: this.#text });
+      } else {
+        this.#piece();
+        this.record({ type: "agent_text_end", reply: this.#reply.id, text: this.#reply.whole });
+      }
+      this.#reply = undefined;
+      this.#kind = undefined;
+      this.#text = "";
+      return;
+    }
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.#kind && this.#text) this.record(this.#kind === "agent_thought" && this.#block !== undefined ? { type: "agent_thought", text: this.#text, blockId: this.#block.id, ...(this.#truncated ? { truncated: true } : {}), durationMs: Math.max(0, Date.now() - this.#startedAt) } : { type: this.#kind, text: this.#text });
+    this.#block = undefined;
     this.#kind = undefined;
     this.#text = "";
   }

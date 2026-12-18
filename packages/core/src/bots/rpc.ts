@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { z } from "zod";
 import {
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
-  type BotView, type Caller, type ChangeResult, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
+  type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
@@ -27,6 +27,8 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { mountUserMessageRelay } from "../links/relay";
 import type { DurableSessionHost } from "../sessions/durable-host";
+import { isShownEarlierSeq } from "../sessions/earlier-shown";
+import { conversationPage } from "../sessions/conversation-page";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
@@ -56,6 +58,9 @@ export interface SessionsMethodsDeps {
   /** `session.setModel` for a background agent or a coding session (lane K's `AgentManager.setModel`); without it the
    *  new model is recorded in the session's view and its driver reads it at the next turn. */
   setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
+  /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level and says when it applies. Without
+   *  it the level can't be changed. */
+  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
@@ -80,6 +85,8 @@ const sideThreadWords = "a side thread takes no messages from the user";
 const STAGED_KEEP_RECORDS = 2_000;
 
 const HISTORY_SCAN_STEP = 200;
+/** At most how many of the log's records `session.attach` replays to a client whose last event was a shown set-aside one. */
+const SHOWN_REPLAY_MAX = 500;
 /** How many records `session.attach` reads at a time while it replays. */
 const REPLAY_PAGE = 500;
 
@@ -273,28 +280,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
       const v = view(id);
       const opts = { kind: v.kind, sealed: sealed(ctx) };
-      const eventsIn = (start: number, end: number) => projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), opts);
-      // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count.
-      let end = Math.min(before ?? host.length(id), host.length(id));
-      const page: WireEvent[] = [];
-      let hasMore = false;
-      while (end > 0) {
-        const start = Math.max(0, end - HISTORY_SCAN_STEP);
-        const events = eventsIn(start, end);
-        const need = limit - page.length;
-        if (events.length > need) {
-          page.unshift(...events.slice(events.length - need));
-          hasMore = true;
-          break;
-        }
-        page.unshift(...events);
-        end = start;
-        if (page.length === limit) {
-          for (let e = end; e > 0 && !hasMore; e = Math.max(0, e - HISTORY_SCAN_STEP)) hasMore = eventsIn(Math.max(0, e - HISTORY_SCAN_STEP), e).length > 0;
-          break;
-        }
-      }
-      return { events: page, hasMore };
+      // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count; what
+      // this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
+      return conversationPage(host, id, { ...(before === undefined ? {} : { before }), limit }, opts, HISTORY_SCAN_STEP);
     }),
 
     // With `since`, the events after it are replayed a page of records at a time; without it, the stream starts now and
@@ -303,13 +291,20 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
         const opts = { kind: v.kind, sealed: sealed(ctx) };
-        if (from !== undefined) {
-          for (let after = from; after < host.length(id) - 1; after += REPLAY_PAGE) {
+        // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) doesn't say how far
+        // into the log it read (a reconnect, an app that keeps the highest seq): the log's records since the run was set
+        // aside are replayed, at most the newest SHOWN_REPLAY_MAX, and the client keeps each message once by its seq.
+        const replayFrom = from !== undefined && isShownEarlierSeq(from)
+          ? Math.max(Math.min(...host.earlier(id).map((e) => e.fromSeq)) - 1, host.length(id) - 1 - SHOWN_REPLAY_MAX, -1)
+          : from;
+        if (replayFrom !== undefined) {
+          for (let after = replayFrom; after < host.length(id) - 1; after += REPLAY_PAGE) {
             for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream!.send(event);
           }
         }
         const offRecords = host.subscribe(id, (record) => {
-          const event = projectRecord(record, opts);
+          // A late copy of what this computer set aside keeps the seq it was shown under while it waited (`shownAs`).
+          const event = projectRecord(host.shownAs(id, record), opts);
           if (event) stream!.send(event);
         });
         const offTransient = host.onTransient(id, (event) => {
@@ -500,6 +495,19 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentModel?.(id, model, effort);
       host.update(id, { model, effort: effort ?? null });
       return { ok: true as const };
+    }),
+
+    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed }, ctx) => {
+      requireUser(ctx, "choose a session's level");
+      const v = view(id);
+      // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
+      if (v.kind !== "coding") throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
+      if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
+      // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
+      if (level === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
+      if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this computer can't change a session's level");
+      const applies = await deps.setAgentLevel(id, level);
+      return { ok: true as const, applies };
     }),
 
     [M.sessionSetConfig.name]: handler(M.sessionSetConfig, async ({ id, option, value }, ctx) => {

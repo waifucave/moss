@@ -28,7 +28,11 @@ function Get-VsInstances {
   if (-not (Test-Path -LiteralPath $vswhere)) { return @() }
   $json = & $vswhere -products * -format json
   if (-not $json) { return @() }
-  return @($json | ConvertFrom-Json)
+  # One item per instance. Windows PowerShell 5.1 (build-srt-win.ps1 runs under it) hands a JSON ARRAY back as ONE object, so with a second
+  # instance on the image (the image's own Enterprise 18.13 beside the pinned 18.12) the one item was both instances: its `installationPath`
+  # and `installationVersion` read as lists, the path filter let it through as "one instance at the pin", and the version check saw
+  # "18.12.12412.261 18.13.12503.80" (the lane-int run 49609987343). Piping the result through ForEach-Object unrolls it in either shell.
+  return @($json | ConvertFrom-Json | ForEach-Object { $_ })
 }
 
 function Install-PinnedBuildTools([string]$Arch) {
@@ -63,7 +67,8 @@ function Import-PinnedMsvcEnvironment([string]$Arch) {
   $p = $script:PinnedMsvc
   $mine = @(Get-VsInstances | Where-Object { $_.installationPath.TrimEnd('\') -ieq $p.Root })
   if ($mine.Count -ne 1) { throw "pinned-msvc: $($mine.Count) Visual Studio instance(s) registered at $($p.Root), expected 1" }
-  if ($mine[0].installationVersion -ne $p.InstallationVersion) { throw "pinned-msvc: the instance at $($p.Root) is $($mine[0].installationVersion), expected $($p.InstallationVersion)" }
+  # Exact: ONE string, equal to the pin. A list of versions (two instances read as one) is a failure, never a match.
+  if ($mine[0].installationVersion -isnot [string] -or $mine[0].installationVersion -cne $p.InstallationVersion) { throw "pinned-msvc: the instance at $($p.Root) is $($mine[0].installationVersion), expected $($p.InstallationVersion)" }
   $vcvars = Join-Path $p.Root "VC\Auxiliary\Build\vcvarsall.bat"
   # The host-native toolset for the machine's own architecture (no -Target: the launcher is built for the host).
   $bat = Join-Path $p.Root "load-env.cmd"
@@ -98,6 +103,11 @@ function Assert-PinnedMsvcEnvironment {
   $p = $script:PinnedMsvc
   if (-not $env:VCINSTALLDIR -or -not $env:VCINSTALLDIR.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: VCINSTALLDIR is '$env:VCINSTALLDIR', not under $($p.Root)" }
   if (-not $env:VSINSTALLDIR -or -not $env:VSINSTALLDIR.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: VSINSTALLDIR is '$env:VSINSTALLDIR', not under $($p.Root)" }
+  # The include and library paths vcvarsall built hold nothing from another Visual Studio instance (the image's own, 18.13).
+  foreach ($v in @("INCLUDE", "LIB", "LIBPATH")) {
+    $other = @(([Environment]::GetEnvironmentVariable($v) -split ";") | Where-Object { $_ -match '\\Microsoft Visual Studio\\' })
+    if ($other.Count -gt 0) { throw "pinned-msvc: $v still names another Visual Studio instance: $($other[0])" }
+  }
   foreach ($t in @("link.exe", "cl.exe")) {
     $src = (Get-Command $t -ErrorAction Stop).Source
     if (-not $src.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: $t resolves to $src, not under $($p.Root)" }
@@ -129,6 +139,11 @@ function Write-MsvcInputs([string]$Arch) {
   $cl = (Get-Command cl.exe).Source
   Write-Output "inputs: toolset=$(Split-Path -Leaf $tools) sdk=$sdkVer link=$((Get-Item $link).VersionInfo.FileVersion) cl=$((Get-Item $cl).VersionInfo.FileVersion) vs=$($script:PinnedMsvc.InstallationVersion) arch=$Arch"
   Write-Output "inputs: link.exe $link"
+  # The compiler and linker this build uses, by full path and the banner each prints (cmd, so a banner on stderr is no error record).
+  foreach ($t in @($cl, $link)) {
+    $banner = (& cmd.exe /d /c "`"$t`" 2>&1" | Select-Object -First 1)
+    Write-Output "inputs: compiler-used $t | $banner"
+  }
   foreach ($f in @("$tools\lib\$Arch\libcmt.lib", "$tools\lib\$Arch\libvcruntime.lib", "$sdkLib\ucrt\$Arch\libucrt.lib", "$sdkLib\um\$Arch\kernel32.lib", $link)) {
     if (Test-Path -LiteralPath $f) { Write-Output "inputs: sha256 $((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower()) $f" }
     else { Write-Output "inputs: missing $f" }

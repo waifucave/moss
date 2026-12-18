@@ -20,7 +20,7 @@ export function inertFrame(url: string): string | undefined {
   return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url) ? url : undefined;
 }
 
-export function SidePanel(props: { bot: BotRow; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string }) {
+export function SidePanel(props: { bot: BotRow; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed). */ readAgain?: number }) {
   const [pictures, setPictures] = useState<PictureRow[] | "waiting" | undefined>(undefined);
   const [frame, setFrame] = useState<string | undefined>(undefined);
   const id = props.bot.id;
@@ -103,7 +103,7 @@ export function SidePanel(props: { bot: BotRow; onClose: () => void; onSettings?
           </div>
         )}
       </section>
-      <Routines bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
+      <Routines bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
     </aside>
   );
 }
@@ -118,7 +118,7 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 
 /** The bot's routines, each usable: run now, pause or resume, edit. A change is the person's own press (main checks it);
  *  the engine's why shows beside the routine when it refuses. */
-function Routines(props: { bot: BotRow; cardsKey?: string }) {
+function Routines(props: { bot: BotRow; cardsKey?: string; readAgain?: number }) {
   const [routines, setRoutines] = useState<RoutineRow[] | "waiting" | undefined>(undefined);
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
@@ -130,7 +130,13 @@ function Routines(props: { bot: BotRow; cardsKey?: string }) {
     let live = true;
     void bridge().routines(id).then((r) => { if (live) setRoutines("waiting" in r ? "waiting" : r); });
     return () => { live = false; };
-  }, [id, reload, props.cardsKey]);
+  }, [id, reload, props.cardsKey, props.readAgain]);
+  // Back in the window (a routine file edited elsewhere meanwhile): read again.
+  useEffect(() => {
+    const again = (): void => setReload((n) => n + 1);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, []);
   const name = props.bot.name;
   const run = async (r: RoutineRow): Promise<void> => {
     setBusy(r.id);

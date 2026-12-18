@@ -153,6 +153,7 @@ export const TOKENS: readonly TokenSpec[] = [
   t("focus.ring.color", "color", "The focus ring's color."),
   t("focus.ring.width", "dimension", "The focus ring's width."),
   t("focus.ring.offset", "dimension", "The focus ring's offset."),
+  t("line.width", "dimension", "A separator's width."),
   t("icon.size", "dimension", "The icon grid."),
   t("icon.stroke", "number", "An icon's stroke on that grid."),
   t("icon.size.bar", "dimension", "An icon in the bar and a panel's header."),
@@ -288,7 +289,7 @@ export const CATALOG_ACCENTS: Readonly<Record<string, { readonly light: string; 
   // The owner's plain neutral theme (no blue): black in light, near-white in dark, the same as MOSS's `--primary`.
   "color.accent": { light: "#0A0A0A", dark: "#F2F2F2" },
   "color.accent.fill": { light: "#0A0A0A", dark: "#F2F2F2" },
-  "color.focus": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "color.focus": { light: "#7A7A7A", dark: "#8C8C8C" },
   "card.approve.background": { light: "#0A0A0A", dark: "#F2F2F2" },
   "island.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
   "pill.accept": { light: "#F2F2F2", dark: "#F2F2F2" },

@@ -9,10 +9,12 @@
     "./release": "./src/release.ts",
     "./engine-launch": "./src/engine-launch.ts",
     "./updater": "./src/updater.ts",
+    "./test-feed": "./src/test-feed.ts",
     "./app-log": "./src/app-log.ts",
     "./stall-watch": "./src/stall-watch.ts",
     "./gpu-guard": "./src/gpu-guard.ts",
-    "./start-time": "./src/start-time.ts"
+    "./start-time": "./src/start-time.ts",
+    "./dev-copy": "./src/dev-copy.ts"
   },
   "scripts": {
     "test": "bun test",

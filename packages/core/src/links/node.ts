@@ -8,7 +8,7 @@
 // What depends on the account (items 79-81): a device without one publishes to n0's address lookup (the relay URL
 // only) and keeps pair credentials at the handshake; a signed-in one does neither. The lookup follows sign-in and
 // sign-out while running (m10 of H-M1's review).
-import { LINK_FEATURE_APPROVAL_NOTE } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { Lease, LeaseState } from "../contracts/lease";
 import { Listeners, type Unsubscribe } from "../contracts/common";
@@ -278,7 +278,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     if (directory) return withKnown(id, await directory.target(id).catch(() => undefined)) ?? fallback(id);
     return fallback(id);
   };
-  const peers: PeerDirectory = o.directory ?? { target };
+  // The addresses kept for a peer and nothing else: what a redial's knock inside its fast window dials (no directory, no relay).
+  const knownTarget = (id: string): DialTarget | undefined => (known.list(id).length > 0 ? fallback(id) : undefined);
+  const peers: PeerDirectory = { ...(o.directory ?? { target }), knownTarget };
   const planner = new DialPolicy({
     selfMapping: () => mapping,
     peerMapping: (peer) => (accountDirectory?.covers(peer) ? accountDirectory.mapping(peer) : (directory?.mapping(peer) ?? "unknown")),
@@ -298,7 +300,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     log: (line) => console.error(line),
     // What this computer's doors take beyond the protocol's first form, named in its hello (a sender leaves out what a peer
     // doesn't name).
-    features: [LINK_FEATURE_APPROVAL_NOTE],
+    // `settings-1`: the one settings list's `settings.set` and `settings.choices` (settings-list/rpc.ts, mounted with the parts).
+    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS],
     ...o.transport,
   });
 

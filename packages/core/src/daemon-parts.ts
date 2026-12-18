@@ -36,6 +36,7 @@ import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
 import { forgetWindowsRoots, expectStartDuties, forgetWindowsRootsAtStart, stopStandingStamps, windowsDeps } from "./fence/win-fenced";
 import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
+import { personReadDeniedForGrant } from "./fence/person-reads";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
 import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read-rules";
@@ -63,6 +64,9 @@ import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
+import { AttachmentBook } from "./tree/computer-tools";
+import { agentRouting } from "./agents/moss-code/routing";
+import { mossExecToolsFor } from "./exec-tools";
 import { mountSupportHere } from "./mount/engine-wiring";
 import { fileRuleStore } from "./approvals/rule-store";
 import { deviceProofVerifier, type ProgramAnswerVerifier } from "./contracts/approval-broker";
@@ -106,6 +110,10 @@ import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
 import { watchSleep } from "./lease/boot-clock";
+import { blocking } from "./loop-watch";
+
+/** One turn of the event loop (its timers and I/O run), no wait: the start's long stretches end there. */
+const nextTurn = (): Promise<void> => new Promise<void>((resolve) => { setImmediate(resolve); });
 
 /** What the bot side needs that the daemon builds: where the bots come from and what drives their sessions. */
 export interface DaemonBotsInput {
@@ -114,11 +122,13 @@ export interface DaemonBotsInput {
   /** Each session's driver, given the bot side (for its core tools, read at each build) and the computer node. */
   /** The bots' drivers, given the daemon's one approval broker (when the node runs): a bot's calls that ask raise a card
    *  on it (lane C's `botApprovalCheck`). */
-  drivers(parts: { side(): BotSide | undefined; node: ComputerNode | undefined; main: MainComputer; broker: MossApprovalBroker | undefined; fence: MossFence; agents(): DaemonAgents | undefined }): DriverFactory;
+  drivers(parts: { side(): BotSide | undefined; node: ComputerNode | undefined; main: MainComputer; broker: MossApprovalBroker | undefined; fence: MossFence; agents(): DaemonAgents | undefined; attachments: AttachmentBook }): DriverFactory;
   /** The bot side is up: what the drivers keep per bot or session hears the bots' removals and the sessions' ends (lane
    *  C's shell grants). Its result is called when the side closes. */
   sideUp?(side: BotSide): () => void;
   defaultModel: BotSideOptions["defaultModel"];
+  /** The person's stored `computers.mode`, read live (settings.ts `computersModeFrom`). */
+  shellMode?: BotSideOptions["shellMode"];
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
   modelOffer?: BotSideOptions["modelOffer"];
@@ -217,7 +227,7 @@ export interface DaemonPartsInput {
   peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
   /** The engine's notice door (engine-notices/store.ts): what a peer's command left in a folder MOSS couldn't check is told
    *  to the person here, beside its log line. */
-  notices?: Pick<EngineNoticeStore, "add">;
+  notices?: Pick<EngineNoticeStore, "add" | "dismiss">;
   /** The daemon's update gate: the bot side's running turns keep an update waiting. */
   updateGate?: BotSideOptions["updateGate"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
@@ -308,7 +318,7 @@ export interface DaemonAgentsInput {
   turnStarted?: AgentsOptions["turnStarted"];
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
    *  agent definitions placed where a backend reads its own, and `Glossary` on the bridge. */
-  plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary">;
+  plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary" | "judgeHere">;
   /** The tarball fetch for an adapter MOSS provides (agents/adapter): the pinned public fetch by default; a test build's
    *  own outside world through the same pinned fetch, as the plugins' npm downloads reach theirs. */
   adapterDownload?: AgentsOptions["adapterDownload"];
@@ -385,6 +395,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   setPluginFenceReadDenies(() => { try { return hostOs() === "macos" ? personReads()?.denyRead : undefined; } catch { return undefined; } });
   const links = input.links;
   const closers: Array<() => void | Promise<void>> = [];
+  // The attached computer of each session, shared by the bots' drivers and the agents (a session started from another begins on its parent's).
+  const attachments = new AttachmentBook();
   closers.push(() => setPluginFenceReadDenies(undefined));
   const close = async () => {
     for (const c of closers.splice(0).reverse()) {
@@ -418,8 +430,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // The lease's main computer, as lane D reads it; a lone computer (no links, or no lease here) is its own.
     let main: MainComputer | undefined;
     if (links?.main && computer !== undefined) {
-      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d) });
+      const m = new LeaseMainComputer({ lease: links.main.lease, self: computer, computerOf: (d) => links.main!.computerOf(d), otherComputers: () => links.main!.otherComputers(), waitingOnPeer: () => links.main!.coordinator.handOverUnconfirmed(), expected: () => links.main!.choice.expected() });
       closers.push(() => m.close());
+      // Until the bot side exists (below) this computer can't run the bots, so a peer isn't handed them ("ready" says no).
+      links.main.setCanRun(() => false);
       main = m;
     }
     // This computer's name, one for the node's broker, the bot side and the agents.
@@ -444,7 +458,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       ? new CloudPairer({ pairing: links.pairing, door: () => node?.cloud?.door(), log: (line) => log(`[computers] ${line}`) })
       : undefined;
     if (cloudPairer) closers.push(cloudPairer.start());
-    if (links && nodeLinks && input.node !== false) {
+    if (links && nodeLinks && input.node !== false) blocking("parts: the computer node made", () => {
       // ── The computer node's own parts (lane J, `computers/node-parts.ts`) ──
       // Its terminals' card for a paste of several lines (through the approval broker, once there is one; until then
       // such a paste is refused with a reason), the broker's own record of a card a level raise hands over
@@ -481,7 +495,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
-          peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome) },
+          peerFloor: {
+            userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome),
+            // A folder outside the ordinary ones is judged as a bot's RequestAccess judges it here: the never-list, the person's read rules, shares and large folders.
+            outside: {
+              pathClass: (paths) => pathsClassOnDisk(paths, { home: realOrSelf(input.userHome), os: hostOs(), mossHome: realOrSelf(input.mossHome), pathFolders: hostShellHeldFolders(hostOs(), input.userHome) }),
+              personRule: (f) => { try { return personReadDeniedForGrant(f, personReads(), { userHome: input.userHome }); } catch { return "its read rules could not be checked"; } },
+            },
+          },
           // The calling computer's name for the holder's notice (the peer caller carries only its device).
           computerName: (device: string) => node?.registry.byDevice(device)?.name,
         } }),
@@ -584,7 +605,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // its cards were unanswered. Ask again now that the person can be asked (a folder written while the daemon was
       // off, a delete card a restart cut off). Later passes follow the registry and the lease on their own.
       if (n.cloud) void n.cloud.sync().catch((err: unknown) => log(`[computers] cloud computers: ${err instanceof Error ? err.message : String(err)}`));
-    }
+    });
+    // The loop turns between the node and the bot side, and again before the browser: each part's making is its own stretch.
+    await nextTurn();
 
     let agents: DaemonAgents | undefined;
     if (input.bots) {
@@ -622,8 +645,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           // Windows (lane WS8, lane W8): MOSS's coding agent's Bash and PowerShell and the `moss` subagent's are MOSS's, under the fence's
           // Windows leg, on the agent's own sandbox and as its own caller, served by one fenced spawner; they run there once the fence is set
           // up (`moss-core sandbox setup`), a bot's child as its bot's (its caller carries the bot, whose Read rules bind it).
-          const windowsAgent = process.platform === "win32" ? (() => {
-            const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
+          const agentSpawner = process.platform === "win32" ? fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }) : undefined;
+          const windowsAgent = agentSpawner !== undefined ? (() => {
+            const spawner = agentSpawner;
             return {
               sandboxReady: () => spawner.available,
               windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({
@@ -654,6 +678,29 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               }),
             };
           })() : undefined;
+          // The door a coding session recorded as attached gets (agents/moss-code/routing.ts): the same one a bot's calls meet, for MOSS's own agent
+          // and, with the exec tools, for the harnesses' group.
+          const routingInput: Parameters<typeof agentRouting>[0] = {
+                tree: {
+                  directory: n.peers.directory(), resolve: (p: string, as: Caller) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
+                  tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c), input: (session, callId, data, eof) => n.tools.input(session, callId, data, eof), files: (c) => n.tools.files(c) },
+                  deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
+                  toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
+                  toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
+                  attachments,
+                },
+                home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
+                log: (line) => console.error(`[agents] ${line}`),
+          };
+          const routingFactory = agentRouting(routingInput);
+          // ONE implementation of exec_command, write_stdin and apply_patch (exec-tools/): the harnesses' group calls it; a command here runs under the
+          // same sandbox a MOSS Code session in that folder gets (`AgentManager.execSandboxOf`), on another computer through the door.
+          const exec = mossExecToolsFor({
+            mossHome: input.mossHome, userHome: input.userHome,
+            sandboxOf: (sessionId) => agents?.manager.execSandboxOf(sessionId),
+            ...(agentSpawner === undefined ? {} : { windows: { spawner: agentSpawner, caller: (session: string) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }> } }),
+            log: (line) => console.error(`[agents] ${line}`),
+          });
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
@@ -661,11 +708,20 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             readRules: personReads,
             ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
             registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome, peers,
+            // The harnesses' group (bridge/group.ts): the door for a session recorded as attached, and the one set of exec tools.
+            group: { routing: routingFactory, exec },
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
             ...(a.hooks ? { hooks: a.hooks } : {}),
             // A computer's level changing (the user lowers it, or it goes off) reaches every running agent's mode floor.
             watchLevels: (fn) => n.registry.watch(() => fn()),
+            // The person's `computers.mode`, and the device a delegating bot is attached to now: a MOSS coding session made now
+            // records the mode, and begins on that computer.
+            ...(b.shellMode === undefined ? {} : { shellMode: b.shellMode }),
+            // The book keeps the device (a name only where no device was known).
+            attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {
+              // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
+              routing: routingFactory,
               baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
               readRules: () => readRules(),
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
@@ -690,6 +746,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
+            // A harness session's transfer from this computer's disk is judged as the same session's own Read of that path (the bots' `botPathsJudge`).
+            ...(a.plugins?.judgeHere ? { judgeHere: a.plugins.judgeHere } : {}),
             ...(a.plugins?.pluginParts ? { pluginParts: a.plugins.pluginParts } : {}),
             ...(a.plugins?.glossary ? { glossary: a.plugins.glossary } : {}),
             log: (line) => log(`[agents] ${line}`),
@@ -703,14 +761,15 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // What this computer delivers to sessions other computers run waits here until they answer (links/outbox.ts).
       const outbox = links ? deliveryOutbox(links, input.mossHome, runner.self, log) : undefined;
       if (outbox) closers.push(() => outbox.close());
-      const s = createBotSide({
+      const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
-        drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents }),
+        drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments }),
         // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
         // devices block, from the same reading).
         // The same reading as the manager's (the switch first; with it on, Linux's launcher pair).
         ...(node ? { canMount: ((support) => () => "scope" in support())(mountSupportHere(hostOs(), { log: (line) => console.error(`[mounts] ${line}`) })) } : {}),
         defaultModel: b.defaultModel,
+        ...(b.shellMode ? { shellMode: b.shellMode } : {}),
         // Lane C's broker (#267): the bot side's one SessionGrants asks through it (the browser's person's partition).
         ...(broker ? { approvals: broker } : {}),
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
@@ -729,118 +788,132 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Lane D's bot-side options: the relay to the computer running a bot, routines, voices, compaction, assets.
         ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}) }),
         warn: (line) => log(`[bots] ${line}`),
-      });
+      }));
       side = s;
       closers.push(() => s.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
       closers.push(s.gate.watch(() => pauseChanged.emit()));
-      // The server's doors open once the agents are up, and close before the bot side (and the agents with it) stop.
-      if (agents && a && a.doors) {
-        const doors = a.doors;
-        doors.set(agents);
-        closers.push(() => doors.set(undefined));
-      }
-      // The bots' own changes as core events (`bot_changed`, `bot_removed`, `bots_paused`: protocol sessions.ts), so a plugin's
-      // `bots.watch` and the app hear a model pick or a pause as it happens, not only on the next read.
-      if (input.coreEvent) {
-        const send = input.coreEvent;
-        closers.push(s.bots.onEvent((e) => {
-          // `bot_removed` as the protocol has it: the engine's own reason (switched off, or let go of) stays here.
-          if (e.type === "bot_removed") send({ type: e.type, ts: e.ts, id: e.id });
-          else if (e.type === "bot_changed" || e.type === "bots_paused") send(e);
-          // A session's view as it changes (§9.5: who started it, what it waits on, its subagents, its title), heard by
-          // each reader of its kind (`sendCoreEvent`'s gate).
-          else if (e.type === "session_changed" || e.type === "session_removed") send(e);
-          // Lane BT: bots as engine data (protocol bots.ts), with records as the source.
-          else if (e.type === "bot_record_changed" || e.type === "bot_record_removed" || e.type === "bot_summary_changed" || e.type === "bots_moved") send(e);
-        }));
-        // A message from one session (or the person) to another (§9.5 `session_link`, no words): sent as the person hears
-        // it, each connection gated by both ends' kinds (`sendCoreEvent`).
-        closers.push(s.host.graph.watchLinks({ kind: "user" }, (l) => send(l)));
-      }
-      // Lane D's bot-side options, the receiving half: other computers' messages to the bots this computer runs.
-      if (links) {
-        // Only a session this computer runs takes another computer's message, judged with this computer's own views: the
-        // sending session runs on the sending computer (its copy here says so), and the reach rule lets it reach this one
-        // (#313's review; lead L10). Its stop the same way, never a bot's main conversation.
-        closers.push(mountSessionDoors({
-          transport: links.transport, registry: links.registry, host: s.host, bots: s.bots, computer: () => runner.self,
-          ...(s.routines ? { routines: s.routines } : {}), ...(outbox ? { outbox } : {}),
-          // The agents this computer runs for another computer's bot: its own record of each vouches for it to that computer.
-          ...(agents ? { peerAgents: peerAgentsOf(agents.manager) } : {}),
-          ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
-        }));
-        const peerMethods = peerSessionMethods({
-          bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
-          ...(input.updateGate ? { updateGate: input.updateGate } : {}),
-          ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
-        });
-        Object.assign(input.handlers, laneMethodHandlers(peerMethods));
-        // The person's message to a bot's conversation this computer runs, from the computer they sent it on.
-        closers.push(mountPeerUserMessageDoor(links.transport, links.registry, peerMethods));
-      }
-      if (links?.main) {
-        const handle = links.main;
-        handle.setHandBack(() => s.bots.handBack());
-        closers.push(() => handle.setHandBack(undefined));
-      }
-      if (links) {
-        const lease = links.main?.lease;
-        let tombstoneWarned = false;
-        const sync = new SessionRecordSync({
-          self: links.key.id,
-          computer: () => runner.self,
-          transport: links.transport,
-          registry: links.registry,
-          host: hostForSync(s.host),
-          ...(lease ? { holder: () => lease.state().holder, isStale: (epoch: number, scope?: string) => lease.isStale(epoch, scope), scope: () => lease.scopeId() } : {}),
-          // The deletion lane: a session or a bot the person deleted here never comes back from another computer.
-          deleted: (id: string, bot?: string, oldestTs?: number) => {
-            const problem = tombstoneProblem(input.mossHome);
-            if (problem !== undefined && !tombstoneWarned) {
-              tombstoneWarned = true;
-              log(`[sessions sync] ${problem}`);
-            }
-            return refusedSessionRecords(input.mossHome, id, bot, oldestTs);
-          },
-          log: (line) => log(`[sessions sync] ${line}`),
-        });
-        closers.push(() => sync.close());
-      }
-      await s.start();
-      Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local", ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
-      // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
-      // tree), its outputs, its context use and its connectors (sessions/panel-reads.ts).
-      const treeOf = node?.tree;
-      Object.assign(input.handlers, laneMethodHandlers(sessionPanelMethods({
-        home: input.mossHome,
-        view: (id) => s.host.get(id),
-        awaiting: (id) => s.bots.awaitingConversation(id),
-        history: (id, o) => s.host.history(id, o),
-        length: (id) => s.host.length(id),
-        localFolder: (root) => {
-          if (treeOf === undefined) return { reason: "This computer has no folder tree, so the session's folder can't be read." };
-          let at: { computer: string; path: string };
-          try { at = treeOf.resolve(root); } catch (err) { return { reason: `The session's folder can't be read here (${err instanceof Error ? err.message : String(err)}).` }; }
-          if (at.computer !== runner.self) return { reason: `The session's folder is on ${at.computer}, so its changes are shown there.` };
-          return { path: at.path };
-        },
-        ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
-        ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
-        grantsOf: (pluginId) => grantsInForce(b.registry.get(pluginId)),
-      })));
-      // Lane D's usage rows (`usage.rows`, `usage.summary`): its ledger, counting the bot side's sessions as they run.
-      const ledger = new UsageLedger({ path: mossUsageDbPath(input.mossHome), computer: runner.self });
-      const counter = new MossUsageCounter({ ledger, host: s.host, warn: (line) => log(`[usage] ${line}`) });
-      counter.start();
-      closers.push(() => {
-        counter.stop();
-        ledger.close();
+      blocking("parts: the bot side wired", () => {
+        // The server's doors open once the agents are up, and close before the bot side (and the agents with it) stop.
+        if (agents && a && a.doors) {
+          const doors = a.doors;
+          doors.set(agents);
+          closers.push(() => doors.set(undefined));
+        }
+        // The bots' own changes as core events (`bot_changed`, `bot_removed`, `bots_paused`: protocol sessions.ts), so a plugin's
+        // `bots.watch` and the app hear a model pick or a pause as it happens, not only on the next read.
+        if (input.coreEvent) {
+          const send = input.coreEvent;
+          closers.push(s.bots.onEvent((e) => {
+            // `bot_removed` as the protocol has it: the engine's own reason (switched off, or let go of) stays here.
+            if (e.type === "bot_removed") send({ type: e.type, ts: e.ts, id: e.id });
+            else if (e.type === "bot_changed" || e.type === "bots_paused") send(e);
+            // A session's view as it changes (§9.5: who started it, what it waits on, its subagents, its title), heard by
+            // each reader of its kind (`sendCoreEvent`'s gate).
+            else if (e.type === "session_changed" || e.type === "session_removed") send(e);
+            // Lane BT: bots as engine data (protocol bots.ts), with records as the source.
+            else if (e.type === "bot_record_changed" || e.type === "bot_record_removed" || e.type === "bot_summary_changed" || e.type === "bots_moved") send(e);
+          }));
+          // A message from one session (or the person) to another (§9.5 `session_link`, no words): sent as the person hears
+          // it, each connection gated by both ends' kinds (`sendCoreEvent`).
+          closers.push(s.host.graph.watchLinks({ kind: "user" }, (l) => send(l)));
+        }
+        // Lane D's bot-side options, the receiving half: other computers' messages to the bots this computer runs.
+        if (links) {
+          // Only a session this computer runs takes another computer's message, judged with this computer's own views: the
+          // sending session runs on the sending computer (its copy here says so), and the reach rule lets it reach this one
+          // (#313's review; lead L10). Its stop the same way, never a bot's main conversation.
+          closers.push(mountSessionDoors({
+            transport: links.transport, registry: links.registry, host: s.host, bots: s.bots, computer: () => runner.self,
+            ...(s.routines ? { routines: s.routines } : {}), ...(outbox ? { outbox } : {}),
+            // The agents this computer runs for another computer's bot: its own record of each vouches for it to that computer.
+            ...(agents ? { peerAgents: peerAgentsOf(agents.manager) } : {}),
+            ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
+          }));
+          const peerMethods = peerSessionMethods({
+            bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
+            ...(input.updateGate ? { updateGate: input.updateGate } : {}),
+            ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
+          });
+          Object.assign(input.handlers, laneMethodHandlers(peerMethods));
+          // The person's message to a bot's conversation this computer runs, from the computer they sent it on.
+          closers.push(mountPeerUserMessageDoor(links.transport, links.registry, peerMethods));
+        }
+        if (links?.main) {
+          const handle = links.main;
+          handle.setHandBack((o) => s.bots.handBack(o));
+          closers.push(() => handle.setHandBack(undefined));
+          // "Ready": the bot side exists here and can start the bots (a peer asks before it lets them go to this computer).
+          handle.setCanRun(() => true);
+          closers.push(() => handle.setCanRun(undefined));
+          // The person's choice is kept but waits for that computer's bot side: told as an engine notice (its name in `where`), cleared when the bots move.
+          let waitingNotice: string | undefined;
+          handle.setWaitingNotice({
+            raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The computer you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
+            clear: () => { if (waitingNotice !== undefined) input.notices?.dismiss(waitingNotice); waitingNotice = undefined; },
+          });
+          closers.push(() => handle.setWaitingNotice(undefined));
+        }
+        if (links) {
+          const lease = links.main?.lease;
+          let tombstoneWarned = false;
+          const sync = new SessionRecordSync({
+            self: links.key.id,
+            computer: () => runner.self,
+            transport: links.transport,
+            registry: links.registry,
+            host: hostForSync(s.host),
+            ...(lease ? { holder: () => lease.state().holder, isStale: (epoch: number, scope?: string) => lease.isStale(epoch, scope), scope: () => lease.scopeId() } : {}),
+            // The deletion lane: a session or a bot the person deleted here never comes back from another computer.
+            deleted: (id: string, bot?: string, oldestTs?: number) => {
+              const problem = tombstoneProblem(input.mossHome);
+              if (problem !== undefined && !tombstoneWarned) {
+                tombstoneWarned = true;
+                log(`[sessions sync] ${problem}`);
+              }
+              return refusedSessionRecords(input.mossHome, id, bot, oldestTs);
+            },
+            log: (line) => log(`[sessions sync] ${line}`),
+          });
+          closers.push(() => sync.close());
+        }
       });
-      Object.assign(input.handlers, laneMethodHandlers(usageMethods({ ledger })));
-      usageLedger = ledger;
+      await s.start();
+      blocking("parts: the bot side's methods and usage", () => {
+        Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local", ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
+        // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
+        // tree), its outputs, its context use and its connectors (sessions/panel-reads.ts).
+        const treeOf = node?.tree;
+        Object.assign(input.handlers, laneMethodHandlers(sessionPanelMethods({
+          home: input.mossHome,
+          view: (id) => s.host.get(id),
+          awaiting: (id) => s.bots.awaitingConversation(id),
+          history: (id, o) => s.host.history(id, o),
+          length: (id) => s.host.length(id),
+          localFolder: (root) => {
+            if (treeOf === undefined) return { reason: "This computer has no folder tree, so the session's folder can't be read." };
+            let at: { computer: string; path: string };
+            try { at = treeOf.resolve(root); } catch (err) { return { reason: `The session's folder can't be read here (${err instanceof Error ? err.message : String(err)}).` }; }
+            if (at.computer !== runner.self) return { reason: `The session's folder is on ${at.computer}, so its changes are shown there.` };
+            return { path: at.path };
+          },
+          ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
+          ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
+          grantsOf: (pluginId) => grantsInForce(b.registry.get(pluginId)),
+        })));
+        // Lane D's usage rows (`usage.rows`, `usage.summary`): its ledger, counting the bot side's sessions as they run.
+        const ledger = new UsageLedger({ path: mossUsageDbPath(input.mossHome), computer: runner.self });
+        const counter = new MossUsageCounter({ ledger, host: s.host, warn: (line) => log(`[usage] ${line}`) });
+        counter.start();
+        closers.push(() => {
+          counter.stop();
+          ledger.close();
+        });
+        Object.assign(input.handlers, laneMethodHandlers(usageMethods({ ledger })));
+        usageLedger = ledger;
+      });
     }
     // The MOSS Browser (lane L), started after the bot side and stopped before it. Its tabs live in the app; the app
     // reports back with `browser.report` and `browser.hold` (its own connection only). The bundled tree's Browser tool
@@ -849,10 +922,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // other devices watch a tab of this computer: `browser.watchable` and `browser.stream` for a phone's link and `peer.call`
     // (`browserViewerHandlers`, the viewer's own calls only), streamed on this device's link, and the app's encoded chunks come
     // in on `browser.stream.data`, from the connection that runs the pages.
+    await nextTurn();
     let mountedScreen: MountedScreen | undefined;
     let browser: DaemonBrowser | undefined;
-    if (input.browser !== false && input.browser !== undefined) {
-      const o = input.browser;
+    const browserIn = input.browser;
+    if (browserIn !== false && browserIn !== undefined) blocking("parts: the browser made", () => {
+      const o = browserIn;
       const here = o.computer ?? computer ?? "this-computer";
       const br = startBrowser({
         computer: here,
@@ -895,12 +970,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
       if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
-    }
+    });
     // Remote control of this computer's screen (`screen.displays`, `screen.watch`, `screen.stop`, and the `screen.control`
     // link stream): the person's phones and other computers watch a display and drive it over their link, as they watch a tab.
     // No helper runs until a call needs one, and a computer with none (Windows, Linux, an engine run from source) says so.
-    if (links && input.screen !== false) {
-      const sc = input.screen;
+    const screenIn = input.screen;
+    if (links && screenIn !== false) blocking("parts: the screen's doors made", () => {
+      const sc = screenIn;
       const coreEvent = input.coreEvent;
       mountedScreen = mountScreen({
         transport: links.transport,
@@ -915,7 +991,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const screen = mountedScreen;
       closers.push(() => screen.close());
       Object.assign(input.handlers, laneMethodHandlers(screen.handlers), screen.remoteHandlers ?? {});
-    }
+    });
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.
     if (broker) {

@@ -26,7 +26,7 @@ export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel'
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
 export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview); the .ai's way in, \"Open in Vector\", opens it in the Vector panel";
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
-export const CREATIVE_DESIGN_STEP = "creative: the Design panel's editor fetched by the engine and started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
+export const CREATIVE_DESIGN_STEP = "creative: the Design panel's bundled editor started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
@@ -76,14 +76,14 @@ const DESIGN_FIGCRAFT = "Design.figcraft";
 const DESIGN_FIG = "Design-copy.fig";
 const DESIGN_COPY_FIGCRAFT = "Design-copy.figcraft";
 
-/** A small REST-API file JSON (what `GET /v1/files/:key` answers): a page, a frame, a rectangle and a text. Design opens it read-only. */
+/** A small REST-API file JSON (what `GET /v1/files/:key` answers): a page with no colour set (the default page colour), a frame, a rectangle and a text. Design opens it read-only. */
 export function designRestJson(name = "Design"): Uint8Array {
   const doc = {
     name, schemaVersion: 0, components: {}, styles: {},
     document: {
       id: "0:0", name: "Document", type: "DOCUMENT",
       children: [{
-        id: "0:1", name: "Page 1", type: "CANVAS", backgroundColor: { r: 1, g: 1, b: 1, a: 1 },
+        id: "0:1", name: "Page 1", type: "CANVAS",
         children: [{
           id: "1:1", name: "Frame A", type: "FRAME", absoluteBoundingBox: { x: 0, y: 0, width: 400, height: 300 },
           fills: [{ type: "SOLID", color: { r: 0.95, g: 0.95, b: 0.95, a: 1 } }], clipsContent: true,
@@ -239,6 +239,7 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
+  if (p === DESIGN && first.startsWith("download-")) fail(`Design expected the bundled editor, got ${first}`);
   if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.creative__primary`);
     out(`${p.key} pressed=Get the editor`);
@@ -329,8 +330,11 @@ const named = (ctx: ExampleCtx, p: PanelSel, name: string) => until(`${name} in 
 /** The Files panel with the file selected in its tree (a real press). */
 async function selectInFiles(ctx: ExampleCtx, name: string): Promise<void> {
   await until("the Files toggle", 30_000, async () => {
-    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files][aria-pressed=true]")) return true;
-    await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files][aria-pressed=false]", undefined, 5_000).catch(() => undefined);
+    // The Files tab in front of the open panel. The bar draws its shortcuts only while the panel is closed: with it open on another tab, the panel
+    // button closes it first, and the Files shortcut then shows the panel with Files in front.
+    if (await inTreeHas(ctx, ".cl-panel__view[data-view=files]:not([hidden])")) return true;
+    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files]")) await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files]", undefined, 5_000).catch(() => undefined);
+    else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
     return undefined;
   }, async () => `the bar's toggles: ${(await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-panel-toggle, [role=menuitemcheckbox]')].map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()) + '=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked')) + (b.closest('[role=menu]') ? '(in a menu)' : '')).join(',')").catch(() => "")))).filter(Boolean).join(" | ") || "none"}`);
   await pressInTree(ctx, `${name} in the Files tree`, "[role=treeitem]", name, 20_000);
@@ -679,6 +683,17 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     out("dirty_after_edit=true");
     const live = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
     out(`layer_names_before_save=${[...live.text.matchAll(/"name":\s*"([^"]*)"/g)].map((m) => m[1]).join(" | ").slice(0, 300)}`);
+    // The last edit named the shape. Read the actual outline after each press, including the restored name before saving.
+    const hasBox = (text: string) => /"name":\s*"Added box"/.test(text);
+    if (!hasBox(live.text)) fail("the added shape was missing before Undo");
+    for (const action of ["undo", "redo"]) {
+      await pressInLayer(ctx, `Design ${action}`, `${DESIGN.root} [data-creative-command="${action}"]:enabled`);
+      await until(`the shape's name ${action === "undo" ? "removed" : "restored"} by Design ${action}`, 30_000, async () => {
+        const outline = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
+        return /"name":/.test(outline.text) && hasBox(outline.text) === (action === "redo") ? true : undefined;
+      });
+      out(`design_${action} added_box_name=${action === "redo"}`);
+    }
     const saved = await tool(ctx, "CreativeSave", { app: "design" });
     if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
     const after = bytesOf(at);
@@ -696,7 +711,7 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     const holds = names.includes("Added box");
     out(`reopened_layer_names=${names.join(" | ").slice(0, 400)} holds_shape=${holds}`);
     if (!holds) fail(`the re-opened .figcraft doesn't hold the added shape (its layers: ${names.join(", ").slice(0, 300)}; the inspect starts ${inspected.text.replace(/\s+/g, " ").slice(0, 200)})`);
-    return `creative ${osName()}: the Design panel's editor fetched through the engine and started (ready in ${ms} ms); ${DESIGN_JSON} opened, refused a save in place (byte-identical), saved as ${DESIGN_FIGCRAFT} (a ZIP), a shape added and saved in place (${sha(made)} → ${sha(after)}), no unsaved dot after, and the re-opened file holds the shape`;
+    return `creative ${osName()}: the Design panel's bundled editor started (ready in ${ms} ms); ${DESIGN_JSON} opened, refused a save in place (byte-identical), saved as ${DESIGN_FIGCRAFT} (a ZIP), a shape added, its name undone and redone, then saved in place (${sha(made)} → ${sha(after)}), no unsaved dot after, and the re-opened file holds the shape`;
   })();
 }
 

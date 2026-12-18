@@ -64,6 +64,8 @@ enum Reply {
     Result(Value),
     /// A JSON-RPC error.
     Error(i64, &'static str),
+    /// Nothing at all: a computer gone silent (asleep, or its link closed on its side) whose connection is still open here.
+    Silent,
 }
 
 type Script = Arc<dyn Fn(&str, &Value) -> Reply + Send + Sync>;
@@ -186,6 +188,7 @@ async fn stream(conn: Connection, mut send: SendStream, mut recv: RecvStream, id
                 let frame = match (b.rpc)(&method, &msg["params"]) {
                     Reply::Result(r) => serde_json::to_vec(&json!({ "jsonrpc": "2.0", "id": msg["id"], "result": r })).unwrap(),
                     Reply::Error(code, m) => serde_json::to_vec(&json!({ "jsonrpc": "2.0", "id": msg["id"], "error": { "code": code, "message": m } })).unwrap(),
+                    Reply::Silent => continue,
                 };
                 // Written raw (length, then body), so a hostile computer can send past the link's own cap.
                 let mut raw = (frame.len() as u32).to_be_bytes().to_vec();
@@ -1138,4 +1141,166 @@ async fn a_files_name_is_bounded_before_its_request_is_built() {
 /// These tests run only on GitHub's runners (see the file's header).
 fn on_github() -> bool {
     std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+}
+
+// The check on a network change or a return to the front (`Connection::network_changed`): a probe of the live
+// connection through an existing small read (`main.get`), any frame back within the window counting as alive.
+
+/// A computer that answers honestly until `mute` is set, then sends nothing at all (its connection stays open).
+async fn mutable() -> (Fake, Arc<std::sync::atomic::AtomicBool>) {
+    let mute = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let m2 = mute.clone();
+    let f = Fake::link(Behaviour {
+        rpc: Arc::new(move |m, p| if m2.load(Ordering::SeqCst) { Reply::Silent } else { honest(m, p) }),
+        after_hello: vec![],
+        lane_after_hello: None,
+    })
+    .await;
+    (f, mute)
+}
+
+/// A probe the computer misses: muted while the probe's call arrives, answering again a second later (so a dial after
+/// the window is answered). Whether the connection went down, and how long after the network change.
+async fn miss(c: &moss_phone_core::Connection, mute: &std::sync::atomic::AtomicBool) -> Option<Duration> {
+    mute.store(true, Ordering::SeqCst);
+    let t = Instant::now();
+    c.network_changed();
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    mute.store(false, Ordering::SeqCst);
+    down_within(c, 3_000).await.map(|_| t.elapsed())
+}
+
+/// Whether the connection goes down within `ms`, and after how long.
+async fn down_within(c: &moss_phone_core::Connection, ms: u64) -> Option<Duration> {
+    let t = Instant::now();
+    let end = tokio::time::Instant::now() + Duration::from_millis(ms);
+    loop {
+        match tokio::time::timeout_at(end, c.next_event()).await {
+            Err(_) => return None,
+            Ok(Some(ConnEvent::Down { .. })) => return Some(t.elapsed()),
+            Ok(Some(_)) => continue,
+            Ok(None) => panic!("closed"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_network_change_with_a_silent_computer_closes_and_dials_again_within_the_window() {
+    if !on_github() {
+        return;
+    }
+    let (f, mute) = mutable().await;
+    let (core, _) = phone_for(&[&f]).await;
+    let c = core.clone().connect(f.id.clone(), opts()).await.unwrap();
+    until(&c, "up", |e| matches!(e, ConnEvent::Up)).await;
+    // The probe's call goes unanswered; the computer answers again only for the next dial.
+    let took = miss(&c, &mute).await.expect("a silent computer's connection is closed after the probe's window");
+    println!("probe: a silent computer's connection closed after {} ms", took.as_millis());
+    assert!(took >= Duration::from_millis(1_900) && took < Duration::from_millis(3_000), "closed at the 2 s window on a direct path: {took:?}");
+    assert_eq!(f.count("main.get"), 1, "one probe");
+    // Dialled again at once, not after a backoff step.
+    let t = Instant::now();
+    until(&c, "up again", |e| matches!(e, ConnEvent::Up)).await;
+    println!("probe: up again {} ms after the close", t.elapsed().as_millis());
+    assert!(t.elapsed() < Duration::from_secs(2), "redialled without waiting out a backoff: {:?}", t.elapsed());
+    c.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_network_change_with_a_live_computer_keeps_the_connection() {
+    if !on_github() {
+        return;
+    }
+    let (f, _mute) = mutable().await;
+    let (core, _) = phone_for(&[&f]).await;
+    let c = core.clone().connect(f.id.clone(), opts()).await.unwrap();
+    until(&c, "up", |e| matches!(e, ConnEvent::Up)).await;
+    let hellos = f.count("protocol.hello");
+    c.network_changed();
+    assert_eq!(down_within(&c, 3_000).await, None, "a computer that answers keeps its connection");
+    assert_eq!(c.state(), moss_phone_core::LinkState::Up);
+    assert_eq!(f.count("main.get"), 1, "one probe");
+    assert_eq!(f.count("protocol.hello"), hellos, "no new dial");
+    c.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_computer_that_misses_the_window_twice_is_torn_down_only_once() {
+    if !on_github() {
+        return;
+    }
+    let (f, mute) = mutable().await;
+    let (core, _) = phone_for(&[&f]).await;
+    let c = core.clone().connect(f.id.clone(), opts()).await.unwrap();
+    until(&c, "up", |e| matches!(e, ConnEvent::Up)).await;
+    // First miss: closed and dialled again.
+    assert!(miss(&c, &mute).await.is_some(), "the first miss closes it");
+    until(&c, "up again", |e| matches!(e, ConnEvent::Up)).await;
+    // Second miss in a row: the probe only looks; the connection stays (its own 20 s silence rule still applies).
+    assert_eq!(miss(&c, &mute).await, None, "never torn down twice in a row");
+    assert_eq!(c.state(), moss_phone_core::LinkState::Up);
+    // The next probe is answered, which clears the mark: a later miss closes it again.
+    c.network_changed();
+    assert_eq!(down_within(&c, 3_000).await, None);
+    assert!(miss(&c, &mute).await.is_some(), "a miss after an answered probe closes it again");
+    assert_eq!(f.count("main.get"), 4, "one probe for each network change");
+    c.disconnect();
+}
+
+/// A return to the front while a dial is still saying its hello (the computer answers the link hello but not the client
+/// hello) gives the attempt up at once and dials again: up again long before the hello stage's own timeout.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_network_change_mid_hello_dials_again_at_once() {
+    if !on_github() {
+        return;
+    }
+    let hellos = Arc::new(AtomicUsize::new(0));
+    let h2 = hellos.clone();
+    let f = Fake::link(Behaviour {
+        rpc: Arc::new(move |m, p| if m == "protocol.hello" && h2.fetch_add(1, Ordering::SeqCst) == 0 { Reply::Silent } else { honest(m, p) }),
+        after_hello: vec![],
+        lane_after_hello: None,
+    })
+    .await;
+    let (core, _) = phone_for(&[&f]).await;
+    let c = core.clone().connect(f.id.clone(), opts()).await.unwrap();
+    // The first attempt is in its hello, unanswered, when the phone comes back to the front.
+    let start = Instant::now();
+    while f.count("protocol.hello") == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    c.network_changed();
+    let end = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout_at(end, c.next_event()).await {
+            Ok(Some(ConnEvent::Up)) => break,
+            Ok(Some(_)) => continue,
+            Ok(None) => panic!("closed"),
+            Err(_) => panic!("not up within 5 s of the network change (state {:?})", c.state()),
+        }
+    }
+    assert!(start.elapsed() < Duration::from_secs(5), "up again at once: {:?}", start.elapsed());
+    assert!(f.count("protocol.hello") >= 2, "dialled again");
+    c.disconnect();
+}
+
+/// The silence rules read the clock that counts the phone's sleep: moved on by 15 s (a phone that slept), a network change
+/// finds the connection stale and closes it at once, without waiting for a probe.
+#[cfg(feature = "test-hooks")]
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_sleep_the_link_clock_finds_the_connection_stale_at_once() {
+    if !on_github() {
+        return;
+    }
+    let (f, _mute) = mutable().await;
+    let (core, _) = phone_for(&[&f]).await;
+    let c = core.clone().connect(f.id.clone(), opts()).await.unwrap();
+    until(&c, "up", |e| matches!(e, ConnEvent::Up)).await;
+    moss_phone_core::clock::advance_for_test(15_000);
+    c.network_changed();
+    let took = down_within(&c, 1_500).await.expect("closed at once as stale");
+    assert!(took < Duration::from_millis(1_000), "{took:?}");
+    assert_eq!(f.count("main.get"), 0, "no probe for a connection already stale");
+    until(&c, "up again", |e| matches!(e, ConnEvent::Up)).await;
+    c.disconnect();
 }
