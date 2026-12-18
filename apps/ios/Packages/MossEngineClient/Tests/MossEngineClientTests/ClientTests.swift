@@ -745,4 +745,40 @@ final class ClientTests: XCTestCase {
         }
         XCTAssertTrue(saw)
     }
+
+    /// MOSS Code's reasoning rows: a coding session's are told (a live one only when its title changes, its close always);
+    /// a bot's conversation has none, live or on a page; what an older core or engine can't type (`.other`) tells nothing.
+    func testReasoningRowsReachACodingSessionOnlyAndRepeatsAreNotTold() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        func thinking(_ session: String, _ block: ThinkingBlock, at: Int64 = 5) -> LinkItem {
+            .message(ChatMessage(id: ThinkingBlock.messageID(session: session, block: block.blockId), role: .thinking, text: "", at: at, thinking: block))
+        }
+        conn.pages = [nil: LinkPage(session: "s1", items: [(3, thinking("s1", ThinkingBlock(blockId: "b0", live: false, text: "x"))),
+                                                         (4, .message(ChatMessage(id: "s1#4", role: .agent, text: "Hi", at: 1)))], hasMore: false)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        let botPage = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(botPage.messages.map(\.id), ["s1#4"], "a bot's page has no reasoning row")
+        conn.push(.up)
+        conn.push(.sessionItem(session: "s1", seq: 5, item: thinking("s1", ThinkingBlock(blockId: "b1", live: true, title: "Reading"))))
+        conn.push(.sessionItem(session: "c9", seq: 5, item: thinking("c9", ThinkingBlock(blockId: "b2", live: true))))
+        conn.push(.sessionItem(session: "c9", seq: 5, item: thinking("c9", ThinkingBlock(blockId: "b2", live: true, title: "Reading the files"))))
+        conn.push(.sessionItem(session: "c9", seq: 5, item: thinking("c9", ThinkingBlock(blockId: "b2", live: true, title: "Reading the files"), at: 6)))
+        conn.push(.sessionItem(session: "c9", seq: 6, item: .other))
+        conn.push(.sessionItem(session: "c9", seq: 7, item: thinking("c9", ThinkingBlock(blockId: "b2", live: false, title: "Reading the files", text: "All of them.", durationMs: 900))))
+        conn.push(.sessionItem(session: "c9", seq: 8, item: .message(ChatMessage(id: "c9#8", role: .agent, text: "Done.", at: 9))))
+        var told: [ChatMessage] = []
+        var it = stream.makeAsyncIterator()
+        while !told.contains(where: { $0.id == "c9#8" }), let e = await it.next() {
+            if case .message(let subject, let m) = e { told.append(m); XCTAssertNotEqual(subject, "s1", "a bot's conversation has no reasoning rows") }
+        }
+        XCTAssertEqual(told.compactMap(\.thinking), [
+            ThinkingBlock(blockId: "b2", live: true),
+            ThinkingBlock(blockId: "b2", live: true, title: "Reading the files"),
+            ThinkingBlock(blockId: "b2", live: false, title: "Reading the files", text: "All of them.", durationMs: 900),
+        ], "an unchanged live title is told once")
+        XCTAssertEqual(Set(told.filter { $0.role == .thinking }.map(\.id)), ["c9#thinking:b2"])
+    }
 }
