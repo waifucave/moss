@@ -568,6 +568,8 @@ class PeerLink implements Link {
         return r;
       });
     });
+    // The same for a caller that dropped it: the link's end (or a dial that failed) rejects it, which is not a crash.
+    asked.catch(() => undefined);
     return asked;
   }
 
@@ -1244,7 +1246,7 @@ class Session {
     if (this.#ended) return Promise.reject(offline(this.#link.peer, { method }));
     const id = this.#nextId++;
     const priority = opts.priority ?? "control";
-    return new Promise<R>((resolve, reject) => {
+    const asked = new Promise<R>((resolve, reject) => {
       const clock = this.#t.opts.clock;
       const p: Pending = { method, resolve: resolve as (v: unknown) => void, reject };
       const settle = () => {
@@ -1265,6 +1267,10 @@ class Session {
       this.#pending.set(id, p);
       this.#sendRaw(priority, ["q", id, method], payload).catch((e: unknown) => p.reject(e instanceof Error ? e : offline(this.#link.peer)));
     });
+    // A link's end rejects every request it carried. The caller that awaits still gets it; a caller that dropped the promise
+    // (a fire-and-forget request) must not turn the link's end into an unhandled rejection of the whole process.
+    asked.catch(() => undefined);
+    return asked;
   }
 
   notify(method: string, params: unknown, priority: LinkPriority): void {
