@@ -201,11 +201,19 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
   // Fully automatic needs the person's own confirmation: a command never gives it, so the level waits for them.
   if (level === CONFIRMED_LEVEL) out.levelWaits = level;
   else {
-    await deps.call("session.setLevel", { id: r.session, level });
+    try {
+      await deps.call("session.setLevel", { id: r.session, level });
+    } catch (err) {
+      throw new TaskError(`${out.task} was opened, but its level wasn't set, so its prompt wasn't sent: ${err instanceof Error ? err.message : String(err)}`, "level_refused");
+    }
     out.level = level;
   }
   const clientMessageId = (a.newId ?? (() => `task-${randomUUID()}`))();
-  await deps.call("session.send", { id: r.session, message: { text: a.prompt, clientMessageId } });
+  try {
+    await deps.call("session.send", { id: r.session, message: { text: a.prompt, clientMessageId } });
+  } catch (err) {
+    throw new TaskError(`${out.task} was opened, but its prompt wasn't sent: ${err instanceof Error ? err.message : String(err)}`, "not_sent");
+  }
   return out;
 }
 
@@ -283,8 +291,11 @@ export function botVerdict(events: readonly Ev[], ourSeq: number, o: { joined?: 
   // seq before the local copy has it. `taskInfo` reads that as "running" for a while.
   if (ours === undefined) throw new TaskError(`the message this task sent (record ${ourSeq}) isn't in this computer's copy of the conversation yet`, "not_here");
   if (ours.type !== "user_message") throw new TaskError(`the record at ${ourSeq} in this conversation isn't the message this task sent, so its reply can't be told from another's`, "not_ours");
+  // A message the engine steered into the turn that was running (`disposition: "folded"`, an agent that takes one mid-turn)
+  // is answered by that turn, not a later one.
+  const folded = ours.disposition === "folded";
   for (const t of turnsOf(events, ourSeq)) {
-    if (!takesOurs(t, ourSeq)) continue;
+    if (folded ? !(t.start < ourSeq && (t.end === undefined || t.end > ourSeq)) : !takesOurs(t, ourSeq)) continue;
     const after = t.texts.filter((x) => x.seq > ourSeq);
     // A coding agent's reply arrives in chunks: its last run of text after our seq, joined.
     const last = o.joined ? (after.length > 0 ? joinRun(t.run.filter((x) => x.seq > ourSeq)) || undefined : undefined) : after.at(-1)?.text;

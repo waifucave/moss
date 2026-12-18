@@ -74,7 +74,7 @@ Add it to an app with its own settings. Where `moss` isn't a command in your ter
 | `moss task wait <id>` | Waits for it to finish, 600 seconds unless `--timeout <seconds>` says otherwise |
 | `moss task cancel <id>` | Stops what the task is doing now |
 
-An agent task runs on this computer when it is your only one. With several, name one with `--computer <name>`, or give the folder as `home/<Name>/…`; without either, the command lists their names. `--level` sets the session's own approval level: `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`. Fully automatic needs your confirmation in MOSS, which `moss task` never gives: the task starts at the level it has and says the level waits for you. A bot task takes no `--level`: a bot uses its computer's level.
+An agent task runs on this computer when it is your only one. With several, name one with `--computer <name>`, or give the folder as `home/<Name>/…`; without either, the command lists their names. `--level` sets the session's own approval level: `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`. Fully automatic needs your confirmation, which `moss task` never gives: the task starts at the level it has and says so, and you set fully automatic in the session's level control in MOSS. A bot task takes no `--level`: a bot uses its computer's level.
 
 Each command takes `--json` and then prints one JSON object. Given `-` as its text, `start` reads it from standard input. `moss task` never answers a card: a task waiting on one waits until you answer it in MOSS or on your phone.
 

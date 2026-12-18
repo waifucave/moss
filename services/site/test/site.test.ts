@@ -261,7 +261,9 @@ describe("the commands the docs print", () => {
     const page = readFileSync(docFile("cli"), "utf8");
     const section = page.slice(page.indexOf("## Tasks"), page.indexOf("\n## ", page.indexOf("## Tasks") + 1));
     expect(section.length).toBeGreaterThan(100);
-    const usageVerbs = new Set([...TASK_USAGE.matchAll(/moss task ([a-z]+)/g)].map((m) => m[1]!));
+    // The verbs, from the usage's command lines (`  moss task status <id> | result <id> | cancel <id>`): never from its prose.
+    const usageVerbs = new Set(TASK_USAGE.split("\n").filter((l) => l.startsWith("  moss task ")).flatMap((l) => l.trim().slice("moss task ".length).split(" | ").map((part) => part.split(/\s+/)[0]!)));
+    expect([...usageVerbs].sort()).toEqual(["cancel", "result", "start", "status", "wait"]);
     const usageFlags = new Set([...TASK_USAGE.matchAll(/--[a-z]+/g)].map((m) => m[0]));
     const printed = commands.filter((c) => c.startsWith("moss task "));
     expect(printed.length).toBeGreaterThan(5);

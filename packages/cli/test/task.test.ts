@@ -129,7 +129,15 @@ describe("matching the bot's reply to our message", () => {
     expect(botVerdict(log, OUR)).toEqual({ state: "cancelled", reason: "a message the person wrote stopped it; the next reply is theirs", text: "starting" });
   });
 
-  test("a subagent's thread is not the bot's reply", () => {
+  test("a message steered into the running turn (disposition folded) is answered by that turn, not a later one", () => {
+    const steered = ev(OUR, "user_message", { text: "also this", disposition: "folded" });
+    expect(botVerdict([started(8), said(9, "before"), steered, said(11, "took it"), ended(12), started(13), said(14, "someone else's"), ended(15)], OUR)).toEqual({ state: "done", text: "took it" });
+    expect(botVerdict([started(8), steered, said(11, "still going")], OUR)).toEqual({ state: "running" });
+    // A message queued as before keeps the old rule: the running turn is someone else's.
+    expect(botVerdict([started(8), user(OUR), said(11, "not ours"), ended(12), started(13), said(14, "ours"), ended(15)], OUR)).toEqual({ state: "done", text: "ours" });
+  });
+
+    test("a subagent's thread is not the bot's reply", () => {
     const log = [user(OUR), started(11), ev(12, "tool_call", { threadId: "toolu_1" }), said(13, "bot says"), ev(14, "assistant_message", { text: "subagent says", threadId: "toolu_1" }), ended(15)];
     expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "bot says" });
   });
@@ -342,7 +350,7 @@ describe("the command line", () => {
   test("start --agent --level automatic: never confirmed by the command; the level waits for the person and the task starts at the level it has", async () => {
     const h = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "automatic", "do it"]);
     expect(h.code).toBe(0);
-    expect(h.out).toEqual(["Started agent:agent_1 (cursor) in home/Studio/proj.", "The level automatic waits for you: confirm it in MOSS. The task runs at the level it has until then."]);
+    expect(h.out).toEqual(["Started agent:agent_1 (cursor) in home/Studio/proj.", "The level automatic waits for you: set it in the session's level control in MOSS. The task runs at the level it has until then."]);
     expect(h.e.calls.map((c) => c[0])).toEqual(["agent.start", "session.send"]);
     expect(h.e.calls.some((c) => c[0] === "session.setLevel")).toBe(false);
     const j = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "automatic", "--json", "do it"]);

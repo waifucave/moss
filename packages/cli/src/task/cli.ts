@@ -16,8 +16,8 @@ export const TASK_USAGE = `usage:
   moss task wait <id> [--timeout <seconds>]      (default 600)
   add --json to any of them for one JSON object on stdout.
 --computer: left out, this computer when it is the only one (a folder home/<Name>/... names its own).
---level: the coding session's approval level: ${TASK_LEVELS.join(", ")}. automatic needs your confirmation in MOSS:
-  moss task never gives it, so the task starts at the level it has and the level waits for you.
+--level: the coding session's approval level: ${TASK_LEVELS.join(", ")}. automatic needs your confirmation in MOSS,
+  which this command never gives: the task starts at the level it has, and you set automatic in the session's level control.
 A task that needs a card answered waits until you answer it in MOSS or on your phone: moss task never answers one.
 Exit codes: 0 done, 1 failed, refused or cancelled, 2 timed out or not finished (result and wait).
 status exits 0 for any task that is still going, a waiting card included: read its state; wait and result exit 2 for it.`;
@@ -124,7 +124,7 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
           if (p.json) deps.log(JSON.stringify({ ok: true, ...r }));
           else {
             deps.log(`Started ${r.task} (${r.backend}) in ${r.root}${r.level === undefined ? "" : ` at the level ${r.level}`}.`);
-            if (r.levelWaits !== undefined) deps.log(`The level ${r.levelWaits} waits for you: confirm it in MOSS. The task runs at the level it has until then.`);
+            if (r.levelWaits !== undefined) deps.log(`The level ${r.levelWaits} waits for you: set it in the session's level control in MOSS. The task runs at the level it has until then.`);
           }
         }
         return 0;
