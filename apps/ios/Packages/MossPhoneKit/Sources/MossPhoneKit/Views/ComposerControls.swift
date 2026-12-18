@@ -69,14 +69,18 @@ enum ComposerControls {
 
 /// The model and its effort, as the lower row shows them: the model plain, the effort beside it in grey.
 struct ModelEffortChip: View {
+    /// The space between the model's name (where its fade ends) and the effort word, at every text size.
+    static let gap: CGFloat = 12
     let model: String
     let effort: String?
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            // The name gives up room, never the gap: the effort word keeps its own width and a clear gap (the name's last letters fade out, so the
+            // gap that is seen is wider than the spacing).
+            HStack(spacing: ModelEffortChip.gap) {
                 Text(model).font(.subheadline.weight(.medium)).foregroundStyle(.primary).fadesWhenLong(wrapLines: 1, alwaysFade: true)
-                if let effort { Text(effort.capitalized).font(.subheadline).foregroundStyle(Theme.subtle) }
+                if let effort { Text(effort.capitalized).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize().layoutPriority(1) }
             }
             .lineLimit(1)
             .dynamicTypeSize(...ComposerMetrics.fieldCap)
@@ -307,6 +311,7 @@ struct PermissionSheet: View {
 struct AutomaticConfirmation: View {
     let onConfirm: () -> Void
     let onCancel: () -> Void
+    @State private var height: CGFloat = 340
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.shield").font(.system(size: 40, weight: .regular)).foregroundStyle(.primary).padding(.top, 24)
@@ -326,11 +331,19 @@ struct AutomaticConfirmation: View {
                 .buttonStyle(.plain).accessibilityIdentifier("automatic-cancel")
             }
             .padding(.top, 4)
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 20).padding(.bottom, 16)
-        .presentationDetents([.height(400)])
+        // The sheet is as tall as its content (measured), with the bottom safe area's room added.
+        .background(GeometryReader { Color.clear.preference(key: ConfirmationHeight.self, value: $0.size.height) })
+        .onPreferenceChange(ConfirmationHeight.self) { if $0 > 0 { height = $0 + 34 } }
+        .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("automatic-confirmation")
     }
+}
+
+/// The confirmation's content height, read so its sheet is no taller than what it holds.
+private struct ConfirmationHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
