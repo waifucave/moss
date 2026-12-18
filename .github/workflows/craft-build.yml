@@ -338,7 +338,7 @@ jobs:
           (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
 
   prepare:
-    if: inputs.targets != 'b2-inputs'
+    if: !startsWith(inputs.targets, 'b2-inputs')
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -410,6 +410,13 @@ jobs:
       - name: The editor's web shell
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: cargo check -p "$EDITOR_ID-web" --target wasm32-unknown-unknown
+      - name: PdfCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts)
+        if: env.EDITOR_ID == 'pdfcraft'
+        working-directory: .craft-work/pdfcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          cargo test -p pdfcraft-fonts --lib moss_text_ink_tests
       - name: Design's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
         if: env.EDITOR_ID == 'figcraft'
         working-directory: .craft-work/figcraft
@@ -547,7 +554,7 @@ jobs:
           if-no-files-found: error
 
   two-revs:
-    if: inputs.targets != 'b2-inputs'
+    if: !startsWith(inputs.targets, 'b2-inputs')
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
