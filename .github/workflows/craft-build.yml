@@ -39,7 +39,48 @@ env:
   CARGO_ABOUT_VERSION: 0.9.3
 
 jobs:
+  b2-inputs:
+    if: inputs.targets == 'b2-inputs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The three editors at their tags, and craft-libs at each one's rev
+        run: |
+          set -uo pipefail
+          for spec in "vectorcraft storytold/vectorcraft v0.25.3" "pdfcraft storytold/pdfcraft v0.23.2" "lightcraft storytold/lightcraft v0.22.0"; do
+            set -- $spec; id=$1; repo=$2; tag=$3
+            echo "==EDITOR $id $repo $tag"
+            git ls-remote "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}" || true
+            rm -rf "w-$id"; git init -q "w-$id"; cd "w-$id"
+            git fetch -q --depth 1 "https://github.com/$repo.git" "refs/tags/$tag"
+            git checkout -q FETCH_HEAD
+            echo "--HEAD $(git rev-parse HEAD)"
+            ls
+            echo "--apps-crates"; ls apps crates 2>/dev/null
+            echo "--root-cargo-head"; head -60 Cargo.toml
+            echo "--lock-libs-egui"; grep -E 'source = "git\+https://github.com/storytold/(craft-libs|egui)' Cargo.lock | sort -u | head -20
+            echo "--candidate-files"; git ls-files | grep -Ei '(theme|toolbar|tabs|home|topbar|top_bar|title_bar|framework|shortcuts|dialogs|about|canvas|web\.rs|host\.rs|index\.html|Trunk\.toml|build\.rs)' | head -220
+            echo "--sizes"; git ls-files | grep -Ei '(crates/ui-egui/src/(app|theme|toolbar|tabs|framework|shortcuts|dialogs|lib)\.rs|apps/[^/]*web/src/(web|host|lib|main)\.rs|crates/(text|fonts|engine)/build\.rs)' | xargs wc -l 2>/dev/null | head -60
+            echo "--web"; for d in apps/*web; do echo "[$d]"; ls "$d" "$d/src" 2>/dev/null; echo "--index"; cat "$d/index.html" 2>/dev/null; echo "--cargo"; cat "$d/Cargo.toml" 2>/dev/null; echo "--trunk"; cat "$d/Trunk.toml" 2>/dev/null; done | head -260
+            echo "--messages"; grep -rn 'Message::' apps/*web/src 2>/dev/null | cut -c1-200 | head -50
+            echo "--hostattrs"; grep -rn 'data-host\|data-chrome\|EmbeddedChrome' apps crates 2>/dev/null --include='*.rs' --include='*.html' | cut -c1-200 | head -30
+            echo "--brands"; grep -rnEi 'discord\.gg|getartcraft|ArtCraft Launcher|ai\.storyteller' apps crates --include='*.rs' --include='*.html' --include='*.toml' 2>/dev/null | cut -c1-200 | head -60
+            echo "--tokens"; grep -rn 'pub struct Tokens\|pub fn light(\|pub fn dark(\|pub fn apply\|pub const fn light\|pub const fn dark' crates/*/src 2>/dev/null | cut -c1-200 | head -40
+            echo "--font-builds"; for f in crates/text/build.rs crates/fonts/build.rs crates/engine/build.rs crates/ui-egui/build.rs; do if [ -f "$f" ]; then echo "[$f]"; head -90 "$f"; fi; done | head -300
+            echo "--licences"; ls LICENSE* NOTICE* ATTRIBUTION* 2>/dev/null; ls docs/brand 2>/dev/null
+            libsrev=$(grep -oE 'github.com/storytold/craft-libs[^"]*#[a-f0-9]{40}' Cargo.lock | grep -oE '[a-f0-9]{40}$' | head -1)
+            echo "--libsrev $libsrev"
+            if [ -n "$libsrev" ]; then
+              rm -rf "../libs-$id"; git init -q "../libs-$id"; (cd "../libs-$id" && git fetch -q --depth 1 https://github.com/storytold/craft-libs "$libsrev" && git checkout -q FETCH_HEAD && for p in "$GITHUB_WORKSPACE"/vendor/craft/libs/patches/*.patch; do if git apply --check "$p" 2>/tmp/err; then echo "APPLY-OK $(basename "$p")"; else echo "APPLY-FAIL $(basename "$p"): $(head -3 /tmp/err)"; fi; done; echo "--libs-webhost"; grep -n 'pub enum Message' -A 30 crates/web-host/src/lib.rs | head -45)
+            fi
+            cd ..
+          done
+
   prepare:
+    if: inputs.targets != 'b2-inputs'
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -247,6 +288,7 @@ jobs:
           if-no-files-found: error
 
   two-revs:
+    if: inputs.targets != 'b2-inputs'
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
