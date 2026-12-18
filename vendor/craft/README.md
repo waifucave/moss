@@ -61,6 +61,14 @@ the previous complete palette.
 help menu retains the keyboard reference and removes standalone help, update and product links. The command's
 implementation and the file format stay unchanged.
 
+The same patch fits the bottom tool bar to its panel (`toolbar.rs`, with `widgets/board_picker.rs` opening its Templates
+picker from the new button): too narrow for the whole pill (MOSS's 460 px drawer), the bar keeps its controls in order
+until the room is used and puts the rest in one More menu at its end, as MOSS's own toolbars do. The mode switcher goes
+first (or a board's Templates and Design panel), then Actions, then the tool groups from the last; a tool in use from
+the menu lights the More button. Wide enough, the pill is unchanged. Its tests (`crates/ui-egui/src/moss_toolbar_fit_tests.rs`,
+run by craft-build) put every tool bar button inside the canvas at screen widths from 700 to 2000 and pick a mode and a
+tool from the More menu.
+
 `figcraft/patches/0004-text-ink-tests.patch` adds tests only (`crates/engine/src/moss_text_ink_tests.rs`, run by
 craft-build): without the system's fonts, the build has Inter built in, a text typed with the Text tool draws ink, a PNG
 `file.export` of it has drawn pixels, and a family the build lacks falls back to a built-in face.
