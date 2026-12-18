@@ -26,7 +26,7 @@ export interface CoreToolDef {
   readOnly?: boolean;
   /** `signal`: the runtime's abort of this call (the user's stop, a pause, the turn's end), for a tool whose work can
    *  be stopped part way (the Windows Bash and PowerShell). A tool may ignore it. */
-  run(input: unknown, extra?: { signal?: AbortSignal }): Promise<CoreToolResult>;
+  run(input: unknown, extra?: { signal?: AbortSignal; callId?: string }): Promise<CoreToolResult>;
 }
 
 /** A core tool's result. `endTurn`: the runtime's turn ends once this call's result is in, and the driver goes on at
@@ -117,7 +117,8 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
       const def = tools().find((t) => t.name === name);
       if (def === undefined) return text(`unknown tool: ${name}`, true);
       try {
-        const r = await def.run(args, extra?.signal === undefined ? undefined : { signal: extra.signal });
+        const callId = toolUseIdOf(extra as { _meta?: Record<string, unknown> } | undefined);
+        const r = await def.run(args, extra?.signal === undefined && callId === undefined ? undefined : { ...(extra?.signal === undefined ? {} : { signal: extra.signal }), ...(callId === undefined ? {} : { callId }) });
         const images = (r.images ?? []).filter((i) => /^image\/[a-z0-9.+-]+$/i.test(i.mimeType) && /^[A-Za-z0-9+/=]+$/.test(i.data)).map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType.toLowerCase() }));
         const out = text(r.text, r.isError);
         return { content: [...out.content, ...images], isError: out.isError, ...(r.fields === undefined ? {} : { structuredContent: r.fields }), ...(r.meta === undefined ? {} : { _meta: r.meta }) };
