@@ -16,6 +16,7 @@ import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/m
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
+import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
@@ -30,7 +31,7 @@ import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
-import { engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
+import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
 import { fileVault, memoryVault, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
@@ -40,7 +41,8 @@ import { watchSealedDraw, type RedrawDeps } from "./sealed-redraw";
 import { coverOfPress, loadWindowList, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { OWN_ELEMENT, SealedFrames } from "./sealed";
 import { parsePressRef } from "./press-bound";
-import { FRESH_LIMIT_MS, ownCardPage } from "./sealed-pages";
+import { FRESH_LIMIT_MS, SEALED_BARS, ownCardPage } from "./sealed-pages";
+import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
@@ -58,6 +60,9 @@ const headless = args.headless;
 // The dev overrides (the engine binary, the token, the user-data folder) count only in an unpackaged or dev run.
 const devOverrides = !app.isPackaged || profile === "dev";
 const home = engineHome(process.env);
+/** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title. */
+const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile });
+const devIcon = devAppIcon({ profile, packaged: app.isPackaged, platform: process.platform });
 
 app.setName(identity.productName);
 if (process.platform === "win32") app.setAppUserModelId(identity.appId);
@@ -409,6 +414,8 @@ const SEALED_CSP = [
 ].join("; ");
 
 async function hardenSession(ses: Session): Promise<void> {
+  // MOSS's thin scroll bars on every OS but macOS (scroll-bars.ts): the window's sealed card pages carry them as the window does.
+  SEALED_BARS.on = thinBarsOn(process.platform);
   ses.setSpellCheckerEnabled(false);
   if (process.platform !== "darwin") {
     ses.setSpellCheckerLanguages([]);
@@ -474,7 +481,7 @@ async function openWindow(): Promise<BrowserWindow> {
   const material = materialOf({ platform: process.platform, headless, offscreen });
   windowMaterial = material;
   const win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 640, minHeight: 480, show: false, title: identity.productName,
+    width: 1280, height: 820, minWidth: 640, minHeight: 480, show: false, title: devCopyTitle(identity.productName, devCopy),
     ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF"),
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const } : {}),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
@@ -531,6 +538,13 @@ async function openWindow(): Promise<BrowserWindow> {
   });
   // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
   win.on("show", () => { if (headless) log("window: shown while headless"); });
+  if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
+  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
+  if (devCopy?.mark !== undefined) {
+    win.on("page-title-updated", (event) => event.preventDefault());
+    const line = devCopyTitle(identity.productName, devCopy);
+    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
+  }
   await win.loadURL(`${APP_SCHEME}://app/index.html`);
   return win;
 }
@@ -973,6 +987,9 @@ function wireBridge(): void {
   // MOSS Screen's two macOS grants (a Settings row): the state any time (it never makes macOS prompt); the asking only right after the person's own press.
   handle("moss:screen-grants", () => engine.screenGrants());
   handle("moss:screen-ask", (w) => (personPressed(w, "allowing screen viewing") ? engine.askScreenGrants() : engine.screenGrants()));
+  // "Use moss in the terminal" (a Settings row): the state any time; the switch only right after the person's own press.
+  handle("moss:cli-path", () => engine.cliPath());
+  handle("moss:cli-path-set", (w, a) => (typeof a.on === "boolean" && personPressed(w, "the terminal switch") ? engine.setCliPath(a.on) : engine.cliPath()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);
     if (id === undefined || !personPressed(w)) return false;
@@ -1318,6 +1335,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(async () => {
     startClock.at("ready");
+    // MOSS Dev, unpackaged, would otherwise wear Electron's icon in the Dock.
+    if (process.platform === "darwin" && !headless && devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
     { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();

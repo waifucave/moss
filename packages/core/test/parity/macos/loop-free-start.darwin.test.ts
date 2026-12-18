@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
-import { appFirstConnection, pollHellos, slowHelloKind, type HelloTry } from "../linux/loop-probe";
+import { appFirstConnection, heldByItsOwnWork, pollHellos, slowHelloKind, type HelloTry } from "../linux/loop-probe";
 import { buildBundledTemplate, sleep, waitUntil } from "../linux/session";
 import { macCpus, macReader, macVerdict } from "./loop-probe-mac";
 import { MAC_ROWS, MacSession } from "./session-mac";
@@ -109,6 +109,10 @@ describe.skipIf(!MAC_ROWS)("the acceptance chain's engine from source answers it
 
   test("(e) a second start on the same home after the first stopped: a hello answers within 2 s unless the engine is busy computing, and within 5 s always, at boot and while the registry opens", async () => {
     console.log(`[parity] macos loop (e): the first start on this home ${first === undefined ? "did not finish" : `stopped with exit ${first.exit}`}`);
-    expectLoopFree("(e)", await watchedStart(s, "(e)", () => s.startChainEngine()));
+    const o = await watchedStart(s, "(e)", () => s.startChainEngine());
+    expectLoopFree("(e)", o);
+    // Printed, as the rest of these rows are (print-only since 2026-12-13): blocks the engine's own work held for 1 s or more.
+    const held = heldByItsOwnWork(o.loopLines);
+    console.log(`[parity] macos loop (e): blocks of 1 s or more with 1 s or more of the engine's own CPU: ${held.length === 0 ? "none" : held.map((l) => l.replace(/^\S+Z /, "").slice(0, 400)).join(" | ")}`);
   }, ROW_MS);
 });

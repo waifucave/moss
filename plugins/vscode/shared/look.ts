@@ -1,7 +1,9 @@
 // How MOSS Editor looks like MOSS: the live layer tokens (the same ones MOSS's own panels are drawn with, light or dark) turned
 // into the editor's colour customizations and a few product settings. Pure. The host half writes the result as the server's
-// MACHINE settings (`<data>/server/data/Machine/settings.json`), which the person's own settings override, and the workbench
-// reads live; nothing of it needs a new build of the editor. Neutral colours only (no blue), MOSS's own focus ring and fonts.
+// MACHINE settings (`<data>/server/data/Machine/settings.json`), which the workbench reads live; nothing of it needs a new build
+// of the editor. Machine settings are the server's remote user settings and win over the person's own User/settings.json, so the
+// host half leaves out every look key the person set there (`machineSettings`): MOSS's look is a default, the person's value wins.
+// Neutral colours only (no blue), MOSS's own focus ring and fonts.
 /** The layer's tokens by name (`useTokens()`): strings and numbers. */
 export type Tokens = Readonly<Record<string, string | number>>;
 
@@ -259,6 +261,89 @@ export function lookOf(tokens: Tokens): Look {
   return { scheme, settings };
 }
 
-/** The file the host half writes, inside the server's data folder (`--server-data-dir`): the MACHINE settings, under which the
- *  person's own settings still win. */
+/** Every key `lookOf` can write, whatever the tokens: the keys the host half owns in the machine settings. */
+export const LOOK_KEYS: readonly string[] = [
+  "workbench.colorTheme", "window.autoDetectColorScheme", "workbench.colorCustomizations", "workbench.startupEditor", "workbench.tips.enabled",
+  "workbench.layoutControl.enabled", "window.commandCenter", "window.menuBarVisibility", "telemetry.telemetryLevel", "update.mode",
+  "editor.minimap.enabled", "workbench.activityBar.iconClickBehavior", "workbench.secondarySideBar.defaultVisibility", "chat.disableAIFeatures",
+  "editor.fontFamily", "terminal.integrated.fontFamily",
+];
+
+/** The file the host half writes, inside the server's data folder (`--server-data-dir`): the MACHINE settings. */
 export const MACHINE_SETTINGS = ["data", "Machine", "settings.json"] as const;
+/** The person's own settings, inside the same folder: read by the host half, never written. */
+export const USER_SETTINGS = ["data", "User", "settings.json"] as const;
+
+type Settings = Record<string, unknown>;
+const isObject = (v: unknown): v is Settings => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A settings file as the editor reads it (JSON with comments and trailing commas): its object, or undefined when it isn't one.
+ *  An empty file is no settings. */
+export function parseSettings(text: string): Settings | undefined {
+  // One pass, string-aware: comments go, and a comma goes when the next thing that is neither blank nor a comment closes an object or array.
+  const skip = (from: number): number => {
+    let j = from;
+    for (;;) {
+      while (j < text.length && /\s/.test(text[j]!)) j++;
+      if (text[j] === "/" && text[j + 1] === "/") { while (j < text.length && text[j] !== "\n") j++; continue; }
+      if (text[j] === "/" && text[j + 1] === "*") { const end = text.indexOf("*/", j + 2); j = end < 0 ? text.length : end + 2; continue; }
+      return j;
+    }
+  };
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (c === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
+      if (text[i + 1] === "*" && text.indexOf("*/", i + 2) < 0) return undefined;
+      const j = skip(i);
+      out += " ";
+      i = j - 1;
+    } else if (c === ",") {
+      const j = skip(i + 1);
+      if (text[j] !== "}" && text[j] !== "]") out += c;
+    } else out += c;
+  }
+  if (out.trim() === "") return {};
+  try {
+    const v: unknown = JSON.parse(out);
+    return isObject(v) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A theme's id as the editor holds it now: its built-in themes lost their "Default " prefix, and a setting with the old name is
+ *  read as the new one (upstream `migrateThemeSettingsId`). A colour scope matches the theme's id exactly, so MOSS's scope names both. */
+export function themeId(name: string): string {
+  const moved: Record<string, string> = { "Default Dark Modern": "Dark Modern", "Default Light Modern": "Light Modern", "Default Dark+": "Dark+", "Default Light+": "Light+" };
+  return moved[name] ?? name;
+}
+
+/** What the machine settings hold: the keys already there that aren't the look's (kept as they are), then MOSS's look less every
+ *  look key the person set in their own settings (`own`). MOSS's colours are scoped to MOSS's theme (`"[Dark Modern][Default Dark Modern]": {…}`),
+ *  so a theme the person picked is never drawn in them, and a colour the person customized (for every theme or for that one) is
+ *  theirs. */
+export function machineSettings(look: Settings, own: Settings, existing: Settings = {}): Settings {
+  const out: Settings = {};
+  for (const [key, value] of Object.entries(existing)) if (!LOOK_KEYS.includes(key)) out[key] = value;
+  for (const [key, value] of Object.entries(look)) {
+    if (key === "workbench.colorCustomizations") {
+      if (!isObject(value)) continue;
+      const theme = look["workbench.colorTheme"];
+      const names = typeof theme === "string" ? [...new Set([themeId(theme), theme])] : [];
+      const theirs = isObject(own[key]) ? own[key] : {};
+      const theirsScoped = names.flatMap((n) => (isObject(theirs[`[${n}]`]) ? [theirs[`[${n}]`] as Settings] : []));
+      const colors: Settings = {};
+      for (const [name, colour] of Object.entries(value)) {
+        if (!name.startsWith("[") && !Object.hasOwn(theirs, name) && !theirsScoped.some((t) => Object.hasOwn(t, name))) colors[name] = colour;
+      }
+      out[key] = names.length === 0 ? colors : { [names.map((n) => `[${n}]`).join("")]: colors };
+    } else if (!Object.hasOwn(own, key)) out[key] = value;
+  }
+  return out;
+}

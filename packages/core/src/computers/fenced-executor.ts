@@ -23,7 +23,7 @@ import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
 import { mkdirNoLinks } from "../fence/fenced-process";
 import { pathWithin } from "../fence/fold";
-import { peerFolderDenies, peerFolderFor, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
+import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
 import type { EndProblems, FencedRunResult, FencedSpawner } from "../fence/spawn";
 import type { ToolExecutor, ToolRunContext } from "../tree/service";
 
@@ -190,6 +190,11 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
     const f = { ...floor, pathFolders: floor.pathFolders() };
     return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f, level) } };
   };
+  /** The look for repositories `prepare`'s denies make, made first off the event loop where `prepare` would draw them. */
+  const prepareLook = (folder: string, level?: Level): Promise<void> => {
+    if (floor === undefined || floor.os !== o.os || (floor.os !== "macos" && floor.os !== "linux" && floor.os !== "windows")) return Promise.resolve();
+    return peerFolderLookOffLoop(folder, { ...floor, pathFolders: floor.pathFolders() }, level);
+  };
   return {
     ...(floor === undefined ? {} : {
       peerFolder: (x: Parameters<NonNullable<ToolExecutor["peerFolder"]>>[0]) => peerFolderFor(x, { ...floor, pathFolders: floor.pathFolders() }),
@@ -232,6 +237,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           const parent = peerFolderParent(o.temp, o.mossHome);
           mkdirNoLinks(parent);
           peerRoot = mkdtempSync(join(parent, "peer-"));
+          if (wants !== undefined) await prepareLook(wants, ctx.level);
           ready = wants === undefined ? undefined : prepare(wants, ctx.level);
           if (ready !== undefined && "why" in ready) note = ready.why;
           const folder = ready !== undefined && "folder" in ready ? ready.folder : undefined;

@@ -87,7 +87,7 @@ import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type Rout
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
-import { blocking, count, during } from "../../loop-watch";
+import { blocking, count, during, point } from "../../loop-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -386,6 +386,9 @@ export interface BotDriverDeps {
    *  out. Given, it must answer: undefined or a throw fails the turn, never "floor only". Whatever it says, a bot's
    *  commands run sandboxed (`BOT_SANDBOX`). */
   sandbox?(ctx: BotSessionContext): SandboxSettingsConfig | undefined;
+  /** Made ready for `sandbox` off the event loop (its look for repositories), awaited at each turn start before it is
+   *  read, so the read walks nothing on the loop. It never fails the turn: a draw with nothing ready looks itself. */
+  sandboxReady?(ctx: BotSessionContext): Promise<void>;
   /** The folders a bot's shell was given with no card at fully automatic (`approvals/shell-grant-watch.ts`): told when the sandbox
    *  is drawn and when a turn ends, and asked before each shell command whether one of them stopped counting (the level went
    *  down mid-turn): that command doesn't run, and the runtime's turn ends so the next one opens under the narrower sandbox. */
@@ -1168,7 +1171,9 @@ export class BotSessionDriver implements SessionDriver {
         this.#remoteCalls.delete(opts.toolUseID!);
         return { behavior: "deny", message: "This call names another computer's path and wasn't run there; try it again." };
       }
+      point("bot driver: permission check asked");
       const r = await inner(name, input, opts);
+      point("bot driver: permission check answered");
       // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
       if (r !== null && r.behavior === "deny" && this.#homeHeldOnce(name, input)) return { ...r, message: `${r.message}\n${HOME_HELD_LINE}` };
       if (r === null || r.behavior !== "allow") return r;
@@ -1292,7 +1297,7 @@ export class BotSessionDriver implements SessionDriver {
   #route(name: string, toolInput: unknown): TreeRoute {
     if (this.#router === undefined) return { kind: "local" };
     try {
-      const route = this.#router.route(name, toolInput);
+      const route = blocking("bot driver: tree route", () => this.#router!.route(name, toolInput));
       if (name === "Bash" && route.kind !== "other" && route.kind !== "refused") {
         this.#router.settled(route, undefined, typeof (toolInput as { command?: unknown } | null)?.command === "string" ? (toolInput as { command: string }).command : undefined);
       }
@@ -1638,7 +1643,7 @@ export class BotSessionDriver implements SessionDriver {
     const others = names.filter((n) => n.toLowerCase() !== self && n.toLowerCase() !== "memory");
     const scratch = this.#ctx.paths.scratch;
     let real = scratch;
-    try { real = realpathSync.native(scratch); } catch { /* as the session names it */ }
+    blocking("bot driver: scratch real path", () => { try { real = realpathSync.native(scratch); } catch { /* as the session names it */ } });
     for (const p of paths) {
       const found = liveFolderOf(p, real === scratch ? [scratch] : [scratch, real], this.#hostOs(), others);
       if (found !== undefined) return found;
@@ -1647,6 +1652,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async #preToolInLine(raw: unknown, input: ToolUseInput, name: string, callId: string, signal: AbortSignal, turn: Promise<void>): Promise<Record<string, unknown>> {
+    point("bot driver: tool call hooks start");
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
     if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
@@ -1690,7 +1696,7 @@ export class BotSessionDriver implements SessionDriver {
     // decides on the path that is opened, never on another spelling of it.
     // Both spellings are judged, the one written and the one opened: either refused is refused.
     const writtenInput = changedInput ? r.input : input.tool_input;
-    const openedInput = windowsFileToolInput(name, writtenInput, this.#ctx.paths.scratch);
+    const openedInput = blocking("bot driver: Windows file tool input", () => windowsFileToolInput(name, writtenInput, this.#ctx.paths.scratch));
     const shell = name === "Bash" || name === "PowerShell";
     // A file tool on a live folder's own path: the folder made (or waited for) BEFORE the fence looks at the path, so the
     // fence meets it as it meets a live mount's (listed: it is the other computer's, which its holder judges) and the engine
@@ -1706,12 +1712,13 @@ export class BotSessionDriver implements SessionDriver {
         if (route.kind === "other") return this.#toOtherComputer(route, r, input, callId);
       }
     }
-    const fenced = this.#fileFenceRefusal({ tool_name: name, tool_input: writtenInput })
-      ?? (openedInput === undefined ? undefined : this.#fileFenceRefusal({ tool_name: name, tool_input: openedInput }));
+    point("bot driver: before the file fence");
+    const fenced = blocking("bot driver: file fence", () => this.#fileFenceRefusal({ tool_name: name, tool_input: writtenInput })
+      ?? (openedInput === undefined ? undefined : this.#fileFenceRefusal({ tool_name: name, tool_input: openedInput })));
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
     // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount; never
     // throws: what can't be had is told once after the command), or waited for while they are made or ended.
-    if (shell) await this.#liveFoldersBefore(name, writtenInput);
+    if (shell) { point("bot driver: live folders before a command"); await this.#liveFoldersBefore(name, writtenInput); point("bot driver: live folders ready"); }
     if (name === "Bash" || name === "PowerShell") {
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
@@ -1719,6 +1726,7 @@ export class BotSessionDriver implements SessionDriver {
       // The holder's card for them carries the turn's origin, and the pause and the lease are asked again after the
       // person's answer (as any tree call's card).
       if (typeof command === "string" && callId !== "") {
+        point("bot driver: write grants asked");
         await this.#d.mountWrites?.before({
           session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
           ...(this.#origin === undefined ? {} : { origin: this.#origin }),
@@ -1727,6 +1735,7 @@ export class BotSessionDriver implements SessionDriver {
       }
       // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
       // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.
+      point("bot driver: write grants settled");
       if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
         const named = [...namedPaths(command, { computers: this.#d.mounts.folders(this.#ctx.sessionId), scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()];
         if (named.length > 0) this.#outsideNamed.set(callId, named);
@@ -1766,6 +1775,7 @@ export class BotSessionDriver implements SessionDriver {
 
   /** A tool call's PostToolUse, in one place (the model's and a page's, as `#preTool`): the plugins' `tool.after` and the observer. */
   async #postTool(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
+    point("bot driver: tool call after hooks start");
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
     this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
@@ -1779,11 +1789,12 @@ export class BotSessionDriver implements SessionDriver {
     // fence has no say over its paths.
     const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
     // A search's hits through a link out of the session's folders are dropped before anyone sees them, plugins too.
-    const fenced = this.#fileFence === undefined || remote ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input, this.#personHidden());
+    const fenced = this.#fileFence === undefined || remote ? undefined : blocking("bot driver: search output fence", () => fenceSearchOutput(name, input.tool_response, this.#fileFence!, this.#ctx.paths.scratch, input.tool_input, this.#personHidden()));
     // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
     const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
     // 0.0.106: a write root left out of the command's sandbox (the command still ran): one log line, the paths and the reasons.
     if (!remote && name === "Bash") this.#logWriteRootNotes(input.tool_response);
+    point("bot driver: plugins' tool.after");
     const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
     try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
@@ -1797,6 +1808,7 @@ export class BotSessionDriver implements SessionDriver {
     // The live folders' lines (lane XC), each said ONCE and consumed here, so carried whatever happens to the result.
     const once: string[] = [];
     // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
+    point("bot driver: live folder notes");
     if (!remote && (name === "Bash" || name === "PowerShell") && this.#d.mounts !== undefined) once.push(...this.#d.mounts.notes(this.#ctx.sessionId));
     // Its write grants let go, and the changes through a live folder that were refused, said once.
     if (!remote && (name === "Bash" || name === "PowerShell") && this.#d.mountWrites !== undefined) {
@@ -1804,9 +1816,10 @@ export class BotSessionDriver implements SessionDriver {
       const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command, result: input.tool_response }) : undefined;
       if (refused !== undefined) once.push(refused);
     }
+    point("bot driver: write grants let go");
     const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
     if (outside !== undefined) once.push(outside);
-    if (!remote && failedHere && this.#homeHeldOnce(name, input.tool_input)) once.push(HOME_HELD_LINE);
+    if (!remote && failedHere && blocking("bot driver: scratch home look", () => this.#homeHeldOnce(name, input.tool_input))) once.push(HOME_HELD_LINE);
     lines.push(...once);
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
@@ -1919,7 +1932,7 @@ export class BotSessionDriver implements SessionDriver {
   #pluginNames(): Set<string> | undefined {
     const d = this.#d.pluginDrops;
     if (d === undefined) return undefined;
-    try { return new Set(readdirSync(d.folder).filter((n) => !n.startsWith("."))); } catch { return undefined; }
+    return blocking("bot driver: plugins folder look", () => { try { return new Set(readdirSync(d.folder).filter((n) => !n.startsWith("."))); } catch { return undefined; } });
   }
 
   /** A bot's own session (its conversation or a side thread) about to run a shell call: the plugins folder as it is. */
@@ -2010,6 +2023,7 @@ export class BotSessionDriver implements SessionDriver {
     const queue = createHostPromptQueue();
     const abort = new AbortController();
     const testProvider = testProviderNameFor(bot.model);
+    if (hostSandbox === undefined && this.#d.sandboxReady !== undefined) await this.#hostSandboxReady();
     const sandbox = hostSandbox !== undefined ? hostSandbox.settings : this.#hostSandbox();
     this.#builtSandbox = canonicalSandbox(sandbox);
     this.#builtSandboxLoose = sandboxLessEntryHomes(sandbox);
@@ -2345,6 +2359,7 @@ export class BotSessionDriver implements SessionDriver {
     let settings: SandboxSettingsConfig | undefined;
     // The person's read rules now, read as the sandbox is: ones that can't be read fail the turn too.
     let person: PersonReadRules | undefined;
+    if (this.#d.sandboxReady !== undefined) await this.#hostSandboxReady();
     try {
       settings = this.#hostSandbox();
       person = this.#d.readRules?.();
@@ -2478,6 +2493,12 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The host's sandbox for this session now; undefined only when the host gives none at all (the runtime's floor and
    *  `BOT_SANDBOX`). A host that has a sandbox and answers undefined fails closed: it throws, never "floor only". */
+  /** The host's sandbox made ready off the loop (`sandboxReady`), before `#hostSandbox` reads it; never a failure. */
+  async #hostSandboxReady(): Promise<void> {
+    if (this.#d.sandbox === undefined || this.#d.sandboxReady === undefined) return;
+    try { await this.#d.sandboxReady(this.#ctx); } catch { /* the read looks itself */ }
+  }
+
   #hostSandbox(): SandboxSettingsConfig | undefined {
     if (this.#d.sandbox === undefined) return undefined;
     const settings = blocking("bot sandbox settings", () => this.#d.sandbox!(this.#ctx));

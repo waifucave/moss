@@ -152,6 +152,7 @@ import { usageTrackingFrom, pinsFor, addLocalDir, effortRefusalFor, loadSettings
 import { addMcpServerInScope, mcpServerInScope, McpRenameRefusal, removeMcpServerForgettingPermissions, renameMcpServerCarryingSettings, type McpScope, type McpScopeTarget } from "../agent/mcp/mcp-write";
 import { saveAnswerEverywhere, saveAnswerInProject, SavedAnswerRefused } from "../agent/saved-answers";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrusted } from "../runtime-sdk/run-home-input";
+import { projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { McpOAuthDoorRefusal, McpOAuthDoors, type McpOAuthDoorDeps } from "../agent/mcp/oauth-doors";
 import { reconnectLiveSessionsFor } from "../agent/mcp/reconnect";
 import { parseProjectMcpServers, readRawProjectMcpConfig } from "../agent/mcp/project-file";
@@ -2314,6 +2315,9 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         throw new RpcFailure(ERR.INTERNAL, "Cowork operation unavailable", { code: "recovery_required" });
       }
     }
+    // A folder the request names: its project roots worked out off the loop first (`projectRootsOffLoop`), so the
+    // handler's own reads of them (memory, MCP and plugin scopes, saved answers) ask git nothing on the engine's thread.
+    await projectRootsOffLoop((params as { cwd?: unknown } | null | undefined)?.cwd);
     switch (method) {
       case METHODS.sessionCreate: {
         const p = parseParams(SessionCreateParams, params);

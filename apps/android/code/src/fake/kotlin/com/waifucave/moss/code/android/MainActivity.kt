@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.waifucave.moss.phone.client.FakeLaunch
+import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.ui.BackgroundKeeper
 import com.waifucave.moss.phone.ui.Foreground
 import com.waifucave.moss.phone.ui.MossCodeApp
 
@@ -14,7 +16,7 @@ import com.waifucave.moss.phone.ui.MossCodeApp
  */
 class MainActivity : ComponentActivity() {
     private val foreground = Foreground()
-    private val keeper by lazy { BackgroundKeeper(this, foreground) }
+    private val keeper by lazy { BackgroundKeeper(this, foreground, PhoneApp.code) }
 
     override fun onStart() { super.onStart(); keeper.onStart() }
     override fun onStop() { keeper.onStop(isChangingConfigurations); super.onStop() }

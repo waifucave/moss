@@ -147,6 +147,10 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   #stream: RecordChanges | undefined;
   /** Records being applied here: their registry changes are the apply's own, never a local change to send back. */
   readonly #applying = new Set<string>();
+  /** For a plugin being applied: each switch and scope of it and its parts as this list last left them (`fields`), and
+   *  those found changed since (`theirs`): the person's, made while the apply ran. Those stay as the person set them, and
+   *  the apply's last reading sends them. */
+  readonly #leftAt = new Map<string, { fields: Map<string, string>; theirs: Set<string> }>();
   /** Records that arrived and aren't in place here yet (an install running or refused): left as they arrived. */
   readonly #pending = new Set<string>();
   readonly #problems = new Map<string, string>();
@@ -507,6 +511,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const v = e.value;
     const r0 = this.#o.registry.get(id);
     this.#applying.add(id);
+    this.#leftAt.delete(id);
     try {
       if (v.optedOut?.includes(this.#o.self().device) === true) {
         // Opted out here: nothing of it is installed on this computer, and one that is goes (its data kept). The record
@@ -549,6 +554,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     } finally {
       this.#pending.delete(id);
       this.#applying.delete(id);
+      this.#leftAt.delete(id);
       this.#applyOrder();
     }
     this.#applyTicks(id);
@@ -563,17 +569,42 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
 
   #applySwitches(id: string, v: SyncedPlugin): void {
     const reg = this.#o.registry;
-    reg.setSwitches(id, { enabled: v.enabled });
+    const theirs = this.#noteTheirs(id);
+    const mine = (x: string, what: string) => !theirs.has(`${x}\0${what}`);
+    if (mine(id, "on")) reg.setSwitches(id, { enabled: v.enabled });
     for (const [k, on] of Object.entries(v.switches ?? {})) {
       if (k.endsWith(APP_PARTS_SUFFIX)) {
         const owner = k.slice(0, -APP_PARTS_SUFFIX.length);
-        if (owner === id || parentOf(owner) === id) reg.setSwitches(owner, { appParts: on });
-      } else if (parentOf(k) === id) reg.setSwitches(k, { enabled: on });
+        if ((owner === id || parentOf(owner) === id) && mine(owner, "app")) reg.setSwitches(owner, { appParts: on });
+      } else if (parentOf(k) === id && mine(k, "on")) reg.setSwitches(k, { enabled: on });
     }
     for (const x of [id, ...reg.list().filter((c) => c.parent === id).map((c) => c.id)]) {
       const want = v.scopes?.[x] ?? null;
-      if ((reg.scopeOverride(x) ?? null) !== want) reg.setScopeOverride(x, want);
+      if (mine(x, "scope") && (reg.scopeOverride(x) ?? null) !== want) reg.setScopeOverride(x, want);
     }
+    this.#leftAt.set(id, { fields: this.#switchesHere(id), theirs });
+  }
+
+  /** While `id` is applied: the switches and scopes changed since this list last left them, added to the person's. A part
+   *  that wasn't there then (one an update adds) is none of them. */
+  #noteTheirs(id: string): Set<string> {
+    const left = this.#leftAt.get(id);
+    if (left === undefined) return new Set();
+    for (const [k, now] of this.#switchesHere(id)) if (left.fields.has(k) && left.fields.get(k) !== now) left.theirs.add(k);
+    return left.theirs;
+  }
+
+  /** A plugin's switches and scopes here, its parts' included, each by `<id>\0on|app|scope`. */
+  #switchesHere(id: string): Map<string, string> {
+    const reg = this.#o.registry;
+    const out = new Map<string, string>();
+    for (const x of [id, ...reg.list().filter((c) => c.parent === id).map((c) => c.id)]) {
+      const r = reg.get(x);
+      out.set(`${x}\0on`, JSON.stringify(r?.enabled));
+      out.set(`${x}\0app`, JSON.stringify(r?.parts?.app?.enabled));
+      out.set(`${x}\0scope`, JSON.stringify(reg.scopeOverride(x) ?? null));
+    }
+    return out;
   }
 
   /** The list's order, by rank then id, as the registry's. */
@@ -658,7 +689,11 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       return;
     }
     if (here !== v.ok!.treeHash || here !== r.treeHash) return;
-    if ((await reg.approveCarried(id, here)) === "approved") this.#setOkFrom(id, { treeHash: here, device: carried.device });
+    const theirs = this.#noteTheirs(id);
+    const answer = reg.approveCarried(id, here);
+    // What the OK itself changes here is this list's doing, not the person's.
+    if (this.#leftAt.has(id)) this.#leftAt.set(id, { fields: this.#switchesHere(id), theirs });
+    if ((await answer) === "approved") this.#setOkFrom(id, { treeHash: here, device: carried.device });
   }
 
   /** Holds the record's tree back: this computer's tree stays, its switches and scopes still apply, and why is shown. */

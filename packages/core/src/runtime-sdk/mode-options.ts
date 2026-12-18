@@ -19,11 +19,11 @@ import {
 import { escapeRulePath, escapeSandboxGlobPath, PROTECTED_ITEM_DIRS, RESUME_STAGING_PREFIX, type CredentialPresence } from "./host";
 import { EXA_API_KEY_SECRET } from "../agent/exa-key";
 import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, storeProjectsDir, trustRecordFile } from "../agent/paths";
-import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
+import { repoRootFor, sanitizeProjectKey } from "../agent/memory-dir";
+import { keptProjectKeys } from "./project-keys";
 import { projectWalk } from "./project-walk";
 import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, homeLinuxWriteDenies, homeNamedDenials, homeWriteExcept, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
 import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
-import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
 import { parseRule } from "../agent/permission-rules";
 import { keychainService } from "../profile";
@@ -1179,17 +1179,17 @@ export interface CodeSessionOwnFolders {
 /** The project keys a coding session's store entries are under (`<store>/projects/<key>`): its transcripts' (the cwd's)
  *  and its memory's (the repository's), as the agent SDK derives them and as the daemon files its MEMDIR
  *  (`memoryProjectKeyFor`), and the shared `_global` and `_assistant` memory buckets. */
-export function codeSessionProjectKeys(cwd?: string | null, home?: string): string[] {
+export function codeSessionProjectKeys(cwd?: string | null, home?: string, sessionId?: string): string[] {
   const keys = new Set(["_global", "_assistant"]);
   if (cwd) {
+    // The keys the session's runtime child started with (`project-keys.ts`): worked out off the loop at its start and
+    // kept for its life, as the runtime keeps its own.
     try {
-      const k = compatibilityKeys(cwd);
+      const k = keptProjectKeys(cwd, sessionId);
       keys.add(k.transcriptProjectKey);
       keys.add(k.memoryProjectKey);
+      if (home !== undefined) keys.add(sanitizeProjectKey(k.mossMemoryRoot));
     } catch { /* a cwd that can't be resolved has no entry of its own */ }
-    if (home !== undefined) {
-      try { keys.add(memoryProjectKeyFor(cwd, { mossHome: home })); } catch { /* as above */ }
-    }
   }
   return [...keys];
 }
@@ -1224,7 +1224,7 @@ export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extra
     try { names = readdirSync(dir); } catch { /* not there yet */ }
     return names.filter((n) => n !== "projects").map((n) => join(dir, n));
   };
-  const keys = codeSessionProjectKeys(cwd, home);
+  const keys = codeSessionProjectKeys(cwd, home, own.session?.id);
   return homeDenyRead({
     home,
     platform,
@@ -1305,7 +1305,7 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
  *  (`homeWriteExcept`): its own outputs folder, its own project keys' `memory` folders (its transcripts' and its
  *  memory's key; never the shared buckets), and its working directories that lie inside the home. */
 export function codeSessionOwnWritePlaces(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): string[] {
-  const keys = codeSessionProjectKeys(cwd, home).filter((k) => k !== "_global" && k !== "_assistant");
+  const keys = codeSessionProjectKeys(cwd, home, own.session?.id).filter((k) => k !== "_global" && k !== "_assistant");
   // A working directory inside the home counts only where work is meant to happen (`workDirInHomeRefusal`); never a
   // fenced item, or a folder holding one (`homeWriteExcept` and `homeWriteDenial` filter those again).
   const inHome = [...(cwd ? [cwd] : []), ...extraDirs].filter((d) => strictlyInside(resolve(d), resolve(home)) && workDirInHomeRefusal(home, [d], own.session) === undefined);

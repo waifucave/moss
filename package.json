@@ -45,6 +45,7 @@
     "typecheck": "bun run typecheck:page-runtime && bun run typecheck:scripts && bun scripts/workspaces.ts run typecheck",
     "dev:daemon": "bun run scripts/dev-daemon.ts",
     "dev:app": "bun run scripts/dev-app.ts",
+    "dev:copy": "bun run scripts/dev-copy.ts",
     "dev:helper": "bun run scripts/dev-helper.ts",
     "dev:cowork-native": "bun run scripts/dev-cowork-native.ts",
     "dev:headless": "bun run scripts/dev-headless.ts",

@@ -2,6 +2,7 @@ import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync, write
 import { join } from "node:path";
 import { format as formatArg } from "node:util";
 import { assertNotOtherInstallHome } from "./other-installs";
+import { clockFunction } from "./sync-clock";
 
 /**
  * 2026-09-17 (field report, 0.114.x): the release app launches `moss-core` with stdout and stderr
@@ -76,24 +77,33 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
   const wrapConsole = (): (() => void) => {
     const names = ["log", "info", "warn", "error", "debug"] as const;
     const originals = Object.fromEntries(names.map((n) => [n, console[n].bind(console)])) as Record<(typeof names)[number], (...a: unknown[]) => void>;
+    // The console's own write to its descriptor, timed by the sync clock as one call ("console write", no path): a write that
+    // waits (a pipe whose reader stopped reading, a stalled disk) names itself in a block line instead of leaving it unnamed.
+    const written = { ...originals } as Record<string, unknown>;
+    for (const n of names) clockFunction(written, n, "console write", { noPath: true });
+    const forward = written as typeof originals;
     for (const n of names) {
       console[n] = ((...args: unknown[]) => {
         inConsole = true;
         try {
           sink(args.map((a) => (typeof a === "string" ? a : formatArg(a))).join(" "));
-          originals[n](...args);
+          forward[n](...args);
         } finally { inConsole = false; }
       }) as typeof console.log;
     }
     return () => { for (const n of names) console[n] = originals[n] as typeof console.log; };
   };
 
-  const wrap = <T extends NodeJS.WriteStream>(stream: T): (() => void) => {
+  const wrap = <T extends NodeJS.WriteStream>(stream: T, label: string): (() => void) => {
     const original = stream.write.bind(stream);
+    // The stream's own write, timed as the console's is (`label`, no path).
+    const written = { write: original } as Record<string, unknown>;
+    clockFunction(written, "write", label, { noPath: true });
+    const forward = written.write as typeof original;
     // `write` has two overloads; one shim covers both — the sink sees the chunk, the original sees every argument.
     const shim = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
       if (!inConsole) sink(chunk);
-      return (original as (...a: unknown[]) => boolean)(chunk, ...rest);
+      return (forward as (...a: unknown[]) => boolean)(chunk, ...rest);
     }) as T["write"];
     stream.write = shim;
     return () => { stream.write = original as T["write"]; };
@@ -103,8 +113,8 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
     disabled = true;
     process.stderr.write(`daemon log: could not open ${path} (${err instanceof Error ? err.name : "unknown"}) — logging to the terminal only\n`);
   }
-  const restoreOut = wrap(process.stdout);
-  const restoreErr = wrap(process.stderr);
+  const restoreOut = wrap(process.stdout, "stdout write");
+  const restoreErr = wrap(process.stderr, "stderr write");
   const restoreConsole = wrapConsole();
   return {
     path,

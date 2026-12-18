@@ -75,8 +75,11 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     suspend fun load() {
         connection = client.connectionState()
         try {
-            bots = client.bots()
-            summaries.clear(); client.botSummaries().forEach { summaries[it.id] = it }
+            // Read whole before anything shown is replaced: a read that fails half way leaves the list as it was.
+            val read = client.bots()
+            val sums = client.botSummaries()
+            bots = read
+            summaries.clear(); sums.forEach { summaries[it.id] = it }
             errorText = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             errorText = UNREACHABLE_TEXT

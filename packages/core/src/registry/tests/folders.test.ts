@@ -490,6 +490,8 @@ describe("openPluginRegistry", () => {
       await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
       await Bun.sleep(5);
       expect(opened.registry.get("tarot")?.state).toBe("running");
+      // The OK's record is written off the main thread: on disk once its write lands.
+      await (await import("../state")).registryWritesSettled();
       const kept = JSON.parse(readFileSync(join(home, "plugins-state", "oks", "tarot.json"), "utf8"));
       expect(JSON.parse(kept.body).okHash).toBe(opened.registry.get("tarot")!.treeHash);
     } finally {
@@ -532,7 +534,7 @@ describe("#197's review", () => {
   });
 
   test("records edited outside the registry fail closed: with a key, a changed or unsigned file reads as absent", async () => {
-    const { fileRegistryStore } = await import("../state");
+    const { fileRegistryStore, registryWritesSettled: settled } = await import("../state");
     const dir = mkdtempSync(join(tmpdir(), "moss-b-mac-"));
     const tampered: string[] = [];
     const key = new Uint8Array(32).fill(7);
@@ -541,6 +543,8 @@ describe("#197's review", () => {
     store.confirmAdult(1);
     expect(store.load().plugins.tarot?.okHash).toBe(`sha256:${"a".repeat(64)}`);
     expect(store.adultConfirmed()).toBe(true);
+    // Each change by hand below is made to the file on disk, once the store's own writes have landed.
+    await settled();
     const file = join(dir, "installed.json");
     const env = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify({ ...env, body: env.body.replace("a".repeat(64), "b".repeat(64)) }));
@@ -552,14 +556,18 @@ describe("#197's review", () => {
     let counters: Record<string, number> = {};
     const signed = () => fileRegistryStore(dir, { macKey: key, counters, onCounters: (c) => void (counters = c) });
     signed().save({ v: 1, order: ["a"], plugins: {}, dev: [] });
+    await settled();
     const older = readFileSync(file, "utf8");
     signed().save({ v: 1, order: ["a", "b"], plugins: {}, dev: [] });
     expect(signed().load().order).toEqual(["a", "b"]);
+    await settled();
     writeFileSync(file, older);
     expect(signed().load().order).toEqual([]);
     signed().saveOk("tarot", { okHash: "x", files: [], plugins: {}, cards: "", codePaths: [] });
+    await settled();
     signed().saveOk("luna", { okHash: "y", files: [], plugins: {}, cards: "", codePaths: [] });
     expect(signed().loadOk("luna")?.okHash).toBe("y");
+    await settled();
     writeFileSync(join(dir, "oks", "luna.json"), readFileSync(join(dir, "oks", "tarot.json")));
     expect(signed().loadOk("luna")).toBeUndefined();
     // Without a key, a file that fails its schema reads as absent too.

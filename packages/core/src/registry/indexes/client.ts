@@ -8,10 +8,11 @@
 // * 18+ (§5.7, the controller's ruling F): an entry marked adult is hidden from search until the user has confirmed
 //   they are 18 or older; after that it shows, marked.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { compareVersions, IndexSchema, parseVersion, type IndexFile } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../../contracts/common";
+import { queuedText, queueFileWrite } from "../../file-writes";
 import { pinnedFetch, type PlatformFetch } from "../../plugin-host/pinned-fetch";
 import { emptyIndexesState, type IndexesStateFile, type LeftByRecord, type RegistryStore } from "../state";
 
@@ -149,7 +150,7 @@ interface Held {
 }
 
 export interface IndexClientOptions {
-  store: Pick<RegistryStore, "loadIndexes" | "saveIndexes">;
+  store: Pick<RegistryStore, "loadIndexes" | "saveIndexes" | "settled">;
   /** Where the last good copies are kept (`plugins-state/index-cache/`). */
   cacheDir: string;
   fetch?: IndexFetch;
@@ -221,11 +222,9 @@ export class IndexClient {
     const run = (this.#chain.get(url) ?? Promise.resolve()).catch(() => undefined).then(async () => {
       const bytes = await this.#fetch(url, INDEX_MAX_BYTES, signal);
       const file = IndexClient.parse(bytes);
-      const path = this.#cachePath(url);
-      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-      const tmp = `${path}.tmp-${process.pid}`;
-      writeFileSync(tmp, bytes, { mode: 0o600 });
-      renameSync(tmp, path);
+      // The last good copy is written off the main thread (`file-writes.ts`), read from its text until it lands; the
+      // fetch doesn't wait for it, and a write that fails is kept and tried again.
+      void queueFileWrite(this.#cachePath(url), bytes, { mode: 0o600, dirMode: 0o700, what: "plugin indexes: the last good copy" });
       this.#state = { ...this.#state, checked: { ...(this.#state.checked ?? {}), [url]: this.#now() } };
       this.#o.store.saveIndexes?.(this.#state);
       return file;
@@ -248,7 +247,11 @@ export class IndexClient {
   loadCached(): void {
     for (const [url, h] of this.#held) {
       try {
-        h.file = IndexClient.parse(readFileSync(this.#cachePath(url)));
+        const path = this.#cachePath(url);
+        const queued = queuedText(path);
+        if (queued !== undefined && queued.text === undefined) continue;
+        const bytes = queued === undefined ? readFileSync(path) : typeof queued.text === "string" ? new TextEncoder().encode(queued.text) : queued.text!;
+        h.file = IndexClient.parse(bytes);
       } catch {
         // None kept yet, or it no longer reads: the next fetch brings one.
       }
@@ -325,6 +328,11 @@ export class IndexClient {
   /** The updates coming up (`indexes/update.ts`), as kept in the MAC'd state. */
   updating(): Readonly<NonNullable<IndexesStateFile["updating"]>> {
     return this.#state.updating ?? {};
+  }
+
+  /** Resolves once the records written so far are on disk (an update's `updating`, before its renames). */
+  recorded(): Promise<void> {
+    return this.#o.store.settled?.() ?? Promise.resolve();
   }
 
   setUpdating(id: string, kept: NonNullable<IndexesStateFile["updating"]>[string] | undefined): void {

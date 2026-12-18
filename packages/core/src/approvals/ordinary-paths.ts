@@ -28,9 +28,10 @@ import { liveMounts } from "../fence/live-mounts";
 import { livePlaceOf } from "../fence/live-folder";
 import { pathWithin } from "../fence/fold";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { gitIncludedFiles, readGitConfigFile } from "../fence/run-later";
+import { gitIncludedFiles, readGitConfigFile, readGitConfigFileAsync } from "../fence/run-later";
 
 export interface OrdinaryPathsOptions {
   /** The user's home (its real path). */
@@ -541,6 +542,256 @@ function hooksPathsIn(text: string, o: OrdinaryPathsOptions, worktree: string): 
     out.push(p.isAbsolute(v) ? p.normalize(v) : p.resolve(worktree, v));
   }
   return out;
+}
+
+// ── The same look off the event loop ──────────────────────────────────────────────────────────────────────────────────
+// `gitRunLaterPlacesAsync` is `gitRunLaterPlaces` step for step (the same order, budget, bounds, skips, kept listings and
+// answer: a row holds the two to the same result), with every disk call on node:fs/promises and the loop given a turn
+// between entries, so a slow folder or a mount that doesn't answer waits off the loop and never holds it.
+
+/** A turn for the loop when this look has run for a while without one (each disk call already waits off the loop). */
+function breather(): () => Promise<void> {
+  let last = performance.now();
+  return async () => {
+    if (performance.now() - last < 8) return;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    last = performance.now();
+  };
+}
+
+const isDirAsync = (x: string): Promise<boolean> => stat(x).then((s) => s.isDirectory(), () => false);
+const isFileAsync = (x: string): Promise<boolean> => stat(x).then((s) => s.isFile(), () => false);
+const existsAsync = (x: string): Promise<boolean> => stat(x).then(() => true, () => false);
+
+async function scanReachAsync(path: string, o: OrdinaryPathsOptions, within: boolean): Promise<boolean> {
+  if (o.mossHome !== undefined && livePlaceOf(path, o.mossHome, o.os) !== undefined) return false;
+  if (liveMounts.holding(path, o.os) !== undefined) return false;
+  try { if (await liveMounts.treePathOfAsync(path, o.os) !== undefined) return false; } catch { return false; }
+  if (!within || o.roots === undefined) return true;
+  const roots = o.roots;
+  if (!roots.some((r) => pathWithin(path, r, o.os))) return false;
+  let real: string;
+  try { real = await realpath(path); } catch { return true; }
+  for (const r of roots) {
+    let rr = r;
+    try { rr = await realpath(r); } catch { /* as written */ }
+    if (pathWithin(real, rr, o.os) || pathWithin(real, r, o.os)) return true;
+  }
+  return false;
+}
+
+async function repositoryOfAsync(path: string, o: OrdinaryPathsOptions): Promise<{ kind: "git-dir" } | { kind: "repo"; config: string[] | undefined } | { kind: "none" }> {
+  const p = o.os === "windows" ? win32 : posix;
+  let dir = (await isDirAsync(path)) ? path : p.dirname(path);
+  for (let i = 0; i < CLIMB_MAX; i++) {
+    if (await isFileAsync(p.join(dir, "HEAD")) && await isDirAsync(p.join(dir, "objects")) && (await isFileAsync(p.join(dir, "config")) || await isDirAsync(p.join(dir, "refs")))) return { kind: "git-dir" };
+    const dotGit = p.join(dir, ".git");
+    if (!(await scanReachAsync(dotGit, o, false))) return { kind: "repo", config: undefined };
+    if (await isDirAsync(dotGit)) return { kind: "repo", config: await repoConfigPathsAsync(dotGit, dir, o) };
+    if (await isFileAsync(dotGit)) {
+      if (!(await scanReachAsync(dotGit, o, true))) return { kind: "repo", config: undefined };
+      const text = await readGitConfigFileAsync(dotGit);
+      const m = text === undefined ? null : /^gitdir:\s*(.+?)\s*$/m.exec(text);
+      const target = m === null ? undefined : p.resolve(dir, m[1]!);
+      return { kind: "repo", config: target === undefined || !(await scanReachAsync(target, o, true)) ? undefined : await repoConfigPathsAsync(target, dir, o) };
+    }
+    const up = p.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return { kind: "none" };
+}
+
+async function folderStampAsync(dir: string): Promise<string | undefined> {
+  count("bot sandbox: folders stamped");
+  try {
+    const st = await stat(dir);
+    return `${st.dev}:${st.ino}:${st.mtimeMs}:${st.ctimeMs}`;
+  } catch {
+    return undefined;
+  }
+}
+
+async function listingOfAsync(dir: string, now: number): Promise<Listing | undefined> {
+  const stamp = await folderStampAsync(dir);
+  if (stamp === undefined) { LISTINGS.delete(dir); return undefined; }
+  const kept = LISTINGS.get(dir);
+  if (kept !== undefined && kept.stamp === stamp && !racy(stamp, kept.readAt)) {
+    kept.usedAt = now;
+    return kept;
+  }
+  let entries: Dirent[];
+  folderReads++;
+  count("bot sandbox: folders read");
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { LISTINGS.delete(dir); return undefined; }
+  const fresh: Listing = {
+    stamp, readAt: Date.now(), usedAt: now, cut: entries.length > LISTING_KEEP,
+    entries: entries.slice(0, LISTING_KEEP).map((e) => ({ name: e.name, dir: e.isDirectory(), link: e.isSymbolicLink() })),
+  };
+  LISTINGS.set(dir, fresh);
+  return fresh;
+}
+
+async function gitHeldPathsAsync(gitDir: string, o: OrdinaryPathsOptions): Promise<string[]> {
+  const p = o.os === "windows" ? win32 : posix;
+  let common = gitDir;
+  const named = await scanReachAsync(p.join(gitDir, "commondir"), o, false) ? (await readGitConfigFileAsync(p.join(gitDir, "commondir")))?.trim() : undefined;
+  if (named !== undefined && named !== "" && await scanReachAsync(p.resolve(gitDir, named), o, true)) common = p.resolve(gitDir, named);
+  const out: string[] = [];
+  for (const dir of new Set([gitDir, common])) out.push(p.join(dir, "hooks"), p.join(dir, "config"), p.join(dir, "config.worktree"));
+  return out;
+}
+
+async function repoConfigPathsAsync(gitDir: string, worktree: string, o: OrdinaryPathsOptions): Promise<string[] | undefined> {
+  const p = o.os === "windows" ? win32 : posix;
+  let common = gitDir;
+  const commondir = p.join(gitDir, "commondir");
+  if (!(await scanReachAsync(commondir, o, false))) return undefined;
+  if (await existsAsync(commondir)) {
+    const named = (await readGitConfigFileAsync(commondir))?.trim();
+    if (named === undefined || named === "") return undefined;
+    common = p.resolve(gitDir, named);
+    if (!(await scanReachAsync(common, o, true))) return undefined;
+  }
+  const first = p.join(common, "config");
+  const out: string[] = [];
+  const seen = new Set<string>();
+  let unreadable = false;
+  const visit = async (file: string, depth: number): Promise<void> => {
+    if (depth > 10 || seen.has(file)) return;
+    seen.add(file);
+    if (!(await scanReachAsync(file, o, false))) { unreadable = true; return; }
+    count("bot sandbox: configs read");
+    const text = await readGitConfigFileAsync(file);
+    if (text === undefined) {
+      if (file === first && await existsAsync(file)) unreadable = true;
+      return;
+    }
+    out.push(...hooksPathsIn(text, o, worktree));
+    for (const inc of gitIncludedFiles(text, o.os, o.home, p.dirname(file))) {
+      out.push(inc);
+      if (!(await scanReachAsync(inc, o, false))) { unreadable = true; continue; }
+      await visit(inc, depth + 1);
+    }
+  };
+  await visit(first, 0);
+  for (const own of new Set([p.join(gitDir, "config.worktree"), p.join(common, "config.worktree")])) await visit(own, 0);
+  if (unreadable) return undefined;
+  for (const x of out) if (!(await scanReachAsync(x, o, false))) return undefined;
+  const resolved: string[] = [];
+  for (const x of out) {
+    count("bot sandbox: links resolved");
+    try { const r = await realpath(x); resolved.push(...(r === x ? [x] : [x, r])); } catch { resolved.push(x); }
+  }
+  return resolved;
+}
+
+/** `gitRunLaterPlaces` off the event loop (see above): the same answer, the loop free while it looks. */
+export async function gitRunLaterPlacesAsync(root: string, o: OrdinaryPathsOptions, budget: { left: number } = { left: SCAN_DIRS_MAX }): Promise<{ places: string[]; complete: boolean }> {
+  const before = budget.left;
+  count("bot sandbox: walk roots");
+  try { return await walkRootAsync(root, { ...o, roots: [root, ...(o.roots ?? [])] }, budget); }
+  finally { const n = before - budget.left; if (n > 0) count("bot sandbox: walk entries looked at", n); }
+}
+
+async function walkRootAsync(root: string, o: OrdinaryPathsOptions, budget: { left: number }): Promise<{ places: string[]; complete: boolean }> {
+  const p = o.os === "windows" ? win32 : posix;
+  const breathe = breather();
+  const places: string[] = [];
+  let complete = true;
+  const take = (r: Awaited<ReturnType<typeof repositoryOfAsync>>) => {
+    if (r.kind !== "repo") return;
+    if (r.config === undefined) complete = false;
+    else places.push(...r.config);
+  };
+  if (liveMounts.holding(root, o.os) !== undefined) return { places: [], complete };
+  const placeOf = (path: string) => (o.mossHome === undefined ? undefined : livePlaceOf(path, o.mossHome, o.os));
+  if (placeOf(root) !== undefined) return { places: [], complete };
+  const rootRepo = await repositoryOfAsync(root, o);
+  if (rootRepo.kind === "git-dir") return { places: [root], complete };
+  take(rootRepo);
+  const now = Date.now();
+  const nestedGitDirs = async (gitDir: string, depth: number): Promise<string[]> => {
+    if (depth > 4) { complete = false; return []; }
+    const found: string[] = [];
+    for (const kind of ["modules", "worktrees"]) {
+      let names: Dirent[];
+      try { names = await readdir(p.join(gitDir, kind), { withFileTypes: true }); } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") complete = false;
+        continue;
+      }
+      for (const n of names) {
+        if (--budget.left < 0) { complete = false; return found; }
+        if (!n.isDirectory()) continue;
+        const at = p.join(gitDir, kind, n.name);
+        found.push(at);
+        if (kind === "modules") found.push(...await nestedGitDirs(at, depth + 1));
+      }
+    }
+    return found;
+  };
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
+    if (placeOf(dir) !== undefined) return;
+    count("bot sandbox: walk folders entered");
+    let listing = await listingOfAsync(dir, now);
+    if (listing === undefined) {
+      const there = await stat(dir).then(() => true, (err: NodeJS.ErrnoException) => err.code !== "ENOENT");
+      if (there) complete = false;
+      return;
+    }
+    if (listing.cut && budget.left >= listing.entries.length) {
+      let all: Dirent[];
+      try { all = await readdir(dir, { withFileTypes: true }); } catch { complete = false; return; }
+      listing = { ...listing, entries: all.map((x) => ({ name: x.name, dir: x.isDirectory(), link: x.isSymbolicLink() })) };
+    }
+    for (const e of listing.entries) {
+      await breathe();
+      if (--budget.left < 0) { complete = false; return; }
+      const at = p.join(dir, e.name);
+      if (e.name === ".git") {
+        let gitDir: string | undefined;
+        if (e.dir) gitDir = at;
+        else if (!(await scanReachAsync(at, o, true))) complete = false;
+        else {
+          const m = /^gitdir:\s*(.+?)\s*$/m.exec((await readGitConfigFileAsync(at)) ?? "");
+          if (m !== null) {
+            const target = p.resolve(dir, m[1]!);
+            if (!(await scanReachAsync(target, o, true))) complete = false;
+            else gitDir = target;
+          }
+        }
+        const cfg = gitDir === undefined ? undefined : await repoConfigPathsAsync(gitDir, dir, o);
+        if (cfg === undefined) complete = false;
+        else places.push(...cfg);
+        if (gitDir !== undefined && o.git === "hooks-config") {
+          places.push(...await gitHeldPathsAsync(gitDir, o));
+          if (e.dir) for (const nested of await nestedGitDirs(gitDir, 0)) places.push(...await gitHeldPathsAsync(nested, o));
+        }
+        continue;
+      }
+      if (!e.dir || e.link || SCAN_SKIPPED.has(e.name)) continue;
+      if (liveMounts.isPoint(at, o.os)) continue;
+      const head = p.join(at, "HEAD");
+      count("bot sandbox: HEAD checks");
+      if (await existsAsync(head) && await existsAsync(p.join(at, "objects")) && (await existsAsync(p.join(at, "config")) || await existsAsync(p.join(at, "refs")))) {
+        if (o.git === undefined || o.git === "whole") places.push(at);
+        else if (o.git === "hooks-config") {
+          places.push(...await gitHeldPathsAsync(at, o));
+          for (const nested of await nestedGitDirs(at, 0)) places.push(...await gitHeldPathsAsync(nested, o));
+        }
+        const cfg = await repoConfigPathsAsync(at, at, o);
+        if (cfg === undefined) complete = false;
+        else places.push(...cfg);
+        continue;
+      }
+      await walk(at, depth + 1);
+    }
+  };
+  await walk(root, 1);
+  trimListings(now);
+  return { places: [...new Set(places)], complete };
 }
 
 /** As `allOrdinary`, on the disk (`pathsClassOnDisk`). */

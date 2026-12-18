@@ -93,7 +93,7 @@ export interface AcpBackendOptions {
    *  place MOSS keeps them and `runtime` the Bun that runs one (MOSS's own, never the person's `node`). */
   adapter?: AdapterDecl;
   adapters?: AdapterStore;
-  runtime?: () => string;
+  runtime?: () => string | Promise<string>;
 }
 
 /** What checking the person's programs an adapter drives found: their paths for the adapter's variables, or why not. */
@@ -225,7 +225,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       let runtime: string | undefined;
       let why: string | undefined;
       try {
-        runtime = (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
       } catch (err) {
         why = `MOSS's own runtime can't start it: ${err instanceof Error ? err.message : String(err)}`;
       }
@@ -322,7 +322,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const store = this.#opts.adapters;
     if (a === undefined || store === undefined) return undefined;
     try {
-      (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+      await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
     } catch {
       return undefined; // `detect` says why it can't start
     }
@@ -455,7 +455,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     let usesEnv: Record<string, string> = {};
     if (provided) {
       try {
-        command = (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
       } catch (err) {
         throw new ContractError("refused", `${this.id} wasn't started: MOSS's own runtime can't start its adapter (${err instanceof Error ? err.message : String(err)})`);
       }

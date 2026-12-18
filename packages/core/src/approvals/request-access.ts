@@ -126,6 +126,8 @@ export interface RequestAccessDeps {
   levelOf: (ctx: BotSessionContext) => Level | undefined;
   /** Whether the session's shell commands may already write `folder` (its level's sandbox: the home at accept edits). */
   writable?: (ctx: BotSessionContext, folder: string) => boolean;
+  /** Made ready for `writable` off the event loop (the shell's sandbox's look for repositories), awaited before it. */
+  writableReady?: (ctx: BotSessionContext) => Promise<void>;
   /** The folders on the user's PATH now (`pathFolders`): one, or a folder holding one at its top, is never granted. */
   pathFolders?: () => readonly string[];
   /** The MOSS home: a folder holding it is never granted. */
@@ -321,6 +323,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
           // A network share, or a folder too large to look through: a card at every level, fully automatic included.
           cardSays = v.card?.say;
         }
+        if (deps.writable !== undefined && deps.writableReady !== undefined) await deps.writableReady(ctx).catch(() => undefined);
         if (deps.writable?.(ctx, real) === true || deps.grants.has(ctx.sessionId, ctx.botId, real, level)) {
           said.push(`Your shell commands can already write to ${real}.`);
         } else {

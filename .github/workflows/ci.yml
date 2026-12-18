@@ -821,6 +821,18 @@ jobs:
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-linux-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-linux-*.tar.gz)"
 
+      # A small server takes that tarball (packages/cli/test/plugins-install.test.ts, "a real release's tarball"): installed
+      # over an older set as a server installs it, in a 1 GiB memory cgroup with no swap, which the row reads back first.
+      - name: A server with 1 GiB of memory installs the bundled plugins' tarball
+        run: |
+          version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
+          dist="$GITHUB_WORKSPACE/apps/desktop/out/dist"
+          cd packages/cli
+          sudo systemd-run --scope --quiet -p MemoryMax=1G -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" -- \
+            env PATH="$PATH" HOME="$HOME" MOSS_CAPPED_PLUGINS_MEMORY_MAX=1073741824 \
+            MOSS_CAPPED_PLUGINS_CORE="$(ls "$dist"/moss-core-"$version"-linux-*)" MOSS_CAPPED_PLUGINS_TARBALL="$(ls "$dist"/moss-plugins-"$version"-linux-*.tar.gz)" \
+            bun test test/plugins-install.test.ts -t "a real release's tarball"
+
       # The media helpers staged at MOSS's tree top (plugins/moss/bin/: yt-dlp, deno, ffmpeg, ffprobe) are in the unpacked app this
       # package holds, yt-dlp byte for byte its pinned file with its licence texts; each starts on this architecture and answers its
       # pinned version, yt-dlp resolves a fake media file served on 127.0.0.1, and the sizes are printed.
@@ -2136,6 +2148,12 @@ jobs:
       - name: core · an update swaps the installed tree while a program runs from it
         working-directory: packages/core
         run: bun test --timeout 60000 test/update/engine-set.test.ts -t "an update while a program runs from the installed tree"
+
+      # "Use moss in the terminal" on Windows (packages/core/src/cli-path): moss.cmd beside the engine, and the user's Path through the real
+      # registry seam, on a scratch value of HKCU\Environment the row makes and removes (never Path), with the WM_SETTINGCHANGE broadcast.
+      - name: core · Use moss in the terminal on Windows
+        working-directory: packages/core
+        run: bun test --timeout 120000 test/cli-path
 
   # The cross-computer mount helper's own unit tests, where each runs: `cargo test` for the Linux launcher (native/mount, Rust; its
   # Windows files are `cfg(windows)` and compile on a Windows runner only) and `go test` for the macOS helper (native/mount/macos, Go,

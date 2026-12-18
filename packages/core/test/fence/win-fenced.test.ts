@@ -741,6 +741,64 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     await new Promise((res) => setTimeout(res, 200));
     expect(calls3).toEqual(["stamp", "restore"]);
   });
+  test.skipIf(process.platform === "win32")("an account's reset asked at its command's end and lost (the task runs one instance at a time) is asked again until its generation is remade, and no more after", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    const asks: number[] = [];
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 10, resetAskAgainMs: 50, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+      if (argv[0] === "schtasks" && argv.includes("/run") && argv.includes("MOSS Sandbox Reset S-1-5-21-1")) asks.push(Date.now());
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "exited" });
+    const atEnd = asks.length;
+    expect(atEnd).toBeGreaterThanOrEqual(1); // the command's end asked once; the task dropped it (nothing here remakes the generation)
+    await new Promise((res) => setTimeout(res, 400));
+    expect(asks.length).toBeGreaterThan(atEnd); // asked again while the generation stays the used one
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32); // the reset ran: a remade generation
+    await new Promise((res) => setTimeout(res, 100));
+    const afterRemade = asks.length;
+    await new Promise((res) => setTimeout(res, 300));
+    expect(asks.length).toBe(afterRemade); // remade: not asked again
+    dropStandingStamps();
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("the launcher's digest is read in full off the event loop at every launch; the synchronous looks use the last verdict while the file is the same one, and read it again once it changed", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    let problem: string | null = null;
+    let inLoop = 0;
+    let offLoop = 0;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher,
+      launcherProblem: () => { inLoop++; return problem; },
+      async launcherProblemLater() { offLoop++; return problem; },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        return exec(argv, o);
+      } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "exited" });
+    expect(offLoop).toBeGreaterThanOrEqual(1); // the launch's full check (and the start duties')
+    expect(s.available).toBe(true);
+    expect(inLoop).toBe(0); // the same file: the last full check's verdict
+    // The launcher written since (another file at its path): read again, and its verdict holds for the looks and the next launch.
+    writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# another build\n`);
+    problem = "the launcher's digest is 00, not the pinned 11 for x64";
+    expect(s.available).toBe(false);
+    expect(inLoop).toBe(1);
+    const before = offLoop;
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "refused" });
+    expect(offLoop).toBeGreaterThan(before); // the launch read it in full again
+    dropStandingStamps();
+  }, 30_000);
   test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
@@ -903,7 +961,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     return { runs, release, spawner };
   };
   const make = (spawner: FencedSpawner, session: string, wakes: unknown[], allowWrite?: (moss: string, cwd: string) => string[],
-    more: { bot?: string; sessionKind?: string; level?: () => Level | undefined } = {}) => {
+    more: { bot?: string; sessionKind?: string; level?: () => Level | undefined; sandboxReady?: () => Promise<void> } = {}) => {
     const cwd = mkdtempSync(join(tmpdir(), "ws7-bg-"));
     const moss = mkdtempSync(join(tmpdir(), "ws7-moss-"));
     const caller = { kind: "session", sessionId: session, sessionKind: more.sessionKind ?? "bot", bot: more.bot ?? "luna" } as Extract<Caller, { kind: "session" }>;
@@ -912,6 +970,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
       sandbox: () => (allowWrite === undefined ? {} : { filesystem: { allowWrite: allowWrite(moss, cwd) } }),
       wake: async (w) => { wakes.push(w); },
       ...(more.level === undefined ? {} : { level: more.level }),
+      ...(more.sandboxReady === undefined ? {} : { sandboxReady: more.sandboxReady }),
     }).map((x) => [x.name, x]));
     return { t, cwd, moss };
   };
@@ -1056,6 +1115,16 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(ok.isError).toBe(false);
     await stopWindowsBackground("bg-e", /win_bg_[0-9a-f]{8}/.exec(ok.text)![0]);
   }, 30_000);
+  test("with the draw's look made ready first (a wait before each command), three started at once still run at most two", async () => {
+    const s = slow();
+    const ready = () => new Promise<void>((r) => setTimeout(r, 20));
+    const [a, b, c] = ["bg-g1", "bg-g2", "bg-g3"].map((id) => make(s.spawner, id, [], undefined, { sandboxReady: ready }));
+    const all = await Promise.all([a!, b!, c!].map((x) => x.t.Bash!.run({ command: "x", run_in_background: true })));
+    expect(all.filter((r) => r.isError).length).toBe(1);
+    expect(all.find((r) => r.isError)!.text).toContain("running on this computer already");
+    expect(s.runs).toHaveLength(2);
+    for (const session of ["bg-g1", "bg-g2", "bg-g3"]) for (const id of windowsBackgroundOf(session)) await stopWindowsBackground(session, id);
+  });
   test("the whole engine runs at most two (the pool's four accounts less two kept for ordinary commands), across sessions", async () => {
     expect(WIN_SHELL_BACKGROUND_ENGINE).toBe(2);
     const s = slow();
