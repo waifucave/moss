@@ -1942,7 +1942,14 @@ export class AgentManager {
       return applies;
     }
     const e = this.#entries.get(sessionId);
-    if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this computer`);
+    if (!e) {
+      // A saved coding session of this computer that isn't running (not reopened yet): the level goes in its record and holds when it opens.
+      const saved = this.#o.host.get(sessionId);
+      if (saved === undefined || saved.computer !== this.#o.computer) throw new ContractError("not_found", `no session ${sessionId} on this computer`);
+      if (saved.kind !== "coding") throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
+      this.#recordLevel(sessionId, level);
+      return "now";
+    }
     if (e.bot !== undefined) throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
     const before = this.#levelOf(e);
     const raises = levelAbove(peerLevel(e.level, level), before);

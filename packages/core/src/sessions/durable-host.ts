@@ -2028,7 +2028,8 @@ export class DurableSessionHost implements SessionHost {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
       };
-      for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer", "level"] as const) if (view[k] !== undefined) meta[k] = view[k];
+      for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
+      if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;
@@ -2047,7 +2048,7 @@ export class DurableSessionHost implements SessionHost {
     // attach is the truth).
     if (s.driver === undefined && view.attachedComputer !== undefined && view.attachedComputer !== s.meta.attachedComputer) this.#patchMeta(s, { attachedComputer: view.attachedComputer });
     // Its own approval level too, as the computer running it last said.
-    if (s.driver === undefined && view.level !== undefined && view.level !== s.meta.level) this.#patchMeta(s, { level: view.level });
+    if (s.driver === undefined && view.kind === "coding" && view.level !== undefined && view.level !== s.meta.level) this.#patchMeta(s, { level: view.level });
     const hosted = s;
     const target = this.#logOf(hosted);
     // The copies replayed onto what the session holds now, as a restart would read the whole log.
