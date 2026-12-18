@@ -100,6 +100,15 @@ describe("the app reports unsaved work to the engine", () => {
     }
   });
 
+  test("the background host (no panels) is never sent anything", async () => {
+    const sent: unknown[] = [];
+    const r = new UnsavedReporter({ enabled: false, count: () => 1, after: () => () => {}, log: () => {} });
+    r.connected({ request: (async (m: string, p: unknown) => { sent.push([m, p]); return { renewEveryMs: 10_000 }; }) as UnsavedReportClient["request"] }, [UNSAVED_HOLD_FEATURE]);
+    r.changed();
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
   test("an engine that answers the call with an error (it has no such method, or this connection may not make it) is ignored: no retry storm, nothing thrown", async () => {
     for (const code of [-32601, MOSS_ERR.NOT_THE_USER]) {
       const w = world([UNSAVED_HOLD_FEATURE], { fail: () => Object.assign(new Error("refused"), { code }) });

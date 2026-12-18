@@ -300,6 +300,8 @@ const ownRelease = appRelease(app.getVersion(), (typeof __MOSS_TEST_BUILD__ === 
 const ownBundle = ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_BUNDLE : undefined) ?? bundlePathOf(app.getPath("exe"), process.platform, process.env);
 /** Tells the engine how many panels hold unsaved work (a count only; the names stay here) so no planned restart cuts them (`unsaved-report.ts`). */
 const unsavedReport = new UnsavedReporter({
+  // The host (no window, no panel) holds nothing: it never reports.
+  enabled: program !== "host",
   count: () => runtime?.heldTitles().length ?? 0,
   after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   log: (line) => log(line),
@@ -1722,8 +1724,7 @@ function makePair(): Pair {
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
       // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
-      // The host (no window, no panel) holds nothing: it never reports.
-      if (program !== "host") unsavedReport.connected(client, hello.features);
+      unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.

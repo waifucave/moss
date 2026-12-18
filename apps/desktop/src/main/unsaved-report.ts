@@ -21,6 +21,8 @@ export interface UnsavedReportClient {
 }
 
 export interface UnsavedReporterDeps {
+  /** False for a program with no panels (the background host): nothing is reported, ever. */
+  enabled?: boolean;
   /** How many panels hold unsaved work now (every window). */
   count(): number;
   /** Runs `fn` after `ms`; the returned function cancels it. */
@@ -45,7 +47,7 @@ export class UnsavedReporter {
    *  feature nothing is sent, now or later. */
   connected(client: UnsavedReportClient, features: readonly string[] | undefined): void {
     this.#reset();
-    if (features?.includes(UNSAVED_HOLD_FEATURE) !== true) return;
+    if (this.d.enabled === false || features?.includes(UNSAVED_HOLD_FEATURE) !== true) return;
     this.#client = client;
     void this.#send(true);
   }
