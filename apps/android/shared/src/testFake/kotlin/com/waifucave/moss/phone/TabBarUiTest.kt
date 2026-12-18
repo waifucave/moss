@@ -111,7 +111,8 @@ class TabBarUiTest {
     }
 
     @Test fun editBarSearchFindsASessionAmongSixtyOthers() {
-        val bar = model(Scenario.tabBarMany, listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2"))
+        // Three on the bar, so there is room for one more (the bar holds four).
+        val bar = model(Scenario.tabBarMany, listOf("c1", "c2", "c3"))
         compose.setContent { MossTheme(false) { BarEditorContent(bar, "", {}) } }
         compose.onNodeWithText("On the bar").assertExists()
         // m9 is far down the list (the Studio section comes last), so it is not drawn until it is searched for.
