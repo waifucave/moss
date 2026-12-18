@@ -32,7 +32,8 @@ A paired phone is a remote control for your computer. From it you can:
 - send a file to a bot or a session, up to 50 MiB a file and 10 files a message;
 - see activity, routines and usage;
 - lower a computer's approval level, so it asks more (a phone can't raise one: do that on the computer), choose which computer is the main one, and rename or remove your devices (choosing the main computer and removing a device each raise a card);
-- watch a bot's browser.
+- watch a bot's browser;
+- lend a bot its own browser: while MOSS is open on an iPhone, a bot can attach to the phone (`attach_environment`) and open its browser tabs there. See [One folder tree](/docs/computers/).
 
 It can't delete or edit a bot, pair a new device, install plugins or change MOSS's other settings.
 
