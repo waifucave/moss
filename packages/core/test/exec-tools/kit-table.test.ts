@@ -75,6 +75,24 @@ describe("the table over the runtime's shell-task kit", () => {
     expect(text.endsWith("end\n")).toBe(true);
   });
 
+  test("an ended command whose end was told leaves the table, and its output file goes", async () => {
+    const table = new CommandTable(fakeClock(), { root: newRoot() });
+    const f = fake();
+    const { command } = table.start("s1", "x", { kind: "here" }, f.starter);
+    await (command as TableCommand).started;
+    const file = (command as TableCommand).outputFile;
+    f.emit("done\n");
+    f.end(0);
+    await command.settle({ waitMs: 1_000, signal: signal(), clock: table.clock });
+    expect((await command.take()).text).toBe("done\n");
+    command.reportEnd();
+    table.retire(command);
+    expect(table.get("s1", command.id)).toBeUndefined();
+    expect(table.ended("s1", command.id)).toEqual({ code: 0, why: "exited" });
+    for (let i = 0; i < 100 && existsSync(file); i++) await Bun.sleep(10);
+    expect(existsSync(file)).toBe(false);
+  });
+
   test("closing the session stops its commands through the kit and removes its folder", async () => {
     const root = newRoot();
     const table = new CommandTable(fakeClock(), { root });

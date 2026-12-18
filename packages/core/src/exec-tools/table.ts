@@ -169,6 +169,8 @@ export class TableCommand implements ShellCommand {
   #decoder = new TextDecoder();
   /** Settles once the file has been handed every piece so far. */
   #pending: Promise<void> = Promise.resolve();
+  /** Settles once the row has ended and its file is closed. */
+  #closed: Promise<void> | undefined;
   #handle: CommandHandle | undefined;
   #end: CommandEnd | undefined;
   #endReported = false;
@@ -210,7 +212,13 @@ export class TableCommand implements ShellCommand {
 
   /** The row's end, after every piece fed has been handed to its file (the kit closes the file at the end). */
   #close(end: CommandEnd): void {
-    void this.#pending.then(() => this.#task.end({ exit_code: end.code, ...(end.why === "timeout" ? { timed_out: true } : {}) }));
+    this.#closed = this.#pending.then(() => this.#task.end({ exit_code: end.code, ...(end.why === "timeout" ? { timed_out: true } : {}) }));
+  }
+
+  /** An ended command that left the table: its output file goes once the row has closed it. */
+  release(): void {
+    if (this.#closed === undefined) return;
+    void this.#closed.then(() => rm(this.#task.output_file, { force: true })).catch(() => { /* removed with its session's folder */ });
   }
 
   #append(chunk: Uint8Array | string, stream: "stdout" | "stderr"): void {
@@ -377,6 +385,7 @@ export class CommandTable implements ProcessTable {
         pruned.push({ id: victim.id, command: victim.command });
       } else {
         this.#remember(victim);
+        victim.release();
       }
     }
     const id = this.#next++;
@@ -403,11 +412,13 @@ export class CommandTable implements ProcessTable {
     return p !== undefined && p.session === session ? { id, command: p.command } : undefined;
   }
 
-  /** An ended command whose end was reported leaves the table (and is remembered, a short while, by id). */
+  /** An ended command whose end was reported leaves the table (and is remembered, a short while, by id); its output file goes. */
   retire(c: ShellCommand): void {
-    if (c.running || this.#byId.get(c.id) !== c) return;
+    const row = this.#byId.get(c.id);
+    if (c.running || row !== c) return;
     this.#byId.delete(c.id);
     this.#remember(c);
+    row.release();
   }
 
   #remember(c: ShellCommand): void {

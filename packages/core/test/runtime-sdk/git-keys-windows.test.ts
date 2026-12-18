@@ -94,7 +94,7 @@ describe.skipIf(process.platform !== "win32")("the runtime's path keys against r
     git(made.plain, "init", "-q");
     git(made.plain, "commit", "-q", "--allow-empty", "-m", "first");
     made.linked = join(made.base, "linked worktree");
-    git(made.plain, "worktree", "add", "-q", made.linked);
+    git(made.plain, "worktree", "add", "-q", "--detach", made.linked);
     made.junction = join(made.base, "junction to the repository");
     execFileSync("cmd.exe", ["/d", "/c", "mklink", "/J", made.junction, made.plain], { stdio: ["ignore", "pipe", "pipe"] });
     made.short = execFileSync("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${made.plain.replace(/'/g, "''")}').ShortPath`], { encoding: "utf8" }).trim();

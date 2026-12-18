@@ -160,11 +160,20 @@ class ExecTools implements MossExecTools {
         const isFolder = await stat(cwd).then((s) => s.isDirectory(), () => false);
         if (!isFolder) return err(`cd to '${cwd}' failed: no such folder`);
       }
-      ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "here" }, this.#d.local({ session: session.id, command: cmd, cwd, ...(shell === undefined ? {} : { shell }) })));
+      const starter = this.#d.local({ session: session.id, command: cmd, cwd, ...(shell === undefined ? {} : { shell }) });
+      try {
+        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "here" }, starter));
+      } catch (e) {
+        return err(`The command could not run: ${e instanceof Error ? e.message : String(e)}`);
+      }
     } else {
       // The shell isn't passed to another computer: its own shell runs the command.
       if (asked !== undefined) notes.push(SHELL_NOTE);
-      ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, ctx)));
+      try {
+        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, ctx)));
+      } catch (e) {
+        return err(`The command could not run: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
     // A command the cap stopped to make room for this one: the model is told which, in the answer to the call that caused it.
     for (const p of pruned) notes.push(prunedLine(p));

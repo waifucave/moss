@@ -40,7 +40,7 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
   });
 
   test("with no shell named the command runs in Git Bash", async () => {
-    const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: 'echo "bash=$BASH_VERSION"', yield_time_ms: 20_000 }, signal());
+    const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: "echo bash=$BASH_VERSION", yield_time_ms: 20_000 }, signal());
     console.log(`default shell: ${JSON.stringify(r.text)}`);
     expect(r.isError).toBe(false);
     expect(r.text).toContain("Process exited with code 0");
@@ -49,7 +49,7 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
   }, 60_000);
 
   test('shell "powershell" runs it in Windows PowerShell', async () => {
-    const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: 'Write-Output ("edition=" + $PSVersionTable.PSEdition)', shell: "powershell", yield_time_ms: 20_000 }, signal());
+    const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: "Write-Output ('edition=' + $PSVersionTable.PSEdition)", shell: "powershell", yield_time_ms: 20_000 }, signal());
     console.log(`powershell: ${JSON.stringify(r.text)}`);
     expect(r.isError).toBe(false);
     expect(r.text).toContain("Process exited with code 0");
