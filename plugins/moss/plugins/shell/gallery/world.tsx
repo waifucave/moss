@@ -124,6 +124,11 @@ const started = new Map<string, number>();
   ...[...started].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([m, n]) => `${m} ×${n} so far`),
 ];
 
+/** How many calls of one method the world has begun (its rows read it). */
+export function callsBegun(method: string): number {
+  return started.get(method) ?? 0;
+}
+
 function track<T>(p: Promise<T>, method = "(a world timer)"): Promise<T> {
   pending++;
   inFlight.set(method, (inFlight.get(method) ?? 0) + 1);
