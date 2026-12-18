@@ -219,6 +219,7 @@ jobs:
             cd ..
           done
       - name: Round 5 - last derivation contexts
+        if: inputs.targets == 'b2-inputs-old'
         run: |
           set -uo pipefail
           set +e
@@ -264,7 +265,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Derive the PdfCraft patch on CI and check it
-        if: inputs.targets == 'b2-inputs'
+        if: inputs.targets == 'b2-inputs-pdf'
         run: |
           set -uo pipefail
           bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
@@ -280,6 +281,29 @@ jobs:
           git -C .craft-work/pdfcraft diff --cached
           echo "==PATCH-END"
           (cd .craft-work/pdfcraft && cargo check -p pdfcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
+      - name: Derive the VectorCraft patch on CI and check it
+        if: inputs.targets == 'b2-inputs'
+        run: |
+          set -uo pipefail
+          bun scripts/craft/prepare.ts fetch --editor vectorcraft --into .craft-work
+          echo "--vector-web-start"; grep -n 'pub fn start\|fn start\|async fn run\|fn run' .craft-work/vectorcraft/apps/vectorcraft-web/src/web.rs | head
+          echo "--vector-web-580"; nl -ba .craft-work/vectorcraft/apps/vectorcraft-web/src/web.rs | sed -n '580,615p'
+          echo "--vector-home-showing"; grep -n 'fn home_showing' -A 14 .craft-work/vectorcraft/crates/ui-egui/src/menus/model.rs
+          echo "--vector-canvas-home"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/canvas.rs | sed -n '110,140p'
+          echo "--library-theme-fn"; grep -rn 'fn library_theme' .craft-work/libs/crates --include='*.rs' -A 14 | head -45 || true
+          echo "--theme-id-parse"; grep -n 'pub fn parse' -A 18 .craft-work/libs/crates/theme/src/id.rs | head -30 || true
+          echo "--vector-community"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/community.rs | sed -n '1,60p'
+          echo "--vector-credits"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/credits.rs | sed -n '55,95p'
+          echo "--vector-help"; nl -ba .craft-work/vectorcraft/crates/engine/src/cmd/help.rs | sed -n '1,60p'
+          echo "--vector-engine-text"; grep -rn 'tool\.text\|"text\.' .craft-work/vectorcraft/crates/engine/src/lib.rs .craft-work/vectorcraft/crates/engine/src/cmd/*.rs 2>/dev/null | head -20 || true
+          echo "--vector-bottom-controls"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/toolbar.rs | sed -n '790,835p'
+          echo "--libs9888-tokens"; rm -rf wl9888; git init -q wl9888; (cd wl9888 && git fetch -q --depth 1 https://github.com/storytold/craft-libs 9888a585552d872ec94734daf064f96a0a25c41e && git checkout -q FETCH_HEAD && grep -rn 'unknown token' crates/theme/src | head -5 && grep -rhn '"surface\.[a-z_]*"' crates/theme/src | sort -u | head -40 && grep -rn 'pub fn parse' crates/theme/src/format.rs | head -3)
+          bun scripts/craft/vector-diff.ts .craft-work/vectorcraft
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/vectorcraft add -A
+          git -C .craft-work/vectorcraft diff --cached
+          echo "==PATCH-END"
+          (cd .craft-work/vectorcraft && cargo check -p vectorcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
 
   prepare:
     if: inputs.targets != 'b2-inputs'
