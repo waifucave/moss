@@ -7,10 +7,9 @@
 // (its skin and shape). The sidebar is the app's own and is drawn the same on every tab, whatever the bot's theme says.
 //
 // Sealed cards (§5.5) count a click only while nothing covers them:
-// - **Dialogs.** While any card this window will draw is waiting, no dialog opens, and one already open
-//   closes (the same rule as the composer's menus). That includes a card raised from the dialog itself:
-//   asking Settings for a level change or to remove a device closes Settings, and the card shows where
-//   the window draws it. The bar says why.
+// - **Dialogs.** While any card this window will draw is waiting, no dialog opens (the bar says why). A dialog
+//   already open when a card comes stays open, on the same page: that includes a card raised from the dialog
+//   itself (pairing a device, removing one, a level change), which is never drawn under it.
 // - **The title bar.** It is translucent, and the conversation scrolls under it. The bot tab tells the
 //   conversation how tall the bar is (`--cl-inset-top`), so its content starts below the bar and a card it
 //   brings into view stops below it.
@@ -230,12 +229,17 @@ export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, s
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
   const vars: Record<string, string> = {};
   for (const [name, prop] of Object.entries(SKIN_VARS)) { const v = (skin ?? shown)?.[name]; if (v) vars[prop] = v; }
-  // A dialog asked for while a card waits stays shut, and one open when a card arrives closes; either way
-  // the bar says so until the card is answered.
+  // A dialog asked for while a card waits stays shut, the bar saying so until the card is answered. A dialog that was open when a card
+  // came stays open, on the same page: the card is the engine's, placed outside the dialog (Settings reports no tab it shows, so the
+  // router never puts a card under it), and what the person started in Settings is confirmed where they did it. The ref is set while
+  // drawing so the first frame of a dialog opened with no card waiting is not held back.
   const [held, setHeld] = useState(false);
   const wantsDialog = dialog !== undefined && dialog !== null && dialog !== false;
+  const openedFree = useRef(false);
+  if (!wantsDialog) openedFree.current = false;
+  else if (!cardPending) openedFree.current = true;
   useEffect(() => {
-    if (cardPending && wantsDialog) {
+    if (cardPending && wantsDialog && !openedFree.current) {
       setHeld(true);
       onCloseDialog?.();
     }
@@ -243,7 +247,7 @@ export function Window({ sidebar, title, onTitleMenu, tabs, toggles, children, s
   useEffect(() => {
     if (!cardPending) setHeld(false);
   }, [cardPending]);
-  const showDialog = wantsDialog && !cardPending;
+  const showDialog = wantsDialog && openedFree.current;
 
   // The parts a bot's layout placed (`chrome.*`): counted while mounted. They leave the standard bar; with no bar, a part nothing
   // placed is not shown, but the sidebar's button and a place to drag the window always are (a small fallback).

@@ -13,6 +13,7 @@ import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
@@ -21,7 +22,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -64,6 +65,7 @@ import { Notifications } from "./notify";
 import { gateAnswer } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
 import { AppTray } from "./tray";
@@ -102,7 +104,7 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
-import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
@@ -300,9 +302,28 @@ let updater: Updater | undefined;
 const ownRelease = appRelease(app.getVersion(), (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_RELEASE : undefined);
 // A test build may name the bundle its record carries (the acceptance run's stand-in app folder); a release build never reads it.
 const ownBundle = ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_BUNDLE : undefined) ?? bundlePathOf(app.getPath("exe"), process.platform, process.env);
+/** Tells the engine how many panels hold unsaved work (a count only; the names stay here) so no planned restart cuts them (`unsaved-report.ts`). */
+const unsavedReport = new UnsavedReporter({
+  // The host (no window, no panel) holds nothing: it never reports.
+  enabled: program !== "host",
+  count: () => runtime?.heldTitles().length ?? 0,
+  after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  log: (line) => log(line),
+});
+/** An update that restarts the app or its engine (the catch-up's install, "Switch now") while a panel holds unsaved work: the one question
+ *  (`unsavedAllowed`, naming the files), asked once; on the yes the engine is told nothing is held. */
+const updateConsent = new UpdateConsent({
+  panels: () => runtime?.heldTitles().length ?? 0,
+  ask: () => unsavedAllowed("update"),
+  release: () => unsavedReport.release(),
+});
 const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (`updateMayGo`).
+  mayInstall: () => updateConsent.mayGo(),
+  // An install that did not start: the panels are held again for the engine.
+  installFailed: () => unsavedReport.resume(),
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
   resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000),
@@ -323,7 +344,9 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
 const installs = new InstallGate({
   status: async () => {
     const r = await pair?.client?.request<{ idle?: unknown; busy?: unknown }>("update.status", {}, 5_000);
-    return typeof r?.idle === "boolean" ? { idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] } : undefined;
+    if (typeof r?.idle !== "boolean") return undefined;
+    // The idle install never asks: a panel holding unsaved work is busy (`withLocalUnsaved`).
+    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, unsavedPanels().length);
   },
   apply: async () => {
     const r = await pair?.client?.request<{ at?: unknown }>("update.apply", {}, 15_000);
@@ -494,6 +517,7 @@ async function ready(): Promise<void> {
   runtime = new UiRuntime({
     os, platform: process.platform, safeMode, log,
     sealed,
+    onHoldChange: () => unsavedReport.changed(),
     windowChanged: (windowId, closed, document) => replacer.lost(windowId, closed, document === undefined ? undefined : `p:${document.processId}:${document.routingId}`),
     onGone: (mount) => {
       views.drop(mount);
@@ -1460,6 +1484,64 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
+/** A change the person made themselves (a device added from another computer, say) is drawn in this window's strip: the window comes
+ *  forward for it when it is not in front, so the person who has to compare the four words finds them (the island never draws it). */
+function bringForwardForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
+  if (mainWindowFront(mainState())) return;
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    log(`card: ${cardId} (a change the person made) brought the window forward`);
+    // The system may not let it come forward (another app has the focus): one notification says who wants to join, with no words; its click brings the window.
+    const notice = pairJoinNotice(card.fields);
+    if (notice !== undefined && Notification.isSupported()) {
+      const win = mainWindow;
+      setTimeout(() => {
+        if (win.isDestroyed() || win.isFocused() || !sealed.isPending(cardId)) return;
+        try {
+          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+          n.on("click", () => { if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+          n.show();
+          log(`card: ${cardId} the window did not come forward: a notification says a device wants to join`);
+        } catch { /* the desktop has no notifications */ }
+      }, 1_500).unref?.();
+    }
+  } catch { /* the system may not let it come forward: the card still waits in the window's strip */ }
+}
+/** A device added from another computer while no window of this program is open: the window opens for it (the router then places the card in its
+ *  strip), so the person who has to compare the four words finds them here. */
+function isOwnChange(cardId: string): boolean {
+  const card = sealed.get(cardId);
+  return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
+}
+/** The background host has no window: for a change the person made (a device added from another computer, say) it asks the engine to open MOSS Code's
+ *  window, and says it in one notification if no window took the card within a few seconds. The host's floating card stays for what an agent asks. */
+function askCodeWindowForOwnChange(cardId: string): void {
+  if (program !== "host" || headless || !isOwnChange(cardId)) return;
+  log(`card: ${cardId} (a change the person made) asks MOSS Code's window to open`);
+  void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
+  const notice = pairJoinNotice(sealed.get(cardId)?.fields ?? {});
+  if (notice === undefined || !Notification.isSupported()) return;
+  setTimeout(() => {
+    const placed = enginePlaces.get(cardId);
+    if (!sealed.isPending(cardId) || placed?.kind === "strip" || placed?.kind === "conversation") return;
+    try {
+      const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+      n.on("click", () => void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch(() => undefined));
+      n.show();
+      log(`card: ${cardId} no window took it: a notification says a device wants to join`);
+    } catch { /* the desktop has no notifications */ }
+  }, 3_000).unref?.();
+}
+function openWindowForOwnChange(cardId: string): void {
+  const card = sealed.get(cardId);
+  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || program !== "code") return;
+  log(`card: ${cardId} (a change the person made) opens the window`);
+  // A window that is shut to the tray or minimised is as good as none: it comes back (or opens), and the router then places the card in its strip.
+  void openMainWindow();
+}
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
   const now = placeFromEngine(enginePlaces.get(cardId), { front: mainWindowFront(mainState()), drawnInWindow: windowDraws.has(cardId) });
@@ -1468,6 +1550,7 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
+  if (now === "window") bringForwardForOwnChange(cardId);
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
@@ -1507,6 +1590,8 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
+  openWindowForOwnChange(card.id);
+  askCodeWindowForOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -1721,6 +1806,8 @@ function makePair(): Pair {
     onConnected: (client, hello) => {
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
+      // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
+      unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
@@ -1753,7 +1840,10 @@ function makePair(): Pair {
       let firstFailed: () => void = () => {};
       const failedFirst = new Promise<void>((r) => { firstFailed = r; });
       const loading = loadWithRetry({
-        load: () => loadRegistry(client), waits: [1_000, 2_000, 4_000, 8_000, 15_000], current: () => pair.client === client,
+        load: async () => {
+          await moveNotificationSettings(client).catch((err) => log(`pair: transferring notification settings failed: ${why(err)}`));
+          await loadRegistry(client);
+        }, waits: [1_000, 2_000, 4_000, 8_000, 15_000], current: () => pair.client === client,
         sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log, onFirstFailure: firstFailed,
       });
       return Promise.race([loading.then((ok) => ({ ok })), failedFirst.then(() => undefined)]).then((first) => {
@@ -1764,6 +1854,8 @@ function makePair(): Pair {
     },
     onState: (s) => stateChanged(s),
     onStep: (step, ms) => startClock.took(`pair ${step}`, ms),
+    // A newer copy of this program took over: this one asks about unsaved work before it leaves (`unsavedAllowed`), and stays if kept open.
+    mayLeave: () => unsavedAllowed("update"),
     onDaemonQuit: (reason) => {
       log(`the daemon asked the app to quit (${reason})`);
       exitApp();
@@ -1956,6 +2048,10 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
+  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
+  // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
+  // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
+  if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, hostGaveUp));
 }
 
@@ -2246,7 +2342,8 @@ const pageDeps = {
   registryReady: () => registryReady,
   daemonDown: () => pair.stuck !== undefined,
   releaseNotice,
-  switchNow: () => void bringWatch.switchNow(),
+  // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
+  switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
   retryEngine: () => void bringWatch.retry(),
 };
 
@@ -2301,7 +2398,8 @@ function stateChanged(s: PairState): void {
   // Through a release switch the engine goes away and the new one comes up: watched (release.ts `BringWatch.connection`).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
-  if (s.kind !== "connected") layerLinks.closeAll();
+  updateConsent.reset();
+  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
     emptyAnswers = 0;
@@ -2415,6 +2513,7 @@ function exitApp(): void {
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  unsavedReport.stop();
   installs.stop();
   updater?.stop();
   try {

@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.runtime.withFrameNanos
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.waifucave.moss.phone.face.LivingBots
 import com.waifucave.moss.phone.model.BotFaceSpec
 import com.waifucave.moss.phone.model.BotState
@@ -55,6 +62,29 @@ private fun animationsOff(): Boolean {
     return remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 }
 
+/** Whether the app is in front (its activity at least started): a face asks for no frames while it is not. */
+@Composable
+private fun inFront(): Boolean {
+    var ctx: Context? = LocalContext.current
+    while (ctx != null && ctx !is LifecycleOwner) ctx = (ctx as? ContextWrapper)?.baseContext
+    val owner = ctx as? LifecycleOwner ?: return true
+    var on by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(owner) {
+        val o = LifecycleEventObserver { _, _ -> on = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    return on
+}
+
+/** The time between a face's steps, at any size: 60 a second, as on the Mac (a step costs well under a millisecond). Under a
+ *  frame's 16.7 ms so a 60 Hz screen steps every frame and a 120 Hz one every other. */
+internal fun faceFrameIntervalNanos(px: Double): Long = 16_000_000L
+
+/** No frames are asked for while animations are off (or in a picture), or while the app is not in front. A face scrolled off a
+ *  list is not composed, so it asks for none either. */
+internal fun faceFramesPaused(still: Boolean, inFront: Boolean): Boolean = still || !inFront
+
 private class FaceFit(var made: Boolean = false, var fit: Double = 1.0, var ax: Double = 500.0, var ay: Double = 500.0)
 
 /** The canvas is a little larger than the face's box, so a squash or a bounce is not cut off (the iPhone's `canvasScale`). */
@@ -71,15 +101,15 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     val fit = remember(bot) { FaceFit() }
     var frame by remember { mutableLongStateOf(0L) }
     val still = LocalStill.current || LocalInspectionMode.current || animationsOff()
+    val front = inFront()
     val dark = MossTheme.colors.dark
     val px = size.value.toDouble()
 
     LaunchedEffect(life, mood) { LivingBots.setMood(life, mood.name) }
-    if (!still) {
+    if (!faceFramesPaused(still, front)) {
         LaunchedEffect(life) {
             var last = 0L
-            // 15 frames a second for list faces, 30 for the large ones, as on the iPhone.
-            val interval = if (px > 80) 33_000_000L else 66_000_000L
+            val interval = faceFrameIntervalNanos(px)
             while (coroutineContext.isActive) {
                 withFrameNanos { now ->
                     if (last == 0L) last = now

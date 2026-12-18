@@ -184,10 +184,12 @@ export interface World {
   reloads: number;
   picks: { save?: FilePickResult };
   tool(name: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }>;
+  /** With `holdReady`: lets the editor start (it says ready a moment later) and waits until the panel's frame is ready. */
+  release(): Promise<void>;
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(files: Record<string, Uint8Array>): Promise<World> {
+export async function world(files: Record<string, Uint8Array>, o: { holdReady?: boolean } = {}): Promise<World> {
   const app = appById("filmcraft")!;
   const streams = fakeStreams();
   const fs = disk(files);
@@ -196,6 +198,9 @@ export async function world(files: Record<string, Uint8Array>): Promise<World> {
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, () => frames);
   });
   const picks: World["picks"] = {};
+  // `holdReady`: the editor does not start until `release()`, so the panel's frame is there but not ready (a project opened then waits).
+  let go!: () => void;
+  const gate = o.holdReady === true ? new Promise<void>((r) => { go = r; }) : Promise.resolve();
   const w = { reloads: 0 } as { reloads: number };
   const editor = new FilmEditor(app, document, { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: 10, reload: () => void w.reloads++ });
   const film = new FakeFilm(editor.canvas);
@@ -206,7 +211,7 @@ export async function world(files: Record<string, Uint8Array>): Promise<World> {
       list: async () => [], fetch: async () => ({ base: "x" }),
       read: (async () => { throw new Error("no read"); }) as never,
       program: (async () => { throw new Error("no program"); }) as never,
-      import: (async () => ({ default: async () => undefined, start: () => void setTimeout(() => editor.canvas.dispatchEvent(new Event("filmcraft:ready")), 2) })) as never,
+      import: (async () => ({ default: async () => undefined, start: () => void gate.then(() => setTimeout(() => editor.canvas.dispatchEvent(new Event("filmcraft:ready")), 2)) })) as never,
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
@@ -215,12 +220,16 @@ export async function world(files: Record<string, Uint8Array>): Promise<World> {
   const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5 });
   live.push(ctl);
   await ctl.init();
-  for (let i = 0; i < 400 && frames.list("filmcraft")[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
-  if (frames.list("filmcraft")[0]?.state?.ready !== true) throw new Error("the panel never became ready");
+  const untilReady = async () => {
+    for (let i = 0; i < 400 && frames.list("filmcraft")[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
+    if (frames.list("filmcraft")[0]?.state?.ready !== true) throw new Error("the panel never became ready");
+  };
+  if (o.holdReady !== true) await untilReady();
+  else for (let i = 0; i < 400 && frames.list("filmcraft")[0] === undefined; i++) await new Promise((r) => setTimeout(r, 5));
   const deps: ToolDeps = { frames, files: fs, downloads: { status: async () => ({ state: "ready", size: 1 }) }, timeoutMs: 3_000, saveTimeoutMs: 3_000, restartWaitMs: 300 };
   const tool = async (name: string, args: Record<string, unknown>) => {
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
   };
-  return { ctl, editor, film, fs, frames, get reloads() { return w.reloads; }, picks, tool } as World;
+  return { ctl, editor, film, fs, frames, get reloads() { return w.reloads; }, picks, tool, release: async () => { go?.(); await untilReady(); } } as World;
 }

@@ -33,8 +33,8 @@ final class TabBarUITests: XCTestCase {
     /// At the largest accessibility text size the last answer ends above the composer and the composer above the bar, where the
     /// conversation opens and after it is scrolled to its end. The measured edges are printed (`EDGES ...`).
     func testTheLastAnswerIsNotUnderTheComposerOrTheBarAtTheLargestTextSize() {
-        let app = launch(["-screen", "session", "-open", "c2", "-scenario", "tabBar", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        let answer = text(app, containing: "Done in 12 files")
+        let app = launch(["-screen", "session", "-open", "c1", "-scenario", "tabBar", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let answer = text(app, containing: "running it fifty times now")
         XCTAssertTrue(answer.waitForExistence(timeout: 30), "the last answer is drawn")
         let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
         let bar = app.descendants(matching: .any).matching(identifier: "tab-bar").firstMatch

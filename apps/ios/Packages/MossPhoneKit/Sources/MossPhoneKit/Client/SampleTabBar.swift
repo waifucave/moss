@@ -14,6 +14,25 @@ extension SampleData {
         return rows
     }
 
+    /// Names too long for their rows (`-scenario longNames`): two bots and three sessions.
+    public static let longNameBots: [Bot] = [
+        Bot(id: "longbot", name: "Quarterly Receipts And Travel Planning Helper", model: "fireworks/kimi-k3", face: BotFaceSpec(color: "sky"), state: .idle, computer: computerName, mainSession: "s_longbot"),
+        Bot(id: "longbot2", name: "Marlowe The Keeper Of Every Archive", face: nil, state: .idle, computer: computerName, mainSession: "s_longbot2"),
+    ]
+    public static let longNameSummaries: [BotSummary] = [
+        BotSummary(id: "longbot", last: .init(text: "Three receipts are still missing a date.", from: .bot, at: ago(300)), unread: true),
+        BotSummary(id: "longbot2", last: .init(text: "Filed.", from: .bot, at: ago(900)), unread: false),
+    ]
+    public static let longNameSessions: [SessionRow] = [
+        SessionRow(id: "ln1", computer: computerName, title: "Move the whole settings page to the new form component and delete the old form folder afterwards", status: .prompting,
+                   startedAt: ago(1500), updatedAt: ago(30), backend: "claude-code", model: "claude-opus", root: "home/Studio/moss", branch: "lane/settings-form-with-a-long-branch-name", icon: "bug"),
+        SessionRow(id: "ln2", computer: computerName, title: "Why does the pairing test fail one run in five on a busy runner", status: .prompting,
+                   startedAt: ago(1400), updatedAt: ago(60), backend: "codex", model: "gpt-5-codex", root: "home/Studio/moss", icon: "rocket"),
+        SessionRow(id: "ln3", computer: "Mac mini", title: "A short one", status: .idle, startedAt: ago(5000), updatedAt: ago(4000), backend: "gemini", model: "gemini-pro", root: "home/Mac mini/tools"),
+    ]
+    /// The bar the person made for the long-names picture.
+    static let longNameBar = ["ln1", "ln2", "ln3", "c1"]
+
     static let otherComputers = ["Studio", "Laptop", "Mac mini"]
     private static let titleWords = ["Fix the flaky test", "Move the settings page", "Read the failing build log", "Rename the helper", "Trim the install script",
                                      "Add a test for pairing", "Check the release notes", "Rebuild the header", "Look into the slow start", "Tidy the docs"]

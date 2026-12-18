@@ -45,7 +45,7 @@ export interface DeviceIo {
 
 export interface CliRun { code: number; output: string }
 
-export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>";
+export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | rename <name> <new-name> | relay get | relay set n0|off | relay set custom <https-url> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>";
 
 type PairingEvent = { pairingId?: string; step?: string; words?: string[]; peerName?: string; reason?: string };
 type PairingView = { pairingId: string; code?: string; qr?: string; words?: string[] };
@@ -70,15 +70,28 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
       const lines = devices.map((d) => `${plain(d.name)}${d.isThis === true ? " (this computer)" : ""}${d.kind ? `  ${plain(d.kind, 20)}` : ""}`);
       return { code: 0, output: lines.length === 0 ? "no devices" : lines.join("\n") };
     }
-    if (sub === "revoke") {
+    if (sub === "relay") {
+      const [verb, mode, url] = rest;
+      const get = verb === "get" && rest.length === 1;
+      if (!get && !(verb === "set" && (mode === "custom" ? rest.length === 3 : (mode === "n0" || mode === "off") && rest.length === 2)))
+        return { code: 2, output: DEVICE_USAGE };
+      const relay = await conn.request<{ mode: string; url?: string }>(get ? "device.relay.get" : "device.relay.set",
+        get ? {} : mode === "custom" ? { mode, url } : { mode });
+      return { code: 0, output: relay.url ? `${relay.mode} ${plain(relay.url, 2048)}` : relay.mode };
+    }
+    if (sub === "revoke" || sub === "rename") {
       const name = rest[0];
-      if (name === undefined || rest.length !== 1) return { code: 2, output: DEVICE_USAGE };
+      if (name === undefined || rest.length !== (sub === "rename" ? 2 : 1)) return { code: 2, output: DEVICE_USAGE };
       const { devices } = await conn.request<{ devices: Device[] }>("device.list", {});
       const named = devices.filter((x) => x.name === name);
       if (named.length === 0) return { code: 1, output: `no paired device is named ${plain(name)}` };
       // Two of one name: which one is meant isn't said, so none is removed.
       if (named.length > 1) return { code: 1, output: `${named.length} devices are named ${plain(name)}: rename one first (${named.map((x) => `${plain(x.kind ?? "device", 20)} ${plain(x.id, 40)}`).join(", ")})` };
       const d = named[0]!;
+      if (sub === "rename") {
+        const result = await conn.request<{ applied: boolean }>("device.rename", { id: d.id, name: rest[1] });
+        return { code: 0, output: result.applied ? `renamed ${plain(name)} to ${plain(rest[1])}` : "Confirm the rename in MOSS." };
+      }
       if (d.isThis === true) return { code: 1, output: "that is this computer" };
       const answer = io.ask === undefined ? undefined : await io.ask(`Remove ${plain(d.name)} from your devices? [y/N] `);
       if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not removed" };

@@ -55,7 +55,7 @@ export const KEEP: RegExp[] = [
   // real one): the seam's marker as one word (not spelled out here: a real build carries none of the seam, scripts/release/feed-guard.ts),
   // the try's loopback feed, a version, a fixed reason.
   kp(String.raw`updater: moss-test-${W}: (?:the try's feed http://127\.0\.0\.1:${N}/(?:[\w-]{1,40}/){0,3}, checked with the try's key|${V} downloaded and checked|not taken \(the (?:feed address isn't http://127\.0\.0\.1:<port>/|key isn't an Ed25519 public key in base64)\))`),
-  kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
+  kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|the update waits: a panel holds work that isn't saved and the person kept the app open|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
   // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
@@ -102,6 +102,8 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
   kp(String.raw`quit \([a-z-]{1,16}\): unsaved work in ${N} panel\(s\), (?:kept open|quit anyway)`),
+  // The unsaved-work report to the engine (unsaved-report.ts): fixed words, never a count of files or a name.
+  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told nothing is held)`),
   kp(String.raw`layers: ${REF} \(${REF}\) reported a height of -?${N}`),
   kp(String.raw`layers: ${REF} \(${REF}\) already holds ${N} parts, the most it may: a [a-z-]{1,24} instance of it gets no part placed and shows its fallback`),
   kp(String.raw`layers: refused ${REF}: its layer is ${REF}, not ${REF}`),
@@ -109,10 +111,6 @@ export const KEEP: RegExp[] = [
   kp(String.raw`session: the spellchecker began a dictionary download \([A-Za-z-]{1,12}\); it should be off`),
   kp(String.raw`strings: ${REF}/[\w.-]{1,60} is not a valid locale`),
   kp(String.raw`theme: ${REF}/[\w.-]{1,60} is not a valid theme`),
-  // live-frames.ts (lane CE12): a frame the page is removing, left out of a walk over its frames
-  kp(String.raw`frames: skipped a frame the page is removing \((?:detached|destroyed|unreadable)\)`),
-  // hang-stack.ts (a test build's only)
-  kp(String.raw`hang-stack: the main thread's JavaScript stack is written on a stall \(test build\)`),
   // The shell's open panels (ui/shell-trail.ts): a window number, one session kind or "no session", panel ids (a stock name or `<plugin id>#<key>`), and one reason from a closed set.
   kp(String.raw`shell: w${N} (?:no session|bot|side-thread|agent|coding) panels open: (?:none|${REF}(?:, ${REF}){0,15})(?: \((?:closed by the person's press|closed: its filler is missing|closed: a third panel pushed it out|closed by a plugin's request|the tab changed)\))?`),
   kp(String.raw`shell: w${N} press on the bar: ${REF} -> (?:open|closed)`),
@@ -245,10 +243,6 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^theme: \S+ could not be read\b.*/, "theme: a plugin's theme could not be read"],
   [/^theme: \S+: dropped .*/, "theme: a plugin's theme had declarations dropped"],
   [/^theme: \S+: the shell's \S+ group is not used\b.*/, "theme: a group of a plugin's theme is not used"],
-  // live-frames.ts and the theme listener in index.ts (lane CE12): Electron's words are not kept in the file
-  [/^frames: reading (the page's frame list|a frame's state|a frame's address|a gone frame's address) threw: [\s\S]*/, "frames: reading $1 threw (text not kept)"],
-  [/^appearance: telling wc\d{1,9}'s card pages the scheme threw: [\s\S]*/, "appearance: telling a window's card pages the scheme threw (text not kept)"],
-  [/^hang-stack: the watch could not start: [\s\S]*/, "hang-stack: the watch could not start (text not kept)"],
   [/^web: a page tried to leave .* for another site; it stays$/, "web: a page tried to leave its site for another; it stays"],
   [/^web: \S+'s page didn't load\b.*/, "web: a plugin's page didn't load"],
   [/^sealed-click: (?:frame found|no offset chain for|fallback frame found) .*/, "sealed-click: a sealed frame"],

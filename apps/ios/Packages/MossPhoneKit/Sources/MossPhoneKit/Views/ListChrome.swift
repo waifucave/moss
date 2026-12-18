@@ -60,6 +60,41 @@ struct TopBar: View {
     }
 }
 
+/// A first screen's fixed top: the top row, and the search field while searching. It is a `safeAreaBar`, so the list scrolls
+/// under it and its first row starts below it; what passes under it is softened by the system's own scroll edge effect, as in
+/// Messages (no band or fade of our own, so text stays fully readable right up to the bar). Read first by VoiceOver.
+struct ListTop<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("list-top")
+    }
+}
+
+/// A first screen's list under its fixed top (`ListTop`), as a `safeAreaBar` with the system's soft edge effect.
+struct ListTopChrome<Top: View>: ViewModifier {
+    @ViewBuilder let top: () -> Top
+    @Environment(\.conversationScrollTo) private var scrollTo
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                // For pictures and tests (`-scrollTo <row id>`, a Debug launch argument; nil in every real run): a moment after the
+                // list opens, that row is put at the top, right under the fixed top.
+                .task(id: scrollTo) { if let id = scrollTo { try? await Task.sleep(for: .seconds(2.5)); proxy.scrollTo(id, anchor: .top) } }
+        }
+        .safeAreaBar(edge: .top, spacing: 0) { ListTop(content: top) }
+    }
+}
+
+extension View {
+    /// A first screen's fixed top over its list (`ListTop`).
+    func listTop<Top: View>(@ViewBuilder _ top: @escaping () -> Top) -> some View { modifier(ListTopChrome(top: top)) }
+}
+
 struct SearchField: View {
     @Binding var text: String
     let prompt: String

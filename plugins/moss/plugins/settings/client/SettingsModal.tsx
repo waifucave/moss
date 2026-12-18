@@ -670,6 +670,7 @@ export function SettingsModal(props: SettingsModalProps) {
           <IconClose />
         </button>
       </header>
+      {props.cards}
       <div className="cl-settings__body">
         <nav className="cl-settings__nav" aria-label={S.sections}>
           <label className="cl-settings__search">

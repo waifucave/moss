@@ -362,6 +362,16 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
     r.unmount();
   });
+
+  test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {
+    const r = await draw(view({ cards: [{ id: "card_own1", kind: "change", own: true, place: "strip" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
+    const items = [...r.container.querySelectorAll(".strip__item")];
+    expect(items).toHaveLength(2);
+    expect(items[0]!.querySelector("[data-card=card_own1]")).not.toBeNull();
+    expect(items[0]!.textContent).not.toContain("needs you");
+    expect(items[1]!.textContent).toContain("Kite needs you");
+    r.unmount();
+  });
 });
 
 describe("the composer and dropped things", () => {

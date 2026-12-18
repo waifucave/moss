@@ -1,6 +1,20 @@
 import SwiftUI
 
-final class TickBox { var last: Date?; var made = false; var fit: Double?; var ax = 500.0; var ay = 500.0 }
+final class TickBox {
+    var last: Date?
+    /// The look the kit's bot was made for (`BotFaceView.look`); nil: not made. A different look remakes it.
+    var madeFor: String?
+    var made: Bool { madeFor != nil }
+    var fit: Double?; var ax = 500.0; var ay = 500.0
+    /// The bot's outline as a path, built once per make (the outline is fixed for a bot; only its transform moves).
+    var outline: Path?
+
+    /// Whether the bot must be made (again) for this look: not made yet, or made for another face or name.
+    func needsMake(for look: String) -> Bool { madeFor != look }
+    /// Made for `look`: what was measured for the previous look goes.
+    func made(for look: String) { madeFor = look; fit = nil; outline = nil; last = nil }
+    func dropped() { madeFor = nil; fit = nil; outline = nil; last = nil }
+}
 
 /// A bot's own living face, drawn by the kit (`FaceEngine`). Still when Reduce Motion is on.
 public struct BotFaceView: View {
@@ -11,9 +25,21 @@ public struct BotFaceView: View {
     let size: CGFloat
     @State private var key = UUID().uuidString
     @State private var clock = TickBox()
+    @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || Motion.stillForTests }
+
+    /// The time asked between frames: every face moves at 60 a second, as on the Mac (a frame costs well under a
+    /// millisecond: no JSON, the outline path built once).
+    static func frameInterval(size: CGFloat) -> Double { 1.0 / 60 }
+    /// No frames are asked for while the face is off screen, the app is not in front, or Reduce Motion is on.
+    static func paused(reduceMotion: Bool, onScreen: Bool, active: Bool) -> Bool { reduceMotion || !onScreen || !active }
+    /// The look a face is made for: its name and its pins. A change to either remakes the bot in place.
+    static func look(name: String, face: BotFaceSpec?) -> String {
+        [name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? ""].joined(separator: "\u{1}")
+    }
 
     static let canvasScale: CGFloat = 1.12
     public init(name: String, face: BotFaceSpec?, mood: Mood = .idle, size: CGFloat) {
@@ -21,7 +47,8 @@ public struct BotFaceView: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: size > 80 ? 1.0 / 30 : 1.0 / 15, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: Self.frameInterval(size: size),
+                                paused: Self.paused(reduceMotion: reduceMotion, onScreen: onScreen, active: scenePhase == .active))) { timeline in
             Canvas { ctx, canvasSize in
                 let dt: Double = {
                     guard let last = clock.last else { return 0 }
@@ -29,7 +56,8 @@ public struct BotFaceView: View {
                 }()
                 clock.last = timeline.date
                 let engine = FaceEngine.shared
-                if !clock.made { engine.make(key: key, name: name, face: face, mood: mood.rawValue); clock.made = true }
+                let look = Self.look(name: name, face: face)
+                if clock.needsMake(for: look) { engine.make(key: key, name: name, face: face, mood: mood.rawValue); clock.made(for: look) }
                 guard let pose = engine.pose(key: key, dt: reduceMotion ? 0 : dt, px: Double(size), dark: scheme == .dark) else { return }
                 let s = min(canvasSize.width, canvasSize.height) / 1000
                 // The kit draws a shape with air around it; scale so the shape's own longer side fills the face's box (the canvas
@@ -53,13 +81,16 @@ public struct BotFaceView: View {
                 c.rotate(by: .radians(pose.roll))
                 c.scaleBy(x: pose.sx, y: pose.sy)
                 c.translateBy(x: -500, y: -pose.foot)
-                c.fill(path(pose.outline), with: .color(Self.parse(pose.fill)))
+                let body = clock.outline ?? path(pose.outline)
+                clock.outline = body
+                c.fill(body, with: .color(Self.parse(pose.fill)))
                 for eye in pose.eyes { c.fill(path(flat: eye), with: .color(Theme.ink)) }
             }
         }
         .frame(width: size * Self.canvasScale, height: size * Self.canvasScale)
         .frame(width: size, height: size)
-        .onDisappear { FaceEngine.shared.drop(key: key); clock.made = false }
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false; FaceEngine.shared.drop(key: key); clock.dropped() }
         .onChange(of: mood) { _, m in if clock.made { FaceEngine.shared.setMood(key: key, mood: m.rawValue) } }
         .accessibilityHidden(true)
     }

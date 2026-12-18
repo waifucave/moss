@@ -1,5 +1,5 @@
-// The Office plugin (plugins/office) in the real headless app, on a coding session's tab: its Sheets panel's editor
-// fetched by the engine from its pinned GitHub release on the person's press; a .xlsx opened from the Files panel's
+// The Office plugin (plugins/office) in the real headless app, on a coding session's tab: its Sheets panel's editor,
+// MOSS's own GridCraft build staged into the plugin (CI fills plugins/office/editors/ first), started with no press; a .xlsx opened from the Files panel's
 // preview, which opens the panel itself; a bot in that coding session editing the open workbook with the office tools
 // and saving it through MOSS's files (the cell's value read back from the file on disk); an export held for Save as…
 // and saved where the person picks, the workbook unchanged; the panel's own Save; and a .docx in the Documents panel,
@@ -19,7 +19,7 @@ import { entryData, listEntries } from "../../packages/core/src/browser/headless
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
-export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
+export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own GridCraft build from the plugin's folder with no \"Get the editor\" and no download, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
 export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the editor is held, not written over the open file; the held file's Save as… writes it where the person picks, and the .xlsx on disk is unchanged";
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
@@ -376,14 +376,22 @@ async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promis
   });
 }
 
-/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started. */
+/** The panels whose editor comes with MOSS (OfficeApp.bundled): they never show "Get the editor". */
+const BUNDLED_APPS = new Set(["gridcraft"]);
+
+/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started; a bundled one starts with no press. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   const opened = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
   out(`${p.key} graphics=${await graphicsFacts(ctx, p)}`);
-  if (first === "download-absent" || first === "download-failed") {
+  if (BUNDLED_APPS.has(p.app)) {
+    const button = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} button.office__primary')`))?.value === true;
+    out(`${p.key} bundled get_the_editor_button=${button}`);
+    if (first === "download-unbundled") fail(`the ${p.title} panel says this MOSS has no build of its editor: plugins/office/editors/ wasn't staged`);
+    if (button) fail(`the ${p.title} panel shows "Get the editor", though its editor comes with MOSS`);
+  } else if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.office__primary`);
     out(`${p.key} pressed=Get the editor`);
   }
@@ -480,7 +488,7 @@ export function pictureOf(ctx: Pick<ExampleCtx, "home">, r: { text: string; imag
   return png && w > 0 && h > 0 ? `file ${m[1]} png ${w}x${h} bytes=${b.length}` : `none: ${m[1]} isn't a PNG`;
 }
 
-/** Row 1: "Get the editor" pressed, the engine's fetch, the editor ready; the bot's OfficeScreenshot answers a picture. */
+/** Row 1: Sheets' bundled editor starts with no press and no download; the bot's OfficeScreenshot answers a picture. */
 export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   try {
@@ -498,7 +506,7 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
     const picture = pictureOf(ctx, shot);
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`OfficeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
-    return `office ${osName()}: the Sheets panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
+    return `office ${osName()}: the Sheets panel started MOSS's own GridCraft build with no "Get the editor" (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
   } catch (e) {
     run.failed = "fetch";
     throw e;
