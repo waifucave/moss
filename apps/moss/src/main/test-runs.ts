@@ -457,7 +457,7 @@ export function sceneFile(scene: string, theme: string, size: string): string {
   return `${scene.startsWith("ma2-") ? "" : "moss-"}${scene}-${theme}-${size}.png`;
 }
 
-export const SIZES = [{ name: "usual", width: 1280, height: 820 }, { name: "narrow", width: 760, height: 820 }] as const;
+export const SIZES = [{ name: "usual", width: 1280, height: 820 }, { name: "narrow", width: 760, height: 820 }, { name: "wide", width: 1440, height: 900 }] as const;
 /** The widths the layout measure covers: usual and narrow, just above the narrow breakpoint, and the window's minimum. */
 const MEASURE_SIZES = [...SIZES, { name: "w1000", width: 1000, height: 820 }, { name: "w901", width: 901, height: 820 }, { name: "w640", width: 640, height: 480 }] as const;
 
