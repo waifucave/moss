@@ -11,10 +11,11 @@
 //   open   any of the four may change it;
 //   here   only the app or the terminal on the environment it belongs to (a macOS permission, Windows' sandbox setup,
 //          autostart); everywhere else it shows its state and its `hereLine`;
-//   level  an environment's approval level: lowering needs nothing; a raise needs the person's one plain confirmation
-//          on the device where they pressed (`confirmed: true`), except from the person's terminal on that environment;
+//   level  an environment's approval level: a choice marked `confirm` (Fully automatic) needs the person's one plain
+//          confirmation on the device where they pressed (`confirmed: true`), except from the person's terminal on that
+//          environment; every other choice, lowering included, needs nothing;
 //   no     shown, never changed through the list.
-import { type Caller, type Level, type MossRole, levelAbove } from "@waifucave/moss-protocol";
+import type { Caller, MossRole } from "@waifucave/moss-protocol";
 
 export type EntryClass = "open" | "here" | "level" | "no";
 /** What an entry says to one caller: change it at once, after one confirmation, only on its own environment, or never. */
@@ -57,18 +58,13 @@ export function changeFor(cls: EntryClass, caller: SettingsCaller): Change {
   }
 }
 
-/** What a level change is, for the raise rule: the level now and the one asked for. */
-export interface LevelMove {
-  from: Level;
-  to: Level;
-}
-
-/** Why `settings.set` refuses this change for this caller, or null when the owning handler may run it. `hereLine` is the
- *  entry's own "Do this on <Name>" line, given back as the refusal for a `here` entry changed from elsewhere. */
+/** Why `settings.set` refuses this change for this caller, or null when the owning handler may run it. `toConfirm`: the
+ *  chosen choice is marked `confirm` (Fully automatic) and differs from the value now. `hereLine` is the entry's own "Do
+ *  this on <Name>" line, given back as the refusal for a `here` entry changed from elsewhere. */
 export function refusalOf(
   cls: EntryClass,
   caller: SettingsCaller,
-  opts: { confirmed?: boolean; level?: LevelMove; hereLine?: string; title: string },
+  opts: { confirmed?: boolean; toConfirm?: boolean; hereLine?: string; title: string },
 ): string | null {
   switch (changeFor(cls, caller)) {
     case "no":
@@ -77,11 +73,9 @@ export function refusalOf(
       return opts.hereLine ?? `${opts.title} can only be changed on its own environment`;
     case "yes":
       return null;
-    case "confirm": {
-      // Only a raise asks for the confirmation; lowering, or choosing the level it has, needs nothing.
-      const raise = opts.level !== undefined && levelAbove(opts.level.to, opts.level.from);
-      if (!raise || opts.confirmed === true) return null;
-      return `raising ${opts.title} needs your confirmation on this device first`;
-    }
+    case "confirm":
+      // Only a choice marked `confirm` asks for the confirmation; lowering, or any other choice, needs nothing.
+      if (opts.toConfirm !== true || opts.confirmed === true) return null;
+      return `${opts.title}: Fully automatic needs your confirmation on this device first`;
   }
 }

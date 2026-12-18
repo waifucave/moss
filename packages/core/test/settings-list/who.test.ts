@@ -8,7 +8,6 @@ const app: SettingsCaller = { kind: "app" };
 const cli: SettingsCaller = { kind: "cli" };
 const phone: SettingsCaller = { kind: "phone", device: DEV };
 const peer: SettingsCaller = { kind: "peer", device: DEV };
-const level = (from: "ask-risky" | "automatic" | "read-only", to: "ask-risky" | "automatic" | "read-only") => ({ from, to });
 
 describe("settingsCallerOf", () => {
   test("the app, the person's terminal and a paired phone are callers", () => {
@@ -59,23 +58,20 @@ describe("changeFor", () => {
 });
 
 describe("refusalOf", () => {
-  test("raising to Fully automatic without confirmed is refused, except from the person's terminal", () => {
+  test("a raise to Fully automatic without confirmed is refused from every caller but the cli on its own environment", () => {
     for (const c of [app, phone, peer]) {
-      expect(refusalOf("level", c, { title: "Studio's level", level: level("ask-risky", "automatic") })).toContain("needs your confirmation");
-      expect(refusalOf("level", c, { title: "Studio's level", level: level("ask-risky", "automatic"), confirmed: false })).not.toBeNull();
+      expect(refusalOf("level", c, { title: "Studio's level", toConfirm: true })).toContain("needs your confirmation");
+      expect(refusalOf("level", c, { title: "Studio's level", toConfirm: true, confirmed: false })).not.toBeNull();
     }
-    expect(refusalOf("level", cli, { title: "Studio's level", level: level("ask-risky", "automatic") })).toBeNull();
+    expect(refusalOf("level", cli, { title: "Studio's level", toConfirm: true })).toBeNull();
   });
 
-  test("raising with confirmed: true goes through", () => {
-    for (const c of [app, phone, peer]) expect(refusalOf("level", c, { title: "Studio's level", level: level("read-only", "automatic"), confirmed: true })).toBeNull();
+  test("a raise to Fully automatic with confirmed: true works", () => {
+    for (const c of [app, phone, peer]) expect(refusalOf("level", c, { title: "Studio's level", toConfirm: true, confirmed: true })).toBeNull();
   });
 
-  test("lowering, or choosing the level it has, needs nothing", () => {
-    for (const c of [app, cli, phone, peer]) {
-      expect(refusalOf("level", c, { title: "Studio's level", level: level("automatic", "read-only") })).toBeNull();
-      expect(refusalOf("level", c, { title: "Studio's level", level: level("ask-risky", "ask-risky") })).toBeNull();
-    }
+  test("lowering, or a raise to a level not marked confirm, needs nothing", () => {
+    for (const c of [app, cli, phone, peer]) expect(refusalOf("level", c, { title: "Studio's level" })).toBeNull();
   });
 
   test("a here entry changed from elsewhere is refused with its hereLine", () => {
@@ -97,7 +93,7 @@ describe("refusalOf", () => {
     const texts = [
       refusalOf("no", app, { title: "Usage" }),
       refusalOf("here", phone, { title: "Screen viewing" }),
-      refusalOf("level", phone, { title: "Studio's level", level: level("ask-risky", "automatic") }),
+      refusalOf("level", phone, { title: "Studio's level", toConfirm: true }),
     ];
     for (const t of texts) expect(t ?? "").not.toMatch(/\bcomputers?\b/i);
   });
