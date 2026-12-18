@@ -106,7 +106,10 @@
       "commit": "1955e5635f37405e001a086eb00f06762d3296a7",
       "libsRev": "9888a585552d872ec94734daf064f96a0a25c41e",
       "eguiRev": "f5025284445ea19c35f746d96fc0b75468b3f560",
-      "patches": {},
+      "patches": {
+        "0001-page-palette.patch": "d55388bc6d07187de71a2628f722caa72988741ab641d3fe7000a8cacb978fc4",
+        "0002-host-and-chrome.patch": "c38e3288a0a23350efadd584f7676ccbfb6d9a430cc36c26e5c9a42259b05e9f"
+      },
       "craftFonts": true
     },
     "lightcraft": {
