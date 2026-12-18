@@ -113,11 +113,13 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
         const folded = !whole.has(c.id);
         return (
           <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? CARD_DEFAULT_HEIGHT}>
-            <p className="strip__who">
-              {name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}
-              {c.bot !== undefined ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>Open</button> : null}
-              {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>Show what it asks</button> : null}
-            </p>
+            {c.own === true && !folded ? null : (
+              <p className="strip__who">
+                {c.own === true ? null : name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}
+                {c.bot !== undefined && c.own !== true ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>Open</button> : null}
+                {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>Show what it asks</button> : null}
+              </p>
+            )}
             {folded ? null : <CardFrame card={c} {...(heights[c.id] !== undefined ? { height: heights[c.id]! } : {})} />}
           </div>
         );

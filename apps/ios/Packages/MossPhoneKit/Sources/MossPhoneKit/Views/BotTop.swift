@@ -31,7 +31,7 @@ struct BotTopBar: View {
                 Text(bot.name)
                     .font(.headline)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .fadesWhenLong(wrapLines: 1)
                     .padding(.horizontal, 16).padding(.vertical, 6)
                     .glassEffect(.regular, in: .capsule)
             }

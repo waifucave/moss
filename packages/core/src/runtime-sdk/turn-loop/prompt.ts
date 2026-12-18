@@ -169,7 +169,7 @@ export function devicesBlock(computer: string, computers: readonly PromptCompute
     "<devices>",
     `You run on ${defuseTags(computer)}. The user's computers:`,
     ...lines,
-    `A tool that works on files or runs commands works on the computer that holds them; a computer that is off answers "computer offline". Where a tool takes a \`computer\` field, it says which computer runs it. ${attached ? `Your shell and file tools act on the computer you are attached to (list_computers, attach_computer); transfer_files carries files between computers.` : mounted ? "A shell command runs on one computer, and reaches the others' files as a live folder in your scratch folder, home/<Computer>/…." : "A shell command runs on one computer; only `cp` and `mv` move files between computers."}`,
+    `A tool that works on files or runs commands works on the computer that holds them; a computer that is off answers "computer offline". A plugin tool that takes a \`computer\` field says which computer runs it. ${attached ? `Your shell and file tools act on the computer you are attached to (list_computers, attach_computer); transfer_files carries files between computers.` : mounted ? "A shell command runs on one computer, and reaches the others' files as a live folder in your scratch folder, home/<Computer>/…." : "A shell command runs on one computer; only `cp` and `mv` move files between computers."}`,
     ...(attachedNote === undefined ? [] : [attachedNote]),
     "</devices>",
   ].join("\n");

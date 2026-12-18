@@ -3,8 +3,12 @@
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { otherComputersLine } from "../../src/bots/prompt";
-import { computerField } from "../../src/tree/computer-tools";
-import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
+import { computerField, computerTools } from "../../src/tree/computer-tools";
+import { devicesBlock } from "../../src/runtime-sdk/turn-loop/prompt";
+import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, newSessionShellMode, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
+
+/** What no text of a top-level attached session may teach: a call that names its own computer (no such field is offered there). */
+const PER_CALL_COMPUTER = /name (the|that|a|its) computer|for (that|this) call|call alone|per-call|call's own computer/i;
 
 const LUNA: Caller = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" };
 const NAMES = ["Alpha", "Beta", "Gamma"];
@@ -28,8 +32,11 @@ function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
 
 describe("the mode", () => {
   test("the product's default and what a stored value reads as", () => {
-    expect(DEFAULT_SHELL_MODE).toBe("by-folder");
+    expect(DEFAULT_SHELL_MODE).toBe("attached");
     expect(shellModeOf("attached")).toBe("attached");
+    // A session that starts now: nothing stored is attached; what is stored is itself; an unknown value is by-folder. A session recorded
+    // before (no mode, or by-folder) keeps what it has: `shellModeOf` of its record, whatever the default is.
+    expect([undefined, "attached", "by-folder", "any-command"].map((v) => newSessionShellMode(v))).toEqual(["attached", "attached", "by-folder", "by-folder"]);
     for (const v of ["by-folder", "any-command", "", undefined, 5, null, "Attached"]) expect([v, shellModeOf(v)]).toEqual([v, "by-folder"]);
     expect(router(undefined).shell).toBe(DEFAULT_SHELL_MODE);
   });
@@ -172,11 +179,67 @@ describe("what a session is taught", () => {
     const attached = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached");
     expect(attached).toContain("attach_computer");
     expect(attached).toContain("transfer_files");
-    expect(attached).toContain("name the computer for that call");
+    expect(attached).toContain("Attach to Beta (attach_computer) to run it there, or use transfer_files.");
+    expect(attached).not.toMatch(PER_CALL_COMPUTER);
     expect(attached).not.toMatch(/live folder|in your shell/);
     expect(attached).not.toContain("cd home/Beta/work");
   });
 
+  test("no text of an attached session teaches naming a computer for a call: only attach_computer and transfer_files", async () => {
+    // The hint after a failed command that names another computer's path.
+    const hint = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached")!;
+    expect(hint).toContain("attach_computer");
+    expect(hint).toContain("transfer_files");
+    expect(hint).not.toMatch(PER_CALL_COMPUTER);
+    // The refusal of a workdir that is another computer's folder.
+    // (attached to another computer: on this one a call is the runtime's own and has no such refusal)
+    const onBeta = router("attached");
+    onBeta.attach("Beta");
+    const refused = onBeta.route("Bash", { command: "ls", workdir: "home/Gamma/proj" });
+    expect(refused.kind).toBe("refused");
+    const reason = (refused as { reason: string }).reason;
+    expect(reason).toContain("never moves it");
+    expect(reason).toContain("attach_computer");
+    expect(reason).toContain("transfer_files");
+    expect(reason).not.toMatch(PER_CALL_COMPUTER);
+    // The bot's and the coding session's computers line (the MOSS Code bridge's instructions are this line).
+    const line = otherComputersLine({ computer: "Alpha", scratch: "/s", shell: "attached" });
+    expect(line).toContain("attach_computer");
+    expect(line).toContain("transfer_files");
+    expect(line).not.toMatch(PER_CALL_COMPUTER);
+    // The devices block: a `computer` field is a plugin tool's, never a built-in tool's.
+    const devices = devicesBlock("Alpha", undefined, false, true);
+    expect(devices).toContain("(list_computers, attach_computer); transfer_files carries files between computers.");
+    expect(devices).toContain("A plugin tool that takes a `computer` field says which computer runs it.");
+    expect(devices).not.toContain("Where a tool takes");
+    expect(devices).not.toMatch(PER_CALL_COMPUTER);
+    // The tools' own texts: descriptions, parameter texts and every answer.
+    const here = router("attached");
+    const tools = computerTools({
+      router: here,
+      directory: { self: () => "Alpha", get: (n: string) => (NAMES.includes(n) ? { name: n, aliases: [], online: n !== "Gamma", level: "ask-risky", home: homeOf(n), os: "macos" } : undefined) } as never,
+      names: () => NAMES,
+      transfer: async () => ({ text: "Copied.", isError: false }),
+    });
+    const said: string[] = [];
+    for (const t of tools) said.push(t.name, t.description, JSON.stringify(t.inputSchema));
+    const by = (name: string) => tools.find((t) => t.name === name)!;
+    for (const answer of [
+      await by("list_computers").run({}),
+      await by("attach_computer").run({ computer: "Beta" }),
+      await by("attach_computer").run({ computer: "Alpha" }),
+      await by("attach_computer").run({ computer: "Gamma" }),
+      await by("attach_computer").run({ computer: "Nowhere" }),
+      await by("attach_computer").run({}),
+      await by("attach_computer").run({ computer: "Alpha", folder: "proj" }),
+      await by("transfer_files").run({}),
+      await by("transfer_files").run({ from: "a", to: "b" }),
+    ]) said.push(answer.text);
+    for (const text of said) expect([text, PER_CALL_COMPUTER.test(text)]).toEqual([text, false]);
+    expect(by("attach_computer").description).toContain("until you attach to another");
+    expect(by("transfer_files").description).toContain("between the user's computers");
+    expect(said.join("\n")).toContain("transfer_files moves files between computers.");
+  });
   test("the per-call computer field is offered only with two or more computers", () => {
     expect(computerField(["Alpha"])).toEqual({});
     expect(computerField([])).toEqual({});
