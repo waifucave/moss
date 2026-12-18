@@ -58,7 +58,7 @@ export interface AgentRoutingSession {
 export interface AgentRouting {
   /** Where the session acts when that is another computer: its name and the folder a command starts in (a tree path); undefined: here. */
   attached(): { computer: string; folder: string } | undefined;
-  /** The person (or the model) moves the session to `computer`, recorded as `attach_computer` records it: ONE state, whoever sets it. */
+  /** The person (or the model) moves the session to `computer`, recorded as `attach_environment` records it: ONE state, whoever sets it. */
   attach(computer: string, folder?: string): void;
   hooks: { route: HookCallbackMatcher[]; handOff: HookCallbackMatcher[] };
   /** MOSS's own tools of an attached session, served beside the runtime's. */
@@ -207,8 +207,9 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       attached: () => (router.attachedFolder === undefined ? undefined : { computer: router.attachedTo, folder: router.attachedFolder }),
       attach: (computer, folder) => {
         router.attach(computer, folder);
-        tree.attachments?.set(s.sessionId, computer);
-        const device = tree.deviceOf?.(computer);
+        // Recorded by device id, as attach_environment records it: a rename or a restart keeps it.
+        const device = router.attachedDevice ?? tree.deviceOf?.(computer);
+        tree.attachments?.set(s.sessionId, device ?? computer);
         if (device !== undefined) s.attachedChanged?.(device);
       },
       hooks: { route, handOff },

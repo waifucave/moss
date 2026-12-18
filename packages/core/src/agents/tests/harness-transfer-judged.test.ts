@@ -73,7 +73,7 @@ async function started(judged: boolean) {
 describe("a harness's transfer from this computer's disk is judged as its own Read of that path", () => {
   test("an ordinary file here goes to Beta; a secret place here is refused with its reason and nothing reaches Beta", async () => {
     const t = await started(true);
-    await t.call("attach_computer", { computer: "Beta" });
+    await t.call("attach_environment", { environment_id: "Beta" });
     const ok = await t.call("transfer_files", { from: "home/Studio/proj/note.txt", to: "home/Beta/proj/note.txt" });
     expect([ok.isError, t.textOf(ok)]).toEqual([false, expect.any(String)]);
     expect(existsSync(join(t.beta.home, "proj", "note.txt"))).toBe(true);
@@ -90,7 +90,7 @@ describe("a harness's transfer from this computer's disk is judged as its own Re
 
   test("no judge given: a transfer that reads this disk is refused (the door's guard), whatever the path", async () => {
     const t = await started(false);
-    await t.call("attach_computer", { computer: "Beta" });
+    await t.call("attach_environment", { environment_id: "Beta" });
     const r = await t.call("transfer_files", { from: "home/Studio/proj/note.txt", to: "home/Beta/proj/note.txt" });
     expect(r.isError).toBe(true);
     expect(existsSync(join(t.beta.home, "proj", "note.txt"))).toBe(false);

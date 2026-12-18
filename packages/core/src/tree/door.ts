@@ -290,7 +290,7 @@ export class TreeDoor {
     const before = await this.#h.hooks.toolBefore(this.#h.hookSession, { name, callId }, call.input, signal);
     if (before.deny !== undefined) return { kind: "denied", reason: before.deny };
     const input = before.input;
-    const own = call.environment_id === undefined ? undefined : this.#environmentName(call.environment_id);
+    const own = call.environment_id === undefined ? undefined : this.environmentNameOf(call.environment_id);
     if (own !== undefined && "refused" in own) return { kind: "denied", reason: own.refused };
     const route = this.#router.route(name, input, own === undefined ? {} : { computer: own.name });
     if (route.kind === "refused") return { kind: "denied", reason: route.reason };
@@ -397,7 +397,7 @@ export class TreeDoor {
 
   /** A call's own `environment_id` as the computer's name: one environment it fits (`matchEnvironment`, not strict), refused when
    *  it fits two; one it fits none of goes on as it was given, for the router's own refusal that names the environments. */
-  #environmentName(id: string): { name: string } | { refused: string } {
+  environmentNameOf(id: string): { name: string } | { refused: string } {
     const tree = this.#tree;
     const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()] });
     const m = matchEnvironment(all, id, false);
@@ -500,7 +500,7 @@ export class TreeDoor {
    *  computers and `transfer_files` take the destination's. A paired computer that is off still answers its own id. */
   computerFor(call: { name: string; input: unknown; environment_id?: string }): string {
     const tree = this.#tree;
-    const own = call.environment_id === undefined ? undefined : this.#environmentName(call.environment_id);
+    const own = call.environment_id === undefined ? undefined : this.environmentNameOf(call.environment_id);
     // transfer_files names an environment by its id as it names it by its name (`withEnvironmentName`, as the tool itself reads it).
     const input = call.name === "transfer_files" ? this.#transferByName(call.input) : call.input;
     const name = this.#router.computerOf(call.name, input, own === undefined || "refused" in own ? {} : { computer: own.name });
