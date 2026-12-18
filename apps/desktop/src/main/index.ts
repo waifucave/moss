@@ -13,6 +13,7 @@ import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
@@ -1732,7 +1733,10 @@ function makePair(): Pair {
       let firstFailed: () => void = () => {};
       const failedFirst = new Promise<void>((r) => { firstFailed = r; });
       const loading = loadWithRetry({
-        load: () => loadRegistry(client), waits: [1_000, 2_000, 4_000, 8_000, 15_000], current: () => pair.client === client,
+        load: async () => {
+          await moveNotificationSettings(client).catch((err) => log(`pair: transferring notification settings failed: ${why(err)}`));
+          await loadRegistry(client);
+        }, waits: [1_000, 2_000, 4_000, 8_000, 15_000], current: () => pair.client === client,
         sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log, onFirstFailure: firstFailed,
       });
       return Promise.race([loading.then((ok) => ({ ok })), failedFirst.then(() => undefined)]).then((first) => {

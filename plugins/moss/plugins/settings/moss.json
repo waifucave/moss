@@ -38,6 +38,7 @@
     },
     "notifications.needsYou": {
       "type": "boolean",
+      "hidden": true,
       "title": {
         "en": "Notify when a bot needs you"
       },
@@ -45,6 +46,7 @@
     },
     "notifications.agentDone": {
       "type": "boolean",
+      "hidden": true,
       "title": {
         "en": "Notify when an agent finishes"
       },
@@ -52,6 +54,7 @@
     },
     "notifications.routineFailed": {
       "type": "boolean",
+      "hidden": true,
       "title": {
         "en": "Notify when a routine fails"
       },
@@ -59,6 +62,7 @@
     },
     "notifications.sounds": {
       "type": "boolean",
+      "hidden": true,
       "title": {
         "en": "Play sounds"
       },
