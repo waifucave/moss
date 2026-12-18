@@ -1444,8 +1444,8 @@ export function winFencedSpawner(o: {
   let groupNow: string | null | undefined; // the sandbox group's SID, looked up once per engine start (`comBlockProblem`)
   let comChecked: { at: number; problem: string | null } | null = null; // the COM block's last look (`comBlockProblem`)
   const refuse = (reason: string): FencedRunResult => ({ kind: "refused", reason: `a fenced process can't be started here: ${reason}` });
-  /** The launcher's digest check as the looks between launches have it (the sandbox's status, the reset watches, a lift at the
-   *  stop): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
+  /** The launcher's digest check as the synchronous looks have it (the sandbox's status, a lift at the stop, another engine's
+   *  holds): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
   const launcherNow = (): string | null => {
     if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
     const key = launcherIdentity(deps.launcher);
@@ -1481,9 +1481,9 @@ export function winFencedSpawner(o: {
     const at = problem === null ? installMarkerAt() : null;
     return installOf(problem, at === null ? null : deps.readFile(at));
   };
-  /** `install` with the files read off the event loop; `fresh`, the launcher's digest read again whatever was seen (a launch). */
-  const installLater = async (fresh: boolean): Promise<{ marker: InstallMarker } | { why: string }> => {
-    const problem = fresh ? await launcherFresh() : launcherNow();
+  /** `install` with the files read off the event loop, the launcher's digest read in full (a launch, a start duty, the reset watches). */
+  const installLater = async (): Promise<{ marker: InstallMarker } | { why: string }> => {
+    const problem = await launcherFresh();
     const at = problem === null ? installMarkerAt() : null;
     return installOf(problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at));
   };
@@ -1873,7 +1873,7 @@ export function winFencedSpawner(o: {
   };
   // The read grant is made when the spawner is, off any command's path (its first run walks the profile: ~18 s on the
   // runner); a command that comes before it ends waits for it, as before.
-  if (o.grantAhead !== false) setTimeout(() => { void installLater(true).then((got) => { if (!("why" in got)) void grantProfile(); }); }, 0);
+  if (o.grantAhead !== false) setTimeout(() => { void installLater().then((got) => { if (!("why" in got)) void grantProfile(); }); }, 0);
   // The engine's start duties, once, BEFORE its first command (every command awaits them): (1) the reap: what an earlier engine's command left running
   // outside its job is ended by the SYSTEM task (on demand only; nothing runs it while no engine does), every account asked at once; (2) the stamps a
   // DEAD engine left on an account (its journal names the holder pid) are taken off here, also for an account this process never leases. Until
@@ -1886,7 +1886,7 @@ export function winFencedSpawner(o: {
       // of a dead holder at the first call that takes its lock (the next, after this), for every account, confirmed or not. A process the dead engine left on such an account
       // is then no longer bound by those denies until its reset: the exposure the reap is there to close, left open only when the reap itself could not answer.
       // Closing it would need recovery to take a keep-these-holders input (`--keep-holder <pid>` on the locked commands); not built.
-      const got = await installLater(false);
+      const got = await installLater();
       if ("why" in got || deps.ownerSid === null) return;
       // The pool is per Windows user, so another engine of the same user (a dev and a release engine, an old one still draining) may hold an account for a running
       // command. CHOSEN: the engine takes each account's lock itself, WITHOUT waiting, before it asks for anything, and keeps it until its reap and its lift are
@@ -2206,7 +2206,7 @@ export function winFencedSpawner(o: {
     const look = async (): Promise<void> => {
       // Remade: a generation is there and it is another (an unreadable one, or the one used, is not remade).
       const remade = isFreshGeneration(await readGen(), usedGen);
-      if (remade || "why" in await installLater(false)) { done(remade); return; }
+      if (remade || "why" in await installLater()) { done(remade); return; }
       if (deps.ownerSid !== null && Date.now() < until && Date.now() - askedAt >= askAgain) {
         askedAt = Date.now();
         void deps.exec(runResetTaskArgs(deps.ownerSid), { timeoutMs: 30_000 }).catch(() => undefined);
@@ -2236,7 +2236,7 @@ export function winFencedSpawner(o: {
       }
       // `sandbox remove` deletes the install marker and unregisters the reset task: no reset will come, and srt-win's uninstall refuses (exit 22) while
       // this process holds a stamp. The stamps are no use once the sandbox is gone: they come off as soon as the marker does.
-      if ("why" in await installLater(false)) { void restoreStanding(principal); return; }
+      if ("why" in await installLater()) { void restoreStanding(principal); return; }
       if (Date.now() < until) { const t = setTimeout(() => void look(), deps.resetPollMs ?? 1_000); (t as { unref?: () => void }).unref?.(); }
     };
     const t = setTimeout(() => void look(), deps.resetPollMs ?? 1_000);
@@ -2335,7 +2335,7 @@ export function winFencedSpawner(o: {
       if (r.network === true) return runAsPerson(r);
       point("win fence: command start");
       // The launcher's digest and the install marker, read off the event loop (the launcher is several MB; its read took seconds on a busy machine).
-      const got = await installLater(true);
+      const got = await installLater();
       point("win fence: install looked");
       if ("why" in got) return refuse(got.why);
       const com = await (deps.comProblem ?? comBlockProblem)();
@@ -3095,17 +3095,19 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
   const deadline = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
   let asked = 0;
   let stale = 0;
+  // The pool state's records are read off the event loop (a disk that stalls under load held it over a second).
+  const readLater = (p: string): Promise<string | null> => deps.readFileLater !== undefined ? deps.readFileLater(p).catch(() => null) : Promise.resolve(deps.readFile(p));
   for (;;) {
     stale = 0;
     for (const m of marker.members) {
       const files = poolStateFiles(deps.leasesDir, m.principal);
       const guard = leases.tryLock(files.lock);
       if (guard === null) continue;
-      const gen = deps.readFile(files.gen);
+      const gen = await readLater(files.gen);
       // The record is written and flushed (off the event loop) while the member's lock is held; the lease is handed out only after the flush is done.
       const flushAt = Date.now();
       let marked = false;
-      if (isFreshGeneration(gen, deps.readFile(files.used))) { try { marked = await deps.writeFile(files.used, gen!.trim(), true); } catch { marked = false; } }
+      if (isFreshGeneration(gen, await readLater(files.used))) { try { marked = await deps.writeFile(files.used, gen!.trim(), true); } catch { marked = false; } }
       if (marked) {
         const flushMs = Date.now() - flushAt;
         let released = false;
