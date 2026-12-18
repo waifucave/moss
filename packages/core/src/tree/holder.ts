@@ -323,7 +323,7 @@ export function diskError(err: unknown, what: string): ContractError {
     case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`, { errno: "ENOTDIR" });
     case "EISDIR": return new ContractError("invalid", `${what} is a folder`, { errno: "EISDIR" });
     case "ELOOP": return new ContractError("refused", `${what} goes through a link that can't be followed`);
-    case "EACCES": case "EPERM": return new ContractError("refused", `this computer refused ${what}`);
+    case "EACCES": case "EPERM": return new ContractError("refused", `this environment refused ${what}`);
     case "ENAMETOOLONG": return new ContractError("invalid", `${what} is too long a path`);
     default: return new ContractError("failed", `${what}: ${code ?? (err as Error)?.message ?? "failed"}`);
   }
@@ -1155,12 +1155,12 @@ export class LocalHolder implements Holder {
           // program" only when Windows named a holder: EPERM and EACCES also come from a read-only file or an access list.
           const found = ask(to);
           console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holdersText(found)}`);
-          if (found === null || found.length === 0) throw new ContractError("refused", `this computer refused ${shown}`, { errno: code });
+          if (found === null || found.length === 0) throw new ContractError("refused", `this environment refused ${shown}`, { errno: code });
           // This engine itself (a read of the file still running here, or a handle it hasn't let go of yet): there is no other
           // program for the person to close; the same retry, a moment later, gets through.
           const others = found.filter((h) => h.pid !== process.pid);
-          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS on this computer, so it can't be replaced yet; try again in a moment`, { errno: code });
-          throw new ContractError("refused", `${shown} is open in another program on this computer (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
+          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment`, { errno: code });
+          throw new ContractError("refused", `${shown} is open in another program in this environment (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
         }
         await new Promise((r) => setTimeout(r, waits[i]));
       }
@@ -1676,7 +1676,7 @@ export class LocalHolder implements Holder {
         // Its call judged by this computer's bot check (`here`), or the files of an MCP call this computer ran and judged
         // for it (`approved`, `computers/mcp.ts`'s `saveFiles`; in-process only, never from the link).
         if (isHereJudge(call.here) || call.approved === true) return;
-        throw new ContractError("fenced", "a session reaches this computer's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
+        throw new ContractError("fenced", "a session reaches this environment's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
       default:
         throw new ContractError("refused", "this computer's holder serves no such caller", { computer: this.#o.name(), reason: "unknown-caller" });
     }
@@ -1688,7 +1688,7 @@ export class LocalHolder implements Holder {
     // `approved`: in-process only, a call this computer already took for the session (an MCP call's files saved in its
     // own scratch folder); the fence still judges it.
     if (call.as.kind !== "session" || call.approved === true) return;
-    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this computer");
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this environment");
     await call.here.judge({ effect: "read", paths: reals, top: false });
   }
 
@@ -1698,7 +1698,7 @@ export class LocalHolder implements Holder {
    *  call this computer ran and judged (`approved`) aren't judged again. */
   async #sessionChange(call: HolderCall, effect: "write" | "delete", reals: readonly string[]): Promise<void> {
     if (call.as.kind !== "session" || call.approved === true) return;
-    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this environment");
     await call.here.judge({ effect, paths: reals, top: false });
   }
 
@@ -2093,7 +2093,7 @@ export class LocalHolder implements Holder {
         // Only a transfer's landing here (its destination, a copy or a move's): judged entry by entry where it lands.
         // Each path it changes is judged where the change is made (`#sessionChange`, `landingsAllowed`).
         if (call.approved === true || isHereJudge(call.here)) return;
-        throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+        throw new ContractError("fenced", "a session's change here wasn't judged by this environment");
       case "peer":
         break;
       default:

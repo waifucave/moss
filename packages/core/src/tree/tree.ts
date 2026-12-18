@@ -234,7 +234,7 @@ export class CoreTree implements Tree {
     if (this.#isMemory(from) && dst !== src) {
       throw new ContractError("invalid", `${from} is in this bot's memory, which only its own sessions reach: read it and write it to ${to} instead`);
     }
-    if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between computers");
+    if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between environments");
     const r = await this.#o.transfer({ from, to, move, source: src, destination: dst, call });
     if (r.stopped !== undefined) {
       throw new ContractError("refused", `${to} has the files, but ${r.stopped}`, { kept: r.kept });
