@@ -8,14 +8,14 @@
 // as a download streams it. Nothing reaches the network or a real home.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { formatBundledManifest, measureBundledTree } from "@waifucave/moss-core";
-import { formatCoreFeed, generateFeedKey, packTarball, pluginsFeedFile, pluginsTarballFile, signFeed, type TarballFile } from "@waifucave/moss-update-feed";
-import { ensureServerPlugins, fetchBackoffFile, manifestSha256, measureTree, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins, swapPluginsIn, treeManifestSha256, type Opener } from "../src/plugins-install";
-import type { Fetcher } from "../src/self-update";
+import { formatCoreFeed, generateFeedKey, packTarball, pluginsFeedFile, pluginsTarballFile, signFeed, signFeedDigest, type TarballFile } from "@waifucave/moss-update-feed";
+import { ensureServerPlugins, fetchBackoffFile, httpOpen, manifestSha256, measureTree, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins, swapPluginsIn, treeManifestSha256, type Opener } from "../src/plugins-install";
+import { runBundledManifest, type Fetcher } from "../src/self-update";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const TARGET = "linux-x64" as const;
@@ -342,4 +342,75 @@ describe("the start: local copies first, a back-off, one lock", () => {
     expect(await c).toBe(3);
     expect(seen).toEqual(["a start", "a end", "b", "c"]);
   });
+});
+
+// A real release's tarball, as the release build makes it (CI's packages job: the built moss-core and its
+// moss-plugins tarball, named by MOSS_CAPPED_PLUGINS_CORE and MOSS_CAPPED_PLUGINS_TARBALL), installed the way a server
+// installs it: over a local HTTP server, signed with a throwaway key, with an older plugin set in place first. CI runs
+// it alone in a 1 GiB memory cgroup with no swap (MOSS_CAPPED_PLUGINS_MEMORY_MAX names the cap, which the row reads back
+// from the cgroup before it starts). Skipped where none of them is set.
+const CAPPED = { core: process.env.MOSS_CAPPED_PLUGINS_CORE, tarball: process.env.MOSS_CAPPED_PLUGINS_TARBALL, cap: process.env.MOSS_CAPPED_PLUGINS_MEMORY_MAX };
+describe("a real release's tarball", () => {
+  // Skipped only when none is set: CI's step sets all three, so a name lost on the way fails the row instead.
+  test.skipIf(CAPPED.core === undefined && CAPPED.tarball === undefined && CAPPED.cap === undefined)("installs over an older set on a server held to its memory cap", async () => {
+    expect(`core ${CAPPED.core !== undefined}, tarball ${CAPPED.tarball !== undefined}`).toBe("core true, tarball true");
+    const core = CAPPED.core!, tarball = CAPPED.tarball!;
+    // The cap is really there: this process's cgroup holds it, and no swap behind it.
+    const group = () => readFileSync("/proc/self/cgroup", "utf8").trim().split("\n").find((l) => l.startsWith("0::"))!.slice(3);
+    if (CAPPED.cap !== undefined) {
+      const max = readFileSync(`/sys/fs/cgroup${group()}/memory.max`, "utf8").trim();
+      const swap = readFileSync(`/sys/fs/cgroup${group()}/memory.swap.max`, "utf8").trim();
+      console.log(`capped row: cgroup ${group()}: memory.max ${max}, memory.swap.max ${swap}`);
+      expect(`${max} ${swap}`).toBe(`${CAPPED.cap} 0`);
+    }
+    const m = /^moss-plugins-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)-(darwin-arm64|linux-x64|linux-arm64|windows-x64)\.tar\.gz$/.exec(basename(tarball));
+    expect(m).not.toBeNull();
+    const [, version, target] = m! as unknown as [string, string, "linux-x64"];
+    const sha = await runBundledManifest(core);
+    expect(sha).toMatch(/^[0-9a-f]{64}$/);
+    // The tarball's SHA-512 and size, read a piece at a time, signed with a throwaway key as the release step signs.
+    const h = createHash("sha512");
+    let size = 0;
+    const fd = openSync(tarball, "r");
+    const buf = Buffer.allocUnsafe(1024 * 1024);
+    for (let n = readSync(fd, buf, 0, buf.length, null); n > 0; n = readSync(fd, buf, 0, buf.length, null)) { h.update(buf.subarray(0, n)); size += n; }
+    closeSync(fd);
+    const digest = h.digest();
+    const key = generateFeedKey();
+    const tarName = basename(tarball), feedName = pluginsFeedFile("latest", target);
+    const feed = enc(formatCoreFeed({ version, file: tarName, sha512: digest.toString("base64"), size }));
+    const small = new Map<string, Uint8Array>([[feedName, feed], [`${feedName}.sig`, enc(signFeed(feedName, feed, key.privateKey))], [`${tarName}.sig`, enc(signFeedDigest(tarName, digest, key.privateKey))]]);
+    // The tarball streams from disk (Bun.file), as a release's file server would send it.
+    const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => {
+      const name = decodeURIComponent(new URL(req.url).pathname.slice(1));
+      if (name === tarName) return new Response(Bun.file(tarball));
+      const b = small.get(name);
+      return b === undefined ? new Response("", { status: 404 }) : new Response(Buffer.from(b));
+    } });
+    try {
+      const base = `http://127.0.0.1:${http.port}`;
+      const release = { tag_name: `v${version}`, draft: false, prerelease: false, assets: [...small.keys(), tarName].map((name) => ({ name, browser_download_url: `${base}/${encodeURIComponent(name)}` })) };
+      const fetch: Fetcher = async (u, opts) => {
+        if (u.startsWith("https://api.github.com/")) return u.endsWith(`/releases/tags/v${version}`) ? enc(JSON.stringify(release)) : undefined;
+        const b = small.get(decodeURIComponent(new URL(u).pathname.slice(1)));
+        return b !== undefined && b.length <= opts.maxBytes ? b : undefined;
+      };
+      const home = mkdtempSync(join(tmpdir(), "moss-plugins-capped-"));
+      const dir = serverPluginsDir(home);
+      const OLD = [{ path: "moss/moss.json", bytes: enc(`{"id":"moss","old":true}`), executable: false }];
+      for (const f of OLD) { mkdirSync(join(dir, "moss"), { recursive: true }); writeFileSync(join(dir, f.path), f.bytes); }
+      const started = performance.now();
+      const r = await ensureServerPlugins({ dir, home, version, manifestSha256: sha, target, channel: "latest", publicKey: key.publicKey, fetch, open: httpOpen, committed: () => false, log: () => {} });
+      const seconds = ((performance.now() - started) / 1000).toFixed(1);
+      const rssMiB = (process.resourceUsage().maxRSS / 1024).toFixed(0);
+      let peak = "";
+      try { peak = `, the cgroup's peak (page cache counted) ${(Number(readFileSync(`/sys/fs/cgroup${group()}/memory.peak`, "utf8")) / 1048576).toFixed(0)} MiB`; } catch { /* no cgroup v2 here */ }
+      console.log(`capped row: ${tarName} (${(size / 1048576).toFixed(1)} MiB packed): ${JSON.stringify(r)} in ${seconds} s; this process's peak RSS ${rssMiB} MiB${peak}`);
+      expect(r.kind).toBe("installed");
+      expect(treeManifestSha256(dir)).toBe(sha!);
+      for (const left of [`${dir}.fetch`, `${dir}.fetch.download`]) expect(`${left} ${existsSync(left)}`).toBe(`${left} false`);
+    } finally {
+      http.stop(true);
+    }
+  }, 20 * 60_000);
 });
