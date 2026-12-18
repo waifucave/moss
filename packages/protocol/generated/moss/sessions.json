@@ -606,6 +606,10 @@
                   "type": "string",
                   "maxLength": 200
                 },
+                "level": {
+                  "type": "string",
+                  "maxLength": 32
+                },
                 "definition": {
                   "type": "string",
                   "maxLength": 200
@@ -1222,6 +1226,10 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "level": {
+                "type": "string",
+                "maxLength": 32
               },
               "definition": {
                 "type": "string",
@@ -2373,6 +2381,69 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.setLevel": {
+      "doc": "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "read-only",
+              "ask",
+              "ask-risky",
+              "accept-edits",
+              "automatic"
+            ]
+          },
+          "confirmed": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "id",
+          "level"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "applies": {
+            "type": "string",
+            "enum": [
+              "now",
+              "at-turn-end"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "applies"
         ],
         "additionalProperties": false
       }
@@ -5511,6 +5582,10 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "level": {
+                "type": "string",
+                "maxLength": 32
               },
               "definition": {
                 "type": "string",

@@ -76,6 +76,9 @@ export interface AgentDriverOptions {
   /** A turn starts, from this input and origin (before the agent is started or asked anything): what the conversation
    *  saw, as a bot's turn reports it (the addresses the user gave, the fetch budget's reset). */
   turnStarted?(input: TurnInput, origin: TurnOrigin | undefined): void;
+  /** A turn has ended, whatever way (the session is idle again unless another begins): a raise of the approval level that waited for
+   *  this moment takes effect. */
+  turnEnded?(): void;
   /** The agent answered on its own after its last turn, with no turn running (its background work finished): start a
    *  turn for it (an input of task `LATE_RESULT_TASK`), whose end carries that answer to the bot. Absent: the answer
    *  waits for the next turn. */
@@ -253,6 +256,7 @@ export class AgentDriver implements SessionDriver {
       return { reason: "end_turn", text: "(Its background work's answer went with its previous report.)" };
     }
     const end = await this.#turn(input, ctl);
+    try { this.#opts.turnEnded?.(); } catch { /* the level's follow-up never changes how a turn ended */ }
     // A failed turn says why in the conversation (the wire's turn end carries no text): the provider's own words, or MOSS's, as a
     // notice the person reads before they send again. The session is open, so what to do next is theirs to see.
     if (end.reason === "failed" && end.text !== undefined && end.text.trim() !== "") this.#record(ctl, { type: "agent_notice", text: end.text.trim().slice(0, 600) });
