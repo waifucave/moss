@@ -53,7 +53,7 @@ function studioTree(userHome: string, mossHome: string): TreeRouteDeps {
         return { computer: "Studio", path: join(mossHome, "bots", name, ...rest) };
       }
       if (name === "memory") {
-        if (as.kind !== "session" || as.bot === undefined || (as.sessionKind !== "bot" && as.sessionKind !== "side-thread")) throw new Error("no computer memory");
+        if (as.kind !== "session" || as.bot === undefined || (as.sessionKind !== "bot" && as.sessionKind !== "side-thread")) throw new Error("no environment memory");
         return { computer: "Studio", path: join(botPaths(mossHome, as.bot).memory, ...rest) };
       }
       return { computer: "Studio", path: join(userHome, ...rest) };
@@ -228,7 +228,7 @@ describeWithEmbeddedRuntime("a bot's file tools on home/memory/ (lane XC)", (spa
     const { driver } = setup(true, { caller: { kind: "session", sessionId: "s_code", sessionKind: "coding" } });
     try {
       const r = results(await driver.turn(user(`CALL Write ${JSON.stringify({ file_path: "home/memory/x.md", content: "x" })}`), control()));
-      expect(r[0]?.content).toContain("no computer memory");
+      expect(r[0]?.content).toContain("no environment memory");
     } finally {
       await driver.stop();
     }

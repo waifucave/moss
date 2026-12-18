@@ -8,7 +8,7 @@
 //   `list_index`, `status`, `selected_for_turn` (the one this session's tools act on) and `session_start` (the one it runs on).
 // * `attach_environment {environment_id | list_index, strict_match?, folder?}`: from now on Bash and the file tools act there,
 //   until attach_environment is called again. It answers one of three: attached, unavailable (offline) or not_found. An offline,
-//   unknown or ambiguous one changes nothing. Attached to one that goes off later, a call answers `computer offline`; the session
+//   unknown or ambiguous one changes nothing. Attached to one that goes off later, a call answers `environment offline`; the session
 //   stays attached (no fall back to another).
 // * `transfer_files {from, to, move?}`: files between environments by the direct path (`TreeTools.transferFiles`); a path may
 //   name its environment by name or by environment_id (`home/<id>/…`).

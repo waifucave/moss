@@ -168,7 +168,7 @@ describe("what a session is taught", () => {
     expect(mounted).not.toContain("start the command with");
     // By-folder, and nothing said: the same text, still teaching `cd home/<Computer>/…` and not the attach tools.
     expect(otherComputersLine({ ...base, shell: "by-folder" })).toBe(otherComputersLine(base));
-    expect(otherComputersLine(base)).toContain("A shell command that starts with `cd home/…` into another computer runs on that computer");
+    expect(otherComputersLine(base)).toContain("A shell command that starts with `cd home/…` into another environment runs in that environment");
     expect(otherComputersLine(base)).not.toContain("attach_environment");
     expect(otherComputersLine({ ...base, mount: {} })).toContain("start the command with `cd home/<Computer>/…`");
   });
@@ -211,7 +211,7 @@ describe("what a session is taught", () => {
     const devices = devicesBlock("Alpha", undefined, false, true);
     expect(devices).toContain("(list_environments, attach_environment; an attach lasts across turns until you attach again); transfer_files carries files between environments.");
     expect(devices).toContain("A plugin tool that takes a `computer` field says where it runs.");
-    expect(devicesBlock("Alpha", undefined, false, false)).toContain("A plugin tool that takes a `computer` field says which computer runs it.");
+    expect(devicesBlock("Alpha", undefined, false, false)).toContain("A plugin tool that takes a `computer` field says where it runs.");
     expect(devices).not.toContain("Where a tool takes");
     expect(devices).not.toMatch(PER_CALL_COMPUTER);
     // The tools' own texts: descriptions, parameter texts and every answer.

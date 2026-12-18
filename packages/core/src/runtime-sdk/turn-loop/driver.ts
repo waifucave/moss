@@ -110,8 +110,8 @@ export function serversSignature(servers: readonly BotMcpServer[]): string {
 
 /** The built-ins that start on-demand (§6.7 [D]), with what `Glossary` says of them. */
 export const ON_DEMAND_BUILTINS: readonly { name: string; description: string }[] = [
-  { name: "Glob", description: "Find files by name pattern (\"**/*.ts\"), anywhere in the folder tree; the search runs on the computer that holds the files." },
-  { name: "Grep", description: "Search file contents with a regular expression, anywhere in the folder tree; the search runs on the computer that holds the files." },
+  { name: "Glob", description: "Find files by name pattern (\"**/*.ts\"), anywhere in the folder tree; the search runs in the environment that holds the files." },
+  { name: "Grep", description: "Search file contents with a regular expression, anywhere in the folder tree; the search runs in the environment that holds the files." },
 ];
 
 /** The fields every hook and tool hook sees of a tool call. */
@@ -222,7 +222,7 @@ export function droppedRootsLine(text: string): string | undefined {
   if (m === null) return undefined;
   const roots = m[1]!.split(",").map((s) => s.trim()).filter((s) => s !== "").slice(0, 20);
   const shown = roots.map((r) => r.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 200)).join(", ");
-  return `[MOSS] This computer's sandbox couldn't finish checking ${shown}${roots.length === 20 ? " (and more)" : ""} in time, so shell commands can't write there this time; Write and Edit still can.`;
+  return `[MOSS] This environment's sandbox couldn't finish checking ${shown}${roots.length === 20 ? " (and more)" : ""} in time, so shell commands can't write there this time; Write and Edit still can.`;
 }
 
 /** The write roots the runtime left out of one command's sandbox and ran the command anyway (agent runtime 0.0.106's
@@ -1147,12 +1147,12 @@ export class BotSessionDriver implements SessionDriver {
         if (limit.signal.aborted && !signal.aborted) {
           return "Not run: the user paused the bots and the pause outlasted how long a call can wait (an hour). Nothing was done; try the call again once the bots are resumed.";
         }
-        return "Stopped: this computer may not act for the bot now (the user paused bots, or another computer runs them).";
+        return "Stopped: this environment may not act for the bot now (the user paused bots, or another environment runs them).";
       } finally {
         clearTimeout(timer);
       }
     }
-    return this.#ctx.mayAct() ? undefined : "Stopped: this computer no longer runs the bot.";
+    return this.#ctx.mayAct() ? undefined : "Stopped: this environment no longer runs the bot.";
   }
 
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
@@ -1181,7 +1181,7 @@ export class BotSessionDriver implements SessionDriver {
       // local path, never run on this disk.
       if (mark !== undefined) {
         this.#remoteCalls.delete(opts.toolUseID!);
-        return { behavior: "deny", message: "This call names another computer's path and wasn't run there; try it again." };
+        return { behavior: "deny", message: "This call names another environment's path and wasn't run there; try it again." };
       }
       const r = await inner(name, input, opts);
       // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
@@ -1281,7 +1281,7 @@ export class BotSessionDriver implements SessionDriver {
         const reason = hold.why === "interrupt" ? "Interrupted while the bots were paused."
           : reopening ? "The bot's runtime restarted while the bots were paused; this is kept for the next turn."
             : hold.why === "closing" || this.#stopped ? "The session ended while the bots were paused."
-              : signal.aborted ? "The bots stayed paused too long." : "Stopped: this computer no longer runs the bot.";
+              : signal.aborted ? "The bots stayed paused too long." : "Stopped: this environment no longer runs the bot.";
         // One of the host's inputs is never carried: not taken, it goes back to the host's line.
         const hostInput = t !== undefined && typeof prompt === "string" && [t.start, ...t.unfolded].some((p) => p.index !== undefined && p.text === prompt);
         if (reopening && typeof prompt === "string" && !hostInput) this.#carry.push(prompt);
@@ -1583,7 +1583,7 @@ export class BotSessionDriver implements SessionDriver {
   #toOtherComputer(route: Extract<TreeRoute, { kind: "other" }>, r: { ask?: string; askBy?: string; input: unknown }, input: ToolUseInput, callId: string): Record<string, unknown> {
     if (this.#d.tree?.tools === undefined || callId === "") {
       const why = callId === "" ? `${route.computer} holds that path, and this call has no id to run it there by; try it again`
-        : route.online ? `${route.computer} holds that path, and this computer can't reach another's tree` : `computer offline: ${route.computer} is offline`;
+        : route.online ? `${route.computer} holds that path, and this environment can't reach another's tree` : `environment offline: ${route.computer} is offline`;
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
     }
     // The plugins' say goes with the call (the review's blocker 1): their ask makes the holder ask the user for it
@@ -1617,7 +1617,7 @@ export class BotSessionDriver implements SessionDriver {
     if (candidates.length === 0 || !mounts.canMount()) return { ran: false };
     const computer = this.#liveFolderNamed(candidates);
     if (computer === undefined) return { ran: false };
-    if (this.#d.tree?.directory.get(computer)?.online !== true) return { offline: `computer offline: ${computer} is offline` };
+    if (this.#d.tree?.directory.get(computer)?.online !== true) return { offline: `environment offline: ${computer} is offline` };
     await mounts.before(sessionId, paths.scratch, { forFileTool: true });
     return { ran: true };
   }
@@ -1897,7 +1897,7 @@ export class BotSessionDriver implements SessionDriver {
       return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", ...(hint === undefined ? {} : { additionalContext: hint }), ...(replaced === undefined ? {} : { updatedToolOutput: replaced }) } };
     }
     await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
-    return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this computer's copy of ${copy.original}, made for this Read and removed now.` } };
+    return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this environment's copy of ${copy.original}, made for this Read and removed now.` } };
   }
 
   /** The tool hooks: the pause and the lease first, then the plugins' `tool.before`; `tool.after` after the call. */

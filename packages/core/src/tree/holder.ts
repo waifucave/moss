@@ -535,9 +535,9 @@ export class LocalHolder implements Holder {
     try {
       rule = (moving ? personReadDeniedMoving : personReadDenied)(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os, ...(call === undefined ? {} : { idents: this.#identsOf(call) }) });
     } catch {
-      return `${real} can't be read here: this computer's read rules could not be checked`;
+      return `${real} can't be read here: this environment's read rules could not be checked`;
     }
-    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot on every computer. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
+    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot in every environment. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
   }
 
   /** Whether `call` may see (and so take) a real path here: the fence's read-denied items are hidden. */
@@ -1301,7 +1301,7 @@ export class LocalHolder implements Holder {
       // a command there is, by the same fence, rules and level (`#fenced`, the judge), and never for anyone else.
       if (as?.kind !== "peer") throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
       const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
-      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this computer`);
+      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this environment`);
       if (this.os === "windows") {
         const [drive, ...below] = segments;
         if (drive === undefined || !/^[A-Za-z]$/.test(drive)) throw new ContractError("invalid", `${path}: on Windows the first part of a disk path is the drive letter (disk/${parts.name}/C/…)`);
@@ -1311,12 +1311,12 @@ export class LocalHolder implements Holder {
     }
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
-      if (bot === undefined || !this.#o.botsRoot) throw new ContractError("not_found", `no computer ${MEMORY_FOLDER}`);
+      if (bot === undefined || !this.#o.botsRoot) throw new ContractError("not_found", `no environment ${MEMORY_FOLDER}`);
       return { area: "memory", root: join(this.#o.botsRoot, pluginIdToSegment(bot), MEMORY_FOLDER), segments, treePath };
     }
     if (parts.area === "home") {
       const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
-      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this computer`);
+      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this environment`);
       // `.moss` is this computer's MOSS home, wherever it is on disk.
       if (this.#o.mossHome !== undefined && segments.length > 0 && foldName(segments[0]!, this.os) === MOSS_HOME_NAME) {
         return { area: "moss", root: this.#o.mossHome, segments: segments.slice(1), treePath };
@@ -1324,7 +1324,7 @@ export class LocalHolder implements Holder {
       return { area: "home", root: this.#o.home, segments, treePath };
     }
     const bot = pluginIdFromSegment(parts.name);
-    if (!this.#o.botsRoot || !this.#o.runsBot?.(bot)) throw new ContractError("not_found", `this computer doesn't run ${bot}`);
+    if (!this.#o.botsRoot || !this.#o.runsBot?.(bot)) throw new ContractError("not_found", `this environment doesn't run ${bot}`);
     return { area: "bot", root: join(this.#o.botsRoot, pluginIdToSegment(bot)), segments, treePath };
   }
 

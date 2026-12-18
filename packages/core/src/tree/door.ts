@@ -202,8 +202,8 @@ export class TreeDoor {
     const input = route.input ?? call.input;
     const tools = this.#tree.tools;
     if (tools === undefined) return { kind: "denied", reason: "the other environments' files can't be reached from here" };
-    // The same error either way; an attached session knows the computers as environments.
-    if (!route.online) return { kind: "answered", text: `Error: ${this.#router.shell === "attached" ? "environment" : "computer"} offline: ${route.computer} is offline`, isError: true };
+    // An agent knows the computers as environments, in either shell mode.
+    if (!route.online) return { kind: "answered", text: `Error: environment offline: ${route.computer} is offline`, isError: true };
     // This computer's own floors for the call, before anything runs there (the review's should-fix 3): a write by a
     // file tool to a place that runs later is refused by name, as bot-check refuses it for a path it can't resolve.
     const floor = this.#tree.remoteFloor?.(name, input, route.cwd);

@@ -577,7 +577,7 @@ export class TreeRouter {
   #elsewhere(cwd: string): TreeRoute {
     const p = this.#place(cwd);
     if (p === null || "refused" in p) return { kind: "refused", reason: p !== null && "refused" in p ? p.refused : `${cwd} isn't in the folder tree` };
-    if ("here" in p) return { kind: "refused", reason: `${cwd} is on this computer now; cd into it again` };
+    if ("here" in p) return { kind: "refused", reason: `${cwd} is in this environment now; cd into it again` };
     return { kind: "other", computer: p.other, online: p.online, cwd };
   }
 

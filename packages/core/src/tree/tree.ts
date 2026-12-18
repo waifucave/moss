@@ -113,7 +113,7 @@ export class CoreTree implements Tree {
     if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
     if (parts.area === "disk") {
       const c = this.#o.directory.get(parts.name);
-      if (!c) throw new ContractError("not_found", `no computer ${parts.name}`);
+      if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
       const real = diskReal(c.os, parts.rest);
       if (real === undefined) throw new ContractError("invalid", `${path} isn't a path on ${c.name}'s disk (disk/${c.name}/… then, on Windows, the drive letter first)`);
       return { computer: c.name, path: real, area: "disk" };
@@ -121,14 +121,14 @@ export class CoreTree implements Tree {
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
       const c = this.#o.directory.get(this.#o.directory.self());
-      if (bot === undefined || !c?.home) throw new ContractError("not_found", `no computer ${MEMORY_FOLDER}`);
+      if (bot === undefined || !c?.home) throw new ContractError("not_found", `no environment ${MEMORY_FOLDER}`);
       const root = c.botsRoot ?? joinReal(c.os, c.home, ".moss/bots");
       const inside = `${pluginIdToSegment(bot)}/${MEMORY_FOLDER}${parts.rest === "" ? "" : `/${parts.rest}`}`;
       return { computer: c.name, path: joinReal(c.os, root, inside), area: "bot", bot };
     }
     if (parts.area === "home") {
       const c = this.#o.directory.get(parts.name);
-      if (!c) throw new ContractError("not_found", `no computer ${parts.name}`);
+      if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
       if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
       // `home/<Computer>/.moss/` is that computer's MOSS home, wherever it is on its disk.
       const [first, ...below] = parts.rest.split("/");
@@ -141,7 +141,7 @@ export class CoreTree implements Tree {
     const bot = pluginIdFromSegment(parts.name);
     const name = this.#o.botComputer(bot);
     const c = name === undefined ? undefined : this.#o.directory.get(name);
-    if (!c) throw new ContractError("not_found", `no computer runs ${bot}`);
+    if (!c) throw new ContractError("not_found", `no environment runs ${bot}`);
     if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
     const root = c.botsRoot ?? joinReal(c.os, c.home, ".moss/bots");
     return { computer: c.name, path: joinReal(c.os, root, parts.rest === "" ? pluginIdToSegment(bot) : `${pluginIdToSegment(bot)}/${parts.rest}`), area: "bot", bot };
