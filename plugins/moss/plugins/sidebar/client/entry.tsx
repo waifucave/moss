@@ -12,7 +12,7 @@ import { Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plu
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
-import type { AgentStatus, AppGlyph, LinkState, SidebarApp, SidebarProject, SidebarRoute } from "./types";
+import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
 export interface ShellRoute {
@@ -23,9 +23,12 @@ export interface ShellRoute {
 export interface SidebarEntryProps {
   route: ShellRoute;
   navigate: (route: ShellRoute) => void;
-  /** The shell holds whether the sidebar is a rail of icons: set, the sidebar follows it. */
+  /** The shell holds whether the sidebar is hidden: set, the sidebar follows it. Hidden, it draws nothing (the window's own button shows it again). */
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
+  /** Told how many things the sidebar would be telling the person (a session that needs an answer besides the one shown, the link being down),
+   *  whenever the number changes, hidden or not: the window marks its show button while it is above none. */
+  onNotice?: (count: number) => void;
   /** The shell's say over closing a session's tab (it may ask first when a panel holds unsaved work). `false`: the tab is
    *  not closed now (the shell is asking, or kept it). None: the sidebar has no tab-close button. */
   onClose?: (id: string) => Promise<boolean> | boolean;
@@ -195,6 +198,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     });
   }
 
+  // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
+  const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
+  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => x.id !== shownId && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && link.state !== "connected" ? 1 : 0);
+  const told = props.onNotice;
+  useEffect(() => { told?.(notice); }, [notice, told]);
+
   const apps: SidebarApp[] = useSpotEntries("sidebar.app").entries.flatMap((e) => {
     const opens = e.fields?.opens;
     const title = fieldText(e.fields?.title);
@@ -215,6 +224,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
   };
 
+  if (collapsed) return null;
   return (
     <Sidebar
       route={toSidebarRoute(props.route)}
@@ -231,7 +241,6 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
       onPlugins={() => go({ kind: "plugins" })}
-      collapsed={collapsed}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
     />
   );

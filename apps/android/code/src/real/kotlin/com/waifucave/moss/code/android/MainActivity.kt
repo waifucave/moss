@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.ui.BackgroundKeeper
 import com.waifucave.moss.phone.ui.Foreground
 import com.waifucave.moss.phone.ui.MossCodeApp
 import com.waifucave.moss.phone.ui.PairingLinkInbox
@@ -25,7 +26,7 @@ import com.waifucave.moss.phone.ui.takePairingLink
  */
 class MainActivity : ComponentActivity() {
     private val foreground = Foreground()
-    private val keeper by lazy { BackgroundKeeper(this, foreground) }
+    private val keeper by lazy { BackgroundKeeper(this, foreground, PhoneApp.code) }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* granted or not, the service runs */ }
 
     override fun onStart() { super.onStart(); keeper.onStart() }

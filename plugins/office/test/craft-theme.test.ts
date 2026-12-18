@@ -32,7 +32,7 @@ describe("MOSS's tokens as a Craft theme", () => {
     expect(theme).toMatchObject({ schema: "craft-design-theme", schema_version: 1, id: "moss.host", variants: "both" });
     expect(theme.light).toMatchObject({
       "surface.background": "#F5F5F5", "surface.panel": "#FFFFFF", "surface.chrome": "#F7F7F7", "surface.control": "#F0F0F0",
-      "line.border": "#E8E8E8", "line.control_edge": "#DCDCDC", "line.focus": "#0A0A0A",
+      "line.border": "#E8E8E8", "line.control_edge": "#DCDCDC", "line.focus": "#7A7A7A",
       "text.normal": "#1F1F1F", "text.muted": "#6B6B6B", "accent.solid": "#0A0A0A", "accent.soft": "#00000012",
       "text.on_accent": "#FFFFFF", "state.hover": "#EFEFEF", "state.selected": "#DFDFDF", "status.bad.fg": "#C93C3C",
     });
@@ -44,7 +44,7 @@ describe("MOSS's tokens as a Craft theme", () => {
   test("dark: the dark pins in full; the light map holds only the sheet's selection and focus, in an ink that reads on the white sheet", () => {
     const { theme, appearance } = editorTheme(DARK);
     expect(appearance).toBe("dark");
-    expect(theme.dark).toMatchObject({ "surface.background": "#202020", "surface.panel": "#191919", "text.normal": "#F2F2F2", "accent.solid": "#F2F2F2", "line.focus": "#F2F2F2" });
+    expect(theme.dark).toMatchObject({ "surface.background": "#202020", "surface.panel": "#191919", "text.normal": "#F2F2F2", "accent.solid": "#F2F2F2", "line.focus": "#8C8C8C" });
     expect(theme.light).toEqual({ "accent.solid": "#191919", "accent.soft": "#1919191F", "line.focus": "#191919" });
   });
 

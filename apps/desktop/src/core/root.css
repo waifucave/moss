@@ -60,7 +60,8 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page__link { border: none !important; background: none !important; padding: 0 !important; color: var(--moss-color-accent-text, CanvasText) !important; text-decoration: underline; align-self: flex-start; }
 /* The guide's checkboxes and focus ring follow the theme's neutral accent, never the OS's. */
 .moss-page, .moss-notices__panel { accent-color: var(--moss-color-accent, CanvasText); }
-.moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: 2px solid var(--moss-color-focus, CanvasText); outline-offset: 2px; }
+.moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, var(--moss-color-focus, CanvasText)); outline-offset: var(--moss-focus-ring-offset, -2px); }
+.moss-page :where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible, .moss-notices__panel :where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"])):focus-visible { outline: none; }
 
 /* The engine's notices (notices.ts): a small quiet pill while there are notices, a short list above it. They live in a strip of their own
    BELOW the stage, in the flow: the stage gives up the strip's height while it shows and takes the whole window again when it is

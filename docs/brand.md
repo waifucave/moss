@@ -14,7 +14,7 @@ The look has one source: `plugins/moss/plugins/base-theme/theme.json` (light val
 | 4 | Radii come from the radius scale (`radius.small` 6, `medium` 8, `large` 12, `huge` 24, `round`), or a `control.*` radius. | The layers over a scrolling list (the bar's backing, a pinned card's edge): `base-theme/test/layers.test.ts`. The rest: not checked yet. |
 | 5 | Type is the theme's font stack and sizes (`font.*`). MOSS ships no font files: the faces are each system's own. | Not checked yet. |
 | 6 | Icons sit on a 24 px grid at stroke 2 (`icon.size`, `icon.stroke`), drawn in `currentColor`, with no fill colours. The bar draws them at 18 px and stroke 1.75 (`icon.size.bar`, `icon.stroke.bar`). Bar glyphs are drawn as ink masks. | Not checked yet. |
-| 7 | Controls: a button, an input, a tab and a toolbar use `control.*` for height, padding and corner, `state.*` for hover, pressed and selected, and `focus.ring.*` for the keyboard ring. Once the SDK components land they are the way to draw them. | Values and contrast: `base-theme/test/theme.test.ts`, `catalogs.test.ts`. Use: not checked yet. |
+| 7 | Controls: a button, an input, a tab and a toolbar use `control.*` for height, padding and corner, `state.*` for hover, pressed and selected, and `focus.ring.*` for the keyboard ring (the base theme draws it once for every part, so a plugin writes no focus rule of its own). Once the SDK components land they are the way to draw them. | Values and contrast: `base-theme/test/theme.test.ts`, `catalogs.test.ts`. Use: not checked yet. |
 | 8 | Panels draw no title bar or window chrome of their own, carry no other product's marks, follow the theme live in light and dark (`appearance` is told to every part), use MOSS's focus ring, and draw empty, loading and error states the MOSS way. | `appearance`: `apps/desktop/test/runtime.test.ts`. The rest: not checked yet. |
 | 9 | Bundled plugins must be indistinguishable from MOSS's own panels. A third-party plugin is asked to use the tokens and components, and must pass the no-blue row only. | No-blue row only. |
 | 10 | Phones use the same tokens, each platform's own shapes. | Not checked yet. |
@@ -35,7 +35,7 @@ Taken from what MOSS Code's own shell and conversation draw. Each catalogue entr
 | Tab (`control.tab.*`) | 31 px | 10 px | 12 px |
 | Toolbar (`control.toolbar.*`) | 45 px | 8 px | 8 px (its buttons) |
 
-Focus ring: 2 px line, 1 px off the control, in the ink (`focus.ring.*`). Hover and selected fills are the theme's neutral steps; a press takes the selected step.
+Focus ring: a thin line (1.5 px) just inside the control's edge, following its corner, in a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes (`focus.ring.*`), shown for a keyboard focus only; a mouse press shows none. A text field draws no ring at all (its caret shows); a field in a visible box may strengthen that box's own 1 px edge to `color.hairline.raised`. Hover and selected fills are the theme's neutral steps; a press takes the selected step.
 
 ## Changing the look
 

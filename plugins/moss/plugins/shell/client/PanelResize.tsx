@@ -64,6 +64,8 @@ interface Options {
   root: RefObject<HTMLElement | null>;
   sidebar: RefObject<HTMLElement | null>;
   panel: RefObject<HTMLElement | null>;
+  /** Changes when the sidebar's element comes or goes (the sidebar is hidden or shown): the geometry is read again. */
+  rev?: unknown;
 }
 
 export interface PanelResize {
@@ -76,7 +78,7 @@ export interface PanelResize {
   handle: ReactNode;
 }
 
-export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sidebar, panel }: Options): PanelResize {
+export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sidebar, panel, rev }: Options): PanelResize {
   const [geo, setGeo] = useState({ win: 0, side: 0, panel: 0 });
   useLayoutEffect(() => {
     const els = [root.current, sidebar.current, panel.current];
@@ -90,7 +92,7 @@ export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sid
     const ro = new ResizeObserver(measure);
     for (const el of els) if (el) ro.observe(el);
     return () => ro.disconnect();
-  }, [asideShown, root, sidebar, panel]);
+  }, [asideShown, root, sidebar, panel, rev]);
 
   // The kept width as this window shows it: a drag or key press changes it at once, and it is told on release.
   const [width, setWidth] = useState<number | undefined>(kept);

@@ -102,6 +102,9 @@ export interface PairOptions {
   onAhead?: (client: DaemonClient, hello: MossHelloResult) => void | Promise<void>;
   /** The daemon asked the app to quit (`app.quit`): the pair is stopping, for a Quit elsewhere or an update. */
   onDaemonQuit?: (reason: "quit" | "update") => void;
+  /** Asked when the daemon says to quit for an update (a newer copy of this program took over): true goes on (nothing unsaved, or the
+   *  person said quit anyway); false keeps the app open, and the daemon is told so (`kept`). Absent: always yes. */
+  mayLeave?: () => Promise<boolean>;
 }
 
 type HelloParamsOrUndefined = MossHelloParams | undefined | Promise<MossHelloParams | undefined>;
@@ -163,10 +166,12 @@ export class Pair {
     this.now = opts.now ?? Date.now;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.log = opts.log ?? (() => {});
-    this.handlers.set("app.quit", (params) => {
+    this.handlers.set("app.quit", async (params) => {
       const parsed = APP_METHODS.appQuit.params.safeParse(params);
       if (!parsed.success) throw new Error("app.quit needs a reason: quit or update");
       const reason = parsed.data.reason;
+      // A window that holds unsaved work asks its person first when a newer copy took over; "Keep open" leaves it up and says so.
+      if (reason === "update" && this.opts.mayLeave !== undefined && !(await this.opts.mayLeave().catch(() => false))) return { ok: true, kept: true };
       this.leaving = true;
       this.setState({ kind: "quitting" });
       // Answer first, then leave: the daemon waits for the answer before it stops.

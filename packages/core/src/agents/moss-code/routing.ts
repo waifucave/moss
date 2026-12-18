@@ -19,6 +19,7 @@ import type { Os } from "@waifucave/moss-protocol";
 import { NO_HOOKS, type TurnHooks } from "../../runtime-sdk/turn-loop/hooks";
 import type { CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
+import type { HereJudge } from "../../tree/here-judge";
 import { isAbsolute, join } from "node:path";
 import { stat as statAsync } from "node:fs/promises";
 import { secretPlaceOf } from "../../fence/secret-reads";
@@ -47,9 +48,18 @@ export interface AgentRoutingSession {
   /** Waits while the pause holds; true when the call may go on (the backend's `holdWhilePaused`). */
   hold(signal: AbortSignal): Promise<boolean>;
   attachedChanged?(device: string): void;
+  /** The session is a coding harness's (Codex, Claude Code, …): its attach and detach results add a clause about its built-in tools. */
+  harness?: true;
+  /** This computer's judgement of what a call does on its own disk (`tree/here-judge.ts`), for a transfer that reads or writes it. Without
+   *  one, such a transfer is refused (the door's guard). */
+  here?(command: string, signal?: AbortSignal): HereJudge | undefined;
 }
 
 export interface AgentRouting {
+  /** Where the session acts when that is another computer: its name and the folder a command starts in (a tree path); undefined: here. */
+  attached(): { computer: string; folder: string } | undefined;
+  /** The person (or the model) moves the session to `computer`, recorded as `attach_computer` records it: ONE state, whoever sets it. */
+  attach(computer: string, folder?: string): void;
   hooks: { route: HookCallbackMatcher[]; handOff: HookCallbackMatcher[] };
   /** MOSS's own tools of an attached session, served beside the runtime's. */
   tools: readonly CoreToolDef[];
@@ -111,9 +121,9 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     const door = new TreeDoor({
       sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer, ...(s.level === undefined ? {} : { level: s.level }),
       gate: async (signal) => ((await s.hold(signal)) ? undefined : PAUSED),
-      // This computer's judgement of what a call does on its own disk is not given to a coding session yet: a transfer that
-      // would read or write this disk is refused with that reason, one between other computers goes.
-      here: () => undefined,
+      // This computer's judgement of what a call does on its own disk (the session's own, `AgentRoutingSession.here`): a transfer that reads or
+      // writes this disk is judged by it; a session given none has such a transfer refused, one between other computers goes.
+      here: (command, signal) => s.here?.(command, signal),
       origin: () => undefined,
       log: (line) => d.log?.(line),
       hooks: d.hooks ?? NO_HOOKS,
@@ -180,10 +190,17 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       }],
     }];
 
-    const tools = door.computerTools();
+    const tools = door.computerTools(s.harness === true ? { builtIns: true } : {});
     const names = new Set(tools.map((t) => t.name));
     const note = lost ? ` The computer you were attached to is no longer one of the user's paired computers, so you are attached to ${s.computer}, the computer you run on.` : "";
     return {
+      attached: () => (router.attachedFolder === undefined ? undefined : { computer: router.attachedTo, folder: router.attachedFolder }),
+      attach: (computer, folder) => {
+        router.attach(computer, folder);
+        tree.attachments?.set(s.sessionId, computer);
+        const device = tree.deviceOf?.(computer);
+        if (device !== undefined) s.attachedChanged?.(device);
+      },
       hooks: { route, handOff },
       tools,
       answered: (id) => done.delete(id),

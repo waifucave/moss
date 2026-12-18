@@ -57,6 +57,10 @@ export interface ShellStart {
   panels?: string[];
   /** The panel shows its options page (no tab yet). */
   options?: boolean;
+  /** The panel fills the area right of the sidebar. */
+  full?: boolean;
+  /** The sidebar starts hidden. */
+  sidebarHidden?: boolean;
   /** A coding agent open in the panel. */
   agent?: string;
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
@@ -75,6 +79,8 @@ export interface ShellProps {
   report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string }; trail?: ShellTrail; tabs?: { panel: number; sessions: number } }) => void;
   /** A tab chord the app took (new, close, next, previous tab), applied once per `n` to the row the focus is in: the panel's tabs with the focus in the
    *  panel (`where: "panel"` for a browser page's, whose focus is in the native view), else the session strip's. */
+  /** Counts the Escape presses made inside a browser page of the panel (the page's keys never reach this document). */
+  panelEscape?: number;
   tabKey?: { n: number; chord: "new" | "close" | "next" | "prev"; where?: "panel" };
 }
 
@@ -151,7 +157,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
   // Each session tab's side column (beside the conversation; `session` in its list) and its panel's tabs (`panel-tabs.ts`).
   const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : {}));
-  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.fromKinds(props.start.panels) } : {}));
+  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : {}));
   // The open session tabs in the top bar's strip, in the order they were opened: a session the window shows has one (added below), and closing
   // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
   const [tabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
@@ -276,7 +282,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // from a dialog (a level change, removing a device), which has no session.
   const { cards } = useApprovals();
   const showing = new Set([tabSession, agent].filter((s): s is string => s !== undefined));
-  const cardPending = cards.some((c) => c.session === undefined || showing.has(c.session));
+  // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
+  // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
+  const ownChange = (c: (typeof cards)[number]) => c.kind === "change" && c.origin === "user" && c.subject !== undefined;
+  const cardPending = cards.some((c) => !ownChange(c) && (c.session === undefined || showing.has(c.session)));
+  // A card waiting in the conversation (the tab's own, or one raised from a dialog, which the window draws there): the panel cannot fill
+  // the area over it, since a hidden card cannot be answered. The split comes back while it waits and the panel fills the area again
+  // once it is answered (the choice is kept in the tab's panel state). A person's own change card is drawn by Settings or the window's
+  // strip, not in the conversation, so it never brings the split back.
+  const conversationCard = cards.some((c) => !ownChange(c) && (c.session === undefined || c.session === tabSession));
 
   const appButtons = useSpotEntries("sidebar.app").entries;
   // A page's own line and controls on the bar (`page.bar`, keyed by route as `main` is): only from the plugin whose `main`
@@ -512,7 +526,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   // The row: no shortcuts of its own (the bar draws them only while the panel is closed); + lists the same types the options page does.
   const openFromPicker = (id: string) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true, person: true }); };
-  const row = <PanelTabRow model={model} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))} />;
+  // The panel fills the area right of the sidebar: kept per session tab with the tab's other panel state, ended by hiding the panel.
+  const panelFull = Boolean(kind) && model.shown && model.full === true && !conversationCard;
+  const row = <PanelTabRow model={model} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
+    full={panelFull} fullBlocked={conversationCard} onFull={() => setModel((m) => T.setFull(m))} />;
   const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 
   const toggles = kind ? (
@@ -562,7 +579,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tokens = useTokens();
   const shape = shapeOf(undefined);
   // The sidebar is the app's own and the same on every tab: one fold the user's toggle sets, kept for the window's life.
-  const [collapsedBy, setCollapsedBy] = useKept<Record<string, boolean>>("shell.sidebar", () => ({}));
+  const [collapsedBy, setCollapsedBy] = useKept<Record<string, boolean>>("shell.sidebar", () => (props.start?.sidebarHidden === true ? ({ "*": true } as Record<string, boolean>) : ({} as Record<string, boolean>)));
   const sidebarCollapsed = collapsedBy["*"] ?? false;
   // The sidebar's drawn width (Window measures it): a tab starts at its right edge.
   const [sidebarWidth, setSidebarWidth] = useState<number | undefined>();
@@ -570,6 +587,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const px = (v: unknown, or: number) => { const n = Number.parseFloat(String(v ?? "")); return Number.isFinite(n) && n >= 0 ? Math.round(n) : or; };
   const safeArea = { left: px(tokens["frame.window.controls"], 80), top: px(tokens["frame.inset.top"], 44) };
   const setCollapsed = (v: boolean) => setCollapsedBy((c) => ({ ...c, "*": v }));
+  // What a hidden sidebar still has to say: the sidebar counts its own (a session that needs an answer besides the one shown, the link
+  // being down); a card waiting in a session this window does not show is the same news.
+  const [sidebarCount, setSidebarCount] = useState(0);
+  const sidebarNotice = sidebarCount > 0 || cards.some((c) => c.session !== undefined && !showing.has(c.session));
 
   // Where the window is, said to the core for the plugin frames that read it (`shell.state`): data only, whenever it changes.
   const appEntries = useSpotEntries("sidebar.app").entries;
@@ -639,6 +660,28 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     }
   }, [act]);
 
+  // Escape puts the split back while the panel fills the area, unless something in the page took the key (a field, a menu, the terminal, a dialog).
+  useEffect(() => {
+    if (!panelFull) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], [data-view="terminal"], .cl-window__dialog, [data-new-tab-menu]')) return;
+      e.preventDefault();
+      latest.current.setModel((m) => T.setFull(m, false));
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelFull]);
+  // The same, when the key was pressed inside a browser page of the panel (the desktop app tells the shell; the page got the key too).
+  const escapeDone = useRef(props.panelEscape ?? 0);
+  useEffect(() => {
+    const n = props.panelEscape ?? 0;
+    if (n === escapeDone.current) return;
+    escapeDone.current = n;
+    if (panelFull) latest.current.setModel((m) => T.setFull(m, false));
+  }, [props.panelEscape, panelFull]);
+
   return (
     <>
     <Window
@@ -651,13 +694,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onClose: closeTab }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onNotice: setSidebarCount, onClose: closeTab }} />}
+      sidebarHidden={sidebarCollapsed}
+      onShowSidebar={() => setCollapsed(false)}
+      sidebarNotice={sidebarNotice}
       title={title}
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}
       toggles={toggles}
       side={side}
+      panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
       dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
       cardPending={cardPending}

@@ -39,6 +39,10 @@ const BIN = process.env.MOSS_LINK_BIN ?? join(repo, "native/link/target/release/
 const BIND = opt("--bind") ?? "127.0.0.1:47811";
 const CONTROL_PORT = Number(opt("--control-port") ?? 8790);
 const MEMORY = args.includes("--memory");
+// `--relay default`: n0's public relays for the sidecar (default none). With a sidecar that has no IP transport (the workflow's
+// wrapper sets MOSS_LINK_TEST_NO_IP=1, the link's own switch for tests), every connection goes through a relay: the keep-alive
+// timing over a relay (KeepAliveTimingTests).
+const RELAY = opt("--relay") ?? "disabled";
 const log = (line: string) => process.stderr.write(`[iw-engine] ${line}\n`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-iw-engine-")));
@@ -103,7 +107,7 @@ async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
     links: {
-      ...(net ? { wire: (k: { publicKey: Uint8Array }) => net.endpoint(k.publicKey) } : { binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: BIND } }),
+      ...(net ? { wire: (k: { publicKey: Uint8Array }) => net.endpoint(k.publicKey) } : { binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: BIND } }),
       handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
     },
@@ -191,6 +195,7 @@ const wordsNow = (): string[] | undefined => {
 };
 
 const decisions = new Map<string, Promise<unknown>>();
+let halted = false;
 async function run(cmd: Record<string, unknown>): Promise<unknown> {
   switch (cmd.cmd) {
     case "begin": {
@@ -291,6 +296,23 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       return decisions.get(cmd.cardId as string);
     case "pendingCards":
       return broker().cards().map((c: { id: string }) => c.id);
+    case "halt": {
+      // The engine stops (the phone loses its link and dials with backoff) until `resume` starts it again on the same home.
+      if (halted) return { halted: true };
+      app.close();
+      await daemon.stop();
+      decisions.clear();
+      halted = true;
+      return { halted: true };
+    }
+    case "resume": {
+      if (!halted) return { resumed: false };
+      await boot();
+      halted = false;
+      // Over a relay the engine's endpoint takes a moment to reach its relay after it starts: the timing begins after that.
+      if (RELAY !== "disabled") await Bun.sleep(3_000);
+      return { resumed: true };
+    }
     case "restart": {
       // The whole engine stops and starts again on the same home: the same link key, the same bound address.
       app.close();

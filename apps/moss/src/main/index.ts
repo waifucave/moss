@@ -976,6 +976,9 @@ function wireBridge(): void {
   // MOSS Screen's two macOS grants (a Settings row): the state any time (it never makes macOS prompt); the asking only right after the person's own press.
   handle("moss:screen-grants", () => engine.screenGrants());
   handle("moss:screen-ask", (w) => (personPressed(w, "allowing screen viewing") ? engine.askScreenGrants() : engine.screenGrants()));
+  // "Use moss in the terminal" (a Settings row): the state any time; the switch only right after the person's own press.
+  handle("moss:cli-path", () => engine.cliPath());
+  handle("moss:cli-path-set", (w, a) => (typeof a.on === "boolean" && personPressed(w, "the terminal switch") ? engine.setCliPath(a.on) : engine.cliPath()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);
     if (id === undefined || !personPressed(w)) return false;
@@ -1064,6 +1067,27 @@ function wireBridge(): void {
       n.on("click", () => { void openWindow().then((w) => { if (!w.isDestroyed()) { w.show(); w.focus(); } }); });
       n.show();
     } catch { /* the desktop has no notifications */ }
+  });
+  // A change the person made themselves, placed in this window while it is behind: the window comes forward, the card in its strip.
+  engine.onOwnChange((id, notice) => {
+    const w = mainWindow;
+    if (headless) return;
+    if (w === undefined || w.isDestroyed()) { log(`card: ${id} (a change the person made) opens the window`); void openWindow(); return; }
+    if (w.isFocused()) return;
+    log(`card: ${id} (a change the person made) brought the window forward`);
+    try { if (w.isMinimized()) w.restore(); w.show(); } catch { /* the system may not let it come forward: the card waits in the strip */ }
+    // Another app has the focus and the system kept it: one notification says who wants to join (never the words); its click brings the window.
+    if (notice !== undefined && Notification.isSupported()) {
+      setTimeout(() => {
+        if (w.isDestroyed() || w.isFocused()) return;
+        try {
+          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
+          n.on("click", () => { if (!w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } });
+          n.show();
+          log(`card: ${id} the window did not come forward: a notification says a device wants to join`);
+        } catch { /* the desktop has no notifications */ }
+      }, 1_500).unref?.();
+    }
   });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
 }

@@ -71,7 +71,7 @@ export async function readStill(page, id) {
       // 4. Mac-shaped (the window's three buttons drawn at the top left): the first tab in the bar and the sidebar clear them.
       const controls = story.querySelector(".g-frame__controls");
       const firstTab = win.querySelector(".cl-window__bar .cl-tab");
-      const sidebar = win.querySelector(".cl-window__sidebar .cl-sidebar:not([data-collapsed])");
+      const sidebar = win.querySelector(".cl-window__sidebar .cl-sidebar");
       if (controls && firstTab) {
         const c = controls.getBoundingClientRect();
         const t = firstTab.getBoundingClientRect();
@@ -165,7 +165,7 @@ export async function readStill(page, id) {
       if (cut.length > 0 && shown.length > 0) out.problems.push(`${row.className}: "${cut[0].textContent}" is cut while "${shown.map((e) => e.textContent).join('", "')}" still shows (drop ${row.getAttribute("data-drop")})`);
     }
     // 8. The sidebar's account row: the person's name shows, the row's words end before the gear, and nothing passes the sidebar's edge.
-    const footer = story.querySelector(".cl-sidebar:not([data-collapsed]) .cl-sidebar__footer");
+    const footer = story.querySelector(".cl-sidebar .cl-sidebar__footer");
     if (footer) {
       const name = footer.querySelector(".cl-sidebar__account-names > .cl-sidebar__title");
       const gear = footer.querySelector(".cl-sidebar__icon-button");

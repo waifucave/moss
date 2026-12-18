@@ -10,7 +10,6 @@ export const CATALOG_TOKENS = [
   "color.control",
   "color.diff.added",
   "color.diff.removed",
-  "color.focus",
   "color.hairline",
   "color.hover",
   "color.raised",

@@ -19,8 +19,8 @@
 // against the session's own start folder: always for the file tools (their relative paths are the start folder's),
 // and for Bash only while its shell is still there (no command of the session's has changed folder yet).
 //
-// TWO MODES (`ShellMode`). `by-folder` (the current default; the option "Beta 1") is what the rest of this
-// header describes. `attached`: a session has ONE current computer, the one it runs on until `attach_computer` moves it
+// TWO MODES (`ShellMode`). `attached` (the default for a session that starts now) and `by-folder` (the option "Beta 1";
+// what a session recorded before attaching existed stays, and what the rest of this header describes). `attached`: a session has ONE current computer, the one it runs on until `attach_computer` moves it
 // (`attach`), and Bash and the file tools act there; a leading `cd home/<Computer>/…` does not move execution (it is the
 // command's own text, and the other computers' files stay readable through the live folder); a tree path in a file tool's
 // path still names its computer; a relative path is the attached computer's. Files move between computers with
@@ -92,13 +92,18 @@ const LOCAL: TreeRoute = { kind: "local" };
  *  (the folder a call names decides; the option "Beta 1"). */
 export type ShellMode = "attached" | "by-folder";
 /** The mode a new session gets when nothing says otherwise. One line: the product's default (a saved session without a
- *  recorded mode is `by-folder` whatever this says). */
-export const DEFAULT_SHELL_MODE: ShellMode = "by-folder";
+ *  recorded mode is `by-folder` whatever this says: `shellModeOf`). */
+export const DEFAULT_SHELL_MODE: ShellMode = "attached";
 
 /** A recorded or stored mode as a mode: the two known values; anything else (a later release's, a hand edit) is
  *  `by-folder`, never an error. */
 export function shellModeOf(value: unknown): ShellMode {
   return value === "attached" ? "attached" : "by-folder";
+}
+/** The mode a session that starts now records, from the stored `computers.mode`: not set is the default, a known value is itself,
+ *  anything else (a later release's) is `by-folder` (`shellModeOf`). A session already recorded keeps its own, whatever this says. */
+export function newSessionShellMode(stored: string | undefined): ShellMode {
+  return stored === undefined ? DEFAULT_SHELL_MODE : shellModeOf(stored);
 }
 // A leading `cd`, alone or followed by `&&`, `;` or a NEW LINE and the rest, is read by `parseLeadingCd` (leading-cd.ts):
 // the one reading the dispatch (`tools.ts` `bashTarget`) uses too. The bot's prompt promises these three forms
@@ -309,7 +314,7 @@ export class TreeRouter {
         const p = this.#place(workdir);
         if (p === null || "refused" in p) return { kind: "refused", reason: `cd to '${workdir}' was refused: ${p === null ? "it isn't in the folder tree" : p.refused}` };
         const on = "other" in p ? p.other : this.#d.directory.self();
-        if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call)` };
+        if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on} with attach_computer to work there, or use transfer_files)` };
         cwd = workdir.replace(/\/+$/, "");
       } else if (isAbsoluteish(workdir)) {
         const m = this.#attachedReal(workdir, at, "workdir");
@@ -594,7 +599,7 @@ export function elsewhereHint(command: string, here: string, names: readonly str
     const path = m[1]!.replace(/\/+$/, "");
     const parts = path.split("/");
     const folder = parts.length > 3 ? parts.slice(0, -1).join("/") : path;
-    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, name the computer for that call, or use transfer_files.`;
+    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, or use transfer_files.`;
     return `${path} is on ${name}; this command ran on ${here}. Run it there (\`cd ${folder} && <command>\`) or copy the files here first (\`cp ${path} <a folder here>\`).`;
   }
   return undefined;
