@@ -64,7 +64,9 @@
 .ma2-key__do .ma2-field { width: 220px; }
 .ma2-key__note { flex-basis: 100%; margin: 0 !important; }
 
-.ma2-bot { display: grid; gap: 14px; }
+/* One column that can shrink: a plain grid's auto column grows to its widest item (a long model name in a menu) and pushes the
+   rows' controls past the panel's edge. */
+.ma2-bot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .ma2-bot__head { display: flex; align-items: center; gap: 16px; padding: 4px 2px; }
 .ma2-bot__who { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .ma2-bot__head p { margin: 0; }
@@ -174,6 +176,7 @@
 /* A bot panel's rows: one label style (the control size, the text colour) on the left, the control (a menu, a switch) on the right. */
 .ma2-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .ma2-row + .ma2-row { margin-top: var(--moss-space-s); }
-.ma2-row__label { font-size: var(--moss-font-size-control); font-weight: var(--moss-font-weight-regular); line-height: var(--moss-font-line-tight); color: var(--text); }
-.ma2-row .ma2-pick { min-width: 0; }
+.ma2-row__label { flex: none; font-size: var(--moss-font-size-control); font-weight: var(--moss-font-weight-regular); line-height: var(--moss-font-line-tight); color: var(--text); }
+.ma2-row .ma2-pick { flex: 0 1 auto; min-width: 0; }
+.ma2-row .ma2-pick select { text-overflow: ellipsis; }
 .ma2-swatch--name { font-size: var(--moss-font-size-caption); font-weight: var(--moss-font-weight-medium); }

@@ -2207,7 +2207,9 @@ function answerKey(): AnswerKey {
     // compile-time marks, inline: a release build has none of this branch), headless only, and only an absolute path.
     if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && isAbsolute(process.env.MOSS_TEST_ANSWER_KEY ?? "")) {
       answerKeyValue = new AnswerKey(fileVault(process.env.MOSS_TEST_ANSWER_KEY!), log);
-    } else if (typeof __MOSS_TEST_BUILD__ === "string" || headless || !app.isPackaged) answerKeyValue = new AnswerKey(memoryVault("none"), log);
+    // The dev copy is unpackaged but keeps its key in the OS's store as a packaged app does (apps/moss answer-key.ts
+    // `vaultChoice` says why): its restarts and updates register the same key, so the engine asks nothing.
+    } else if (typeof __MOSS_TEST_BUILD__ === "string" || headless || (!app.isPackaged && devCopy === undefined)) answerKeyValue = new AnswerKey(memoryVault("none"), log);
     else if (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text") {
       log("answer key: this computer's secret store is plain text (no Secret Service); the key stays in memory");
       answerKeyValue = new AnswerKey(memoryVault("none"), log);
