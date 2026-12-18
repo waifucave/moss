@@ -78,7 +78,26 @@ export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
 }
 
-export function cardsAt(now: number): Card[] {
+/** `third`: one more card waiting (Cobalt's), for the strip scene with three cards. */
+export function cardsAt(now: number, third = false, long = false): Card[] {
+  // `long`: Juniper's short card and one long card (Cobalt's: a long command, long facts), for the strip scene that holds a card too tall for the strip's room.
+  if (long) {
+    const [juniper] = cardsAt(now);
+    return [
+      juniper!,
+      sealedCard({
+        id: "card_cobalt_long", kind: "tool", computer: "Studio", session: "bot:cobalt", bot: "cobalt", origin: "user", issuedAt: now - 150_000, expiresAt: null,
+        fields: {
+          title: { type: "text", text: "Run a long command on Studio?" },
+          what: { type: "text", text: "Bash" },
+          command: { type: "code", code: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v &&\nrsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/ &&\ngit -C ~/projects/garden-planner gc --prune=now &&\ndu -sh ~/projects/garden-planner ~/backups/garden-planner &&\nfind ~/backups/garden-planner -type f -mtime +30 -print &&\nls -la ~/backups/garden-planner/build | head -40 &&\ntar -czf ~/backups/garden-planner-$(date +%F).tgz -C ~/projects garden-planner", language: "sh" },
+          risk: { type: "text", text: "Deletes files in two folders and rewrites a backup folder: anything in the backup that is not in the build folder is removed, and a delete in the backup folder cannot be undone" },
+          computer: { type: "text", text: "Studio" },
+        },
+        options: [{ id: "allow_once", kind: "approve", label: "Run it" }, { id: "deny", kind: "deny", label: "Not now" }],
+      }),
+    ];
+  }
   return [
     sealedCard({
       id: "card_juniper_book", kind: "tool", computer: "Studio", session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null,
@@ -102,6 +121,19 @@ export function cardsAt(now: number): Card[] {
       },
       options: [{ id: "allow_once", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }],
     }),
+    ...(third
+      ? [sealedCard({
+          id: "card_cobalt_sync", kind: "tool", computer: "Studio", session: "bot:cobalt", bot: "cobalt", origin: "user", issuedAt: now - 150_000, expiresAt: null,
+          fields: {
+            title: { type: "text", text: "Copy the backup to the external drive?" },
+            what: { type: "text", text: "Bash" },
+            command: { type: "code", code: "rsync -a ~/Documents/ /Volumes/Backup/Documents/", language: "sh" },
+            risk: { type: "text", text: "Writes 18 GB to the Backup drive" },
+            computer: { type: "text", text: "Studio" },
+          },
+          options: [{ id: "allow_once", kind: "approve", label: "Copy" }, { id: "deny", kind: "deny", label: "Not now" }],
+        })]
+      : []),
   ];
 }
 

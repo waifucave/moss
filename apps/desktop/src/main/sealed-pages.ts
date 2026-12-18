@@ -469,8 +469,10 @@ export function ownCardPage(input: {
   window.addEventListener("resize", moved);
   document.addEventListener("pointerover", () => { pointerEntered = true; }, { passive: true });
   document.addEventListener("mouseover", () => { pointerEntered = true; }, { passive: true });
-  // The page's own height, for the window that holds it (numbers only).
-  const size = () => { try { b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
+  // The page's own height, for the window that holds it (numbers only). A reading made while the frame has no width is no reading (the frame
+  // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
+  // a width, and it is said when it does (the observer fires as the body takes its width).
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
