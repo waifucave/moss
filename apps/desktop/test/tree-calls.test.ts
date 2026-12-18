@@ -499,6 +499,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "settings.list": { needs: ["app.settings"], gesture: false },
   "settings.choices": { needs: ["app.settings"], gesture: false },
   "settings.set": { needs: ["app.settings"], gesture: true },
+  "cli.path.get": { needs: ["app.settings"], gesture: false },
+  "cli.path.set": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
   "agent.start": { needs: ["sessions.start"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
@@ -593,6 +595,8 @@ const WORST: Record<string, Worst> = {
   "settings.list": "read", // every environment's settings entries; a key only as set
   "settings.choices": "read", // a long choice list (the models) of one environment
   "settings.set": "user's permission press", // one entry of the one settings list, the person's own press in Settings; the engine holds it to the entry's rule, and a raise to Fully automatic needs the page's confirmation (confirmed)
+  "cli.path.get": "read", // whether `moss` is on a new terminal's PATH: reads a few files (Windows: the user's Path)
+  "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
@@ -801,7 +805,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.set", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.set", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
@@ -1504,8 +1508,8 @@ describe("a key from the bot's Edit page", () => {
   });
 });
 
-describe("the Settings row for MOSS Screen's two macOS grants", () => {
-  const CALLS = ["screen.permissions", "screen.ask"] as const;
+for (const [title, CALLS] of [["MOSS Screen's two macOS grants", ["screen.permissions", "screen.ask"]], ["Use moss in the terminal", ["cli.path.get", "cli.path.set"]]] as const)
+describe(`the Settings row for ${title}`, () => {
 
   test("the settings part holds app.settings and gets the read, and the ask only on the person's own press", async () => {
     expect(capsOf("moss/settings").has("app.settings")).toBe(true);
@@ -1515,9 +1519,9 @@ describe("the Settings row for MOSS Screen's two macOS grants", () => {
       expect([m, await routeCall(r)]).toEqual([m, "app"]);
       expect(calls).toEqual([m]);
     }
-    const unpressed = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: "screen.ask", params: {}, gesture: false });
+    const unpressed = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: CALLS[1], params: {}, gesture: false });
     await expect(routeCall(unpressed.r)).rejects.toThrow("only right after the user's own");
-    const read = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: "screen.permissions", params: {}, gesture: false });
+    const read = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: CALLS[0], params: {}, gesture: false });
     expect(await routeCall(read.r)).toBe("app");
   });
 

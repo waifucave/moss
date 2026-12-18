@@ -93,12 +93,36 @@ const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool")
 export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
   const moreId = useId();
+  // The same container rules that show the open button decide when the sealed title gets one line.
+  const openRef = useRef<HTMLButtonElement>(null);
+  const [folded, setFolded] = useState(false);
   // A capped card's words scroll in their own box; while more of them lie above or below the box, it says so (`data-more`), and the
   // stylesheet fades that edge. A card whose words fit never has the mark.
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
+    // A capped card's words end on a whole field, never through the middle of a line: the box takes the height its room gives it, then is cut back
+    // to the foot of the last field that fits whole (the first field is always shown; a box that would hold under two lines is left as it is).
+    const snap = () => {
+      el.style.maxHeight = "";
+      const room = el.clientHeight;
+      if (el.scrollHeight <= room + 1) return;
+      const top = el.getBoundingClientRect().top;
+      const lh = (Number.parseFloat(getComputedStyle(el).fontSize) || 14) * 1.38;
+      let end = 0;
+      let first = true;
+      for (const child of Array.from(el.children)) {
+        const r = child.getBoundingClientRect();
+        if (r.height === 0) continue;
+        const bottom = r.bottom - top + el.scrollTop;
+        if (first) { end = Math.min(bottom, room); first = false; continue; }
+        if (bottom > room + 0.5) break;
+        end = bottom;
+      }
+      const border = el.offsetHeight - el.clientHeight;
+      if (end >= 2 * lh && end < room - 0.5) el.style.maxHeight = `${Math.ceil(end) + border}px`;
+    };
     const update = () => {
       const above = el.scrollTop > 1;
       const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
@@ -106,13 +130,20 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
       if (more === "") el.removeAttribute("data-more");
       else el.setAttribute("data-more", more);
     };
+    snap();
     update();
     el.addEventListener("scroll", update, { passive: true });
     let watcher: ResizeObserver | undefined;
     if (typeof ResizeObserver !== "undefined") {
       // The box itself (a window resize) and what is in it (a sealed frame sizing itself as it loads).
-      watcher = new ResizeObserver(update);
+      const open = openRef.current;
+      watcher = new ResizeObserver(() => {
+        snap();
+        update();
+        if (open) setFolded(open.offsetHeight > 0);
+      });
       watcher.observe(el);
+      if (open) watcher.observe(open);
       for (const child of Array.from(el.children)) watcher.observe(child);
     }
     return () => {
@@ -157,7 +188,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <div className="cl-conv-approval__head">
             <IconShield />
             <div className="cl-conv-approval__title">
-              <Card.Field name="title" />
+              <Card.Field name="title" lines={folded ? 1 : undefined} />
             </div>
           </div>
           <div className="cl-conv-approval__body" ref={bodyRef}>
@@ -199,12 +230,16 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           </div>
           <Buttons
             options={item.options}
-            lead={tool || withDetail ? (
-              // On the buttons' own row, at its start: the card stays as tall as it was.
-              <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
-                {all ? S.showLess : S.approvalShowAll}
+            lead={<>
+              <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
+                {S.approvalOpen}
               </button>
-            ) : null}
+              {tool || withDetail ? (
+                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
+                  {all ? S.showLess : S.approvalShowAll}
+                </button>
+              ) : null}
+            </>}
           />
         </div>
       </Card>

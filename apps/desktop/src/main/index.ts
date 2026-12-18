@@ -3669,7 +3669,7 @@ function startBrowser(): void {
     assets: { preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) },
     // lane HS: a tab's pictures to the engine (host.tab.frame, one in flight, the newest waiting), for its windows' views.
     // A tab chord pressed in a browser page (its keys don't reach the window's own handler): the panel's row it is.
-    tabChord: (chord) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) tabKey(mainWindow, chord, "panel"); },
+    tabChord: (chord) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) { if (chord === "escape") runtime.command(mainWindow.id, "panel-escape", {}); else tabKey(mainWindow, chord, "panel"); } },
     streamData: tabStreamData(tabFrames, (params) => pair?.client?.request("browser.stream.data", params, 10_000) ?? Promise.resolve()),
     streamAssets: { preload: join(here, "..", "..", BROWSER_ASSETS.streamPreload.out), html: join(here, "..", "..", BROWSER_ASSETS.streamHtml.out) },
   });

@@ -43,6 +43,9 @@ export const S = {
   screenAskFailed: "The engine didn't answer. Try again in a moment.",
   sandbox: "Bash for bots",
   sandboxDetail: "Bots run their commands inside a protected area of this computer.",
+  // `moss` in a new terminal window (the engine's line says where it stands).
+  terminal: "Use moss in the terminal",
+  terminalFailed: "The engine didn't make the change. Try again in a moment.",
   setupGuideOpen: "Open the setup guide",
   setupGuideFailed: "The setup guide didn't open. Try again.",
   // The waifucave account's sign-in and sign-out (the same words as MOSS's Account card).

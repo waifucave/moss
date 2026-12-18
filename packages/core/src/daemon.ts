@@ -105,6 +105,8 @@ import { homeItemsNoticesWin } from "./fence/win-home-registry";
 import { windowsPortsNotice } from "./fence/win-ports-notice";
 import { FirstRunService, promptStart, realFirstRunFacts } from "./fence/win-first-run";
 import { firstRunMethods } from "./fence/win-first-run-methods";
+import { cliPathHandler, passwdShell, powershellUserPath } from "./cli-path";
+import { cliPathMethods } from "./cli-path/methods";
 import { currentUserSid } from "./platform/win-pipe";
 import { projectDenyRules } from "./fence/win-project-rules";
 import { cardMethods } from "./approvals/card-methods";
@@ -3953,6 +3955,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // Setting up again needs the write grants kept for the bots' folders let go (srt-win's install refuses while any are kept).
     beforeElevated: () => forgetKeptWriteGrants(windowsDeps(mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (line) => console.error(line)),
   }))));
+  // "Use moss in the terminal" (`cli.path.get`, `cli.path.set`, cli-path/): `<home>/bin/moss` linked to the engine and one marked line in the
+  // person's shell startup file (Windows: the user's Path), only for the release profile on its default home. At this start an existing link
+  // is pointed at the engine again (an update moved it); nothing else is written here.
+  {
+    const cliPath = cliPathHandler({
+      os: hostOs(), home: homedir(), mossHome, servesDefaultHome: profile === "dist" && isDefaultMossHome(home, profile),
+      execPath: process.execPath, accountShell: () => passwdShell(), env: process.env,
+      ...(process.platform === "win32" ? { userPath: powershellUserPath({ systemRoot: process.env.SystemRoot ?? "C:\\Windows" }) } : {}),
+    });
+    try { cliPath.refreshLink(); } catch (err) { console.error(`[cli-path] the link to the engine was not refreshed: ${err instanceof Error ? err.message : String(err)}`); }
+    Object.assign(mossLaneHandlers, laneMethodHandlers(cliPathMethods(cliPath)));
+  }
   // The relay the device links use (§8.3, the setup guide's relay page): n0's by default; the choice is kept in the settings and put to
   // the link sidecar at once, and the links start on it (`startDaemonLinks`'s `sidecar.relay`).
   if (settings) {
@@ -5612,6 +5626,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
           registry,
           judge: agentToolJudge(check),
+          // What a harness session's transfer reads or writes on THIS disk: the bots' paths judge (the level, the fence, the person's read rules and the
+          // key files, its one card from this broker), over the agent session's own check context: as a Read or Write of the same path by the same session.
+          ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
           // MCP Apps: a plugin tool's page, bound where the agent's call is served (the plugin MCP's own listing and reads).
           mcpApps: { service: mcpApps, ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
           // What a code session's (or a bot's agent's) plugin call saw, kept as a bot's call's is.

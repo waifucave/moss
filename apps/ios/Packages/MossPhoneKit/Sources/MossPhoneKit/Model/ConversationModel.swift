@@ -11,7 +11,14 @@ public final class ConversationModel {
 
     public let source: Source
     public private(set) var messages: [ChatMessage] = []
-    public private(set) var statusLine: String?
+    /// The turn's own line ("Alpha is thinking"), as the computer says it.
+    public private(set) var turnLine: String?
+    /// The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it.
+    @ObservationIgnored public var link: LinkKeeper?
+    /// The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top.
+    public var reconnecting: Bool { link?.reconnecting == true }
+    /// The one status line under the conversation: the turn's, or "Reconnecting…" while the link comes back.
+    public var statusLine: String? { turnLine ?? (link?.reconnecting == true ? reconnectingText : nil) }
     public private(set) var hasEarlier = false
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
@@ -39,6 +46,8 @@ public final class ConversationModel {
     @ObservationIgnored private let autoSend: String?
     /// Whether the status line last said a turn was running (the tabs are looked at again only when this changes).
     @ObservationIgnored private var turnRunning = false
+    /// A read failed while the link was down: the conversation is read again when it is back.
+    @ObservationIgnored private var readAgain = false
 
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil) {
         self.autoSend = autoSend
@@ -55,7 +64,7 @@ public final class ConversationModel {
         case .session(let s): return s.title ?? "Session"
         }
     }
-    public var isRunning: Bool { statusLine != nil }
+    public var isRunning: Bool { turnLine != nil }
     /// A press in a reply's interface is on its way.
     public private(set) var pressInFlight = false
     /// Whether a press in a reply's interface may send now: as the composer could (not gone, no turn running, no
@@ -84,7 +93,8 @@ public final class ConversationModel {
             errorText = nil
             if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
         } catch {
-            errorText = "Can't reach your computer."
+            // What it already shows stays, with no error under it: it is read again when the link is back.
+            if messages.isEmpty { errorText = "Can't reach your computer." } else { readAgain = true }
         }
         loaded = true
     }
@@ -148,10 +158,14 @@ public final class ConversationModel {
             }
         case .eventsMissed:
             reread()
+        case .connection(.connected) where readAgain || errorText == "Can't reach your computer.":
+            // Back after a failed read: read now what was missed.
+            readAgain = false
+            if messages.isEmpty { Task { await self.load() } } else { reread() }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].delivery = mark }
         case .statusLine(let subject, let line) where subject == sessionID:
-            statusLine = line
+            turnLine = line
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
                 turnRunning = line != nil
@@ -216,7 +230,7 @@ public final class ConversationModel {
     private func markGone() {
         gone = true
         question = nil
-        statusLine = nil
+        turnLine = nil
         errorText = kind == .bot ? "This bot was deleted on your computer." : "This conversation was deleted on your computer."
     }
 

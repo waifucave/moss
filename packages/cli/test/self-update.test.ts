@@ -52,12 +52,18 @@ function github(key: { privateKey: string }, releases: Release[]) {
     return { tag_name: tag, draft: false, prerelease: r.prerelease ?? false, assets };
   });
   files.set(RELEASES, enc(JSON.stringify(list)));
+  /** A newer release put up later: listed first, as GitHub lists the newest. */
+  const publish = (r: Release) => {
+    const more = github(key, [r]);
+    for (const [u, b] of more.files) if (u !== RELEASES) files.set(u, b);
+    files.set(RELEASES, enc(JSON.stringify([...JSON.parse(new TextDecoder().decode(more.files.get(RELEASES)!)), ...JSON.parse(new TextDecoder().decode(files.get(RELEASES)!))])));
+  };
   const fetch: Fetcher = async (u, opts) => {
     asked.push(u);
     const b = files.get(u);
     return b !== undefined && b.length <= opts.maxBytes ? b : undefined;
   };
-  return { fetch, asked, files };
+  return { fetch, asked, files, publish };
 }
 
 /** A plugins tree for `version` written at `dir`, and the SHA-256 of the manifest it measures to. */
@@ -69,7 +75,7 @@ function pluginsTree(dir: string, version: string): string {
 
 /** The server's bundled plugins (the `<home>/bin/daemon` layout): what the new binary says it carries, and how a
  *  version's tree is staged (or refused). */
-interface PluginsOpt { says?: string | "none" | undefined; refuse?: string }
+interface PluginsOpt { says?: string | "none" | undefined; refuse?: string; final?: boolean }
 
 function server(opts: { version?: string; channel?: "latest" | "beta"; releases: Release[]; busy?: () => number; onRenew?: () => void; drainMs?: number; reopenAfterMs?: number; plugins?: PluginsOpt; ops?: DurableOps }) {
   const home = mkdtempSync(join(tmpdir(), "moss-self-update-"));
@@ -110,7 +116,7 @@ function server(opts: { version?: string; channel?: "latest" | "beta"; releases:
         dir: pluginsDir,
         stage: async (version: string, sha: string) => {
           staged.push(`${version} ${sha === nextSha ? "the new manifest" : sha}`);
-          if (opts.plugins!.refuse !== undefined) return { why: opts.plugins!.refuse };
+          if (opts.plugins!.refuse !== undefined) return { why: opts.plugins!.refuse, ...(opts.plugins!.final ? { final: true } : {}) };
           rmSync(`${pluginsDir}.new`, { recursive: true, force: true });
           pluginsTree(`${pluginsDir}.new`, version);
           return { files: 1 };
@@ -118,7 +124,7 @@ function server(opts: { version?: string; channel?: "latest" | "beta"; releases:
       },
     }),
   });
-  return { home, bin, pluginsDir, staged, nextSha, updater, did, exited, lines, asked: gh.asked, files: gh.files, gate, advance: (ms: number) => { now += ms; } };
+  return { home, bin, pluginsDir, staged, nextSha, updater, did, exited, lines, asked: gh.asked, files: gh.files, publish: gh.publish, gate, advance: (ms: number) => { now += ms; } };
 }
 
 describe("a server's daemon updating itself", () => {
@@ -386,6 +392,26 @@ describe("a server's daemon updating itself", () => {
     expect(await refused.updater.check()).toEqual({ kind: "refused", why: "the bundled plugins for 1.3.0: moss-plugins-1.3.0-linux-x64.tar.gz: bad signature" });
     expect(existsSync(`${refused.bin}.new`)).toBe(false);
     expect(refused.updater.ready()).toBe(false);
+  });
+
+  posix("a version refused for its plugins' own files is not downloaded again; a newer one is tried, and a refusal that may pass is tried again", async () => {
+    const why = "moss-plugins-1.3.0-linux-x64.tar.gz: bad signature";
+    const s = server({ releases: [{ version: "1.3.0", binary: versionScript("1.3.0") }], plugins: { refuse: why, final: true } });
+    expect(await s.updater.check()).toEqual({ kind: "refused", why: `the bundled plugins for 1.3.0: ${why}` });
+    const asked = s.asked.length;
+    expect(await s.updater.check()).toEqual({ kind: "refused", why: `1.3.0 is not downloaded again while this daemon runs: its bundled plugins were refused (${why}); a newer version is taken when the feed offers one` });
+    // Only the listing and the update file with its signature were read: not the binary, not the plugins.
+    expect(s.asked.slice(asked).filter((u) => !u.endsWith(".yml") && !u.endsWith(".yml.sig") && !u.includes("/releases?"))).toEqual([]);
+    expect(s.staged).toEqual(["1.3.0 the new manifest"]);
+    s.publish({ version: "1.3.1", binary: versionScript("1.3.1") });
+    expect((await s.updater.check()).kind).toBe("refused");
+    expect(s.asked.some((u) => u.endsWith("/moss-core-1.3.1-linux-x64"))).toBe(true);
+    expect(s.staged).toEqual(["1.3.0 the new manifest", "1.3.1 the new manifest"]);
+    // A refusal that may pass (the network, a full disk) is tried again at the next check.
+    const t = server({ releases: [{ version: "1.3.0", binary: versionScript("1.3.0") }], plugins: { refuse: "moss-plugins-1.3.0-linux-x64.tar.gz could not be read (or is over its 10 bytes)" } });
+    await t.updater.check();
+    await t.updater.check();
+    expect(t.staged).toEqual(["1.3.0 the new manifest", "1.3.0 the new manifest"]);
   });
 
   posix("plugins.new changed while it waited: refused at the swap, the daemon keeps running on both old ones", async () => {

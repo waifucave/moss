@@ -20,10 +20,10 @@ afterEach(() => {
   proto.getBoundingClientRect = was;
 });
 
-/** A window whose sidebar is the stock one (`.cl-sidebar`), unfolded unless asked. */
-function frame(props: Partial<WindowProps> = {}, collapsed = false) {
+/** A window whose sidebar is the stock one (`.cl-sidebar`), shown unless asked. */
+function frame(props: Partial<WindowProps> = {}, hidden = false) {
   return (
-    <Window sidebar={<nav className="cl-sidebar" {...(collapsed ? { "data-collapsed": "" } : {})}>sidebar</nav>} title="T" {...props}>
+    <Window sidebar={<nav className="cl-sidebar">sidebar</nav>} sidebarHidden={hidden} onShowSidebar={() => undefined} title="T" {...props}>
       <BotTab conversation={<div>conversation</div>} composer={<div>composer</div>} />
     </Window>
   );
@@ -71,7 +71,7 @@ describe("the sidebar's width", () => {
     expect(keep.mock.calls).toEqual([[280]]);
   });
 
-  test("a folded sidebar and a narrow window have no handle", () => {
+  test("a hidden sidebar and a narrow window have no handle", () => {
     render(frame({}, true));
     expect(handle()).toBeNull();
     cleanup();

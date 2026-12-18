@@ -138,6 +138,7 @@ import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGua
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
+import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
 import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
@@ -684,8 +685,19 @@ interface TableProcess { pid: number; ppid: number; name: string; started?: numb
 /** The processes of this machine as (pid, parent pid, name), read from the system's own process table (no name or pattern
  *  is matched here: the callers walk it from a pid this run started). On Windows each comes with its start: the parent pid
  *  Windows records is never updated when that parent ends, and pids are given out again, so a process older than the one
- *  its parent pid names now isn't that one's child. */
+ *  its parent pid names now isn't that one's child. A machine's table is never empty (this run is in it), so an empty read is
+ *  a query that failed or ran past its time (Windows' process query can on a busy runner): it is read again, up to three
+ *  times; empty after that, the caller is handed the empty list and says the table couldn't be read. */
 async function processTable(): Promise<TableProcess[]> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const out = await processTableOnce();
+    if (out.length > 0) return out;
+    console.error(`acceptance: the process table read came back empty (attempt ${attempt} of 3)`);
+  }
+  return [];
+}
+
+async function processTableOnce(): Promise<TableProcess[]> {
   const out: TableProcess[] = [];
   if (process.platform === "win32") {
     const ps = "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; \"$($_.ProcessId) $($_.ParentProcessId) $t $($_.Name)\" }";
@@ -703,8 +715,9 @@ async function processTable(): Promise<TableProcess[]> {
  *  account of every such process on the machine (each one's start and its parent's) for a row that finds other than one.
  *  A process that started before the one its recorded parent pid names now is not walked through (that pid was given out
  *  again after its own parent ended); such a link process is printed, not counted. */
-async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string }> {
+async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string; read: boolean }> {
   const table = await processTable();
+  if (table.length === 0) return { pids: [], account: "the system's process table came back empty three times (the query failed or ran past its time)", read: false };
   const byPid = new Map(table.map((p) => [p.pid, p]));
   const childOf = (p: TableProcess): boolean => {
     const parent = byPid.get(p.ppid);
@@ -727,7 +740,7 @@ async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: 
   const stale = links.filter((p) => !below.has(p.pid) && below.has(p.ppid));
   if (stale.length > 0) console.error(`acceptance: ${basename(binary)} not counted under the engine pid ${root} (its recorded parent started after it): ${stale.map(one).join(", ")}`);
   const account = `the engine pid ${root}: ${engine === undefined ? "not in the table" : at(engine.started)}; every ${basename(binary)} on this machine: ${links.map(one).join(", ") || "none"}`;
-  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account };
+  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account, read: true };
 }
 
 /** Ends a child: SIGTERM, then SIGKILL after `graceMs`. True when it exited by itself before the kill. */
@@ -6230,7 +6243,8 @@ async function computersRun(): Promise<void> {
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
       const sidecar = async (who: string, root: number | undefined): Promise<number> => {
         if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
-        const seen = root === undefined ? { pids: [], account: "no engine pid" } : await linkSidecarsUnder(root, bin!);
+        const seen = root === undefined ? { pids: [], account: "no engine pid", read: true } : await linkSidecarsUnder(root, bin!);
+        if (!seen.read) fail(`${who}'s link process couldn't be looked for: ${seen.account}`);
         const found = seen.pids;
         if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one (${seen.account})`);
         return found[0]!;
@@ -6995,6 +7009,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
     [EDITOR_FOLDER_STEP, () => editorFolderStep(ctx)],
     [PANEL_CLOSE_HANG_STEP, () => panelCloseHangStep(ctx)],
+    [EDITOR_LOOK_STEP, () => editorLookStep(ctx)],
     [CREATIVE_LIBRARY_ADD_STEP, () => creativeLibraryAddStep(ctx)],
     [CREATIVE_LIBRARY_CLOSE_STEP, () => creativeLibraryCloseStep(ctx)],
     [CREATIVE_LIBRARY_EXPORT_STEP, () => creativeLibraryExportStep(ctx)],
