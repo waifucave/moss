@@ -59,6 +59,8 @@ async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: 
   const clock = new FakeClock();
   let now = Date.UTC(2026, 11, 12, 9);
   const tick = () => (now += 1_000);
+  // Each computer's own secret store, kept across a restart as its keychain is (the stream's key lives there).
+  const keys: Partial<Record<Name, MemorySecretStore>> = {};
   /** One computer on `home` (a new one by default); `stop()` shuts it down as a quit does, its link left as it is. */
   const side = async (name: Name, at?: string) => {
     const dev = c.devices.get(name)!;
@@ -86,7 +88,7 @@ async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: 
     const notices: NoticeInput[] = [];
     const logs: string[] = [];
     const sync: BotSync = await startBotSync({
-      home, records: b.bots.records!, bots: b.bots, self: dev.id, key: dev.key, secrets: o.secrets?.[name] === undefined ? new MemorySecretStore() : { get: (r) => o.secrets![name]!.get(r), set: (r, v, opts) => o.secrets![name]!.set(r, v, opts) }, transport: dev.transport,
+      home, records: b.bots.records!, bots: b.bots, self: dev.id, key: dev.key, secrets: o.secrets?.[name] === undefined ? (keys[name] ??= new MemorySecretStore()) : { get: (r) => o.secrets![name]!.get(r), set: (r, v, opts) => o.secrets![name]!.set(r, v, opts) }, transport: dev.transport,
       devices: dev.registry, now: () => now + (o.ahead?.[name] ?? 0), notices: { add: (n) => notices.push(n) }, conflictBurstMs: 100, scanEveryMs: 0, log: (l) => logs.push(l),
     });
     mine.push(() => sync.stop());
