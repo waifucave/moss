@@ -5,7 +5,7 @@ import { type TestEntry as UiEntry, card, emitLayerMessage, fakeApi, fakeApprova
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { catalogSpot } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { Spot } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
@@ -82,6 +82,21 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Dead: () => <iframe data-moss-entry="juniper#browser" />,
   Status: stub("status"),
   Sheets: stub("panel:sheets"),
+  // A document panel that names its tab after the file it has open (`useTabTitle`), and renames it on a press.
+  NamedSheets: () => {
+    const [file, setFile] = useState("Budget.xlsx");
+    useTabTitle(file);
+    return <button type="button" data-rename="" onClick={() => setFile("Quarterly budget forecast 2026.xlsx")}>rename</button>;
+  },
+  // Pages whose view says their titles, one with its site's icon.
+  BrowserIconPages: ({ props }) => {
+    const pages = props.pages as { onList?: (l: string[]) => void; onInfo?: (i: Record<string, unknown>) => void } | undefined;
+    useEffect(() => {
+      pages?.onList?.(["p1", "p2"]);
+      pages?.onInfo?.({ p1: { title: "Example Domain", url: "https://example.com/", loading: false, held: false, icon: "data:image/png;base64,iVBORw0KGgo=" }, p2: { title: "No icon here", url: "https://example.org/", loading: false, held: false } });
+    }, []);
+    return <div data-stub="panel:browser-pages" />;
+  },
   Notes: stub("panel:notes"),
   StartPage: stub("main:start"),
   PageBar: stub("page.bar:start"),
@@ -1319,6 +1334,36 @@ describe("several terminals, the session column's button, and pages a bot opened
     expect(rowTitles()).toEqual(["Browser", "Browser"]);
     // Not fronted: the options page still shows.
     expect(document.querySelector("[data-panel-options]")).not.toBeNull();
+  });
+});
+
+describe("a panel tab is titled with what it shows, its icon its type's", () => {
+  const rowTitles = () => [...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.getAttribute("aria-label") ?? t.textContent);
+  const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
+
+  test("a document's tab shows the file's name and follows a rename; its icon stays the panel's; the close names it", async () => {
+    await mount(OPEN, [entry("sheets", "panel", "NamedSheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })]);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="sheets#sheets"]')!);
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Terminal", "Budget.xlsx"]);
+    fireEvent.click(document.querySelector("[data-rename]")!);
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Terminal", "Quarterly budget forecast 2026.xlsx"]);
+    expect(document.querySelector('[data-panel-tab="sheets#sheets"] .cl-tab__tail')?.textContent).toBe("2026.xlsx");
+    expect(document.querySelector('[data-panel-tab="sheets#sheets"] img[data-site-icon]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Close Quarterly budget forecast 2026.xlsx" })).toBeTruthy();
+  });
+
+  test("a browser tab shows its page's title and its site's icon, and the globe for a site with none", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-view", "panel", "BrowserIconPages", { key: "browser" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Example Domain", "No icon here"]);
+    const [first, second] = [...document.querySelectorAll<HTMLElement>("[data-panel-tab]")];
+    expect(first!.querySelector("img[data-site-icon]")?.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+    expect(second!.querySelector("img[data-site-icon]")).toBeNull();
+    expect(second!.querySelector("svg")).not.toBeNull();
   });
 });
 

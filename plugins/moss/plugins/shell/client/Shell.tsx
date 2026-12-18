@@ -18,6 +18,8 @@ import { IconGlobe } from "./icons";
 import * as T from "./panel-tabs";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
+import { SiteIcon } from "./SiteIcon";
+import { useTabTitles } from "./tab-titles";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -437,6 +439,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [closing.join("|"), key]);
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
+  // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.
+  const tabTitles = useTabTitles();
   // One drawn view for all the tabs of a kind that shares one (the browser's pages); every other tab, a terminal among them, is a view of its own.
   const shared = (kindOfTab: string) => SHARED_VIEW_KINDS.includes(kindOfTab);
   const viewOf = (t: { id: string; kind: string }) => (shared(t.kind) ? t.kind : t.id);
@@ -455,9 +459,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             const title = fieldText(added.fields?.title)!;
             return {
               id,
-              title,
+              title: tabTitles.titleOf(id) ?? title,
               content: (header: HTMLElement | null, usedLast: boolean) => (
-                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, session: tabSession, sessionKind: kind, header, usedLast }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
+                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, session: tabSession, sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
               ),
             };
           }
@@ -467,10 +471,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
           const terminal = tabKind === "terminal";
           return {
             id,
-            title: nameOf(mine[0]!, base),
+            title: (browser ? undefined : tabTitles.titleOf(id)) ?? nameOf(mine[0]!, base),
             ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
             content: (header: HTMLElement | null, usedLast: boolean) => (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : {}), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -518,7 +522,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const lookOf = (tab: T.PanelTab) => {
     const o = options.find((x) => x.id === tab.kind) ?? (tab.kind === "agent" ? { title: S.views.agent!, icon: null } : undefined);
     const info = tab.page !== undefined ? pages.info[tab.page] : undefined;
-    return { title: info?.title ?? nameOf(tab, o?.title ?? tab.kind), icon: o?.icon ?? <IconGlobe />, ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}) };
+    // The name: the page's title, else what the part says it shows, else the panel's own. The picture: the type's; a browser page's site icon once it has one.
+    const said = shared(tab.kind) ? undefined : tabTitles.titleOf(viewOf(tab));
+    const typeIcon = o?.icon ?? <IconGlobe />;
+    return {
+      title: info?.title ?? said ?? nameOf(tab, o?.title ?? tab.kind),
+      icon: tab.kind === "browser" ? <SiteIcon icon={info?.icon} fallback={typeIcon} /> : typeIcon,
+      ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}),
+    };
   };
   const pressShortcut = (id: PanelViewId) => {
     setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } }));
