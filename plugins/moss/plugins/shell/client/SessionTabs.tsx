@@ -31,6 +31,13 @@ export function markOf(s: Pick<SessionView, "status" | "failure" | "needsYou">):
 
 const markLabel = (m: TabMark): string => (m === "running" ? S.agentStatus["prompting"]! : m === "needs-you" ? S.tabNeedsYou : END_LABEL[m]);
 
+/** Whether a drag ended outside the page's window, by the page's own view of its end: outside the viewport, or at no point at all
+ *  (a system that tells a page nothing of a drop past its window says 0, 0 on both axes). */
+export function dropEndedOutside(end: { x: number; y: number; screenX: number; screenY: number }, view: { width: number; height: number }): boolean {
+  if (end.x === 0 && end.y === 0 && end.screenX === 0 && end.screenY === 0) return true;
+  return end.x < 0 || end.y < 0 || end.x >= view.width || end.y >= view.height;
+}
+
 export interface OpenTab {
   id: string;
   title: string;
@@ -39,6 +46,15 @@ export interface OpenTab {
 
 export interface SessionTabsProps {
   tabs: readonly OpenTab[];
+  /** A session window's bar: its one session's tab, no start tab and no close mark (the window's own close closes it). */
+  single?: boolean;
+  /** A session in a window of its own (session windows): a shift-click on a tab asks for it. */
+  onOpenWindow?(id: string): void;
+  /** A tab dragged and let go where nothing in this page took it: the app decides by where the pointer is (`outside`: the page saw
+   *  the drag end outside its window). */
+  onDropOut?(id: string, outside: boolean): void;
+  /** A tab's menu (a secondary click), at a point in this page. */
+  onMenu?(id: string, at: { x: number; y: number }): void;
   /** The selected session's tab. */
   selected?: string | undefined;
   /** The fixed first tab is the selected one (the start page shows). */
@@ -50,7 +66,7 @@ export interface SessionTabsProps {
   onClose(id: string): void;
 }
 
-export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSelect, onClose }: SessionTabsProps) {
+export function SessionTabs({ tabs, single = false, selected, startSelected, page, onStart, onSelect, onClose, onOpenWindow, onDropOut, onMenu }: SessionTabsProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // Which edge has tabs cut off past it: the strip fades there, so a cut tab reads as "more this way".
   const [more, setMore] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
@@ -88,9 +104,11 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
   const titles = tabs.map((t) => t.title);
   return (
     <div className="cl-tabs" role="tablist" aria-label={S.openSessions}>
-      <button type="button" role="tab" className="cl-tab cl-tab--start" aria-selected={startSelected} data-selected={startSelected || undefined} aria-label={S.startTab} title={S.startTab} onClick={onStart}>
-        <IconStart />
-      </button>
+      {!single && (
+        <button type="button" role="tab" className="cl-tab cl-tab--start" aria-selected={startSelected} data-selected={startSelected || undefined} aria-label={S.startTab} title={S.startTab} onClick={onStart}>
+          <IconStart />
+        </button>
+      )}
       <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-more-left={more.left || undefined} data-more-right={more.right || undefined} onWheel={onWheel} onScroll={measure}>
         {tabs.map((t) => {
           const on = t.id === selected;
@@ -104,12 +122,34 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
               lead={t.mark !== undefined ? <span className="cl-tab__dot" data-status={t.mark} role="img" aria-label={markLabel(t.mark)} title={markLabel(t.mark)} /> : undefined}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
-              onClose={() => onClose(t.id)}
+              {...(single ? {} : { onClose: () => onClose(t.id) })}
               outer={{
                 "data-tab": t.id,
                 // A middle press closes the tab (its press-and-drag scroll mode is not wanted on a tab).
                 onMouseDown: (e) => { if (e.button === 1) e.preventDefault(); },
-                onAuxClick: (e) => { if (e.button === 1) { e.preventDefault(); onClose(t.id); } },
+                onAuxClick: (e) => { if (e.button === 1 && !single) { e.preventDefault(); onClose(t.id); } },
+                // A shift-click opens the session in a window of its own (ahead of the tab's own click, which would select it).
+                onClickCapture: (e) => {
+                  if (!e.shiftKey || onOpenWindow === undefined || single) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onOpenWindow(t.id);
+                },
+                onContextMenu: (e) => {
+                  if (onMenu === undefined) return;
+                  e.preventDefault();
+                  onMenu(t.id, { x: e.clientX, y: e.clientY });
+                },
+                // A tab dragged out: let go where nothing in this page took it, the app decides by where the pointer is (outside the
+                // main window: a window of its own; a session window's tab over the main window's bar: back there).
+                ...(onDropOut !== undefined ? {
+                  draggable: true,
+                  onDragStart: (e) => { e.dataTransfer?.setData("text/plain", t.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; },
+                  onDragEnd: (e) => {
+                    if (e.dataTransfer !== null && e.dataTransfer.dropEffect !== "none") return;
+                    onDropOut(t.id, dropEndedOutside({ x: e.clientX, y: e.clientY, screenX: e.screenX, screenY: e.screenY }, { width: window.innerWidth, height: window.innerHeight }));
+                  },
+                } : {}),
               }}
             />
           );

@@ -8,7 +8,7 @@
 import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useCore, useMenu, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
@@ -32,6 +32,11 @@ export interface SidebarEntryProps {
   /** The shell's say over closing a session's tab (it may ask first when a panel holds unsaved work). `false`: the tab is
    *  not closed now (the shell is asking, or kept it). None: the sidebar has no tab-close button. */
   onClose?: (id: string) => Promise<boolean> | boolean;
+  /** The sessions in windows of their own (the shell's, one place at a time): their rows are marked, and a click on one brings its
+   *  window forward (the shell's `navigate` does it). */
+  windows?: readonly string[];
+  /** A session to a window of its own (a shift-click on its row, or its menu's item); none: the rows offer no such thing. */
+  onOpenWindow?: (id: string) => void;
 }
 
 /** The shell's route as the sidebar's, and back. */
@@ -224,6 +229,18 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
   };
 
+  // A row's menu: its session to a window of its own, or (one already there) its window brought forward.
+  const menu = useMenu();
+  const windows = props.windows ?? [];
+  const sessionMenu = props.onOpenWindow === undefined ? undefined : (id: string, at: { x: number; y: number }) => {
+    const own = windows.includes(id);
+    void Promise.resolve(menu([{ id: "window", label: own ? S.showWindow : S.openInWindow }], at)).then((picked) => {
+      if (picked !== "window") return;
+      if (own) go({ kind: "agent", agentId: id });
+      else props.onOpenWindow?.(id);
+    }, () => undefined);
+  };
+
   if (collapsed) return null;
   return (
     <Sidebar
@@ -242,6 +259,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       onOpenSettings={() => go({ kind: "settings" })}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
+      windows={windows}
+      {...(props.onOpenWindow !== undefined ? { onOpenWindow: props.onOpenWindow } : {})}
+      {...(sessionMenu !== undefined ? { onSessionMenu: sessionMenu } : {})}
     />
   );
 }
