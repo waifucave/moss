@@ -292,3 +292,25 @@ export async function appFirstConnection(o: { socket: string; token: string; say
   })();
   return client;
 }
+
+/** The engine's loop lines of a block of 1 s or more in which the engine itself computed 1 s or more (its process CPU in the
+ *  block): the loop held by its own work, not a block that is mostly the runner's other load keeping it from a CPU. */
+export function heldByItsOwnWork(loopLines: readonly string[]): string[] {
+  return loopLines.filter((l) => {
+    const m = /the event loop was blocked ([\d.]+) s from [^;]*; this process used ([\d.]+) s of CPU/.exec(l);
+    return m !== null && Number(m[1]) >= 1 && Number(m[2]) >= 1;
+  });
+}
+
+/** What of a block line's time its named steps (the loop watch's `blocking`) don't account for, in seconds, as the watch
+ *  says it ("unnamed in it: <s> s", their time merged, a step inside another counted once); undefined for a line that is
+ *  not a block line. */
+export function unnamedPartOf(line: string): number | undefined {
+  const m = /the event loop was blocked ([\d.]+) s from /.exec(line);
+  if (m === null) return undefined;
+  // The watch's own figure: the block less its named steps' merged time (a step inside another counts once).
+  const said = /; unnamed in it: ([\d.]+) s/.exec(line);
+  if (said !== null) return Number(said[1]);
+  // A line with no such figure: the whole block (named steps listed without it are not added up here).
+  return Number(m[1]);
+}

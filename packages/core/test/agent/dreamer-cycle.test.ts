@@ -410,3 +410,38 @@ describe("the dreamer reconciles the internal-jobs credential snapshot", () => {
     expect(asked).toBe(1); // the tick's own ask, and nothing more
   });
 });
+
+describe("the engine's stop during a dream", () => {
+  test("a dream whose provider answers after stop() applies nothing: no memory file and no dream state are written, and the folder removed stays gone", async () => {
+    const { store, dispatchId, dir } = setup("moss-dreamer-stop-");
+    fillSubstantive(store, dispatchId, DREAM_MIN_EVENTS);
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    let asked = false;
+    // A provider that answers late with a write, whatever its signal says (the worst case for the stop).
+    const provider = {
+      async *streamTurn() {
+        asked = true;
+        await answered;
+        yield { type: "text_delta", delta: '{"ops":[{"op":"write","file":"learned.md","content":"after the stop"}]}' };
+        yield { type: "done", stopReason: "end_turn" };
+      },
+    };
+    const dreamer = new Dreamer({
+      settings: () => CODEX_DEFAULT,
+      provider: { provider: provider as never, model: "ignored" }, store, dir: () => dir,
+      enabled: () => true, activeTurnCount: () => 0,
+    });
+    const tick = dreamer.tick();
+    while (!asked) await new Promise<void>((resolve) => { setTimeout(resolve, 5); });
+    dreamer.stop();
+    answer();
+    await tick;
+    expect(existsSync(join(dir, "learned.md"))).toBe(false);
+    expect(existsSync(join(dir, "dream-state.json"))).toBe(false);
+    expect(existsSync(dir)).toBe(false);
+    // And no pass starts after the stop.
+    await dreamer.tick();
+    expect(existsSync(dir)).toBe(false);
+  });
+});

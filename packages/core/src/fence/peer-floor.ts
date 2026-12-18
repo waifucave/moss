@@ -30,7 +30,7 @@ import { secretReadPlaces, type Fence, type FenceContext, type SandboxPolicy } f
 import { pathClass, type PathClass } from "../approvals/ordinary-paths";
 import { outsideFolderVerdict, type OutsideDeps } from "../approvals/outside-folders";
 import { neverGiven } from "../approvals/request-access";
-import { CONTROL, ordinaryTopFolders, runLaterByName, shellRunLaterDenies } from "./sandbox-settings";
+import { CONTROL, ordinaryTopFolders, runLaterByName, shellRunLaterDenies, shellRunLaterLookOffLoop } from "./sandbox-settings";
 import { secretPlaceOf } from "./secret-reads";
 import { pathWithin } from "./fold";
 
@@ -200,6 +200,12 @@ export function peerFolderDenies(folder: string, f: PeerFolderOptions, level?: L
   const local = shellRunLaterDenies([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, pathFolders: f.pathFolders, ...(level === undefined ? {} : { level }) });
   const secrets = secretReadPlaces(f.os, f.userHome).map((p) => p.path);
   return [...new Set([...local, ...secrets])];
+}
+
+/** The look `peerFolderDenies` makes for `folder`, made ahead off the event loop (`shellRunLaterLookOffLoop`): the
+ *  denies drawn right after find it and walk nothing. A failure leaves the draw to look itself. */
+export function peerFolderLookOffLoop(folder: string, f: PeerFolderOptions, level?: Level): Promise<void> {
+  return shellRunLaterLookOffLoop([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, ...(level === undefined ? {} : { level }) }).catch(() => undefined);
 }
 
 /** The folder a peer's command may write, with what is held inside it. */

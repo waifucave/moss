@@ -79,10 +79,27 @@ export function daemonOutput(target: DaemonTarget): string {
 }
 
 const COMPILE = "bun build --compile";
-/** A release's TLS trusts the OS's certificate store (Bun's bundled roots plus what the OS trusts: a corporate CA its
- *  IT installs there), never a CA from the environment (`build-kind.ts`'s refusal). Adding to the OS store takes the
- *  user's authentication on macOS and root on Linux. Baked into the binary's execArgv, so nothing at run time sets it. */
-export const DIST_EXEC_ARGV = "--compile-exec-argv=--use-system-ca";
+/** The compiled core's preload (packages/cli/src/sync-clock-preload.ts): an entry of the compile, named in the binary by
+ *  its path under `--root src`, and run before main.ts's modules load so the sync-call clock times every sync call. */
+export const SYNC_CLOCK_PRELOAD_ENTRY = "src/sync-clock-preload.ts";
+const SYNC_CLOCK_PRELOAD_JS = "sync-clock-preload.js";
+/** Where a compiled binary keeps its entries: `/$bunfs/root/`, and `B:/~BUN/root/` on Windows (build-kind.ts). */
+export function embeddedRoot(target: DaemonTarget): string {
+  return target.startsWith("windows-") ? "B:/~BUN/root/" : "/$bunfs/root/";
+}
+/** The exec argv the compile scripts carry (a POSIX shell, `bun run`, a macOS or Linux build): the preload alone. */
+export const PACKAGE_EXEC_ARGV = `'--compile-exec-argv=--preload=/$bunfs/root/${SYNC_CLOCK_PRELOAD_JS}'`;
+/** A release's exec argv, which replaces the scripts' (`--compile-exec-argv` is one flag: its value holds both):
+ *  - its TLS trusts the OS's certificate store (Bun's bundled roots plus what the OS trusts: a corporate CA its IT installs
+ *    there), never a CA from the environment (`build-kind.ts`'s refusal). Adding to the OS store takes the user's
+ *    authentication on macOS and root on Linux. Baked into the binary's execArgv, so nothing at run time sets it;
+ *  - the sync-call clock's preload, at the target's own embedded root.
+ *  Quoted for the shell `runScriptLine` uses on the building computer: cmd.exe on Windows (where `$` is plain and only
+ *  double quotes group), `/bin/sh` elsewhere (where single quotes keep `$bunfs` from expanding). */
+export function distExecArgv(target: DaemonTarget, platform: NodeJS.Platform = process.platform): string {
+  const value = `--compile-exec-argv=--use-system-ca --preload=${embeddedRoot(target)}${SYNC_CLOCK_PRELOAD_JS}`;
+  return platform === "win32" ? `"${value}"` : `'${value}'`;
+}
 const COMPILE_CORE_OUTFILE = "--outfile ../../dist/moss-core";
 /** Where `--plugins-manifest`'s file is copied for the compile (relative to packages/cli, beside the worker bundles):
  *  the compile step embeds it as a file (Bun.embeddedFiles), which the core reads as its bundled-plugins manifest. */
@@ -99,13 +116,15 @@ export const MANIFEST_EMBED = `.build/${BUNDLED_MANIFEST_FILE}`;
  *  it out as the per-user install does). */
 export const TEST_BUILD_TARGETS: readonly DaemonTarget[] = ["darwin-arm64", "linux-x64", "windows-x64"];
 
-export function daemonCompileCommand(compileCoreScript: string, target: DaemonTarget, embedManifest = false, testBuild = false, buildStamp?: string): string {
+export function daemonCompileCommand(compileCoreScript: string, target: DaemonTarget, embedManifest = false, testBuild = false, buildStamp?: string, platform: NodeJS.Platform = process.platform): string {
   if (testBuild && !TEST_BUILD_TARGETS.includes(target)) throw new Error(`a test-marked core is built for ${TEST_BUILD_TARGETS.join(" and ")} only, not ${target}`);
   if (buildStamp !== undefined && !/^\d{14}$/.test(buildStamp)) throw new Error(`a build stamp is 14 digits (UTC YYYYMMDDHHMMSS), not ${JSON.stringify(buildStamp)}`);
   if (compileCoreScript.split(COMPILE).length !== 2) throw new Error(`compile:core no longer has exactly one \`${COMPILE}\` — update scripts/build-daemon.ts`);
   if (compileCoreScript.split(COMPILE_CORE_OUTFILE).length !== 2) throw new Error(`compile:core no longer writes ${COMPILE_CORE_OUTFILE} — update scripts/build-daemon.ts`);
+  if (compileCoreScript.split(PACKAGE_EXEC_ARGV).length !== 2) throw new Error(`compile:core no longer carries ${PACKAGE_EXEC_ARGV} once — update scripts/build-daemon.ts`);
   return compileCoreScript
-    .replace(COMPILE, `${COMPILE} --target=${DAEMON_TARGETS[target]} ${DIST_EXEC_ARGV}`)
+    .replace(COMPILE, `${COMPILE} --target=${DAEMON_TARGETS[target]}`)
+    .replace(PACKAGE_EXEC_ARGV, distExecArgv(target, platform))
     .replace(COMPILE_CORE_OUTFILE, `${embedManifest ? `${MANIFEST_EMBED} ` : ""}--outfile ../../${daemonOutput(target)}`)
     .replaceAll("bun build ", `bun build --define ${DIST_BUILD_DEFINE} --define ${testBuildDefineArg(testBuild)}${buildStamp === undefined ? "" : ` --define ${ENGINE_BUILD_DEFINE_NAME}=${buildStamp}`} `);
 }
@@ -363,18 +382,18 @@ export function embeddedHostBundlesLine(binary: string, testBuild = false): stri
 }
 
 /** `__worker-entry-probe` (no home, Keychain or daemon) on a built core: a compiled Worker entry
- *  (`./fd-receiver-worker.ts` and `./linux-supervisor-worker.ts`, named as `./embedded-worker.ts` is) load inside the binary, on every OS. Throws when not. */
+ *  (`./fd-receiver-worker.ts`, `./linux-supervisor-worker.ts` and `./project-keys-worker.ts`, named as `./embedded-worker.ts` is) load inside the binary, on every OS. Throws when not. */
 export function workerEntryLine(binary: string, testBuild = false): string {
   const home = mkdtempSync(join(tmpdir(), "moss-build-daemon-worker-"));
   try {
-    for (const entry of ["./fd-receiver-worker.ts", "./linux-supervisor-worker.ts"]) {
+    for (const entry of ["./fd-receiver-worker.ts", "./linux-supervisor-worker.ts", "./project-keys-worker.ts"]) {
       const r = spawnSync(binary, ["__worker-entry-probe", entry], { env: probeEnv(home, testBuild), encoding: "utf8", timeout: 60_000 });
       const out = (r.stdout ?? "").trim().split("\n").at(-1) ?? "";
       let ok = false;
       try { ok = (JSON.parse(out) as { ok?: unknown }).ok === true; } catch { ok = false; }
       if (r.status !== 0 || !ok) throw new Error(`${binary} __worker-entry-probe ${entry}: exit ${r.status ?? r.signal}, printed ${JSON.stringify(out.slice(0, 300))}${r.stderr ? ` (stderr: ${r.stderr.trim().slice(0, 600)})` : ""}: a compiled Worker entry doesn't resolve (is compile:core's \`--root src\` still there?)`);
     }
-    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts and ./linux-supervisor-worker.ts)";
+    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts, ./linux-supervisor-worker.ts and ./project-keys-worker.ts)";
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

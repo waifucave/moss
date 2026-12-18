@@ -61,7 +61,7 @@ describe("loop watch", () => {
     expect(said).toEqual(["[loop] step a held this engine's event loop for 6.0 s"]);
     k.c.t += 250;
     w.tick();
-    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU)");
+    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s from 1970-01-01T00:16:40.500Z; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU); unnamed in it: 0.0 s");
   });
 
   test("a gap with no named step says so, and a short gap says nothing", () => {
@@ -73,7 +73,97 @@ describe("loop watch", () => {
     expect(said).toEqual([]);
     k.c.t += 3_250;
     w.tick();
-    expect(said).toEqual(["[loop] the event loop was blocked 3.0 s; this process used 0.0 s of CPU in the time; no named step ran in it"]);
+    expect(said).toEqual([
+      "[loop] the event loop was blocked 3.0 s from 1970-01-01T00:16:40.950Z; this process used 0.0 s of CPU in the time; no named step ran in it",
+      "[loop] the longest block so far: 3.0 s (0.0 s CPU), no named step, no point passed before it; the most a block had with no named step: 3.0 s; the longest named step: none",
+    ]);
+  });
+
+  test("a gap the named steps don't account for lists the points passed in it and the longest stretch between them", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.point("a before");
+    k.c.t += 250;
+    w.tick();
+    k.c.t += 100;
+    w.point("b");
+    k.c.t += 40_000;
+    w.point("c");
+    k.c.t += 400;
+    w.tick();
+    expect(said).toEqual([
+      "[loop] the event loop was blocked 40.3 s from 1970-01-01T00:16:40.500Z; this process used 0.0 s of CPU in the time; no named step ran in it",
+      "[loop] points passed in it: b +0.1 s, c +40.1 s; the longest stretch 40.0 s, from b to c; the last point before it: a before (0.3 s before it)",
+      "[loop] the longest block so far: 40.3 s (0.0 s CPU), no named step; points passed in it: b, c; the most a block had with no named step: 40.3 s; the longest named step: none",
+    ]);
+  });
+
+  test("a gap with no point in it names the last point before it; a gap a named step accounts for has no points line", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    w.point("x");
+    k.c.t += 3_250;
+    w.tick();
+    expect(said[1]).toBe("[loop] no point was passed in it; the last point before it: x (0.0 s before it)");
+    said.length = 0;
+    w.point("y");
+    w.blocking("long step", () => { k.c.t += 5_000; });
+    k.c.t += 250;
+    w.tick();
+    expect(said.filter((l) => l.includes("point"))).toEqual([]);
+  });
+
+  test("the run's records: the longest block and what held it, the most a block had with no named step, the longest named step", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    // A 6 s block a 5 s named step mostly accounts for: the longest block, 1 s with no named step.
+    w.blocking("look", () => { k.c.t += 5_000; k.c.cpu += 4_500; });
+    k.c.t += 1_250;
+    w.tick();
+    // With the CPU the block used (4.5 s of its 6: work in this process, not a wait).
+    expect(said.at(-1)).toBe("[loop] the longest block so far: 6.0 s (4.5 s CPU), its longest named step look 5.0 s; the most a block had with no named step: 1.0 s; the longest named step: 5.0 s (look)");
+    // A shorter block with no named step at all sets only that record.
+    w.point("asked");
+    k.c.t += 3_250;
+    w.tick();
+    expect(said.at(-1)).toBe("[loop] the longest block so far: 6.0 s (4.5 s CPU), its longest named step look 5.0 s; the most a block had with no named step: 3.0 s; the longest named step: 5.0 s (look)");
+    // A block under a second sets no record and says no line.
+    const before = said.length;
+    k.c.t += 700;
+    w.tick();
+    expect(said.length).toBe(before);
+    w.sayRecords();
+    expect(said.at(-1)).toStartWith("[loop] the longest block in this run: 6.0 s (4.5 s CPU), ");
+    // A new start begins the records again.
+    w.reset();
+    w.sayRecords();
+    expect(said.at(-1)).toBe("[loop] the longest block in this run: none; the most a block had with no named step: 0.0 s; the longest named step: none");
+  });
+
+  test("records under a second are said with an interval totals line when they changed, so a run with no long block still names its longest", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    w.count("turn");
+    w.blocking("small", () => { k.c.t += 300; });
+    k.c.t += 450;
+    w.tick();
+    expect(said).toEqual([]);
+    // On time ticks to the interval line.
+    const ticks = (n: number) => { for (let i = 0; i < n; i++) { k.c.t += 250; w.tick(); } };
+    ticks(120);
+    expect(said.at(-1)).toBe("[loop] the longest block so far: 0.5 s (0.0 s CPU), its longest named step small 0.3 s; the most a block had with no named step: 0.2 s; the longest named step: 0.3 s (small)");
+    // Unchanged since: the next interval line comes without it.
+    w.count("turn");
+    ticks(120);
+    expect(said.filter((l) => l.includes("named step totals")).length).toBe(2);
+    expect(said.filter((l) => l.includes("the longest block")).length).toBe(1);
   });
 
   test("a step that throws is noted and the error goes on; a quick step is not noted", () => {
@@ -100,7 +190,7 @@ describe("loop watch", () => {
     expect(said).toEqual(["[loop] slow read was under way 3.0 s (1.2 s of CPU)"]);
     k.c.t += 250;
     w.tick();
-    expect(said[1]).toBe("[loop] the event loop was blocked 3.1 s; this process used 1.3 s of CPU in the time; no named step ran in it; under way in it: slow read 3.0 s (1.2 s CPU)");
+    expect(said[1]).toBe("[loop] the event loop was blocked 3.1 s from 1970-01-01T00:16:40.250Z; this process used 1.3 s of CPU in the time; no named step ran in it; under way in it: slow read 3.0 s (1.2 s CPU)");
   });
 
   test("a span still open when the tick comes is listed with what it has used so far; one outside the gap is not", async () => {
@@ -115,7 +205,8 @@ describe("loop watch", () => {
     k.c.t += 2_000;
     k.c.cpu += 700;
     w.tick();
-    expect(said).toEqual(["[loop] the event loop was blocked 1.8 s; this process used 0.7 s of CPU in the time; no named step ran in it; under way in it: long 2.0 s (0.7 s CPU)"]);
+    expect(said[0]).toBe("[loop] the event loop was blocked 1.8 s from 1970-01-01T00:16:40.650Z; this process used 0.7 s of CPU in the time; no named step ran in it; under way in it: long 2.0 s (0.7 s CPU)");
+    expect(said.slice(1).filter((l) => !l.startsWith("[loop] the longest block so far: "))).toEqual([]);
     release();
     await open;
   });
@@ -128,7 +219,21 @@ describe("loop watch", () => {
     await w.during("outer", async () => { w.blocking("inner", () => { k.c.t += 300; k.c.cpu += 250; }); k.c.t += 2_000; });
     k.c.t += 250;
     w.tick();
-    expect(said.at(-1)).toContain("steps that ran in it: inner 0.3 s (0.3 s CPU); under way in it: outer 2.3 s (0.3 s CPU)");
+    expect(said.find((l) => l.includes("the event loop was blocked"))).toContain("steps that ran in it: inner 0.3 s (0.3 s CPU); under way in it: outer 2.3 s (0.3 s CPU)");
+  });
+
+  test("a step inside another counts once in the block's unnamed figure (merged, never summed)", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    k.c.t += 1_100; // unnamed
+    w.blocking("outer", () => { k.c.t += 300; w.blocking("inner", () => { k.c.t += 1_000; }); });
+    k.c.t += 250;
+    w.tick();
+    const line = said.find((l) => l.includes("the event loop was blocked"))!;
+    expect(line).toContain("steps that ran in it: inner 1.0 s (0.0 s CPU), outer 1.3 s (0.0 s CPU)");
+    expect(line).toEndWith("; unnamed in it: 1.1 s"); // summed, the steps would leave 0.1 s
   });
 
   test("the start summary prints once, with the spans of 200 ms or more, or none", async () => {

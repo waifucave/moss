@@ -164,16 +164,28 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
   return t.result(o.out, realpathSync(o.out));
 }
 
+/** The engine stopped while the bundled trees were being staged or built: nothing more was written, and the tmp folder went. */
+export class BundledStageStopped extends Error {
+  constructor() {
+    super("the engine stopped while the bundled plugins were being staged");
+    this.name = "BundledStageStopped";
+  }
+}
+
 /** `stageBundledPlugins` on node:fs/promises, for the daemon's start: the same order, the same all-or-nothing tmp folder,
- *  the same modes, refusals, log lines, `digests` and placed folders, but each file's I/O yields the event loop instead of
- *  holding it. */
-export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): Promise<StageResult> {
+  *  the same modes, refusals, log lines, `digests` and placed folders, but each file's I/O yields the event loop instead of
+ *  holding it. With `stopping`, an engine that stops meanwhile ends it before its next folder, file or rename
+ *  (`BundledStageStopped`). */
+export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void; stopping?: () => boolean }): Promise<StageResult> {
+  const stopped = (): void => { if (o.stopping?.() === true) throw new BundledStageStopped(); };
   const ids = bundledPluginIds(o.manifest);
+  stopped();
   await rm(o.out, { recursive: true, force: true });
   const t = new Tally(o.manifest);
   if (ids.length === 0) return t.result(undefined, undefined);
   const tmp = `${o.out}.tmp-${process.pid}`;
   await rm(tmp, { recursive: true, force: true });
+  stopped();
   await mkdir(tmp, { recursive: true, mode: 0o700 });
   let source: string | undefined;
   try {
@@ -194,7 +206,9 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
       }
       for (const [rel, bytes] of read.files) {
         const file = join(tmp, ...rel.split("/"));
+        stopped();
         await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+        stopped();
         await writeFile(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
         t.written.files++;
         t.written.bytes += bytes.length;
@@ -203,6 +217,7 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
       if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= await realpath(o.root)));
       t.staged.push(id);
     }
+    stopped();
     await rename(tmp, o.out);
   } catch (err) {
     await rm(tmp, { recursive: true, force: true });
@@ -228,7 +243,9 @@ export function devBundledSource(mossHome: string): { root: string; manifest: Bu
 /** Builds the dev stage from the repository's `plugins/`: each of `ids` built for this computer as a release would
  *  build it (`dev: true` lets it copy natives from this checkout), then measured into the manifest beside them.
  *  Replaces the stage whole, or leaves the old one when a build fails. Returns how long it took and what it built. */
-export async function buildDevBundledPlugins(o: { sources: string; ids: readonly string[]; mossHome: string; /** Folders a plugin's source has that the release would have staged (a pinned fetch's output), by plugin id: copied as they are. */ staged?: Readonly<Record<string, readonly StagedFolder[]>> }): Promise<{ ms: number; built: string[] }> {
+export async function buildDevBundledPlugins(o: { sources: string; ids: readonly string[]; mossHome: string; /** Folders a plugin's source has that the release would have staged (a pinned fetch's output), by plugin id: copied as they are. */ staged?: Readonly<Record<string, readonly StagedFolder[]>>; stopping?: () => boolean }): Promise<{ ms: number; built: string[] }> {
+  const stopped = (): void => { if (o.stopping?.() === true) throw new BundledStageStopped(); };
+  stopped();
   const started = performance.now();
   const target = hostShipTarget();
   if (target === undefined) throw new Error(`no release target builds for ${process.platform}-${process.arch}`);
@@ -238,8 +255,10 @@ export async function buildDevBundledPlugins(o: { sources: string; ids: readonly
   mkdirSync(join(tmp, "plugins"), { recursive: true, mode: 0o700 });
   try {
     for (const id of o.ids) {
+      stopped();
       await buildPluginForShipping(join(o.sources, id), { target, out: join(tmp, "plugins", id), dev: true, bundled: true, ...(o.staged?.[id] !== undefined ? { staged: o.staged[id]! } : {}) });
     }
+    stopped();
     writeFileSync(join(tmp, BUNDLED_MANIFEST_FILE), formatBundledManifest(measureBundledTree(join(tmp, "plugins"))), { mode: 0o600 });
     rmSync(dir, { recursive: true, force: true });
     renameSync(tmp, dir);

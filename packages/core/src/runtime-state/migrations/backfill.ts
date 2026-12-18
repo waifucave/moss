@@ -88,6 +88,18 @@ function authFamilyFor(catalogProviderId: string): RuntimeSelection["authFamily"
   return authKinds.includes("api-key") ? "api-key" : "custom";
 }
 
+/** The working directories `backfillNativeSessions` would key records for now (each session it would create one for),
+ *  so its caller can work out their repository roots off the loop first (`projectKeysOffLoop`). */
+export function backfillCwds(deps: Pick<BackfillDeps, "rs" | "store" | "home" | "now">): string[] {
+  const records = new RuntimeSessionRecords(deps.rs, deps.now ?? (() => new Date().toISOString()));
+  const out: string[] = [];
+  for (const row of deps.store.list()) {
+    if (SYNCED_SESSION_ID_RE.test(row.sessionId) || records.get(row.sessionId)) continue;
+    try { out.push(canonicalCwd(deps.store.meta(row.sessionId).cwd ?? deps.home)); } catch { /* the backfill reports it */ }
+  }
+  return out;
+}
+
 /**
  * Backfill every native session that has no runtime record yet. Idempotent: a session that already
  * has a record is reported, never rewritten — re-running after adding sessions is the supported way

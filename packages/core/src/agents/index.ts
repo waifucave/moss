@@ -24,6 +24,7 @@
 // clover-sdk's ACP package (plan §4 K) once that package exists; K-M3 adds the agent side there for the inherited
 // coding agent.
 import { realpathSync } from "node:fs";
+import { realHome } from "../real-home";
 import { join } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
 import type { AgentBackend } from "../contracts/agent-backend";
@@ -47,7 +48,7 @@ import type { PluginPartsSource } from "./placement";
 import { contributedBackends, ContributedBackendCache, type ContributedBackend } from "./plugin-backends";
 import { AdapterStore } from "./adapter/store";
 import type { IndexFetch } from "../registry/indexes/client";
-import { pluginBun } from "../registry/plugin-run";
+import { pluginBunForStart } from "../registry/plugin-run";
 import { BackendModelLists, reportedModels } from "./model-list";
 import { ADMISSIONS } from "./sandbox/admission";
 import type { PluginRegistry } from "../contracts/plugin-registry";
@@ -171,7 +172,7 @@ function realOrSelf(path: string): string {
 export function homeFoldersOf(home: string): string[] {
   let real = home;
   try {
-    real = realpathSync(home);
+    real = realHome(home);
   } catch {
     // Not made yet: the written path is all there is.
   }
@@ -270,7 +271,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
-    ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBun(o.home) } : {}),
+    ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),
   });
   const cache = new ContributedBackendCache(build);
   // Core backends: MOSS's own coding agent and lane A's in-process subagents.

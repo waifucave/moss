@@ -30,6 +30,7 @@ import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker, type CardNotice } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
+import { blocking } from "../loop-watch";
 
 /** The tools this layer runs on tree paths. */
 export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] as const;
