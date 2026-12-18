@@ -232,7 +232,7 @@ fn a_persons_text_draws_ink_without_system_fonts() {
 
 #[test]
 fn the_fallback_face_for_a_missing_family_draws_the_character() {
-    let face = document_latin_fonts()
+    let face = document_latin_fonts(false)
         .into_iter()
         .find_map(|f| craft_glyph(f, 'A').ok().map(|outline| (f, outline)))
         .expect("a built-in fallback face draws A");
