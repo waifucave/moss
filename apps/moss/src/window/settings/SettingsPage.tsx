@@ -12,7 +12,7 @@ import { ScreenCard } from "./ScreenCard";
 import { SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import type { ExtraSection, KeyRow, SettingsValues } from "../../../../../plugins/moss/plugins/settings/client/types";
 import type { AccountControls } from "../../../../../plugins/moss/plugins/settings/client/account";
-import type { BotRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
+import type { BotRow, PairingRow, RelayRow, SettingsView, Theme } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
@@ -28,7 +28,7 @@ export const LEVELS: readonly { value: Level; label: string }[] = [
 ];
 
 /** The sections MOSS shows, in MOSS Code's order: MOSS has no theme, notification, plugin or tool settings of its own here. */
-export const MOSS_SECTIONS = ["account", "keys", "devices", "levels"] as const;
+export const MOSS_SECTIONS = ["account", "keys", "devices", "appearance", "levels"] as const;
 
 /** Where an old link into MOSS's Settings lands now (its section and the row to mark): the old one-page ids (`data-settings`), MOSS
  *  Code's section ids, and a bot's old page, which is its panel. */
@@ -39,7 +39,7 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
+  const section = ({ general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
@@ -121,11 +121,20 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   });
   const byId = (id: string) => signIns?.find((r) => `${r.pluginId}#${r.index}` === id);
   const sandboxCall = useMemo(() => (m: string): Promise<unknown> => (m === "sandbox.setup" ? bridge().setUpSandbox() : bridge().sandbox()).then(fail), []);
+  // The look: the person's pick, shown at once, kept by the engine (MOSS Code's Settings sets the same one), put back if not.
+  const [theme, setTheme] = useState<Theme | undefined>(undefined);
+  useEffect(() => { void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined); }, []);
+  const pickTheme = (next: Theme): void => {
+    const was = theme;
+    setTheme(next);
+    void bridge().setAppearance(next).then((ok) => { if (!ok) { setTheme(was); setFailure("The look wasn't saved."); } });
+  };
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level })),
     devices: [],
+    appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system" },
   };
   const extraSections: ExtraSection[] = [
     { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} /> },
@@ -135,13 +144,13 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     <SettingsModal
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
-      hideRows={["name", "main"]}
+      hideRows={["main", "themePlugin", "textSize"]}
       section={section}
       onSection={(x) => { setSection(x); setItem(undefined); setFailure(undefined); }}
       {...(item !== undefined ? { item } : {})}
       onClose={props.onClose}
       values={values}
-      onChange={() => undefined}
+      onChange={(path, v) => { if (path === "appearance.theme" && (v === "light" || v === "dark" || v === "system")) { setFailure(undefined); pickTheme(v); } }}
       {...(account !== undefined ? { account } : {})}
       {...(props.onSetupGuide !== undefined ? { onOpenSetup: props.onSetupGuide } : {})}
       onOpenLink={(url) => void bridge().openLink(url)}

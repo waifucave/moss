@@ -154,6 +154,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
+  // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
+  let ui: { appearance?: "light" | "dark" | "system" } = {};
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
@@ -591,6 +593,14 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
+      case "ui.settings":
+        return ui;
+      case "ui.set": {
+        const patch = (params.patch ?? {}) as { appearance?: unknown };
+        if (patch.appearance !== undefined && patch.appearance !== "light" && patch.appearance !== "dark" && patch.appearance !== "system") throw new RpcError(-32602, "appearance is light, dark or system");
+        ui = { ...ui, ...(patch.appearance !== undefined ? { appearance: patch.appearance } : {}) };
+        return { applied: true };
+      }
       case "device.relay.get":
         return relay;
       case "device.relay.set":

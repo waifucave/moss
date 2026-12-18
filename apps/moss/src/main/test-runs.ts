@@ -300,6 +300,7 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-keys", go: { page: "settings", section: "keys", strip: false } },
   { name: "settings-tab-keys-add", go: { page: "settings", section: "keys", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const b = document.querySelector("[data-keys-add-open]"); if (!b) throw new Error("no Add a provider on Keys and sign-ins"); b.click(); })()` },
   { name: "settings-tab-devices", go: { page: "settings", section: "devices", strip: false } },
+  { name: "settings-tab-appearance", go: { page: "settings", section: "appearance", strip: false } },
   { name: "settings-tab-levels", go: { page: "settings", section: "levels", strip: false } },
   { name: "settings-tab-archived", go: { page: "settings", section: "archived", strip: false } },
   { name: "settings-tab-help", go: { page: "settings", section: "account", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-help-mark] button"); if (!m) throw new Error("no question mark on Account"); m.focus(); })()` },

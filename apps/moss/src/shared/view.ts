@@ -375,6 +375,9 @@ export interface Attached { id: string; name: string; kind: "image" | "file"; no
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
 export type ShowWhat = { bot: string } | { page: "settings" };
 
+/** The window's look: light, dark, or the system's. */
+export type Theme = "light" | "dark" | "system";
+
 export interface MossBridge {
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
@@ -433,6 +436,11 @@ export interface MossBridge {
   botSettings(bot: string): Promise<BotSetting[] | { waiting: true }>;
   /** A person's change to a bot's plugin setting; main takes it only right after their own press. */
   setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean>;
+  /** The look the person chose (`ui.settings`' appearance, the one MOSS Code's Settings sets too): light, dark or the system's.
+   *  Main applies it to the window as it answers. */
+  appearance(): Promise<{ theme: Theme } | { waiting: true }>;
+  /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
+  setAppearance(theme: Theme): Promise<boolean>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. The window is

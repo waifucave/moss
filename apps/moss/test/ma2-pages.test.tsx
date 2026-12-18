@@ -80,6 +80,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l),
+    appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
     setPermission: (s, t, p) => engine.setPermission(s, t, p),
@@ -324,7 +325,7 @@ describe("Settings", () => {
     expect(r.container.textContent).toContain("Signed in · Sam");
     // The tabs MOSS has, in MOSS Code's words and order; no bot is listed.
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Devices", "Approval level", "Archived bots"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Devices", "Appearance", "Approval level", "Archived bots"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-settings=devices]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
@@ -335,6 +336,21 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click([...laptop.querySelectorAll("button")].find((b) => b.textContent === "Fully automatic")!); });
     await until(() => callsOf(e, "computer.setLevel").length === 1);
     expect(callsOf(e, "computer.setLevel")[0]).toEqual({ name: "Laptop", level: "automatic" });
+    r.unmount();
+  });
+
+  test("Appearance: the look is a choice of light, dark or the system's, read from the engine and kept there on a press; no theme plugin or text size row", async () => {
+    const { e } = await setup();
+    const r = render(h(SettingsPage, { bots: [], section: "appearance" }));
+    await until(() => r.container.querySelector('[role=radiogroup][aria-label="Light or dark"]') !== null);
+    const theme = r.container.querySelector('[role=radiogroup][aria-label="Light or dark"]')!;
+    await until(() => callsOf(e, "ui.settings").length >= 1);
+    expect(theme.querySelector("[aria-checked=true]")?.textContent).toBe("System");
+    expect(r.container.querySelectorAll("[role=radiogroup]")).toHaveLength(1);
+    await act(async () => { fireEvent.click([...theme.querySelectorAll("button")].find((b) => b.textContent === "Dark")!); });
+    await until(() => callsOf(e, "ui.set").length === 1);
+    expect(callsOf(e, "ui.set")[0]).toEqual({ patch: { appearance: "dark" } });
+    expect(theme.querySelector("[aria-checked=true]")?.textContent).toBe("Dark");
     r.unmount();
   });
 

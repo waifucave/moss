@@ -42,6 +42,8 @@ export function App() {
   /** Settings, open over the window (MOSS Code's dialog), at a section and a row; undefined: closed. */
   const [settings, setSettings] = useState<{ section?: string; item?: string } | undefined>(undefined);
   /** The bot whose own settings panel is open (its menu in the list, the top of its conversation, the side panel), if any. */
+  // The person's look (MOSS Code's Settings sets the same one): main applies it to this window as it answers.
+  useEffect(() => { void bridge().appearance?.().catch(() => undefined); }, []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
   const cardsAtOpen = useRef<Set<string> | undefined>(undefined);

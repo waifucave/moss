@@ -562,6 +562,19 @@ function startGlassSeam(): void {
   }
 }
 
+/** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
+ *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
+function applyTheme(theme: "light" | "dark" | "system"): void {
+  if (appearanceSeamOn()) return;
+  nativeTheme.themeSource = theme;
+  const w = mainWindow;
+  if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+}
+
+function appearanceSeamOn(): boolean {
+  return typeof __MOSS_TEST_BUILD__ === "string" && headless && process.env.MOSS_TEST_APPEARANCE_FILE !== undefined && process.env.MOSS_TEST_APPEARANCE_FILE !== "";
+}
+
 /** The test build's appearance seam (as MOSS Code's): the file `MOSS_TEST_APPEARANCE_FILE` names says `dark` or `light`, read
  *  every 250 ms, and this process's theme follows it (never the OS's); anything else lets the system's choice back. */
 function startAppearanceSeam(): void {
@@ -849,6 +862,19 @@ function wireBridge(): void {
     const key = str(a.key, 128);
     if (bot === undefined || pluginId === undefined || key === undefined || !personPressed(w)) return false;
     return engine.setBotSetting(bot, pluginId, key, a.value ?? null);
+  });
+  // The look: read (and applied) when the window asks; a pick is the person's own press, applied once the engine kept it.
+  handle("moss:appearance", async () => {
+    const r = await engine.appearance();
+    if ("theme" in r) applyTheme(r.theme);
+    return r;
+  });
+  handle("moss:set-appearance", async (w, a) => {
+    const theme = a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : undefined;
+    if (theme === undefined || !personPressed(w)) return false;
+    const kept = await engine.setAppearance(theme);
+    if (kept) applyTheme(theme);
+    return kept;
   });
   handle("moss:set-level", (w, a) => {
     const computer = str(a.computer, 128);

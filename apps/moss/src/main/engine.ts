@@ -1326,6 +1326,17 @@ export class MossEngine {
     }
   }
 
+  /** The look the person chose (`ui.settings`' appearance); none set is the system's. */
+  async appearance(): Promise<{ theme: "light" | "dark" | "system" } | { waiting: true }> {
+    const r = await this.act<{ appearance?: "light" | "dark" | "system" }>("ui.settings", {}, "Reading the look");
+    return r.ok ? { theme: r.value.appearance ?? "system" } : { waiting: true };
+  }
+
+  /** Keeps the person's pick of the look (`ui.set`, the app's own: no card). */
+  async setAppearance(theme: "light" | "dark" | "system"): Promise<boolean> {
+    return (await this.act("ui.set", { patch: { appearance: theme } }, "Saving the look")).ok;
+  }
+
   async setLevel(computer: string, level: string): Promise<boolean> {
     return (await this.read("devices", "computer.setLevel", { name: computer, level })) !== undefined;
   }
