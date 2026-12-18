@@ -80,7 +80,7 @@
   flex-direction: column;
   gap: var(--moss-space-s);
   max-width: 800px;
-  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s));
+  max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
   margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
   padding: 0 36px;
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
@@ -95,9 +95,173 @@
 
 .cl-conv__stack > .cl-conv__unit {
   display: flex;
-  flex: 0 1 auto;
+  /* The later cards take the squeeze first (ten times the keeper's share of it); a folded card takes none. */
+  flex: 0 10 auto;
   flex-direction: column;
+  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 117px of card besides the
+     words with the buttons in one row, 154px in a narrow view, where they wrap and "Show everything" takes a row (measured: 152px of chrome at 394px wide). A card that cannot have that folds instead (below). */
+  min-height: calc(2lh + 117px);
+}
+
+@container (max-width: 800px) {
+  .cl-conv__stack > .cl-conv__unit {
+    min-height: calc(2lh + 154px);
+  }
+}
+
+/* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
+.cl-conv__stack > .cl-conv__unit[data-keeps] {
+  flex-shrink: 1;
+}
+
+/* Folded: only its title and its buttons, and the press that opens it. The stack folds every card but the keeper (the oldest, or the one
+   the person opened) when the room under the bar cannot hold every card whole, so no two cards both show cut lines. */
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) {
   min-height: 0;
+  flex-shrink: 0;
+}
+
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all {
+  display: none;
+}
+
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open {
+  display: inline-flex;
+}
+
+/* Whole cards need the room for each at its typical height (330px wide, 370px narrow: a long card is taller than a typical one), the 17px between them, the bar and the conversation's
+   120px floor (165px of the view's own): two cards need a view of 842px (922px in a narrow column), three 1189 (1292), four 1536 (1662), five 1883
+   (2032); six or more fold at any size. A card folded to its title and buttons is 104px (146px in a narrow column, where the buttons wrap), the
+   keeper's floor 159px (196px): when even those do not fit the room (the second line of folds, below) every card but the keeper folds to ONE line,
+   its title and the press that opens it, 60px. */
+@container (min-width: 801px) and (max-height: 841px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 921px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 1188px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 1291px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 1535px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 1661px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 1882px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 2031px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 443px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 522px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (min-width: 801px) and (max-height: 555px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 676px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (min-width: 801px) and (max-height: 667px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 830px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (min-width: 801px) and (max-height: 779px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 984px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+/* Six or more: one line each. */
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+
+.cl-conv-approval__buttons .cl-conv-approval__open {
+  display: none;
+  flex: none;
+  margin-right: auto;
+  align-items: center;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-control);
+  font-weight: var(--moss-font-weight-regular);
+  white-space: nowrap;
 }
 
 .cl-conv__stack > .cl-conv__unit + .cl-conv__unit {
