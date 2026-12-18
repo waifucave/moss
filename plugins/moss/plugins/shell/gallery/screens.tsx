@@ -555,11 +555,11 @@ const DocStub = (name: string | undefined, kind: string): EntryComponent => func
   useTabTitle(name);
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", borderBottom: "1px solid var(--moss-color-border, rgba(127,127,127,0.25))" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", borderBottom: "var(--moss-line-width) solid var(--moss-color-hairline)" }}>
         <span style={{ fontWeight: 600 }}>{name ?? kind}</span>
         <span style={{ marginLeft: "auto", opacity: 0.7 }}>Save</span>
       </div>
-      <div data-doc-area="" style={{ flex: 1, margin: 12, background: "#ffffff", color: "#1f1f1f", borderRadius: 6, backgroundImage: "linear-gradient(#e6e6e6 1px, transparent 1px), linear-gradient(90deg, #e6e6e6 1px, transparent 1px)", backgroundSize: "88px 24px" }} />
+      <div data-doc-area={kind} style={{ flex: 1, margin: 12, background: "#ffffff", color: "#1f1f1f", borderRadius: 6, backgroundImage: "linear-gradient(#e6e6e6 1px, transparent 1px), linear-gradient(90deg, #e6e6e6 1px, transparent 1px)", backgroundSize: "88px 24px" }} />
     </div>
   );
 };
@@ -578,6 +578,8 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
     start: { route: CODE_TAB, panels: ["terminal", "vscode#vscode", "creative#design", "office#sheets"] },
     world: {
       transcripts: { "session-panels": { items: CODE_ITEMS } },
+      // As wide as the panel goes, so the names have room (a 1024 window caps it, and its tabs are their icons).
+      settings: { panelWidth: 900 },
       browserTabs: [{ title: "Example Domain", url: "https://example.com/", icon: SITE_ICON }, { title: "Release notes", url: "https://notes.example.org/" }],
       extra: [
         titledPanels("office", officeManifest, "sheets", DocStub("Budget.xlsx", "Sheets")),
@@ -590,7 +592,7 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
 }));
 
 export const screenStories: Story[] = [
-  ...TAB_TITLES.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: [".cl-window__panel .cl-panel-tabs [role=tab]", ".cl-window__panel [data-doc-area]"], render: () => <Screen config={s.config} /> })),
+  ...TAB_TITLES.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: [".cl-window__panel .cl-panel-tabs [role=tab]", '.cl-window__panel [data-doc-area="Sheets"]'], render: () => <Screen config={s.config} /> })),
   ...POLISH.flatMap((s) =>
     SIZES.map((size) => ({
       id: `screen/${s.id}-${size.tag}`,

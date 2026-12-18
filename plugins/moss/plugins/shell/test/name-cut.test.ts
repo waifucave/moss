@@ -24,8 +24,8 @@ describe("a long name keeps its ending", () => {
     }
   });
 
-  test("a short name is drawn whole: there is no start left to fade", () => {
-    expect(nameEnding("Budget.xlsx")).toBeUndefined();
+  test("a short name keeps its extension; one too short to fade is drawn whole", () => {
+    expect(nameEnding("Budget.xlsx")).toEqual({ stem: "Budget", tail: ".xlsx" });
     expect(nameEnding("a.md")).toBeUndefined();
   });
 

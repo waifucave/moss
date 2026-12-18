@@ -147,7 +147,7 @@ describe("the gallery", () => {
       expect([width, names]).toEqual([width, ["moss", "MOSS Editor", "Spring campaign poster.design", "Budget.xlsx", "Example Domain", "Release notes"]]);
       const page = tabs.find((t) => t.textContent?.includes("Example Domain") || t.querySelector("[role=tab]")?.getAttribute("aria-label") === "Example Domain")!;
       expect(page.querySelector("img[data-site-icon]")?.getAttribute("src")).toStartWith("data:image/svg+xml;base64,");
-      expect(frame.querySelector("[data-doc-area]")).toBeTruthy();
+      expect(frame.querySelector('[data-doc-area="Sheets"]')).toBeTruthy();
     }
   });
 

@@ -11,7 +11,7 @@
 export const ENDING_WORD_MAX = 12;
 /** With no word start that close, this many letters before the extension are kept. */
 export const ENDING_LETTERS = 6;
-/** A cut leaves at least this much of the start to fade; a shorter name is drawn whole. */
+/** A cut leaves at least this much of the start to fade: a short name keeps only its extension, and a shorter one is drawn whole. */
 const STEM_MIN = 3;
 
 /** A file's extension at the end of a name: a dot, then one to eight letters or digits, with at least one letter. */
@@ -34,6 +34,8 @@ export function nameEnding(title: string): { stem: string; tail: string } | unde
   }
   // A word that ends right at the dot ("report-.pdf") leaves nothing before the extension: keep a few letters instead.
   if (cut >= at) cut = at - ENDING_LETTERS;
+  // A short name ("Budget.xlsx") has no room for letters before its extension: it keeps the extension, so a narrow tab still says its type.
+  if (cut < STEM_MIN) cut = at;
   if (cut < STEM_MIN) return undefined;
   return { stem: title.slice(0, cut), tail: title.slice(cut) };
 }
