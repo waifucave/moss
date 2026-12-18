@@ -48,7 +48,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
-import { runSmoke, runRender } from "./test-runs";
+import { runSmoke, runRender, renderTheme } from "./test-runs";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -583,7 +583,7 @@ function startGlassSeam(): void {
 /** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
  *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
 function applyTheme(theme: "light" | "dark" | "system"): void {
-  if (appearanceSeamOn()) return;
+  if (appearanceSeamOn() || renderTheme.held !== undefined) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;
   if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
