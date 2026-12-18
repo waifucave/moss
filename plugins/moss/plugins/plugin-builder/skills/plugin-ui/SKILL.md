@@ -176,6 +176,19 @@ useHoldAwake(dirty); // true while the document has unsaved changes; false (or u
 It holds only the frame it is called in, and only while it is true: closing the part still removes it, and a frame whose
 layer stopped is still shown as stopped. Save the document (or tell your host half) when the user leaves it, not only on sleep.
 
+## A panel's tab title
+
+A `panel` part is a tab in the panel's row, titled with its entry's `title` ("Sheets"). Say what it shows instead, so two
+tabs read "Budget.xlsx" and "Payroll.xlsx":
+
+```tsx
+import { useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
+useTabTitle(doc ? doc.name : workingName); // again after a rename, a Save As or another file; undefined: the entry's title
+```
+
+It is text only, drawn by MOSS (never markup), at most 256 characters; the tab's icon stays the entry's `icon`. A part that
+doesn't use hooks calls the `setTitle` in its props itself (`null` gives the entry's title back).
+
 ## Points: what other plugins add to yours, and calling their handlers
 
 A plugin that takes plugins of its own (a video editor's effects, a board's widgets) declares a point, and other plugins

@@ -110,6 +110,10 @@ const { msg } = await ch.request({ type: "save" }, docBytes, { timeoutMs: 20_000
 
 A frame that has been away from the screen for a minute goes to sleep: its page is dropped, and built again when it comes back, so whatever the page kept only in memory is lost. While a part holds unsaved work, call `useHoldAwake(true)` and its frame isn't put to sleep. Pass `false`, or unmount the part, and the usual timer applies again. Closing the part still closes it, so save when the person leaves the document too.
 
+### A panel's tab title
+
+Each part a `panel` entry fills is a tab in the panel's row, titled with the entry's `title` until the part says what it shows. Call `useTabTitle("Budget.xlsx")` with the document's name (its working name while it is new), and again after a rename, a Save As or another file opened; `undefined` gives the tab the entry's title back. The title is plain text that MOSS draws itself, never markup, at most 256 characters. The tab's icon stays the entry's `icon`. A long name is cut in the middle, so its ending stays readable.
+
 ### Big downloads
 
 Files your pages need that are too big for the plugin's folder, such as a web build or a WebAssembly engine, go in the manifest's `downloads` field ([The manifest](/docs/manifest/)): each with its https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), and how to unpack it (`zip`, `tar.gz` or `none`). At most 8.
