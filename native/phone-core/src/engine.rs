@@ -425,7 +425,39 @@ pub enum ItemKind {
     MessageDelivery { messages: Vec<u64>, state: DeliveryState, why: Option<String> },
     /// A bot's agent start MOSS refused before anything began (`agent_start_refused`).
     AgentStartRefused { backend: String, reason: String },
+    /// One reasoning block: `live` while it streams (`thinking_delta`), done when it closes (`thinking_block`, which
+    /// replaces the live row with the same `block_id`). `title` is the engine's (the provider's own action or note, else
+    /// the engine's rule-based one), on one line; none: the app says "Thinking" or "Thought". `text` is the block's
+    /// reasoning, only on the closing block (a live delta's text is never kept here); `hidden`: the provider kept it
+    /// hidden. A delta's `title` absent means unchanged, never cleared.
+    Thinking { block_id: String, live: bool, title: Option<String>, text: String, hidden: bool, truncated: bool, duration_ms: Option<i64> },
     Other { kind: String },
+}
+
+/// The protocol's bounds for a reasoning block (`THINKING_*_MAX_LENGTH`, UTF-16 units).
+const THINKING_TEXT_MAX: usize = 20_000;
+const THINKING_TITLE_MAX: usize = 200;
+const THINKING_ID_MAX: usize = 256;
+
+/// A `thinking_delta` or `thinking_block`, or None when it names no usable block (then it is `Other`).
+fn thinking(v: &Value, live: bool) -> Option<ItemKind> {
+    let block_id = raw_str(v, "blockId")
+        .filter(|b| !b.is_empty() && b.encode_utf16().count() <= THINKING_ID_MAX && !b.chars().any(unshown))?
+        .to_string();
+    // One line: any run of spaces or line breaks is one space; cut before escaping, so an escape is never cut in half.
+    let title = raw_str(v, "title")
+        .map(|t| sealed_escape(&cap_units(t, THINKING_TITLE_MAX).split_whitespace().collect::<Vec<_>>().join(" "), false))
+        .filter(|t| !t.is_empty());
+    let text = if live { String::new() } else { raw_str(v, "text").map(|t| sealed_escape(&cap_units(t, THINKING_TEXT_MAX), false)).unwrap_or_default() };
+    Some(ItemKind::Thinking {
+        block_id,
+        live,
+        title,
+        text,
+        hidden: raw_str(v, "kind") == Some("hidden"),
+        truncated: !live && boolean(v, "truncated").unwrap_or(false),
+        duration_ms: if live { None } else { int(v, "durationMs").filter(|d| *d >= 0) },
+    })
 }
 
 /// How a bot's command that waited for the person stands (`CommandApprovalNote.outcome`). One this phone doesn't know
@@ -688,6 +720,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "agent_start_refused" => match (value(v, "backend", 128), text(v, "reason", 2000).filter(|r| !r.trim().is_empty())) {
             (Some(backend), Some(reason)) => ItemKind::AgentStartRefused { backend, reason },
             _ => return other_item(v, kind_name, session, seq),
+        },
+        "thinking_delta" | "thinking_block" => match thinking(v, kind_name == "thinking_delta") {
+            Some(k) => k,
+            None => return other_item(v, kind_name, session, seq),
         },
         x => ItemKind::Other { kind: other(x) },
     };
@@ -2016,6 +2052,7 @@ impl SessionItem {
             ItemKind::TurnStarted { messages } => messages.len() * 8,
             ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
+            ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
