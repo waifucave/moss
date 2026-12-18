@@ -297,7 +297,7 @@ public final class ConversationModel {
     /// The phone sets the session's approval level (`session.setLevel`). The computer's row comes back as `sessionChanged`; until it does
     /// the level is shown as chosen. An older engine says so plainly and nothing changes. `automatic` is confirmed by the sheet first
     /// (`confirmed`): without the confirmation it is not sent at all, and with it the call carries `confirmed: true`; no other level does.
-    public func setPermission(_ chosen: PermissionLevel, confirmed: Bool = false) async {
+    func setPermission(_ chosen: PermissionLevel, confirmed: Bool = false) async {
         permissionNote = nil
         if chosen.needsConfirmation && !confirmed { return }
         do {
