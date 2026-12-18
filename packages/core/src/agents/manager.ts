@@ -37,7 +37,7 @@ import { DEFAULT_SHELL_MODE, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
-import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
+import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
@@ -189,6 +189,8 @@ export interface AgentSessionHooks {
   agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined>; placedOff?(id: string): Promise<string | undefined>; resumable?(id: string): boolean };
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
+  /** `session.setLevel`: the session's own approval level; says when it applies. */
+  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
   reattach(views: SessionView[]): void;
 }
 
@@ -271,6 +273,11 @@ interface Entry {
   /** The level last held against the running session (at its turn, or at a change): `levelsChanged` acts only when
    *  the level really moved from it (#292 check 2: the registry's watch fires on every computer change). */
   appliedLevel?: Level;
+  /** An agent run here for another computer: the approval level the person chose for it (`session.setLevel`), which that computer's
+   *  view of the session holds; a session this computer keeps reads its own view. */
+  chosen?: Level;
+  /** A raise of the chosen level waits for the running turn's end: the level in force until then. */
+  heldBack?: Level;
   /** Holds waiting for the pause switch. */
   held: number;
   /** Aborted when the session ends or the daemon closes: a held call never runs after that. */
@@ -590,12 +597,14 @@ export class AgentManager {
     // its delegating session's current computer.
     const shellMode = backend.id === MOSS_CODE_ID ? (this.#o.shellMode === undefined ? undefined : shellModeOf(this.#o.shellMode() ?? DEFAULT_SHELL_MODE)) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
+    const startLevel = this.#startLevel(computer, parent);
     this.#o.host.open({
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
+      ...(startLevel === undefined ? {} : { level: startLevel }),
     }, entry.driver);
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
@@ -630,7 +639,10 @@ export class AgentManager {
     const who = { ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }) };
     const definition = definitionOf(req);
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
-    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...definition, ...visual };
+    // Its own approval level starts as its parent's, else its computer's now; that computer, which judges the agent's requests, is told.
+    const startLevel = this.#startLevel(computer, parent);
+    const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
+    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
       v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who,
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
@@ -650,6 +662,7 @@ export class AgentManager {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: req.backend, root: req.root, ...who,
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
+      ...(startLevel === undefined ? {} : { level: startLevel }),
     }, r.driver);
     try {
       if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
@@ -721,7 +734,8 @@ export class AgentManager {
     const who = { ...(o.bot === undefined ? {} : { bot: o.bot }), ...(o.parent === undefined ? {} : { parent: o.parent }) };
     const daemon: DaemonAgentRecord = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: this.#o.clock.now(), ...who,
-      ...(o.level === undefined ? {} : { level: o.level }), ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach }),
+      ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
+      ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach }),
       ...(o.visual === true ? { visual: true as const } : {}),
     };
     const record: AgentRecordFile = {
@@ -1023,6 +1037,7 @@ export class AgentManager {
       ...(daemon.bot === undefined ? {} : { bot: daemon.bot }), ...(daemon.parent === undefined ? {} : { parent: daemon.parent }),
       ...(record.model === undefined ? {} : { model: record.model }), ...(record.effort === undefined ? {} : { effort: record.effort }),
       ...(daemon.level === undefined ? {} : { level: daemon.level }),
+      ...(daemon.chosen === undefined ? {} : { chosen: daemon.chosen }),
       ...(peer === undefined ? {} : { peer }),
     } as Entry;
     let started = false;
@@ -1052,6 +1067,12 @@ export class AgentManager {
         // A card the failed turn left pending has no turn left to answer (the broker's rule 7).
         this.#o.approvals.cancelSession(id);
         entry.session = undefined;
+      },
+      // A raise of the session's own level that waited for the running turn takes effect as it ends.
+      turnEnded: () => {
+        if (entry.heldBack === undefined) return;
+        entry.heldBack = undefined;
+        this.#followLevel(entry);
       },
       turnStarted: (input, origin) => {
         // The loop brake's depth of this turn (agents/bridge/messenger.ts): the host sets it too as the turn starts (the same store
@@ -1136,14 +1157,23 @@ export class AgentManager {
     };
   }
 
+  /** The approval level the person chose for this session (`session.setLevel`), when it has one: its view's `level` (a session
+   *  run here for another computer: what that computer was told). A value this release doesn't know reads as none. */
+  #chosenOf(e: Entry): Level | undefined {
+    const v = e.peer === undefined ? this.#o.host.get(e.id)?.level : e.chosen;
+    return v !== undefined && (LEVELS as readonly string[]).includes(v) ? (v as Level) : undefined;
+  }
+
+  /** The level in force: the session's own (a raise still waiting for its turn's end is not yet), else its computer's now, else
+   *  read-only; a bot's agent is never above what its bot asked. */
   #levelOf(e: Entry): Level {
-    const own = this.#o.levelOf?.(e.computer) ?? "read-only";
+    const own = e.heldBack ?? this.#chosenOf(e) ?? this.#o.levelOf?.(e.computer) ?? "read-only";
     return peerLevel(e.level, own);
   }
 
-  /** A routine's level as the broker and the plugin tools see it: never above its computer's level now. */
+  /** The level a broker request carries: a routine's, or the session's own; none says the computer's level decides. */
   #routineLevelOf(e: Entry): Level | undefined {
-    if (e.level === undefined) return undefined;
+    if (e.level === undefined && this.#chosenOf(e) === undefined) return undefined;
     return this.#levelOf(e);
   }
 
@@ -1229,24 +1259,27 @@ export class AgentManager {
    *  acceptEdits under it, or cancels the turn). An agent that acts without asking, at a drop to read-only, has its
    *  running turn cancelled, as the pause does, and goes into its read-only mode at once (INT, #292 review S2). */
   levelsChanged(): void {
-    const warn = (e: Entry) => (err: unknown) => this.#o.log?.(`[agents] ${e.id}: ${err instanceof Error ? err.message : String(err)}`);
-    for (const e of this.#entries.values()) {
-      if (!e.session) continue;
-      const s = e.session as { setReadOnly?: (on: boolean) => Promise<void>; setLevel?: (level: Level) => Promise<void> };
-      const level = this.#levelOf(e);
-      // Only a real change: a hold, the user's typing or a computer going online fires the same watch.
-      const before = e.appliedLevel;
-      if (level === before) continue;
-      e.appliedLevel = level;
-      if (level === "read-only" && before !== undefined && e.backend.quirks.marks.includes("unasked-actions")) {
-        if (e.driver.busy()) {
-          e.transcript.call({ ts: this.#o.clock.now(), type: "level-dropped", level, cancelled: true });
-          void e.session.cancel().catch(warn(e));
-        }
-        if (s.setReadOnly) void s.setReadOnly(true).catch(warn(e));
+    for (const e of this.#entries.values()) this.#followLevel(e);
+  }
+
+  /** One running session's mode floor held against the level in force now (`levelsChanged`, and a change of its own level). */
+  #followLevel(e: Entry): void {
+    if (!e.session) return;
+    const warn = (err: unknown) => this.#o.log?.(`[agents] ${e.id}: ${err instanceof Error ? err.message : String(err)}`);
+    const s = e.session as { setReadOnly?: (on: boolean) => Promise<void>; setLevel?: (level: Level) => Promise<void> };
+    const level = this.#levelOf(e);
+    // Only a real change: a hold, the user's typing or a computer going online fires the same watch.
+    const before = e.appliedLevel;
+    if (level === before) return;
+    e.appliedLevel = level;
+    if (level === "read-only" && before !== undefined && e.backend.quirks.marks.includes("unasked-actions")) {
+      if (e.driver.busy()) {
+        e.transcript.call({ ts: this.#o.clock.now(), type: "level-dropped", level, cancelled: true });
+        void e.session.cancel().catch(warn);
       }
-      if (s.setLevel) void s.setLevel(level).catch(warn(e));
+      if (s.setReadOnly) void s.setReadOnly(true).catch(warn);
     }
+    if (s.setLevel) void s.setLevel(level).catch(warn);
   }
 
   /** An agent whose adapter MOSS provides, with none in place: one card (the package and version, where from, that it is
@@ -1869,6 +1902,7 @@ export class AgentManager {
       agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id), placedOff: (id) => this.placedOff(id), resumable: (id) => this.canResume(id) },
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
+      setAgentLevel: (id, level) => this.setLevel(id, level),
       reattach: (views) => this.reattachAll(views),
     };
   }
@@ -1888,6 +1922,53 @@ export class AgentManager {
     const s = e.driver.session;
     if (s?.setOption === undefined) throw new ContractError("refused", "this agent has no option to set yet");
     await s.setOption(option, value);
+  }
+
+  /** The level a new session starts at, recorded in its record: its parent's own level (a child takes it), else its computer's
+   *  now. None when neither is known: it then follows its computer's level. */
+  #startLevel(computer: string, parent: string | undefined): string | undefined {
+    const fromParent = parent === undefined ? undefined : this.#o.host.get(parent)?.level;
+    return fromParent ?? this.#o.levelOf?.(computer);
+  }
+
+  /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once. Lowering is in force
+   *  at once (`now`); raising when the running turn ends (`at-turn-end`), or at once when it is idle. A session run on another
+   *  computer is told there, which judges its requests and says when it applies. */
+  async setLevel(sessionId: string, level: Level): Promise<"now" | "at-turn-end"> {
+    const r = this.#remote.get(sessionId);
+    if (r) {
+      const driver = r.driver as { setLevel?(level: Level): Promise<"now" | "at-turn-end"> };
+      if (driver.setLevel === undefined) throw new ContractError("refused", `the computer running ${sessionId} can't be told its level`);
+      const applies = await driver.setLevel(level);
+      r.daemon.chosen = level;
+      writeAgentRecord(this.#o.home, r.daemon);
+      this.#recordLevel(sessionId, level);
+      return applies;
+    }
+    const e = this.#entries.get(sessionId);
+    if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this computer`);
+    const before = this.#levelOf(e);
+    const raises = levelAbove(peerLevel(e.level, level), before);
+    if (e.peer === undefined) {
+      this.#recordLevel(sessionId, level);
+    } else {
+      e.chosen = level;
+      e.daemon.chosen = level;
+      writeAgentRecord(this.#o.home, e.daemon);
+    }
+    if (raises && e.driver.busy()) {
+      e.heldBack = before;
+      return "at-turn-end";
+    }
+    e.heldBack = undefined;
+    this.#followLevel(e);
+    return "now";
+  }
+
+  /** The session's own level in its record (the host's), which its view and the other computers' copies show. */
+  #recordLevel(sessionId: string, level: Level): void {
+    if (this.#o.host.update === undefined) throw new ContractError("refused", "this computer can't record a session's level");
+    this.#o.host.update(sessionId, { level });
   }
 
   /** `session.setModel` on an agent or coding session (item 90's model picker). */

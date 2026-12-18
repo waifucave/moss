@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { z } from "zod";
 import {
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
-  type BotView, type Caller, type ChangeResult, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
+  type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
@@ -58,6 +58,9 @@ export interface SessionsMethodsDeps {
   /** `session.setModel` for a background agent or a coding session (lane K's `AgentManager.setModel`); without it the
    *  new model is recorded in the session's view and its driver reads it at the next turn. */
   setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
+  /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level and says when it applies. Without
+   *  it the level can't be changed. */
+  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
@@ -492,6 +495,18 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentModel?.(id, model, effort);
       host.update(id, { model, effort: effort ?? null });
       return { ok: true as const };
+    }),
+
+    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed }, ctx) => {
+      requireUser(ctx, "choose a session's level");
+      const v = view(id);
+      if (v.kind === "bot" || v.kind === "side-thread") throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
+      if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
+      // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
+      if (level === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
+      if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this computer can't change a session's level");
+      const applies = await deps.setAgentLevel(id, level);
+      return { ok: true as const, applies };
     }),
 
     [M.sessionSetConfig.name]: handler(M.sessionSetConfig, async ({ id, option, value }, ctx) => {

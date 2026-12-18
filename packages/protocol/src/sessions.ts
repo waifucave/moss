@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
@@ -163,6 +163,11 @@ export const SessionView = z.object({
    *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
    *  still parses, and the session starts on its own computer and says so. */
   attachedComputer: utf16(200).optional(),
+  /** An agent's or coding session's own approval level, the one the person chose in its composer (`session.setLevel`); its
+   *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
+   *  every bot and side thread, which keep the computer's level from Settings). A plain string and not an enum on purpose: a value
+   *  a later release records must still parse here, and reads as the computer's level. */
+  level: utf16(32).optional(),
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),
@@ -544,6 +549,12 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, model: utf16(200, 1), effort: utf16(32).optional() }),
     result: Ok,
     doc: "Switches an agent's or coding session's model mid-session; a bot's model is its user layer (§6.3).",
+  }),
+  sessionSetLevel: defineMethod({
+    name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
+    result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
+    doc: "Sets the approval level of an agent or coding session (a bot and its side threads use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
