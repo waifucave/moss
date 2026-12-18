@@ -79,6 +79,60 @@ jobs:
             fi
             cd ..
           done
+      - name: Round 2 - theme, chrome, toolbar, web shells, libs revs
+        run: |
+          set -uo pipefail
+          set +e
+          for spec in "vectorcraft storytold/vectorcraft v0.25.3" "pdfcraft storytold/pdfcraft v0.23.2" "lightcraft storytold/lightcraft v0.22.0"; do
+            set -- $spec; id=$1; repo=$2; tag=$3
+            echo "==R2 $id"
+            rm -rf "w-$id"; git init -q "w-$id"; cd "w-$id"
+            git fetch -q --depth 1 "https://github.com/$repo.git" "refs/tags/$tag"; git checkout -q FETCH_HEAD
+            echo "--theme-files"; grep -rln 'struct Tokens\|fn visuals\|set_visuals\|struct Palette' crates/ui-egui/src 2>/dev/null | head -20
+            for f in crates/ui-egui/src/theme.rs crates/ui-egui/src/palette.rs; do if [ -f "$f" ]; then echo "[$f]"; nl -ba "$f" | sed -n '1,340p'; fi; done
+            echo "--app-grep"; grep -n 'tab_bar\|top_bar\|title_bar\|home::\|show_home\|toolbar\|tool_bar\|hotbar\|chrome\|set_visuals\|\.dark' crates/ui-egui/src/app.rs 2>/dev/null | cut -c1-190 | head -80 || true
+            echo "--libmods"; grep -n '^pub mod\|^mod ' crates/ui-egui/src/lib.rs | head -90 || true
+            echo "--platform"; grep -rn 'fn platform()\|enum Platform' crates/ui-egui/src/shortcuts.rs crates/ui-egui/src/platform.rs crates/ui-egui/src/keymap.rs crates/ui-egui/src/input.rs 2>/dev/null | head -20 || true
+            echo "--framework"; grep -rn 'AppInfo {\|Host::builder\|fn host()' crates/ui-egui/src apps --include='*.rs' 2>/dev/null | cut -c1-190 | head -20 || true
+            echo "--about-links"; grep -rn 'discord\|getartcraft\|hyperlink_to' crates/ui-egui/src/dialogs.rs crates/ui-egui/src/community.rs crates/ui-egui/src/links.rs crates/ui-egui/src/brand.rs crates/engine/src/links.rs crates/engine/src/cmd/help.rs 2>/dev/null | cut -c1-190 | head -50 || true
+            echo "--toolbar-fns"; for f in crates/ui-egui/src/toolbar.rs crates/ui-egui/src/hotbar.rs crates/ui-egui/src/chrome.rs crates/ui-egui/src/tools.rs; do if [ -f "$f" ]; then echo "[$f $(wc -l <"$f")]"; grep -n '^pub fn\|^fn\|^pub(crate) fn\|^    fn \|^    pub fn' "$f" | head -60; fi; done || true
+            echo "--toolbar-head"; nl -ba crates/ui-egui/src/toolbar.rs 2>/dev/null | sed -n '1,110p'; nl -ba crates/ui-egui/src/hotbar.rs 2>/dev/null | sed -n '1,110p'; nl -ba crates/ui-egui/src/chrome.rs 2>/dev/null | sed -n '1,80p'
+            echo "--web-fns"; grep -rn 'pub fn start\|^fn \|^pub fn \|data-host\|dataset\|get_attribute\|Message::\|transport_for' apps/*-web/src/*.rs 2>/dev/null | grep -v 'tests\|#\[test\]' | cut -c1-190 | head -100 || true
+            echo "--engine-mods"; grep -n '^mod \|^pub mod \|^#\[cfg(test)\]' crates/engine/src/lib.rs 2>/dev/null | head -70 || true
+            echo "--craft-fonts-use"; grep -rn 'CRAFT_FONTS\|opt_out_of_system_fonts' crates/text/src crates/fonts/src crates/engine/src crates/ui-egui/src/fonts.rs 2>/dev/null | cut -c1-190 | head -40 || true
+            if [ "$id" = vectorcraft ]; then
+              echo "--vector-main"; nl -ba apps/vectorcraft-web/src/main.rs
+              echo "--vector-web-head"; nl -ba apps/vectorcraft-web/src/web.rs | sed -n '1,150p'
+              echo "--vector-api-head"; nl -ba apps/vectorcraft-web/src/api.rs | sed -n '1,110p'
+              echo "--vector-fonts-rs"; nl -ba apps/vectorcraft-web/src/fonts.rs | sed -n '1,130p'
+              echo "--vector-web-fonts-txt"; cat crates/text/web-fonts.txt 2>/dev/null | head -40
+              echo "--vector-build-webfonts"; nl -ba crates/text/build/web_fonts.rs 2>/dev/null | sed -n '1,110p'
+            fi
+            if [ "$id" = pdfcraft ]; then
+              echo "--pdf-main"; nl -ba apps/pdfcraft-web/src/main.rs | sed -n '1,270p'
+              echo "--pdf-lock-old-rev"; grep -B10 '8945bdb09b36245a1d442438ce8876377ef430d0' Cargo.lock | grep '^name = ' | sort -u || true
+              echo "--pdf-fonts-lib"; nl -ba crates/fonts/src/lib.rs 2>/dev/null | sed -n '1,90p'; ls crates/fonts/src
+              echo "--pdf-ui-fonts"; nl -ba crates/ui-egui/src/fonts.rs 2>/dev/null | sed -n '1,100p'
+            fi
+            if [ "$id" = lightcraft ]; then
+              echo "--light-lib"; nl -ba apps/lightcraft-web/src/lib.rs
+              echo "--light-web-start"; nl -ba apps/lightcraft-web/src/web.rs | sed -n '950,1029p'
+              echo "--light-host-head"; nl -ba apps/lightcraft-web/src/host.rs | sed -n '1,130p'
+              echo "--light-host-mid"; nl -ba apps/lightcraft-web/src/host.rs | sed -n '180,360p'
+              echo "--light-workers"; grep -n 'worker.js\|Worker(\|new Worker\|lightcraftModule' apps/lightcraft-web/src/workers.rs apps/lightcraft-web/worker.js 2>/dev/null | cut -c1-190 | head -30 || true
+              echo "--light-xtask"; ls xtask/src 2>/dev/null; grep -rn 'zh_hans\|lightcraft_web' xtask/src apps/lightcraft-web/src/lib.rs 2>/dev/null | cut -c1-190 | head -30 || true
+            fi
+            cd ..
+          done
+          for rev in 8fa4db64a9bb943520259ea95331a303ba788f21 d45308b704a4c60e3538c38294b911ba6fa514f0 22334cf00f062aa4a34d8a4a26257e4397f46cb7 9888a585552d872ec94734daf064f96a0a25c41e b2d2a1e948c43d95aa769d4f0a06fe6b869edc39 a4db799563c9ccd7217e1731ec34c58f6ba57248; do
+            echo "==LIBS $rev"
+            rm -rf wl; git init -q wl; cd wl; git fetch -q --depth 1 https://github.com/storytold/craft-libs "$rev"; git checkout -q FETCH_HEAD
+            ls crates/theme/themes 2>/dev/null || echo "no themes dir"
+            echo "--web-rs"; nl -ba crates/web-host/src/web.rs | sed -n '1,70p'
+            echo "--message-enum"; grep -n 'enum Message' -A 35 crates/web-host/src/lib.rs | head -45 || true
+            echo "--readme"; sed -n '15,45p' crates/web-host/README.md 2>/dev/null || true
+            cd ..
+          done
 
   prepare:
     if: inputs.targets != 'b2-inputs'
