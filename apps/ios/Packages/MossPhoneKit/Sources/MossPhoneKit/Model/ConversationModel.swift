@@ -293,11 +293,13 @@ public final class ConversationModel {
     public private(set) var permissionNote: String?
 
     /// The phone sets the session's approval level (`session.setPolicy`). The computer's row comes back as `sessionChanged`; until it does
-    /// the level is shown as chosen. An older engine says so plainly and nothing changes. (`automatic` is confirmed by the sheet first.)
-    public func setPermission(_ level: PermissionLevel) async {
+    /// the level is shown as chosen. An older engine says so plainly and nothing changes. `automatic` is confirmed by the sheet first
+    /// (`confirmed`): without the confirmation it is not sent at all, and with it the call carries `confirmed: true`; no other level does.
+    public func setPermission(_ level: PermissionLevel, confirmed: Bool = false) async {
         permissionNote = nil
+        if level.needsConfirmation && !confirmed { return }
         do {
-            let result = try await client.setSessionPolicy(session: sessionID, policy: level.policy)
+            let result = try await client.setSessionPolicy(session: sessionID, policy: level.policy, confirmed: level.needsConfirmation && confirmed)
             policy = level.policy
             if result.appliesWhenTurnEnds { permissionNote = "Applies when this turn ends." }
         } catch let e as PolicyNotOffered {

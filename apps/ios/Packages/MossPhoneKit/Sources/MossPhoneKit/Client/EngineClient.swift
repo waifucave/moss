@@ -110,7 +110,9 @@ public protocol EngineClient: AnyObject, Sendable {
     func setSessionIcon(session: String, icon: String?) async throws
     /// `session.setPolicy`: the session's approval level, the same call the computer's own app makes. Throws `PolicyNotOffered` when the
     /// computer's engine is older and refuses it from a phone. `replacedAtIdle`: a running turn keeps the old level until it ends.
-    func setSessionPolicy(session: String, policy: String) async throws -> PolicyChange
+    /// `confirmed`: the person confirmed fully automatic on the phone; the call carries `confirmed: true` for that level only, and the
+    /// engine refuses it from a phone without.
+    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange
     /// The phone came back to the front (or the network changed): dial the computer again now. The core then follows every
     /// session it was following again from the last event it saw in each, in one pass. A client with no link does nothing.
     func networkChanged() async
@@ -139,7 +141,7 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 
 public extension EngineClient {
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
-    func setSessionPolicy(session: String, policy: String) async throws -> PolicyChange { throw PolicyNotOffered() }
+    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange { throw PolicyNotOffered() }
     func networkChanged() async {}
     func keepFollowing(_ sessions: [String]) async {}
     func stopFollowing(session: String) async {}

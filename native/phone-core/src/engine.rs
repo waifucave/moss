@@ -1184,13 +1184,21 @@ pub struct PolicyOutcome {
 /// The approval policies `session.setPolicy` takes (`ApprovalPolicy`).
 pub const APPROVAL_POLICIES: [&str; 6] = ["plan", "dont-ask", "ask", "accept-edits", "auto", "bypass"];
 
-/// `session.setPolicy`: the session's approval level, the call the computer's own app makes.
-pub async fn set_session_policy(c: &impl Caller, session: &str, policy: &str) -> Result<PolicyOutcome, CoreError> {
+/// `session.setPolicy`: the session's approval level, the call the computer's own app makes. Fully automatic (`bypass`) goes only
+/// after the person confirmed it on the phone, and then carries `confirmed: true`; no other level carries it.
+pub async fn set_session_policy(c: &impl Caller, session: &str, policy: &str, confirmed: bool) -> Result<PolicyOutcome, CoreError> {
     need_session(session)?;
     if !APPROVAL_POLICIES.contains(&policy) {
         return Err(CoreError::invalid("not an approval policy"));
     }
-    let v = c.call_json("session.setPolicy", json!({ "id": session, "policy": policy })).await?;
+    let mut params = json!({ "id": session, "policy": policy });
+    if policy == "bypass" {
+        if !confirmed {
+            return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
+        }
+        params["confirmed"] = json!(true);
+    }
+    let v = c.call_json("session.setPolicy", params).await?;
     Ok(PolicyOutcome { applies_when_turn_ends: raw_str(&v, "replaced") == Some("at-idle") })
 }
 

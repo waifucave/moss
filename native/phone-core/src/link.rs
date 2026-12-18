@@ -1349,8 +1349,8 @@ impl Connection {
         typed!(self, |i| crate::engine::set_session_icon(&*i, &session, icon))
     }
     /// `session.setPolicy`: the session's approval level (`plan`, `dont-ask`, `ask`, `accept-edits`, `auto` or `bypass`).
-    pub async fn set_session_policy(&self, session: String, policy: String) -> Result<crate::engine::PolicyOutcome, CoreError> {
-        typed!(self, |i| crate::engine::set_session_policy(&*i, &session, &policy))
+    pub async fn set_session_policy(&self, session: String, policy: String, confirmed: bool) -> Result<crate::engine::PolicyOutcome, CoreError> {
+        typed!(self, |i| crate::engine::set_session_policy(&*i, &session, &policy, confirmed))
     }
     /// `session.composerOffers`.
     pub async fn composer_offers(&self, session: String) -> Result<crate::engine::ComposerOffers, CoreError> {

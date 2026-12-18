@@ -628,13 +628,14 @@ public actor FakeEngineClient: EngineClient {
     }
 
     /// The calls to `setSessionPolicy`, in order; and whether this fake plays an older engine that refuses it from a phone.
-    public private(set) var policyCalls: [(session: String, policy: String)] = []
+    public private(set) var policyCalls: [(session: String, policy: String, confirmed: Bool)] = []
     public private(set) var olderEngine = false
     public func setOlderEngine(_ on: Bool) { olderEngine = on }
-    public func setSessionPolicy(session: String, policy: String) async throws -> PolicyChange {
+    public func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange {
         try await maybeFail()
         if olderEngine { throw PolicyNotOffered() }
-        policyCalls.append((session, policy))
+        if policy == "bypass" && !confirmed { throw PolicyNotOffered() }   // the engine refuses fully automatic from a phone without the confirmation
+        policyCalls.append((session, policy, confirmed))
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return PolicyChange() }
         let crossesBypass = (sessionList[i].policy == "bypass") != (policy == "bypass")
         sessionList[i].policy = policy

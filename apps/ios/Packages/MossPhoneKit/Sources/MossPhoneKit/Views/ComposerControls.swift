@@ -225,7 +225,8 @@ struct ModelEffortSheet: View {
 struct PermissionSheet: View {
     let current: PermissionLevel?
     var canChange = ComposerControls.phoneMaySetPermission
-    var onPick: (PermissionLevel) -> Void = { _ in }
+    /// The level picked; `confirmed` is true only for fully automatic, after its confirmation.
+    var onPick: (PermissionLevel, _ confirmed: Bool) -> Void = { _, _ in }
     /// What the last change said (applies when the turn ends; or why it could not be made), under the rows.
     var note: String?
     let onDone: () -> Void
@@ -266,7 +267,7 @@ struct PermissionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
             .sheet(isPresented: $confirming) {
-                AutomaticConfirmation(onConfirm: { confirming = false; onPick(.automatic) }, onCancel: { confirming = false })
+                AutomaticConfirmation(onConfirm: { confirming = false; onPick(.automatic, true) }, onCancel: { confirming = false })
             }
         }
         .presentationDetents([.medium, .large])
@@ -275,7 +276,7 @@ struct PermissionSheet: View {
 
     private func pick(_ level: PermissionLevel) {
         guard canChange, level != current else { return }
-        if level.needsConfirmation { confirming = true } else { onPick(level) }
+        if level.needsConfirmation { confirming = true } else { onPick(level, false) }
     }
 
     private func row(_ level: PermissionLevel) -> some View {

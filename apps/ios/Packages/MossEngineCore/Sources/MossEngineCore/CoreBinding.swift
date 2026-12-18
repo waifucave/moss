@@ -319,8 +319,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func stop(session: String) async throws { try await mapped { try await c.stop(session: session) } }
     func setModel(session: String, model: String, effort: String?) async throws { try await mapped { try await c.setModel(session: session, model: model, effort: effort) } }
     func setSessionIcon(session: String, icon: String?) async throws { try await mapped { try await c.setSessionIcon(session: session, icon: icon) } }
-    func setSessionPolicy(session: String, policy: String) async throws -> Bool {
-        try await mapped { try await c.setSessionPolicy(session: session, policy: policy).appliesWhenTurnEnds }
+    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> Bool {
+        try await mapped { try await c.setSessionPolicy(session: session, policy: policy, confirmed: confirmed).appliesWhenTurnEnds }
     }
     func composerOffers(session: String) async throws -> MossPhoneKit.ComposerOffers { try await mapped { Records.offers(try await c.composerOffers(session: session)) } }
     func pendingQuestion(session: String) async throws -> MossPhoneKit.AskQuestion? {

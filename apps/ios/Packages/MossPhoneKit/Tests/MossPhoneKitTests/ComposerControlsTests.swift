@@ -83,8 +83,23 @@ final class PermissionChangeTests: XCTestCase {
         let c = FakeEngineClient(scenario: .composerControls)
         let m = model(c)
         try? await c.send(session: "c2", text: "go", clientMessageId: "x")      // a turn starts (status line)
-        await m.setPermission(.automatic)
+        await m.setPermission(.automatic, confirmed: true)
         XCTAssertEqual(m.permissionNote, "Applies when this turn ends.")
+    }
+
+    /// Fully automatic goes with `confirmed: true` only after the confirmation; without it nothing is sent; no other level carries it.
+    func testFullyAutomaticIsSentConfirmedOnlyAfterTheConfirmation() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        await m.setPermission(.automatic)                       // no confirmation yet
+        var calls = await c.policyCalls
+        XCTAssertTrue(calls.isEmpty, "not sent before the person confirmed")
+        await m.setPermission(.automatic, confirmed: true)      // after the confirmation
+        calls = await c.policyCalls
+        XCTAssertEqual(calls.map(\.policy), ["bypass"]); XCTAssertEqual(calls.map(\.confirmed), [true])
+        await m.setPermission(.ask, confirmed: true)            // a level that needs none never carries it
+        calls = await c.policyCalls
+        XCTAssertEqual(calls.last?.policy, "ask"); XCTAssertEqual(calls.last?.confirmed, false)
     }
 
     func testAnOlderEngineSaysSoPlainlyAndNothingChanges() async {

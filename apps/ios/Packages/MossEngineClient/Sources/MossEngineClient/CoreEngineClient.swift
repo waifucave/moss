@@ -669,10 +669,10 @@ public actor CoreEngineClient: EngineClient {
     }
     /// `session.setPolicy`: the session's approval level. An engine that does not let a phone call it (an older one) is refused, which
     /// reads as `PolicyNotOffered`: the screen says so plainly.
-    public func setSessionPolicy(session: String, policy: String) async throws -> PolicyChange {
+    public func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> PolicyChange {
         let c = try await link()
-        do { return PolicyChange(appliesWhenTurnEnds: try await c.setSessionPolicy(session: session, policy: policy)) }
-        catch let e as LinkError where e.isNotOffered { throw PolicyNotOffered() }
+        do { return PolicyChange(appliesWhenTurnEnds: try await c.setSessionPolicy(session: session, policy: policy, confirmed: confirmed)) }
+        catch let e as LinkError where e.isNotOffered || e.isNotConfirmed { throw PolicyNotOffered() }
     }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()

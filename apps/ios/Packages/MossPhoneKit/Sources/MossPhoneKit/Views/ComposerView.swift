@@ -141,7 +141,7 @@ struct ComposerView: View {
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model, onDone: { showModelSheet = false }) }
         .sheet(isPresented: $showPermissionSheet) {
             PermissionSheet(current: permission, canChange: ComposerControls.phoneMaySetPermission,
-                            onPick: { level in Task { await model.setPermission(level) } }, note: model.permissionNote,
+                            onPick: { level, confirmed in Task { await model.setPermission(level, confirmed: confirmed) } }, note: model.permissionNote,
                             onDone: { showPermissionSheet = false })
         }
         .sheet(isPresented: $showConfirmMock) { AutomaticConfirmation(onConfirm: { showConfirmMock = false }, onCancel: { showConfirmMock = false }) }

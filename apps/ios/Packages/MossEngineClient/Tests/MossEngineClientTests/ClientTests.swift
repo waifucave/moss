@@ -228,12 +228,12 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
     var sessionRows: [SessionRow] = []
     /// What `setSessionPolicy` was asked: (session, policy); and whether the engine refuses it from a remote role (an older engine).
-    var policyAsked: [(String, String)] = []
+    var policyAsked: [(String, String, Bool)] = []
     var refusesPolicy = false
     var policyAtIdle = false
-    func setSessionPolicy(session: String, policy: String) async throws -> Bool {
+    func setSessionPolicy(session: String, policy: String, confirmed: Bool) async throws -> Bool {
         if refusesPolicy { throw LinkError.rpc(code: -32001, words: "remote role may not call it", dataJSON: nil) }
-        lock.withLock { policyAsked.append((session, policy)) }
+        lock.withLock { policyAsked.append((session, policy, confirmed)) }
         return policyAtIdle
     }
     func setSessionIcon(session: String, icon: String?) async throws {
@@ -594,14 +594,15 @@ final class ClientTests: XCTestCase {
     func testSettingTheApprovalLevelAndAnOlderEnginesRefusal() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)
-        let plain = try await c.setSessionPolicy(session: "s9", policy: "accept-edits")
+        let plain = try await c.setSessionPolicy(session: "s9", policy: "accept-edits", confirmed: false)
         XCTAssertFalse(plain.appliesWhenTurnEnds)
         XCTAssertEqual(conn.policyAsked.first?.1, "accept-edits")
         conn.policyAtIdle = true
-        let later = try await c.setSessionPolicy(session: "s9", policy: "bypass")
+        let later = try await c.setSessionPolicy(session: "s9", policy: "bypass", confirmed: true)
         XCTAssertTrue(later.appliesWhenTurnEnds)
+        XCTAssertEqual(conn.policyAsked.map(\.2), [false, true], "fully automatic is asked with the person's confirmation, the other level without")
         conn.refusesPolicy = true
-        do { _ = try await c.setSessionPolicy(session: "s9", policy: "ask"); XCTFail("an older engine refuses it") } catch is PolicyNotOffered {}
+        do { _ = try await c.setSessionPolicy(session: "s9", policy: "ask", confirmed: false); XCTFail("an older engine refuses it") } catch is PolicyNotOffered {}
     }
 
     func testTheEnginesReasonsAreToldApart() {
