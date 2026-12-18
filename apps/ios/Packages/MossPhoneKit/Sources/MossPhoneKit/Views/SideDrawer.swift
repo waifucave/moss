@@ -52,6 +52,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
                     .shadow(color: .black.opacity(x > 0 ? 0.12 : 0), radius: 12)
                     .offset(x: x - width)
+                    // Out of the tree while it is away: a list's rows ignore accessibilityHidden, a transparent view is skipped.
+                    .opacity(x > 0 ? 1 : 0)
                     .accessibilityHidden(!open)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityIdentifier("sidebar")
