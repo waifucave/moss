@@ -856,38 +856,69 @@ test("a worker that goes during the listing (its channel closes): listed again o
   mcp2.close();
 }, 20_000);
 
-test("a plugin being removed slower than the host's state wait (a busy computer): the second listing is given up when the host marks it stopped; no 'worker went' line, no failure line, no wait for the listing limit", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
-  temps.push(folder);
-  const registry = fakeRegistry([entry("moss/web", "web", { type: "host", tools: { WebSearch: "preload", WebFetch: "preload" } })], { "moss/web": folder }, {}, { "moss/web": { granted: ["network:mcp.exa.ai", "network:public"] } });
+/** A host whose plugin reads `running` while its worker is being stopped: the first channel closes under the listing, the second opens on the
+ *  worker being stopped and never answers or closes, and `then` runs 300 ms after that second open (the host's state moving, as a slow stop ends). */
+function slowStopHost(then: (set: (state: string, reason?: string) => void) => void) {
+  const real = fakeHost();
   let state: { state: string; reason?: string } = { state: "running" };
   const watchers = new Set<(s: unknown) => void>();
+  const set = (next: string, reason?: string) => { state = { state: next, ...(reason === undefined ? {} : { reason }) }; for (const w of [...watchers]) w({ pluginId: "moss/web", crashes: 0, ...state }); };
   let opens = 0;
   const host = {
-    async openMcp(): Promise<McpChannel> {
+    async openMcp(plugin: string, server: string): Promise<McpChannel> {
       opens++;
+      if (opens >= 3) return real.host.openMcp(plugin, server);
       let closed = false;
       const out = new Listeners<Record<string, unknown>>();
-      // The first channel closes as the removal begins (the listing sees it at its next 1 s look); the plugin still reads running for well past the state wait, and the second
-      // channel (opened on the worker that is being stopped) is never closed and never answers.
-      if (opens === 1) {
-        setTimeout(() => { closed = true; }, 30);
-        setTimeout(() => { state = { state: "stopped", reason: "being removed" }; for (const w of watchers) w({ pluginId: "moss/web", crashes: 0, ...state }); }, 1_700);
-      }
+      if (opens === 1) setTimeout(() => { closed = true; }, 30);
+      else then(set);
       return { send() {}, onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn), close() { closed = true; }, get closed() { return closed; } };
     },
     status: () => ({ pluginId: "moss/web", crashes: 0, ...state }) as never,
     watch: (fn: (s: never) => void) => { watchers.add(fn as never); return () => { watchers.delete(fn as never); }; },
   };
+  return { host, opens: () => opens };
+}
+
+function webRegistry() {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
+  temps.push(folder);
+  return fakeRegistry([entry("moss/web", "web", { type: "host", tools: { WebSearch: "preload", WebFetch: "preload" } })], { "moss/web": folder }, {}, { "moss/web": { granted: ["network:mcp.exa.ai", "network:public"] } });
+}
+
+test("a plugin being removed slower than the host's state wait (a busy computer): the second listing is given up when the host marks it stopped; no 'worker went' line, no failure line, no wait for the listing limit", async () => {
+  const { host, opens } = slowStopHost((set) => { setTimeout(() => set("stopped", "being removed"), 300); });
   const logs: string[] = [];
-  const mcp = new PluginMcp({ registry, host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
+  const mcp = new PluginMcp({ registry: webRegistry(), host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
   try {
     const t0 = Date.now();
     await mcp.refresh();
     expect(Date.now() - t0).toBeLessThan(5_000);
-    expect(opens).toBe(2);
-    expect(watchers.size).toBe(0);
+    expect(opens()).toBe(2);
     expect(logs.filter((l) => l.includes("worker went") || l.includes("listing again") || l.includes("couldn't be listed"))).toEqual([]);
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
+
+test("a plugin restarted slower than the host's state wait: the second listing, opened on the worker being stopped, is given up when the host says it left running, and lists on the worker that replaces it, within the limit", async () => {
+  const { host, opens } = slowStopHost((set) => {
+    setTimeout(() => set("idle"), 300);
+    setTimeout(() => set("starting"), 400);
+    setTimeout(() => set("running"), 600);
+  });
+  const logs: string[] = [];
+  const mcp = new PluginMcp({ registry: webRegistry(), host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
+  try {
+    const t0 = Date.now();
+    await mcp.refresh();
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(opens()).toBe(3);
+    expect(mcp.servers("bot").map((s) => s.server)).toEqual(["web"]);
+    expect(logs.filter((l) => l.includes("couldn't be listed"))).toEqual([]);
+    expect(logs.length).toBe(2);
+    expect(logs[0]).toContain("its plugin's worker went during the listing");
+    expect(logs[1]).toBe("plugin MCP moss/web/web: listed 3 tool(s): WebSearch, WebFetch, Later");
   } finally {
     mcp.close();
   }

@@ -325,6 +325,12 @@ export const MCP_FIRST_LISTING_WAIT_MS = 5_000;
 /** How long a listing that failed with "closed" waits for the host to say why (a stop, a crash) before it reads the state. */
 const HOST_STATE_WAIT_MS = 250;
 
+/** How long the listing that follows a worker's loss waits for the host to say the plugin runs again, before it lists anyway. */
+const HOST_RUNNING_WAIT_MS = 3_000;
+
+/** How many times a listing is made, in all, after a worker went: a worker that keeps going fails the listing (and says why). */
+const RELIST_TRIES = 3;
+
 /** How long a turn waits, at its start, for a plugin the host reports as still STARTING to list its tools, when nothing
  *  of it is being listed yet (its last listing failed on the way up, or its servers came with it): a couple of seconds,
  *  then the turn goes ahead without them (logged once per plugin) and the session is opened again with the tools when
@@ -744,28 +750,50 @@ export class PluginMcp {
     }
   }
 
-  /** `#list` for the second try after a worker went: given up the moment the host marks the plugin stopped on purpose. A stop (a removal,
-   *  a switch-off) closes the plugin's channels first and marks it stopped only after its worker has answered the stop, which on a busy
-   *  computer is later than `HOST_STATE_WAIT_MS`: a channel opened in between is never closed by it, and would wait out the whole listing
-   *  limit for a worker that is not coming back. */
+  /** `#list` for the try after a worker went, kept on the plugin's host state. A stop, a restart or a reload closes the plugin's channels
+   *  FIRST and changes its state only after its worker has answered the stop, which on a busy computer is later than `HOST_STATE_WAIT_MS`:
+   *  a channel opened in between is never closed by it and would wait out the whole listing limit for a worker that is not coming back.
+   *  So the try is given up the moment the host says the plugin left `running` (or was stopped); stopped on purpose ends it (the caller
+   *  reads that), anything else waits (at most `HOST_RUNNING_WAIT_MS`) for the plugin to run again and lists once more, up to
+   *  `RELIST_TRIES` times. */
   async #listWhileHosted(key: string, c: Contribution): Promise<Listed> {
     const watch = this.#o.host.watch;
+    const state = (): string | undefined => { try { return this.#o.host.status?.(c.pluginId)?.state; } catch { return undefined; } };
     if (watch === undefined) return this.#list(key, c);
-    let off: Unsubscribe | undefined;
-    const stopped = new Promise<never>((_, reject) => {
-      off = watch.call(this.#o.host, (s) => { if (s.pluginId === c.pluginId && s.state === "stopped") reject(new ContractError("plugin_stopped", `plugin stopped: ${s.reason ?? "stopped"}`)); });
-    });
-    const listing = this.#list(key, c);
-    stopped.catch(() => {});
-    listing.catch(() => {});
-    try {
-      return await Promise.race([listing, stopped]);
-    } catch (err) {
-      if ((err as { code?: unknown } | null)?.code === "plugin_stopped") { this.#clients.get(key)?.client.close(); this.#clients.delete(key); }
-      throw err;
-    } finally {
-      off?.();
+    for (let tries = 1; ; tries++) {
+      const wasRunning = state() === "running";
+      const sub: { off?: Unsubscribe } = {};
+      const left = new Promise<string>((resolve) => {
+        sub.off = watch.call(this.#o.host, (s) => { if (s.pluginId === c.pluginId && (s.state === "stopped" || (wasRunning && s.state !== "running"))) resolve(s.state); });
+      });
+      const listing = this.#list(key, c);
+      listing.catch(() => {});
+      let outcome: string | undefined;
+      try {
+        outcome = await Promise.race([listing.then(() => undefined), left]);
+        if (outcome === undefined) return await listing;
+      } finally {
+        sub.off?.();
+      }
+      // The plugin left `running` under this try: its channel (if one opened) is let go.
+      this.#clients.get(key)?.client.close();
+      this.#clients.delete(key);
+      if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${this.#o.host.status?.(c.pluginId)?.reason ?? "stopped"}`);
+      if (tries >= RELIST_TRIES || this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin's worker went again during the listing");
+      await this.#hostRunning(c.pluginId);
     }
+  }
+
+  /** Until the host says the plugin runs, or it is stopped, or `HOST_RUNNING_WAIT_MS` passes. */
+  async #hostRunning(pluginId: string): Promise<void> {
+    const state = (): string | undefined => { try { return this.#o.host.status?.(pluginId)?.state; } catch { return undefined; } };
+    if (state() === "running" || state() === "stopped" || this.#o.host.watch === undefined) return;
+    await new Promise<void>((resolve) => {
+      let off: Unsubscribe | undefined;
+      const timer = setTimeout(done, HOST_RUNNING_WAIT_MS);
+      function done() { clearTimeout(timer); off?.(); resolve(); }
+      off = this.#o.host.watch!((s) => { if (s.pluginId === pluginId && (s.state === "running" || s.state === "stopped")) done(); });
+    });
   }
 
   /** One server's listing task: lists it, again while it was asked to, and publishes each result. */
