@@ -5,7 +5,7 @@ import { deflateSync } from "node:zlib";
 import { MAIN_PAGE_URL } from "./cdp";
 import { type Bar, type DocRead, frameOffsets, judge, publicUrl, sampleBar, sampleProblems } from "./scroll-bars-step";
 
-const bar = (kind: Bar["kind"], px: number, what = "div.cl-conv__viewport"): Bar => ({ what, kind, px, axis: "y", x: 0, y: 0, w: 100, h: 300, bl: 0, br: 0, bt: 0, bb: 0 });
+const bar = (kind: Bar["kind"], px: number, what = "div.cl-conv__viewport"): Bar => ({ what, kind, px, axis: "y", x: 0, y: 0, w: 100, h: 300, bl: 0, br: 0, bt: 0, bb: 0, show: 300, hold: 900 });
 const doc = (o: Partial<DocRead>): DocRead => ({ url: "moss-plugin://moss/?mount=secret", marked: true, frames: [], bars: [], idle: 0, idleThin: 0, idleOwn: 0, idleOther: [], pseudoOnThin: [], ...o });
 
 describe("the scroll bars row's reading", () => {

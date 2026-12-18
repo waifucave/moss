@@ -56,6 +56,8 @@ export interface Bar {
   axis: "y" | "x";
   /** The scrolling box in its document (border box), and its borders. */
   x: number; y: number; w: number; h: number; bl: number; br: number; bt: number; bb: number;
+  /** What it shows and what it holds along the bar's axis (the thumb's share of its track is about show / hold). */
+  show: number; hold: number;
 }
 
 export interface DocRead {
@@ -96,7 +98,7 @@ export const MEASURE_JS = `(() => {
     if (!over) continue;
     const taken = axis === "y" ? innerWidth - root.clientWidth : innerHeight - root.clientHeight;
     const k = kind(taken, own(bcs) ? bcs : rcs);
-    out.bars.push({ what: "the page", kind: k, px: Math.round(taken * 100) / 100, axis, x: 0, y: 0, w: innerWidth, h: innerHeight, bl: 0, br: 0, bt: 0, bb: 0 });
+    out.bars.push({ what: "the page", kind: k, px: Math.round(taken * 100) / 100, axis, x: 0, y: 0, w: innerWidth, h: innerHeight, bl: 0, br: 0, bt: 0, bb: 0, show: axis === "y" ? root.clientHeight : root.clientWidth, hold: axis === "y" ? se.scrollHeight : se.scrollWidth });
     if (k === "thin") out.pseudoOnThin.push(pseudo(document.body || root));
   }
   for (const el of document.querySelectorAll("body *")) {
@@ -117,7 +119,7 @@ export const MEASURE_JS = `(() => {
     for (const axis of overY ? (overX ? ["y", "x"] : ["y"]) : ["x"]) {
       const taken = axis === "y" ? el.offsetWidth - el.clientWidth - bl - br : el.offsetHeight - el.clientHeight - bt - bb;
       const k = kind(taken, cs);
-      out.bars.push({ what: name(el), kind: k, px: Math.round(taken * 100) / 100, axis, x: r.left, y: r.top, w: r.width, h: r.height, bl, br, bt, bb });
+      out.bars.push({ what: name(el), kind: k, px: Math.round(taken * 100) / 100, axis, x: r.left, y: r.top, w: r.width, h: r.height, bl, br, bt, bb, show: axis === "y" ? el.clientHeight : el.clientWidth, hold: axis === "y" ? el.scrollHeight : el.scrollWidth });
       if (k === "thin") out.pseudoOnThin.push(pseudo(el));
     }
   }
@@ -317,7 +319,8 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
     const offsets = frameOffsets(reads, rootUrl);
     const target = reads.flatMap((r) => r.bars.filter((b) => b.kind === "thin" && b.axis === "y" && offsets.has(r.url)).map((b) => ({ b, o: offsets.get(r.url)! })))
       .map(({ b, o }) => ({ ...b, x: b.x + o.x, y: b.y + o.y }))
-      .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120)
+      // A thumb well short of its track: the track's colour is the column's commonest, the thumb the run that differs.
+      .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120 && b.hold > 0 && b.show / b.hold <= 0.7)
       .sort((a, b) => b.h - a.h)[0];
     for (const scheme of ["light", "dark"] as const) {
       if (scheme === "dark") await setScheme("dark");
@@ -327,18 +330,24 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
       const file = `${app === "code" ? "moss-code" : "moss"}-bars-${name}-${scheme}.png`;
       if (s.renders !== undefined) { mkdirSync(s.renders, { recursive: true }); writeFileSync(join(s.renders, file), png); }
       printPicture(file, png);
-      if (target === undefined) { samples.push(`${scheme}: no thin vertical bar in the window's page to sample`); continue; }
+      if (target === undefined) { samples.push(`${scheme}: no thin vertical bar in the window's page long enough to sample`); continue; }
       const sample = sampleBar(png, target, scale);
       if (sample === undefined) { problems.push(`${name} ${scheme}: no thumb drawn on ${target.what}'s bar at x ${Math.round(target.x + target.w - target.br - THIN_BAR_PX / 2)}`); continue; }
       problems.push(...sampleProblems(scheme, sample).map((p) => `${name}: ${p}`));
-      // Under the pointer: the same thumb, a little stronger.
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: sample.mid.x, y: sample.mid.y, button: "none", buttons: 0 }, rootSession).catch(() => undefined);
+      // Under the pointer, and pressed: the same thumb, a little stronger (said, not judged: a synthetic pointer may not hover a bar).
+      const mouse = (type: string, x: number, y: number, pressed = false) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1 }, rootSession).catch(() => undefined);
+      const stronger = (other: Sample | undefined) => other === undefined ? "not read" : (scheme === "light" ? lum(other.thumbRgb) < lum(sample.thumbRgb) - 4 : lum(other.thumbRgb) > lum(sample.thumbRgb) + 4) ? `${other.thumb}, stronger` : `${other.thumb}, not stronger`;
+      const read = async () => { const p = await shoot(s, app, rootSession); return typeof p === "string" ? undefined : sampleBar(p.png, target, p.scale); };
+      await mouse("mouseMoved", sample.mid.x - 40, sample.mid.y);
+      await mouse("mouseMoved", sample.mid.x, sample.mid.y);
       await sleep(500);
-      const hovered = await shoot(s, app, rootSession);
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: view.height - 2, button: "none", buttons: 0 }, rootSession).catch(() => undefined);
-      const hover = typeof hovered === "string" ? undefined : sampleBar(hovered.png, target, hovered.scale);
-      const stronger = hover === undefined ? "not read" : (scheme === "light" ? lum(hover.thumbRgb) < lum(sample.thumbRgb) - 4 : lum(hover.thumbRgb) > lum(sample.thumbRgb) + 4) ? `${hover.thumb}, stronger` : `${hover.thumb}, not stronger`;
-      samples.push(`${scheme}${scale === 1 ? "" : ` (x${scale})`}: ${target.what} thumb ${sample.thumb} (${sample.run} px long) on track ${sample.track}, under the pointer ${stronger}`);
+      const hover = await read();
+      await mouse("mousePressed", sample.mid.x, sample.mid.y, true);
+      await sleep(300);
+      const pressed = await read();
+      await mouse("mouseReleased", sample.mid.x, sample.mid.y);
+      await mouse("mouseMoved", 2, view.height - 2);
+      samples.push(`${scheme}${scale === 1 ? "" : ` (x${scale})`}: ${target.what} thumb ${sample.thumb} (${sample.run} px long) on track ${sample.track}, under the pointer ${stronger(hover)}, pressed ${stronger(pressed)}`);
     }
     return { name: `${app === "code" ? "MOSS Code" : "MOSS"} ${name}`, verdict, samples, problems };
   } finally {
