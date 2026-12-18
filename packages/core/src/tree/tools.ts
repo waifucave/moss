@@ -30,6 +30,7 @@ import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker, type CardNotice } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
+import { blocking } from "../loop-watch";
 
 /** The tools this layer runs on tree paths. */
 export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] as const;
@@ -118,7 +119,7 @@ function bashRunsInDisk(tool: string, i: Record<string, unknown>, cwd: string | 
 const OLD_HOLDER_PATH_REFUSAL = /^(tree|tool)\.\w+: .*\(home\|bots\)/;
 
 /** What a caller says when an older holder's default timeout ended a command that asked to run in the background. */
-export const TIMED_OUT_OLDER_HOLDER = "this command was ended by the other computer's default time limit: its MOSS is older and runs a background command under it";
+export const TIMED_OUT_OLDER_HOLDER = "this command was ended by the other environment's default time limit: its MOSS is older and runs a background command under it";
 
 /** A call's files (`TreeTools.files`): the tree's own file calls, bound to the call's options. Every method may throw a `ContractError`. */
 export interface TreeFiles {
@@ -282,12 +283,12 @@ export function transferParse(command: string, cwd: string): Transfer | { refuse
   if (operands.length === 0 || !operands.some((o) => !plain(o) && tree(o.text.replace(/[*?[].*$/, "x")))) return null;
   if (!operands.every((o) => plain(o) || tree(o.text.replace(/[*?[].*$/, "x")))) return null;
   const unknown = [...flags].filter((f) => !TRANSFER_FLAGS.has(f));
-  if (unknown.length > 0) return { refused: `${verb} between computers takes -r, -a, -f, -p, -n, -i and -v; not ${unknown.map((f) => `-${f}`).join(", ")}` };
+  if (unknown.length > 0) return { refused: `${verb} between environments takes -r, -a, -f, -p, -n, -i and -v; not ${unknown.map((f) => `-${f}`).join(", ")}` };
   if (verb === "mv" && ["r", "R", "a"].some((f) => flags.has(f))) return { refused: "mv takes no -r: it moves a folder as it is" };
   for (const o of operands) {
-    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between computers doesn't expand ~: write the path out (home/<Computer>/…)` };
-    if (!o.quoted && o.text.includes("$")) return { refused: `${verb} between computers doesn't expand $ variables: write the path out` };
-    if (!o.quoted && /[{}]/.test(o.text)) return { refused: `${verb} between computers doesn't expand {…}: name each path` };
+    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between environments doesn't expand ~: write the path out (home/<Computer>/…)` };
+    if (!o.quoted && o.text.includes("$")) return { refused: `${verb} between environments doesn't expand $ variables: write the path out` };
+    if (!o.quoted && /[{}]/.test(o.text)) return { refused: `${verb} between environments doesn't expand {…}: name each path` };
   }
   if (operands.length < 2) return { refused: `${verb}: a source and a destination, as tree paths (home/<Computer>/…)` };
   const to = operands.at(-1)!;
@@ -304,7 +305,7 @@ export function transferParse(command: string, cwd: string): Transfer | { refuse
       noClobber: flags.has("n") || flags.has("i"), verbose: flags.has("v"), flags: [...flags].join(""), sources, to: treePathFor(to.text, cwd),
     };
   } catch (e) {
-    return { refused: `${verb} between computers: ${e instanceof Error ? e.message : String(e)}` };
+    return { refused: `${verb} between environments: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 
@@ -432,12 +433,12 @@ export class TreeTools {
             const st = await tree.stat(path, opts);
             if (!st) throw new ContractError("not_found", `${path} doesn't exist`);
             const self = this.#o.directory.self();
-            throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${where(path)}; Read shows ${kind === "a PDF" ? "a PDF" : "a picture"} only from this computer's own disk for now. Copy it here with Bash: cp ${path} home/${self}/… and Read the copy.`, { reason: "shown_locally", bytes: st.size });
+            throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${where(path)}; Read shows ${kind === "a PDF" ? "a PDF" : "a picture"} only from this environment's own disk for now. Copy it here with Bash: cp ${path} home/${self}/… and Read the copy.`, { reason: "shown_locally", bytes: st.size });
           }
           // Not text (a NUL byte): said with the way that does copy it.
           const notTextHere = (e: unknown): never => {
             if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
-              throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Computer>/…`, e.detail);
+              throw new ContractError("invalid", `${e.message}. To copy it to another environment use Bash: cp ${path} home/<Computer>/…`, e.detail);
             }
             throw e;
           };
@@ -561,7 +562,7 @@ export class TreeTools {
     if (!st) throw new ContractError("not_found", `${path} doesn't exist`);
     if (st.type !== "file") throw new ContractError("invalid", `${path} isn't a file`);
     if (st.size > max) {
-      throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${computer}, past the ${max} bytes Read brings from another computer. Copy it here with Bash: cp ${path} home/${this.#o.directory.self()}/… and Read the copy.`, { reason: "too_large", bytes: st.size, max });
+      throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${computer}, past the ${max} bytes Read brings from another environment. Copy it here with Bash: cp ${path} home/${this.#o.directory.self()}/… and Read the copy.`, { reason: "too_large", bytes: st.size, max });
     }
     const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
     await sink.begin(ext);
@@ -586,7 +587,7 @@ export class TreeTools {
     if (this.#o.tree.computersFor([path])[0] === this.#o.directory.self()) return;
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > REMOTE_WRITE_MAX) {
-      throw new ContractError("invalid", `${path}: a write carries at most ${REMOTE_WRITE_MAX} bytes to another computer (this one is ${bytes}). To carry a big file there, write it on this computer and use Bash: cp <that file> ${path}`, { reason: "too_large", max: REMOTE_WRITE_MAX, bytes });
+      throw new ContractError("invalid", `${path}: a write carries at most ${REMOTE_WRITE_MAX} bytes to another environment (this one is ${bytes}). To carry a big file there, write it in this environment and use Bash: cp <that file> ${path}`, { reason: "too_large", max: REMOTE_WRITE_MAX, bytes });
     }
   }
 
@@ -631,7 +632,7 @@ export class TreeTools {
     // the runtime's sandbox and the approval check (tree/route.ts routes it there). The node's executor serves only
     // another computer's judged calls (tree/service.ts); reaching it here would skip the level and the secret places.
     if (loc.computer === this.#o.directory.self()) {
-      throw new ContractError("refused", `a command in this computer's folders (${cwd}) runs in the session's own shell, not through the folder tree; run it again`);
+      throw new ContractError("refused", `a command in this environment's folders (${cwd}) runs in the session's own shell, not through the folder tree; run it again`);
     }
     // Another computer: `tool.run` over the link, at the calling computer's level for it.
     const device = this.#o.deviceOf(loc.computer);
@@ -695,7 +696,7 @@ export class TreeTools {
   async checkFolder(folder: string, ctx: TreeToolContext): Promise<string | undefined> {
     const as: Caller = { kind: "session", sessionId: ctx.session, sessionKind: ctx.sessionKind, ...(ctx.bot === undefined ? {} : { bot: ctx.bot }) };
     try {
-      if (this.#o.directory.get(this.#o.tree.computersFor([folder])[0]!)?.online !== true) return `${folder} is on a computer that is offline.`;
+      if (this.#o.directory.get(this.#o.tree.computersFor([folder])[0]!)?.online !== true) return `${folder} is in an environment that is offline.`;
       await this.#folderIsThere(folder, ctx, as);
       return undefined;
     } catch (e) {
@@ -722,7 +723,7 @@ export class TreeTools {
       };
       const computer = this.#o.tree.computersFor([d.to])[0]!;
       if (d.sources.every((x) => this.#o.tree.computersFor([x.path])[0] === computer)) {
-        return { output: `${d.sources.map((x) => x.path).join(", ")} and ${d.to} are all on ${computer}: this is not a transfer between computers; copy or move them with cp or mv in a shell on ${computer}${computer === this.#o.directory.self() ? ", on their real paths" : " (attach to it)"}.`, isError: true, computer };
+        return { output: `${d.sources.map((x) => x.path).join(", ")} and ${d.to} are all on ${computer}: this is not a transfer between environments; copy or move them with cp or mv in a shell on ${computer}${computer === this.#o.directory.self() ? ", on their real paths" : " (attach to it)"}.`, isError: true, computer };
       }
       return await this.#transfer(d, ctx, as, computer, d.to);
     } catch (e) {
@@ -760,19 +761,19 @@ export class TreeTools {
     }
     // Both ends on this computer: the session's own shell runs it (tree/route.ts), under its sandbox and level; never here.
     if (as.kind === "session" && hereTo && from.length > 0 && from.every(onSelf)) {
-      return fail(`${verb}: both ends are on this computer; it runs in the session's own shell, not through the folder tree. Run it again`);
+      return fail(`${verb}: both ends are in this environment; it runs in the session's own shell, not through the folder tree. Run it again`);
     }
     // Some sources here and some away, into this computer: the ones here go in the session's own shell, so in a command
     // of their own (the route sends this whole command back here otherwise).
     if (as.kind === "session" && hereTo && from.some(onSelf)) {
-      return fail(`${verb}: some sources are on this computer and the destination is too: copy this computer's sources in a separate command (nothing was copied)`);
+      return fail(`${verb}: some sources are in this environment and the destination is too: copy this environment's sources in a separate command (nothing was copied)`);
     }
     // A session's sources here (the security review's ruling): every path that leaves is judged as the bot's own Read of
     // it, and for a move its removal as the bot's Write of it (the command's one judgement, with its card). The peer
     // judgement each source then meets as the destination's stream stays too: the stricter wins.
     const fromHere = from.filter(onSelf);
     if (fromHere.length > 0 && as.kind === "session") {
-      if (ctx.here === undefined || local === undefined) return fail(`${verb}: this computer can't judge a read here for this call`);
+      if (ctx.here === undefined || local === undefined) return fail(`${verb}: this environment can't judge a read here for this call`);
       const leaving: string[] = [];
       for (const f of fromHere) {
         const under = await pathsUnder(local.holder.realPathOf(f, as));
@@ -808,7 +809,7 @@ export class TreeTools {
         for (const p of places) {
           if (pathWithin(real, p, os) || pathWithin(resolved, p, os) || pathWithin(resolved, await realOr(p), os)) { inside = p; break; }
         }
-        if (inside !== undefined) return fail(`${verb}: ${end} is in a place no bot reads or changes on this computer (${inside})`);
+        if (inside !== undefined) return fail(`${verb}: ${end} is in a place no bot reads or changes in this environment (${inside})`);
         // A source folder that holds one (`cp -r home/<This> …`) would carry it away whole.
         let holds: string | undefined;
         if (end !== d.to) {
@@ -816,7 +817,7 @@ export class TreeTools {
             if (await lstat(p).then(() => true, () => false) && (pathWithin(p, real, os) || pathWithin(await realOr(p), resolved, os))) { holds = p; break; }
           }
         }
-        if (holds !== undefined) return fail(`${verb}: ${end} holds a place no bot reads on this computer (${holds}); copy the folders inside it you need instead`);
+        if (holds !== undefined) return fail(`${verb}: ${end} holds a place no bot reads in this environment (${holds}); copy the folders inside it you need instead`);
       }
     }
     const there = await tree.stat(d.to, opts);
@@ -834,7 +835,7 @@ export class TreeTools {
         if (d.noClobber) continue;
         // Never remove-then-copy between computers (the review's should-fix 3): a failure between the two would lose
         // the file there. -f doesn't replace a file across computers.
-        if (d.force) return fail(`${verb}: ${to} already exists; -f doesn't replace a file between computers: remove it there first`);
+        if (d.force) return fail(`${verb}: ${to} already exists; -f doesn't replace a file between environments: remove it there first`);
         return fail(`${verb}: ${to} already exists; remove it there first`);
       }
       plan.push({ from: f, to });
@@ -842,7 +843,7 @@ export class TreeTools {
     // A session's writes here (lane XC's C): judged as its own Write of each path, once for the command (the level and
     // its one card); each entry is judged again as it lands (`transfer.ts`'s `landingsAllowed`).
     if (hereTo && as.kind === "session" && plan.length > 0) {
-      if (ctx.here === undefined || local === undefined) return fail(`${verb}: this computer can't judge a write here for this call`);
+      if (ctx.here === undefined || local === undefined) return fail(`${verb}: this environment can't judge a write here for this call`);
       await ctx.here.judge({ effect: "write", paths: plan.map((x) => local.holder.realPathOf(x.to, as)), top: true });
     }
     const said: string[] = [];

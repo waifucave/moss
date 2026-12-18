@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { classifyDispatchAgentError, classifyProviderFailure, RoleHealthRegistry, recordDispatchOutcome, withProblem } from "../../src/providers/role-health";
@@ -317,4 +317,14 @@ describe("withProblem", () => {
     reg.recordFailure("pins.dream", "openai/gpt-5.4", { reason: "other", detail: "x" });
     expect(withProblem(info, "pins.dream", reg).problem).toMatchObject({ reason: "other", model: "openai/gpt-5.4" });
   });
+});
+
+test("after the engine's stop (close) a note is kept in memory and nothing is written under the home", () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-role-health-closed-"));
+  const reg = new RoleHealthRegistry(home);
+  reg.close();
+  reg.recordFailure("pins.dream", "codex-oauth/gpt-5.6-terra", { reason: "rate-limited", detail: "rate limited" });
+  reg.recordSuccess("titles.model");
+  expect(reg.problemFor("pins.dream", "codex-oauth/gpt-5.6-terra")?.reason).toBe("rate-limited");
+  expect(existsSync(join(home, "runtimes"))).toBe(false);
 });

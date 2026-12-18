@@ -126,7 +126,8 @@ describe("WS-17 row 11 — the session index is disposable, strong form", () => 
       store.append(sessionId, { type: "user_message", sessionId, threadId: "main", text: "hi", clientName: "test" });
       expect(store.meta(sessionId).cwd).toBe(join(`${home}-work`, "p"));
 
-      rmSync(join(home, "sessions", "index.db"), { force: true });
+      // The index and its write-ahead files: the index is gone whole, as `rebuild-index` removes it.
+      for (const f of ["index.db", "index.db-wal", "index.db-shm"]) rmSync(join(home, "sessions", f), { force: true });
       const rebuilt = new SessionStore(home);
       expect(rebuilt.meta(sessionId).cwd).toBeNull();
     });

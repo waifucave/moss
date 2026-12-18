@@ -613,6 +613,11 @@
                 "hasDisplay": {
                   "type": "boolean"
                 },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "agents": {
                   "maxItems": 64,
                   "type": "array",
@@ -860,6 +865,11 @@
               },
               "hasDisplay": {
                 "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
               },
               "agents": {
                 "maxItems": 64,
@@ -16249,6 +16259,11 @@
               },
               "hasDisplay": {
                 "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
               },
               "agents": {
                 "maxItems": 64,

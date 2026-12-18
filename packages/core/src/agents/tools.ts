@@ -156,7 +156,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
           worker: { type: "string", description: `Who runs it: "<agent>" for its default model, or "<agent>/<model>" exactly as AgentModels lists it.${backends.length > 0 ? ` Agents here: ${backends.join(", ")}.` : ""}` },
           root: { type: "string", description: "The folder it works in, as a folder-tree path: home/<Computer>/…" },
           effort: { type: "string", description: "The agent's effort level, where its model offers one (AgentModels lists them)." },
-          computer: { type: "string", description: "The computer to run on; the one holding the root by default." },
+          computer: { type: "string", description: "The environment to run in, by name; the one holding the root by default." },
           ...(opts.definition === undefined ? {} : { agent: { type: "string", description: "A plugin's agent definition to start from, by the name Glossary lists (<plugin>:<id>): its instructions go before your brief. It brings words only: the worker, the folder and the rest stay yours to give." } }),
         },
         required: ["prompt", "worker", "root"],

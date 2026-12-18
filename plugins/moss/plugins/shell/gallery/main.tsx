@@ -31,6 +31,7 @@ import "./theme.css";
 import "./page.css";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { stories as composerStories } from "../../composer/gallery/stories";
 import { stories as conversationStories } from "../../conversation/gallery/stories";
 import { diffStories } from "../../panel-diff/gallery/stories";
@@ -159,6 +160,9 @@ function Gallery() {
     </main>
   );
 }
+
+// The app's thin scroll bars where the OS draws classic ones (theme.css holds the rule, as the app's layer documents do).
+markThinBars(document.documentElement, navigator.platform);
 
 const root = document.getElementById("root");
 if (root) {

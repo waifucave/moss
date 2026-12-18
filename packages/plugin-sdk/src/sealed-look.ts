@@ -3,6 +3,7 @@
 // (apps/desktop/src/main/sealed-pages.ts) and the test layer's sealed frames (`ui/testing.tsx`) both draw from this module, so a test or
 // a gallery shows a sealed frame as the app does. Moved from sealed-pages.ts without a change.
 import type { TokenValue } from "./catalogs/tokens";
+import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "./scroll-bars";
 // A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
 export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
 
@@ -266,16 +267,19 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
   fit();
 });`;
 
-export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>> }, body: string, extraClass: string, script = false, extra = ""): string {
+/** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
+ *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */
+export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>>; bars?: boolean }, body: string, extraClass: string, script = false, extra = ""): string {
   const style = tokenCss(input.tokens);
+  const bars = input.bars === true;
   return `<!doctype html>
-<html lang="en" class="${extraClass}">
+<html lang="en" class="${extraClass}"${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 ${style === "" ? "" : `<style>${style}</style>`}
 <style>${PAGE_CSS}</style>
-${script ? `<script>${extra}</script>` : ""}
+${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : ""}${script ? `<script>${extra}</script>` : ""}
 ${script && extraClass === "seal-title" ? `<script>${TITLE_SCRIPT}</script>` : ""}
 </head>
 <body data-token="${esc(input.token)}">

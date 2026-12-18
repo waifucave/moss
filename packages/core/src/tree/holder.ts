@@ -63,6 +63,7 @@ import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { botFolders } from "../fence/layout";
+import { blocking } from "../loop-watch";
 
 /** How long a peer's allowed fence verdict for one file is reused by its next writes or reads to that same file (ms, from
  *  the verdict the fence itself gave), and the most such verdicts kept. */
@@ -323,7 +324,7 @@ export function diskError(err: unknown, what: string): ContractError {
     case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`, { errno: "ENOTDIR" });
     case "EISDIR": return new ContractError("invalid", `${what} is a folder`, { errno: "EISDIR" });
     case "ELOOP": return new ContractError("refused", `${what} goes through a link that can't be followed`);
-    case "EACCES": case "EPERM": return new ContractError("refused", `this computer refused ${what}`);
+    case "EACCES": case "EPERM": return new ContractError("refused", `this environment refused ${what}`);
     case "ENAMETOOLONG": return new ContractError("invalid", `${what} is too long a path`);
     default: return new ContractError("failed", `${what}: ${code ?? (err as Error)?.message ?? "failed"}`);
   }
@@ -332,6 +333,10 @@ export function diskError(err: unknown, what: string): ContractError {
 /** A path's real path, when it exists (`exact`); otherwise its nearest existing folder's real path with the rest
  *  joined on, which is what it will be once made. */
 function realOrNearest(path: string): { real: string; exact: boolean } {
+  return blocking("tree holder: real path", () => realOrNearestNow(path));
+}
+
+function realOrNearestNow(path: string): { real: string; exact: boolean } {
   const rest: string[] = [];
   for (let p = path; ; ) {
     try {
@@ -535,9 +540,9 @@ export class LocalHolder implements Holder {
     try {
       rule = (moving ? personReadDeniedMoving : personReadDenied)(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os, ...(call === undefined ? {} : { idents: this.#identsOf(call) }) });
     } catch {
-      return `${real} can't be read here: this computer's read rules could not be checked`;
+      return `${real} can't be read here: this environment's read rules could not be checked`;
     }
-    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot on every computer. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
+    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot in every environment. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
   }
 
   /** Whether `call` may see (and so take) a real path here: the fence's read-denied items are hidden. */
@@ -1155,12 +1160,12 @@ export class LocalHolder implements Holder {
           // program" only when Windows named a holder: EPERM and EACCES also come from a read-only file or an access list.
           const found = ask(to);
           console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holdersText(found)}`);
-          if (found === null || found.length === 0) throw new ContractError("refused", `this computer refused ${shown}`, { errno: code });
+          if (found === null || found.length === 0) throw new ContractError("refused", `this environment refused ${shown}`, { errno: code });
           // This engine itself (a read of the file still running here, or a handle it hasn't let go of yet): there is no other
           // program for the person to close; the same retry, a moment later, gets through.
           const others = found.filter((h) => h.pid !== process.pid);
-          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS on this computer, so it can't be replaced yet; try again in a moment`, { errno: code });
-          throw new ContractError("refused", `${shown} is open in another program on this computer (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
+          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment`, { errno: code });
+          throw new ContractError("refused", `${shown} is open in another program in this environment (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
         }
         await new Promise((r) => setTimeout(r, waits[i]));
       }
@@ -1301,7 +1306,7 @@ export class LocalHolder implements Holder {
       // a command there is, by the same fence, rules and level (`#fenced`, the judge), and never for anyone else.
       if (as?.kind !== "peer") throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
       const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
-      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this computer`);
+      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this environment`);
       if (this.os === "windows") {
         const [drive, ...below] = segments;
         if (drive === undefined || !/^[A-Za-z]$/.test(drive)) throw new ContractError("invalid", `${path}: on Windows the first part of a disk path is the drive letter (disk/${parts.name}/C/…)`);
@@ -1311,12 +1316,12 @@ export class LocalHolder implements Holder {
     }
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
-      if (bot === undefined || !this.#o.botsRoot) throw new ContractError("not_found", `no computer ${MEMORY_FOLDER}`);
+      if (bot === undefined || !this.#o.botsRoot) throw new ContractError("not_found", `no environment ${MEMORY_FOLDER}`);
       return { area: "memory", root: join(this.#o.botsRoot, pluginIdToSegment(bot), MEMORY_FOLDER), segments, treePath };
     }
     if (parts.area === "home") {
       const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
-      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this computer`);
+      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this environment`);
       // `.moss` is this computer's MOSS home, wherever it is on disk.
       if (this.#o.mossHome !== undefined && segments.length > 0 && foldName(segments[0]!, this.os) === MOSS_HOME_NAME) {
         return { area: "moss", root: this.#o.mossHome, segments: segments.slice(1), treePath };
@@ -1324,7 +1329,7 @@ export class LocalHolder implements Holder {
       return { area: "home", root: this.#o.home, segments, treePath };
     }
     const bot = pluginIdFromSegment(parts.name);
-    if (!this.#o.botsRoot || !this.#o.runsBot?.(bot)) throw new ContractError("not_found", `this computer doesn't run ${bot}`);
+    if (!this.#o.botsRoot || !this.#o.runsBot?.(bot)) throw new ContractError("not_found", `this environment doesn't run ${bot}`);
     return { area: "bot", root: join(this.#o.botsRoot, pluginIdToSegment(bot)), segments, treePath };
   }
 
@@ -1676,7 +1681,7 @@ export class LocalHolder implements Holder {
         // Its call judged by this computer's bot check (`here`), or the files of an MCP call this computer ran and judged
         // for it (`approved`, `computers/mcp.ts`'s `saveFiles`; in-process only, never from the link).
         if (isHereJudge(call.here) || call.approved === true) return;
-        throw new ContractError("fenced", "a session reaches this computer's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
+        throw new ContractError("fenced", "a session reaches this environment's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
       default:
         throw new ContractError("refused", "this computer's holder serves no such caller", { computer: this.#o.name(), reason: "unknown-caller" });
     }
@@ -1688,7 +1693,7 @@ export class LocalHolder implements Holder {
     // `approved`: in-process only, a call this computer already took for the session (an MCP call's files saved in its
     // own scratch folder); the fence still judges it.
     if (call.as.kind !== "session" || call.approved === true) return;
-    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this computer");
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this environment");
     await call.here.judge({ effect: "read", paths: reals, top: false });
   }
 
@@ -1698,7 +1703,7 @@ export class LocalHolder implements Holder {
    *  call this computer ran and judged (`approved`) aren't judged again. */
   async #sessionChange(call: HolderCall, effect: "write" | "delete", reals: readonly string[]): Promise<void> {
     if (call.as.kind !== "session" || call.approved === true) return;
-    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this environment");
     await call.here.judge({ effect, paths: reals, top: false });
   }
 
@@ -2021,7 +2026,7 @@ export class LocalHolder implements Holder {
     const home = realOrNearest(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME)).real;
     const folder = peerFilesDir(home, device);
     try {
-      if (foldPath(realpathSync.native(folder), this.os) !== foldPath(folder, this.os)) return undefined;
+      if (foldPath(blocking("tree holder: peer files real path", () => realpathSync.native(folder)), this.os) !== foldPath(folder, this.os)) return undefined;
     } catch {
       return undefined;
     }
@@ -2093,7 +2098,7 @@ export class LocalHolder implements Holder {
         // Only a transfer's landing here (its destination, a copy or a move's): judged entry by entry where it lands.
         // Each path it changes is judged where the change is made (`#sessionChange`, `landingsAllowed`).
         if (call.approved === true || isHereJudge(call.here)) return;
-        throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+        throw new ContractError("fenced", "a session's change here wasn't judged by this environment");
       case "peer":
         break;
       default:

@@ -305,6 +305,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
   readonly #listeners = new Listeners<DeviceChange>();
   readonly #programListeners = new Listeners<ProgramKeyChange>();
   #rotationItems: FileDeviceRegistryOptions["rotationItems"];
+  #oldNames: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined;
   #state: FileShape;
 
   private constructor(path: string, state: FileShape, opts: FileDeviceRegistryOptions) {
@@ -394,6 +395,12 @@ export class FileDeviceRegistry implements DeviceRegistry {
     this.#save();
     this.#listeners.emit({ type: "added", device: { ...record } });
     return { ...record };
+  }
+
+  /** Where the old names of the computers come from (the computer node, once it is up): a name another computer had
+   *  before a rename still finds it, so a computer paired or renamed onto it takes a suffix like a current name does. */
+  setOldNames(fn: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined): void {
+    this.#oldNames = fn;
   }
 
   /** Where a revocation's rotation list comes from from now on (the key sync, once it is up). */
@@ -959,11 +966,13 @@ export class FileDeviceRegistry implements DeviceRegistry {
   }
 
   /** A tree name for device `id` from `want`: `want` if it passes lane J's rules, else one made from it; then unique
-   *  among this registry's other computers ignoring case (`Studio`, `Studio-2`, `Studio-3`…). */
+   *  among this registry's other computers ignoring case, their old names included (`Studio`, `Studio-2`, `Studio-3`…). */
   #treeName(want: string, id: string): string {
     let base = computerNameProblem(want) === null ? want : computerNameFor(want);
     if (computerNameProblem(base) !== null) base = "Computer";
     const taken = new Set(this.#state.devices.filter((d) => d.id !== id && d.revokedAt === undefined && d.computer).map((d) => d.computer!.toLowerCase()));
+    // Another computer's old name is taken too: it still finds that computer, and a second holder would be refused.
+    for (const o of this.#oldNames?.() ?? []) if (o.device !== id) taken.add(o.name.toLowerCase());
     if (!taken.has(base.toLowerCase())) return base;
     for (let n = 2; ; n++) {
       const suffix = `-${n}`;

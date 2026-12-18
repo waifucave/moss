@@ -40,7 +40,7 @@ test("a carried pick naming a plugin that waits for its OK does nothing until th
   const carry: RegistryCarry = { v: 1, order: ["deck", "theirs"], plugins: { theirs: { enabled: true } }, active: { "deck.mode": { pluginId: "theirs", entryId: "theirs" } } };
   writeFileSync(p.carry, JSON.stringify(carry));
   const store = memoryRegistryStore();
-  expect(applyCarry(home, store)).toBe(true);
+  expect(await applyCarry(home, store)).toBe(true);
 
   const reg = new RegistryCore({ catalog: catalogPointDecl, store });
   // The copied third-party plugin, its tree changed by the copy: found, waiting for its OK.
