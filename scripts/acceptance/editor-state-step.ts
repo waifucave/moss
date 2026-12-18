@@ -116,7 +116,7 @@ const enter = async (ctx: ExampleCtx, s: string): Promise<void> => {
 /** A command run from the editor's own command palette (F1, its name, Enter), as a person runs one. */
 async function palette(ctx: ExampleCtx, s: string, command: string): Promise<void> {
   await chord(ctx, s, "F1", "F1", 112, false);
-  await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\\"display: none\\"]) input')").catch(() => false)) === true ? true : undefined));
+  await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined));
   await ctx.cdp.send("Input.insertText", { text: command }, s);
   await sleep(900);
   await enter(ctx, s);
