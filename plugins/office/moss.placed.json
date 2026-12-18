@@ -1,0 +1,4 @@
+{
+  "$comment": "The folders of this plugin its build stages (moss.build.json) that MOSS uses where its copy of the build keeps them, never copied at a start (packages/core/src/registry/placed.ts): Sheets' web build, which the panel loads. editors/gridcraft-cli is not listed: the plugin's host finds it beside its own code (host/index.ts, bundledProgramPath), so it is copied with the plugin.",
+  "placed": ["editors/gridcraft-web"]
+}

@@ -137,7 +137,7 @@ import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
-import { MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
+import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
@@ -1106,8 +1106,19 @@ async function buildBundledPlugins(): Promise<void> {
     const { stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
     const { hostShipTarget } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/ship.ts"))});
     const stagedFolders = {};
+    // Another plugin's placed folders (its moss.placed.json) that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
+    // the Office plugin's Sheets web build) are staged as they are, so the build copies them and MOSS uses them in place, as a release would.
+    const { readFileSync } = await import("node:fs");
     for (const id of ids) {
-      if (!existsSync(join(sources, id, "moss.build.json")) || id !== "vscode" || !${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
+      if (!existsSync(join(sources, id, "moss.build.json"))) continue;
+      if (id !== "vscode") {
+        const list = join(sources, id, "moss.placed.json");
+        const placed = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")).placed ?? []) : [];
+        const filled = placed.filter((f) => existsSync(join(sources, id, ...f.split("/"))));
+        if (filled.length > 0) stagedFolders[id] = filled.map((folder) => ({ folder, kind: "fetch" }));
+        continue;
+      }
+      if (!${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
       stagedFolders[id] = (await stagePluginArtifacts(join(sources, id), hostShipTarget(), { log: (l) => console.log(l) })).staged;
     }
     const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)}, staged: stagedFolders });
@@ -6911,6 +6922,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
     // The Media plugin: its Video panel (the engine's download on the runner), the fence, the exports, the discard; then its Motion panel (open and save, the renders, the discard).
     [MEDIA_OPEN_SAVE_STEP, () => mediaOpenSaveStep(ctx)],
+    [MEDIA_DEFERRED_STEP, () => mediaDeferredOpenStep(ctx)],
     [MEDIA_FENCE_STEP, () => mediaFenceStep(ctx)],
     [MEDIA_EXPORT_STEP, () => mediaExportStep(ctx)],
     [MEDIA_DISCARD_STEP, () => mediaDiscardStep(ctx)],

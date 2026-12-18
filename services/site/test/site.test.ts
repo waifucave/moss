@@ -233,7 +233,10 @@ describe("the commands the docs print", () => {
   });
 
   test("every printed command is one the moss command has", () => {
-    const top = new Set([...readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8").matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    const mainText = readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8");
+    const top = new Set([...mainText.matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    // `--help` is no case of its own: main.ts answers it where it turns an unknown word away, with the usage.
+    if (mainText.includes(`cmdKey !== "--help"`)) top.add("--help");
     const pluginVerbs = new Set<string>(["list", "dev", "logs", "new", "validate", ...MOSS_PLUGIN_VERBS]);
     // `moss autostart`'s subcommands, from its own usage line (the command acts on the OS, so it is read, never run, here).
     const usage = /const AUTOSTART_USAGE = "usage: moss autostart ([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8"))![1]!;

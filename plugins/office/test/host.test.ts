@@ -73,7 +73,7 @@ describe("the office tools", () => {
     await panel(frames, "gridcraft", { session: "s1", state: { name: "Budget.xlsx", target: "home/S/Budget.xlsx", dirty: true } });
     const r = await runTool(deps(frames), "OfficeStatus", {});
     const s = JSON.parse(textOf(r));
-    expect(s.sheets.downloaded).toBe("ready");
+    expect(s.sheets.downloaded).toBe("comes with MOSS");
     expect(s.sheets.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "Budget.xlsx", savesTo: "home/S/Budget.xlsx", unsaved: true }]);
     expect(s.documents).toMatchObject({ downloaded: "absent", panels: [] });
   });

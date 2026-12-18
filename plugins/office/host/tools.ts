@@ -79,13 +79,19 @@ function appOf(args: Record<string, unknown>): OfficeApp {
 
 const button = (app: OfficeApp) => `its "${app.title}" button in the session's bar`;
 
+/** Why a panel's editor isn't there: a download the person gets, or (MOSS's own build) one this MOSS doesn't ship. */
+const notThere = (app: OfficeApp): string =>
+  app.bundled !== undefined
+    ? `${app.title}'s editor comes with MOSS, and this copy of MOSS doesn't have it`
+    : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel`;
+
 /** The frame a call goes to, ready to answer: or why there isn't one. */
 async function readyFrame(d: ToolDeps, app: OfficeApp): Promise<Frame> {
   const frame = await d.frames.choose(app.id);
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
-    return refuse(s?.fetched === "fetching" ? `${app.title}'s editor is still downloading; try again in a moment.` : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel.`);
+    return refuse(s?.fetched === "fetching" ? `${app.title}'s editor is still downloading; try again in a moment.` : `${notThere(app)}.`);
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
   if (s.hidden) return refuse(`the ${app.title} panel is open but not showing, and its editor answers only while it shows. Ask the person to bring it into view (${button(app)}).`);
@@ -227,7 +233,7 @@ const noted = (d: ToolDeps, f: Frame): string[] => d.guards.notes(f.state?.targe
 export async function status(d: ToolDeps): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
-    const fetched = await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
+    const fetched = app.bundled !== undefined ? "comes with MOSS" : await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
     const p = d.frames.pending(app.id);
     out[app.panel] = {
       editor: `${app.editor} ${app.version}`,
@@ -277,7 +283,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if ("failed" in r) return refuse(`${baseName(path)} wasn't opened: ${r.failed}. The panel's file name and where it saves are unchanged.`);
   if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).${notes}`;
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).${notes}`;
-  if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.${notes}`;
+  if (r.frame.state?.fetched !== "ready") return app.bundled !== undefined ? `${baseName(path)} can't open: ${notThere(app)}.${notes}` : `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.${notes}`;
   return `${baseName(path)} will open in ${app.title} as soon as its editor has started.${notes}`;
 }
 
