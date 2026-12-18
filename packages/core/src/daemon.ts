@@ -5682,7 +5682,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           mountStatusSource.current = tracker;
           settingsChangeListeners.add(() => tracker.settingsChanged());
           node?.registry.watch(() => tracker.computersChanged());
-          // Windows with by-folder in effect (the default included) and WinFsp missing: asked once, at this first moment it is needed.
+          // Windows with by-folder stored (the default is attached) and WinFsp missing: asked once, at this first moment it is needed.
           void tracker.start().catch((e: unknown) => mountLog(`WinFsp start check: ${e instanceof Error ? e.message : String(e)}`));
         }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {

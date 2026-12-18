@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { otherComputersLine } from "../../src/bots/prompt";
 import { computerField } from "../../src/tree/computer-tools";
-import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
+import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, newSessionShellMode, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
 
 const LUNA: Caller = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" };
 const NAMES = ["Alpha", "Beta", "Gamma"];
@@ -28,8 +28,11 @@ function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
 
 describe("the mode", () => {
   test("the product's default and what a stored value reads as", () => {
-    expect(DEFAULT_SHELL_MODE).toBe("by-folder");
+    expect(DEFAULT_SHELL_MODE).toBe("attached");
     expect(shellModeOf("attached")).toBe("attached");
+    // A session that starts now: nothing stored is attached; what is stored is itself; an unknown value is by-folder. A session recorded
+    // before (no mode, or by-folder) keeps what it has: `shellModeOf` of its record, whatever the default is.
+    expect([undefined, "attached", "by-folder", "any-command"].map((v) => newSessionShellMode(v))).toEqual(["attached", "attached", "by-folder", "by-folder"]);
     for (const v of ["by-folder", "any-command", "", undefined, 5, null, "Attached"]) expect([v, shellModeOf(v)]).toEqual([v, "by-folder"]);
     expect(router(undefined).shell).toBe(DEFAULT_SHELL_MODE);
   });
