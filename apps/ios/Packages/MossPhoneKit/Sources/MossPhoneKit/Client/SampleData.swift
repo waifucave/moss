@@ -463,5 +463,144 @@ public enum SampleData {
          .frame(key: true, timestamp: 2_000, data: tabJPEG(shade: 0.85, label: "Quarterly report")),
          .frame(key: true, timestamp: 3_000, data: tabJPEG(shade: 0.75, label: "Quarterly report"))]
     }
+
+    // MARK: The one settings list
+
+    public static let settingsLevelChoices: [SettingChoice] = [
+        SettingChoice(value: .text("read-only"), title: "Read only"),
+        SettingChoice(value: .text("ask"), title: "Ask before every action"),
+        SettingChoice(value: .text("ask-risky"), title: "Ask before risky actions"),
+        SettingChoice(value: .text("accept-edits"), title: "Ask before risky actions, edits allowed"),
+        SettingChoice(value: .text("automatic"), title: "Fully automatic", confirm: true),
+    ]
+
+    public static let settingsModelChoices: [SettingChoice] = [
+        SettingChoice(value: .text("fireworks/kimi-k3"), title: "Kimi K3 · Fireworks"),
+        SettingChoice(value: .text("anthropic/claude-sonnet"), title: "Claude Sonnet · Anthropic"),
+        SettingChoice(value: .text("openai/gpt-5"), title: "GPT-5 · OpenAI"),
+    ]
+
+    public static var settingsEnvironments: [SettingsComputerList] {
+        let studioAt = ago(30)
+        let laptopAt = ago(7200)
+        return [
+            SettingsComputerList(
+                computer: computerName,
+                device: "studio0000000001",
+                isSelf: true,
+                online: true,
+                asOf: studioAt,
+                entries: [
+                    SettingsEntry(
+                        id: "devices.main", section: "account", title: "Main environment",
+                        help: "The environment that runs your bots when it's on.",
+                        apps: ["moss", "moss-code"], kind: "state", value: .text(computerName),
+                        belongs: .person, change: .no, asOf: studioAt),
+                    SettingsEntry(
+                        id: "model.default", section: "keys", title: "Default model",
+                        help: "What a bot or a session with no model of its own runs on.",
+                        apps: ["moss", "moss-code"], kind: "choice", choicesFrom: "models",
+                        value: .text("fireworks/kimi-k3"), belongs: .person, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "key:fireworks#0", section: "keys", title: "Fireworks",
+                        help: "Replace the key, or remove it. A key is never shown again.",
+                        apps: ["moss", "moss-code"], kind: "secret", set: true,
+                        belongs: .person, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "key:anthropic#0", section: "keys", title: "Anthropic",
+                        help: "Store a key on this environment. A key is never shown again.",
+                        apps: ["moss", "moss-code"], kind: "secret", set: false,
+                        belongs: .person, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "links.relay", section: "devices", title: "Relay",
+                        help: "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted.",
+                        apps: ["moss", "moss-code"], kind: "choice",
+                        choices: [
+                            SettingChoice(value: .text("n0"), title: "n0's public relays"),
+                            SettingChoice(value: .text("off"), title: "No relay"),
+                        ],
+                        value: .text("n0"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "screen.permissions", section: "devices", title: "Screen viewing",
+                        help: "Lets your phone and your other environments watch and control this environment's screen.",
+                        apps: ["moss", "moss-code"], kind: "state", value: .text("Allowed"),
+                        belongs: .computer, hereLine: "Do this on Studio", change: .here, asOf: studioAt),
+                    SettingsEntry(
+                        id: "ui.appearance", section: "appearance", title: "Light or dark",
+                        apps: ["moss", "moss-code"], kind: "choice",
+                        choices: [
+                            SettingChoice(value: .text("light"), title: "Light"),
+                            SettingChoice(value: .text("dark"), title: "Dark"),
+                            SettingChoice(value: .text("system"), title: "System"),
+                        ],
+                        value: .text("system"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "plugin:moss/settings.appearance.textSize", section: "appearance", title: "Text size",
+                        help: "Base text size in points.",
+                        apps: ["moss-code"], kind: "number", min: 12, max: 20, value: .number(14),
+                        belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "future.widget", section: "appearance", title: "Future control",
+                        apps: ["moss", "moss-code"], kind: "future_widget", value: .text("x"),
+                        belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "plugin:moss/notifications.needsYou", section: "notifications", title: "Needs you",
+                        help: "Notify when a bot or session waits for your answer.",
+                        apps: ["moss", "moss-code"], kind: "toggle", value: .bool(true),
+                        belongs: .person, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "plugin:moss/notifications.sounds", section: "notifications", title: "Sounds",
+                        apps: ["moss", "moss-code"], kind: "toggle", value: .bool(false),
+                        belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "computer.level", section: "levels", title: "Studio's level",
+                        help: "What bots and agents on this environment may do without asking you.",
+                        apps: ["moss", "moss-code"], kind: "choice", choices: settingsLevelChoices,
+                        value: .text("ask-risky"), belongs: .computer, change: .confirm, asOf: studioAt),
+                    SettingsEntry(
+                        id: "computers.mode", section: "levels", title: "Where agents run",
+                        help: "Attached: an agent works on one environment at a time. By folder: each command runs on the environment whose folder it names.",
+                        apps: ["moss-code"], kind: "choice",
+                        choices: [
+                            SettingChoice(value: .text("attached"), title: "One environment at a time"),
+                            SettingChoice(value: .text("by-folder"), title: "By folder"),
+                        ],
+                        value: .text("attached"), belongs: .person, change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "bot:alpha.name", section: "bot:alpha", title: "Alpha: name",
+                        apps: ["moss"], kind: "text", value: .text("Alpha"),
+                        belongs: .bot("alpha"), change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "bot:alpha.visualAnswers", section: "bot:alpha", title: "Alpha: visual answers",
+                        help: "Buttons, charts and forms in its replies.",
+                        apps: ["moss"], kind: "toggle", value: .bool(true),
+                        belongs: .bot("alpha"), change: .yes, asOf: studioAt),
+                ]
+            ),
+            SettingsComputerList(
+                computer: "Laptop",
+                device: "laptop0000000002",
+                isSelf: false,
+                online: false,
+                asOf: laptopAt,
+                entries: [
+                    SettingsEntry(
+                        id: "ui.appearance", section: "appearance", title: "Light or dark",
+                        apps: ["moss", "moss-code"], kind: "choice",
+                        choices: [
+                            SettingChoice(value: .text("light"), title: "Light"),
+                            SettingChoice(value: .text("dark"), title: "Dark"),
+                            SettingChoice(value: .text("system"), title: "System"),
+                        ],
+                        value: .text("dark"), belongs: .computer, change: .yes, asOf: laptopAt),
+                    SettingsEntry(
+                        id: "computer.level", section: "levels", title: "Laptop's level",
+                        help: "What bots and agents on this environment may do without asking you.",
+                        apps: ["moss", "moss-code"], kind: "choice", choices: settingsLevelChoices,
+                        value: .text("ask"), belongs: .computer, change: .confirm, asOf: laptopAt),
+                ]
+            ),
+        ]
+    }
 }
 #endif
