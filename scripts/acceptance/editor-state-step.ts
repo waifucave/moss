@@ -108,6 +108,26 @@ async function readyWorkbench(ctx: ExampleCtx, folder: string): Promise<string> 
   return s;
 }
 
+/** The problems the editor marks in the file's editor (the one that holds the key focus), as their hover says them: the pointer moved
+ *  onto each squiggle in turn, at most three. "none" when there is no squiggle. Evidence only. */
+async function problemsIn(ctx: ExampleCtx, s: string, name: string): Promise<string> {
+  const spots = await ctx.cdp.evaluate(s, `(() => { const a = document.activeElement; const ed = a && a.closest('.monaco-editor'); if (!ed) return '[]';
+    return JSON.stringify([...ed.querySelectorAll('.squiggly-error, .squiggly-warning, .squiggly-info')].map((q) => q.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).slice(0, 3).map((b) => ({ x: b.left + Math.min(b.width / 2, 6), y: b.top + b.height / 2 }))); })()`).catch(() => "[]");
+  const at = JSON.parse(String(spots)) as { x: number; y: number }[];
+  if (at.length === 0) return "none";
+  const said: string[] = [];
+  for (const p of at) {
+    await ctx.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, s);
+    const text = await until(`${name}'s problem hover`, 4_000, async () => {
+      const t = await ctx.cdp.evaluate(s, "(() => { const h = [...document.querySelectorAll('.monaco-hover')].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && !e.classList.contains('hidden'); }); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim() : ''; })()").catch(() => "");
+      return typeof t === "string" && t !== "" ? t : undefined;
+    }).catch(() => "no hover");
+    said.push(String(text).slice(0, 160));
+  }
+  await ctx.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 }, s).catch(() => undefined);
+  return JSON.stringify(said);
+}
+
 /** The file's editor closed as a person closes it, by the close button (X) in its title bar, then a click on the workbench's active
  *  tab: settings.json and keybindings.json open in the editor's modal editor, over the workbench, and while it was open F1 opened no
  *  command palette (run 50290546534). Before the close, one evidence line and no assertion: F1 pressed once in the modal, whether the
@@ -133,12 +153,17 @@ async function closeOwnFile(ctx: ExampleCtx, s: string, name: string): Promise<v
   const otherOpened = (await ctx.cdp.evaluate(s, paletteOpen).catch(() => false)) === true;
   out(`state_${tag}_modal_${process.platform === "darwin" ? "cmd" : "ctrl"}_shift_p=${JSON.stringify({ palette: otherOpened })}`);
   if (otherOpened) await chord(ctx, s, "Escape", "Escape", 27, false);
-  const v = await ctx.cdp.evaluate(s, `(() => { const ed = ${shown}; if (!ed) return JSON.stringify({ seen: 'no editor shows the file' }); const r = ed.getBoundingClientRect();
-    const near = [...document.querySelectorAll('.codicon-close, [aria-label^="Close"]')].map((e) => ({ e, c: e.getBoundingClientRect() })).filter(({ c }) => c.width > 0 && c.height > 0);
-    const b = near.find(({ c }) => c.left + c.width / 2 >= r.left && c.left + c.width / 2 <= r.right + 48 && c.top + c.height / 2 >= r.top - 80 && c.top + c.height / 2 <= r.top);
-    return JSON.stringify(b ? { x: b.c.left + b.c.width / 2, y: b.c.top + b.c.height / 2 } : { seen: 'editor at ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(',') + '; close buttons at ' + near.map(({ e, c }) => (e.getAttribute('aria-label') || e.className).slice(0, 30) + '@' + Math.round(c.left) + ',' + Math.round(c.top)).join(' | ').slice(0, 200) }); })()`).catch((e: unknown) => JSON.stringify({ seen: `unreadable: ${String(e).slice(0, 100)}` }));
-  const at = JSON.parse(String(v)) as { x?: number; y?: number; seen?: string };
-  if (at.x === undefined || at.y === undefined) fail(`${name}'s editor: no close button (X) in its title bar: ${at.seen}`);
+  // Where the file opened decides the close: in the modal editor (upstream's .monaco-modal-editor-block) its X, looked up inside that
+  // block, is clicked; in an ordinary tab (keybindings.json, run 50294627724) there is nothing to close, the palette works there.
+  const v = await ctx.cdp.evaluate(s, `(() => { const ed = ${shown}; if (!ed) return JSON.stringify({ seen: 'no editor shows the file' }); const modal = ed.closest('.monaco-modal-editor-block');
+    if (!modal) return JSON.stringify({ where: 'tab' });
+    const near = [...modal.querySelectorAll('.codicon-close, [aria-label^="Close"]')].map((e) => ({ e, c: e.getBoundingClientRect() })).filter(({ c }) => c.width > 0 && c.height > 0).sort((a, b) => a.c.top - b.c.top || b.c.left - a.c.left);
+    const b = near[0];
+    return JSON.stringify(b ? { where: 'modal', x: b.c.left + b.c.width / 2, y: b.c.top + b.c.height / 2 } : { where: 'modal', seen: 'no close button inside the modal; its buttons: ' + [...modal.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' | ').slice(0, 200) }); })()`).catch((e: unknown) => JSON.stringify({ seen: `unreadable: ${String(e).slice(0, 100)}` }));
+  const at = JSON.parse(String(v)) as { where?: string; x?: number; y?: number; seen?: string };
+  out(`state_${tag}_opened_in=${at.where ?? "?"}`);
+  if (at.where === "tab") return;
+  if (at.x === undefined || at.y === undefined) fail(`${name}'s editor: no close button (X) in its modal: ${at.seen}`);
   await ctx.cdp.click(s, at.x!, at.y!);
   await until(`${name}'s editor closed by its close button`, 10_000, async () => ((await ctx.cdp.evaluate(s, `!!(${shown})`).catch(() => true)) === false ? true : undefined));
   out(`state_${tag}_closed_by=close_button`);
@@ -189,10 +214,15 @@ async function writeOwnFile(ctx: ExampleCtx, s: string, command: string, text: s
   // one's textarea.inputarea), and the editor holding it shows the user's own file (Monaco's data-uri on its .monaco-editor, ending in
   // /User/<file>: the read-only defaults, vscode://defaultsettings/keybindings.json, end in the same name, run 50292701397).
   const name = basename(onDisk);
+  const tag = name.replace(/\W+/g, "_");
   const seen = `(() => { const a = document.activeElement; const typing = !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); const uri = a && a.closest('.monaco-editor') ? (a.closest('.monaco-editor').getAttribute('data-uri') || '') : ''; return JSON.stringify({ typing, uri, ok: typing && decodeURIComponent(uri).endsWith('/User/' + ${JSON.stringify(name)}), focus: a ? a.tagName + '.' + String(a.className).slice(0, 60) : '' }); })()`;
   await until(`${command}'s file open in the editor`, 20_000, async () => ((JSON.parse(String(await ctx.cdp.evaluate(s, seen).catch(() => "{}"))) as { ok?: boolean }).ok === true ? true : undefined), async () => `seen ${String(await ctx.cdp.evaluate(s, seen)).slice(0, 300)}`);
   out(`state_${command.replace(/\W+/g, "_").toLowerCase()}_opened=${String(await ctx.cdp.evaluate(s, seen).catch(() => "?")).slice(0, 300)}`);
+  // Everything selected and deleted before the text goes in: typed over a selection, an opening bracket wraps the selection (the
+  // editor's auto-surround) instead of replacing it, and the saved settings.json held a stray "}" (run 50290546534's picture).
   await chord(ctx, s, "a", "KeyA", 65);
+  await chord(ctx, s, "Backspace", "Backspace", 8, false);
+  await sleep(200);
   await ctx.cdp.send("Input.insertText", { text }, s);
   await sleep(500);
   await chord(ctx, s, "s", "KeyS", 83);
@@ -204,6 +234,12 @@ async function writeOwnFile(ctx: ExampleCtx, s: string, command: string, text: s
   }
   out(`state_${command.replace(/\W+/g, "_").toLowerCase()}_on_disk=${saved()}`);
   if (!saved()) fail(`${command}: the saved file isn't in the server's user data (${onDisk}): ${existsSync(onDisk) ? JSON.stringify(readFileSync(onDisk, "utf8").slice(0, 200)) : "no file"}`);
+  // The editor's own problems in the file, read from a squiggle's hover (evidence), and the file on disk held to exactly the text
+  // typed: a row that proves a broken file survives a restart proves nothing.
+  out(`state_${tag}_problems=${await problemsIn(ctx, s, name)}`);
+  const disk = readFileSync(onDisk, "utf8").trim();
+  out(`state_${tag}_disk_exact=${disk === text.trim()}`);
+  if (disk !== text.trim()) fail(`${command}: the saved file isn't the text typed: ${JSON.stringify(disk.slice(0, 200))}`);
   await closeOwnFile(ctx, s, name);
 }
 
