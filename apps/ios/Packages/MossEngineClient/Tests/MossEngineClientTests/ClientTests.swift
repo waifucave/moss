@@ -248,6 +248,19 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var tabs: [ViewableTab] = []
     var watchOffered = false
     var watched: [String] = []
+    var helloFeatures: [String] = []
+    var settingsEnvironments: [SettingsComputerList] = []
+    var settingsChoicesList: [SettingChoice] = []
+    var settingsSetError: LinkError?
+    var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    func features() -> [String] { helloFeatures }
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] { settingsEnvironments }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { settingsChoicesList }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        if let e = settingsSetError { throw e }
+        settingsSetCalls.append((computer, id, value, confirmed))
+        return SettingsEntry(id: id, section: "appearance", title: "Setting", kind: "text", value: value)
+    }
     func watchable() async throws -> [ViewableTab] {
         if watchOffered { return tabs }
         throw notOffered()
@@ -663,5 +676,48 @@ final class ClientTests: XCTestCase {
         let path = try await c.stageImage(session: "s1", data: Data([0x89, 0x50, 0x4E, 0x47]))
         XCTAssertEqual(path, "staged/1.png")
         do { _ = try await c.stageFile(session: "s1", name: "f", data: Data([1])); XCTFail("a file where only pictures are offered") } catch is NotAvailableYet {}
+    }
+
+    func testSettingsChecksHelloFeatureMapsRefusalsAndForwardsEvents() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        // Lacks "settings.list" in hello features -> older MOSS.
+        do { _ = try await c.settingsList(computer: nil); XCTFail("older MOSS must throw SettingsNotOffered") } catch is SettingsNotOffered {}
+
+        // With feature advertised: calls succeed and refusals surface the engine's words.
+        conn.helloFeatures = ["settings.list"]
+        let entry = SettingsEntry(id: "ui.appearance", section: "appearance", title: "Light or dark", kind: "choice", value: .text("dark"))
+        conn.settingsEnvironments = [SettingsComputerList(computer: "Studio", device: "studio0000000001", isSelf: true, online: true, asOf: 10, entries: [entry])]
+        conn.settingsChoicesList = [SettingChoice(value: .text("m1"), title: "M1")]
+
+        let list = try await c.settingsList(computer: nil)
+        XCTAssertEqual(list.map(\.computer), ["Studio"])
+        let choices = try await c.settingsChoices(computer: "Studio", list: "models")
+        XCTAssertEqual(choices.map(\.title), ["M1"])
+        let updated = try await c.settingsSet(computer: "Studio", id: "ui.appearance", value: .text("light"), confirmed: false)
+        XCTAssertEqual(updated.value, .text("light"))
+        XCTAssertEqual(conn.settingsSetCalls.count, 1)
+
+        conn.settingsSetError = .rpc(code: -32000, words: "Do this on Studio", dataJSON: nil)
+        do {
+            _ = try await c.settingsSet(computer: "Studio", id: "screen.permissions", value: .bool(true), confirmed: false)
+            XCTFail("refusal must throw SettingsRefused")
+        } catch let e as SettingsRefused {
+            XCTAssertEqual(e.words, "Do this on Studio")
+        }
+
+        // `settings_changed` reaches subscribers.
+        let stream = await c.events()
+        conn.push(.settingsChanged(computer: "Studio", ids: ["computer.level"]))
+        var it = stream.makeAsyncIterator()
+        var saw = false
+        while !saw, let ev = await it.next() {
+            if case .settingsChanged(let computer, let ids) = ev {
+                XCTAssertEqual(computer, "Studio")
+                XCTAssertEqual(ids, ["computer.level"])
+                saw = true
+            }
+        }
+        XCTAssertTrue(saw)
     }
 }

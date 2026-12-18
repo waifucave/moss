@@ -463,6 +463,8 @@ public enum EngineEvent: Hashable, Sendable {
     case sessionRemoved(id: String)
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticesChanged([EngineNotice], gone: Bool)
+    /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
+    case settingsChanged(computer: String, ids: [String])
     /// Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads
     /// its page again, so nothing that went past unseen stays missing.
     case eventsMissed

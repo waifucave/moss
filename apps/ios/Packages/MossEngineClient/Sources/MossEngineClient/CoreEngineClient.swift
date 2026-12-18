@@ -86,7 +86,7 @@ public actor CoreEngineClient: EngineClient {
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
         do {
-            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "screen"])
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "computers", "screen"])
             generation += 1
             conn = link
             let gen = generation
@@ -171,6 +171,8 @@ public actor CoreEngineClient: EngineClient {
             emit(.sessionRemoved(id: id))
         case .noticeChanged(let notices, let gone):
             emit(.noticesChanged(notices, gone: gone))
+        case .settingsChanged(let computer, let ids):
+            emit(.settingsChanged(computer: computer, ids: ids))
         case .lagged:
             // Events went past before they were read (the core's queue overflowed): what was missed is read again. An open
             // conversation reads its page again (a gap between the last record it heard and the next is filled), the lists
@@ -513,6 +515,27 @@ public actor CoreEngineClient: EngineClient {
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
     public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
+
+    public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsList(computer: computer) }
+    }
+    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsChoices(computer: computer, list: list) }
+    }
+    public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsSet(computer: computer, id: id, value: value, confirmed: confirmed) }
+    }
+    private func settingsMapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let e as LinkError where e.isNotOffered { throw SettingsNotOffered() }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw SettingsRefused(words: words) }
+    }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 

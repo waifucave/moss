@@ -91,6 +91,8 @@ public enum LinkEvent: Sendable {
     case sessionItem(session: String, seq: UInt64, item: LinkItem)
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticeChanged([EngineNotice], gone: Bool)
+    /// Settings of one environment changed (`settings_changed`).
+    case settingsChanged(computer: String, ids: [String])
     /// A card whose hash didn't match: not shown, never signed.
     case tamperedCard
     /// A message larger than the phone takes was dropped.
@@ -188,6 +190,12 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
     func noticesDismiss(id: String?) async throws
+    /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
+    func features() -> [String]
+    /// `settings.list`, `settings.choices` and `settings.set`.
+    func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
 
@@ -206,6 +214,11 @@ public extension ConnectionLink {
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}
     func noticesDismiss(id: String?) async throws {}
+    /// A link that doesn't report features or settings reads as an older MOSS.
+    func features() -> [String] { [] }
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
 }
 
 /// The phone core (`PhoneCore`), made over the host's store.
