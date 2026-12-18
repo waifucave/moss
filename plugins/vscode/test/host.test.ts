@@ -238,8 +238,8 @@ describe("the editor's look", () => {
       const settings = { "workbench.colorTheme": "Default Light Modern", "workbench.colorCustomizations": { "editor.background": "#FFFFFF" } };
       expect((await t.host.open({ lease: "p1", computer: "Mac", root: "home/Mac/proj", look: settings })).kind).toBe("ready");
       const file = join(data, "server", "data", "Machine", "settings.json");
-      // MOSS's colours are scoped to MOSS's theme.
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...settings, "workbench.colorCustomizations": { "[Default Light Modern]": { "editor.background": "#FFFFFF" } } });
+      // MOSS's colours are scoped to MOSS's theme, by its id now and its old name.
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...settings, "workbench.colorCustomizations": { "[Light Modern][Default Light Modern]": { "editor.background": "#FFFFFF" } } });
       expect(t.host.look({ settings })).toEqual({ written: false });
       const dark = { ...settings, "workbench.colorTheme": "Default Dark Modern" };
       expect(t.host.look({ settings: dark })).toEqual({ written: true });

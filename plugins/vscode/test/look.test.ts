@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COLOR_KEYS, LOOK_KEYS, lookOf, machineSettings, parseSettings, schemeOf, type Tokens } from "../shared/look";
+import { COLOR_KEYS, LOOK_KEYS, lookOf, machineSettings, parseSettings, schemeOf, themeId, type Tokens } from "../shared/look";
 
 const light: Tokens = { appearance: "light", "state.hover.background": "#EFEFEF", "state.selected.background": "#DFDFDF", "focus.ring.color": "#0A0A0A", "color.canvas": "#F5F5F5", "color.surface": "#FFFFFF", "color.text": "#1F1F1F", "color.focus": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.accent.contrast": "#FFFFFF", "font.mono": "ui-monospace, Menlo, monospace" };
 const dark: Tokens = { ...light, appearance: "dark", "state.hover.background": "#2A2A2A", "focus.ring.color": "#F2F2F2", "color.canvas": "#161616", "color.surface": "#1E1E1E", "color.text": "#EDEDED", "color.focus": "#EDEDED" };
@@ -114,7 +114,7 @@ describe("MOSS's look is a default: the person's own settings win", () => {
     expect(m["editor.minimap.enabled"]).toBe(false);
     expect(m["workbench.colorTheme"]).toBe("Default Light Modern");
     expect(m["editor.fontFamily"]).toBe("Menlo");
-    expect(m["workbench.colorCustomizations"]).toEqual({ "[Default Light Modern]": colors });
+    expect(m["workbench.colorCustomizations"]).toEqual({ "[Light Modern][Default Light Modern]": colors });
     expect(Object.keys(m).sort()).toEqual(Object.keys(look).sort());
   });
 
@@ -125,22 +125,31 @@ describe("MOSS's look is a default: the person's own settings win", () => {
     expect(m["workbench.startupEditor"]).toBe("none");
     expect(m["editor.fontFamily"]).toBe("Menlo");
     // MOSS's colours stay scoped to MOSS's theme: the person's own theme is drawn in its own colours.
-    expect(Object.keys(m["workbench.colorCustomizations"] as object)).toEqual(["[Default Light Modern]"]);
+    expect(Object.keys(m["workbench.colorCustomizations"] as object)).toEqual(["[Light Modern][Default Light Modern]"]);
   });
 
   test("a colour the person customized, for every theme or for MOSS's, is theirs; MOSS's other colours stay", () => {
-    const m = machineSettings(look, { "workbench.colorCustomizations": { "editor.background": "#123456", "[Default Light Modern]": { "sideBar.background": "#654321" } } });
-    const scoped = (m["workbench.colorCustomizations"] as Record<string, Record<string, string>>)["[Default Light Modern]"]!;
+    const m = machineSettings(look, { "workbench.colorCustomizations": { "editor.background": "#123456", "[Light Modern]": { "sideBar.background": "#654321" }, "[Default Light Modern]": { "focusBorder": "#111111" } } });
+    const scoped = (m["workbench.colorCustomizations"] as Record<string, Record<string, string>>)["[Light Modern][Default Light Modern]"]!;
     expect(scoped["editor.background"]).toBeUndefined();
     expect(scoped["sideBar.background"]).toBeUndefined();
-    expect(scoped["focusBorder"]).toBe(colors["focusBorder"]!);
+    expect(scoped["focusBorder"]).toBeUndefined();
+    expect(scoped["activityBar.background"]).toBe(colors["activityBar.background"]!);
   });
 
   test("the machine settings' old look keys are replaced and every other key there is kept", () => {
     const m = machineSettings(look, { "editor.minimap.enabled": true }, { "editor.minimap.enabled": false, "workbench.colorCustomizations": { "editor.background": "#000000" }, "remote.someMachineSetting": 3 });
     expect(Object.hasOwn(m, "editor.minimap.enabled")).toBe(false);
     expect(m["remote.someMachineSetting"]).toBe(3);
-    expect(m["workbench.colorCustomizations"]).toEqual({ "[Default Light Modern]": colors });
+    expect(m["workbench.colorCustomizations"]).toEqual({ "[Light Modern][Default Light Modern]": colors });
+  });
+
+  test("a built-in theme's old name is read as its id now (the editor's own migration): MOSS's scope names both", () => {
+    expect(themeId("Default Dark Modern")).toBe("Dark Modern");
+    expect(themeId("Default Light+")).toBe("Light+");
+    expect(themeId("Solarized Dark")).toBe("Solarized Dark");
+    const dark = machineSettings(lookOf({ ...resolved.dark, appearance: "dark" }).settings, {});
+    expect(Object.keys(dark["workbench.colorCustomizations"] as object)).toEqual(["[Dark Modern][Default Dark Modern]"]);
   });
 
   test("the person's settings file reads as the editor reads it: comments, trailing commas, an empty file; a broken one is no answer", () => {

@@ -317,8 +317,15 @@ export function parseSettings(text: string): Settings | undefined {
   }
 }
 
+/** A theme's id as the editor holds it now: its built-in themes lost their "Default " prefix, and a setting with the old name is
+ *  read as the new one (upstream `migrateThemeSettingsId`). A colour scope matches the theme's id exactly, so MOSS's scope names both. */
+export function themeId(name: string): string {
+  const moved: Record<string, string> = { "Default Dark Modern": "Dark Modern", "Default Light Modern": "Light Modern", "Default Dark+": "Dark+", "Default Light+": "Light+" };
+  return moved[name] ?? name;
+}
+
 /** What the machine settings hold: the keys already there that aren't the look's (kept as they are), then MOSS's look less every
- *  look key the person set in their own settings (`own`). MOSS's colours are scoped to MOSS's theme (`"[Default Dark Modern]": {…}`),
+ *  look key the person set in their own settings (`own`). MOSS's colours are scoped to MOSS's theme (`"[Dark Modern][Default Dark Modern]": {…}`),
  *  so a theme the person picked is never drawn in them, and a colour the person customized (for every theme or for that one) is
  *  theirs. */
 export function machineSettings(look: Settings, own: Settings, existing: Settings = {}): Settings {
@@ -328,14 +335,14 @@ export function machineSettings(look: Settings, own: Settings, existing: Setting
     if (key === "workbench.colorCustomizations") {
       if (!isObject(value)) continue;
       const theme = look["workbench.colorTheme"];
-      const scope = typeof theme === "string" ? `[${theme}]` : undefined;
+      const names = typeof theme === "string" ? [...new Set([themeId(theme), theme])] : [];
       const theirs = isObject(own[key]) ? own[key] : {};
-      const theirsScoped = scope !== undefined && isObject(theirs[scope]) ? theirs[scope] : {};
+      const theirsScoped = names.flatMap((n) => (isObject(theirs[`[${n}]`]) ? [theirs[`[${n}]`] as Settings] : []));
       const colors: Settings = {};
       for (const [name, colour] of Object.entries(value)) {
-        if (!name.startsWith("[") && !Object.hasOwn(theirs, name) && !Object.hasOwn(theirsScoped, name)) colors[name] = colour;
+        if (!name.startsWith("[") && !Object.hasOwn(theirs, name) && !theirsScoped.some((t) => Object.hasOwn(t, name))) colors[name] = colour;
       }
-      out[key] = scope === undefined ? colors : { [scope]: colors };
+      out[key] = names.length === 0 ? colors : { [names.map((n) => `[${n}]`).join("")]: colors };
     } else if (!Object.hasOwn(own, key)) out[key] = value;
   }
   return out;
