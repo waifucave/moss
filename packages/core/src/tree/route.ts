@@ -314,7 +314,7 @@ export class TreeRouter {
         const p = this.#place(workdir);
         if (p === null || "refused" in p) return { kind: "refused", reason: `cd to '${workdir}' was refused: ${p === null ? "it isn't in the folder tree" : p.refused}` };
         const on = "other" in p ? p.other : this.#d.directory.self();
-        if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call)` };
+        if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on} with attach_computer to work there, or use transfer_files)` };
         cwd = workdir.replace(/\/+$/, "");
       } else if (isAbsoluteish(workdir)) {
         const m = this.#attachedReal(workdir, at, "workdir");
@@ -599,7 +599,7 @@ export function elsewhereHint(command: string, here: string, names: readonly str
     const path = m[1]!.replace(/\/+$/, "");
     const parts = path.split("/");
     const folder = parts.length > 3 ? parts.slice(0, -1).join("/") : path;
-    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, name the computer for that call, or use transfer_files.`;
+    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, or use transfer_files.`;
     return `${path} is on ${name}; this command ran on ${here}. Run it there (\`cd ${folder} && <command>\`) or copy the files here first (\`cp ${path} <a folder here>\`).`;
   }
   return undefined;

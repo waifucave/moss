@@ -18,7 +18,7 @@ export const DELETE_WORD = "DELETE";
 export const DELETE_USAGE = [
   "usage: moss account delete            delete your waifucave account (this computer's sign-in and the devices it added go too)",
   "       moss session delete <session>  delete a session or a bot's conversation on this computer",
-  "       moss bot delete <bot>          delete a bot for good (moss bot archive keeps it instead)",
+  "       moss bot delete <bot>          delete a bot for good (archive it in the app to keep it)",
 ].join("\n");
 
 interface Plan {
@@ -31,7 +31,7 @@ interface Plan {
 
 function planOf(argv: readonly string[]): Plan | string {
   const [area, verb, id] = argv;
-  if (verb !== "delete") return DELETE_USAGE;
+  if (verb !== "delete" || argv.length !== (area === "account" ? 2 : 3)) return DELETE_USAGE;
   if (area === "account") {
     return {
       method: "account.delete", params: {}, what: "your waifucave account",
@@ -77,6 +77,7 @@ export async function runDelete(argv: readonly string[], env: DeleteCliEnv): Pro
   }
   try {
     const r = (await env.request(plan.method, { ...plan.params, confirm: true, ...(plan.method === "account.delete" ? { typed: DELETE_WORD } : {}) })) as { applied?: boolean; pending?: string[] };
+    if (r.applied !== true) { env.err("Deletion was not confirmed by MOSS."); return 1; }
     const pending = r.pending ?? [];
     env.out(pending.length > 0 ? `Deleted. waifucave is still confirming: ${pending.join(", ")}; it keeps trying until each one does.` : "Deleted.");
     return 0;

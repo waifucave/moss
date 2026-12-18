@@ -69,6 +69,9 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 
+- Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`): the person's own call; a bot, its side threads and its agents keep
+  their computer's level from Settings and are refused. `automatic` needs `confirmed: true`. Lowering applies at once, raising when the running turn ends (the
+  answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level.
 - Read, mark seen and dismiss the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and hear `notice_changed`. A phone gets a
   notice exactly as the desktop window does, its text and its `where` names (computer, folder, file, bot) included. Seen and dismissed are the
   engine's one list, shared with the window. The web companion and another computer have none of the four.
@@ -184,12 +187,11 @@ the group reaches it, which is when it is next online, and until then that compu
 anything: what the phone started, made, sent or relayed stays, and the person is told what that device held;
 keys it already holds cannot be taken back.
 
-A removal started at the computer's own screen. In the desktop app's Settings it raises the card above and the person answers it in the
-app's window. From the user's own terminal (the caller `cli`) the engine revokes with no card at all (`inTerminal`, `devices/rpc.ts`: the
-person's own act at that machine, never a bot's, plugin's or phone's). **The terminal path is a gap in this repository, not a feature:**
-the engine has the call, but `packages/cli` speaks the older protocol to the older server and has no client for the one `device.revoke`
-is on, and no `moss devices` command, so a person cannot type it today. No terminal command exists yet. It is noted here and not invented
-(no new way for a command to reach the engine as the user was added).
+In Settings, confirm removal on the card in the app. In your own terminal, run `moss device list` and then
+`moss device revoke <name>`. The CLI asks for confirmation and calls `device.revoke` as the user over v1.
+The engine needs no second card for that terminal request. A bot, plugin or phone cannot use that path.
+Use `moss device rename <name> <new-name>` to change a name. Check this computer's relay with `moss device relay get`
+or choose one with `moss device relay set n0`, `moss device relay set off` or `moss device relay set custom <https-url>`.
 
 Other cards that name a device's standing, checked: a rename raises no card (it applies at once); a main-computer change names a
 computer, and a phone is never one; a computer's level raise is refused to every caller but the terminal and a lowering does not cut a
