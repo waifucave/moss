@@ -19,7 +19,7 @@ function edit(rel: string, pairs: [string | RegExp, string][], global = false): 
 
 // --- 0001: the host theme message, the palette over the framework root, the page name ---
 writeFileSync(join(root, "crates/ui-egui/src/moss.rs"), `//! MOSS's embedded page: the host's theme, appearance and command modifier. The themed root is
-//! the framework's, so the definition the host sends (`moss::receive`) is all the editor needs.
+//! the framework's, so the definition the host sends (moss::receive) is all the editor needs.
 use std::cell::RefCell;
 use std::sync::Arc;
 
