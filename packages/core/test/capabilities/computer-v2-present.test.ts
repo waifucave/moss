@@ -23,7 +23,8 @@ function deps(present: (() => boolean) | undefined, o: { available?: () => boole
     office: { office: { ...panel, dirsOf: () => [] as never } },
     lsp: { lsp: () => undefined },
     ...(present === undefined ? {} : { computerV2Present: present }),
-    ...(o.available === undefined ? {} : { computerUseAvailable: o.available }),
+    // The seam stands for a Mac (the sandbox gate has its own rows): without it a Linux runner offers neither.
+    computerUseAvailable: o.available ?? (() => true),
     ...(o.legacy === undefined ? {} : { legacyComputer: o.legacy }),
   };
 }
