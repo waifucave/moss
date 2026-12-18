@@ -571,14 +571,15 @@ const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }
 
 // Panel tabs titled with what they show (lane g5-tab-titles): a sheet, a design and the editor (each its plugin's real panel entry and
 // icon; the panels are stand-ins that say what they show with useTabTitle, as the editors do), a browser page with its site's icon and
-// one with none, and the real terminal in the session's folder. The sheet is in front: its header keeps the file's name beside Save,
-// the line that now repeats the tab. A document's area stays light in dark mode (the owner's ruling).
-const DocStub = (name: string | undefined, kind: string): EntryComponent => function Doc() {
+// one with none, and the real terminal in the session's folder. The sheet is in front. Its header keeps its file line beside Save, and
+// that line is the file's folder only: the tab just above already shows the name, and the name drawn again about 40 px under it, in a
+// second style, read twice (the owner's ruling: the line stays; the tab's name is kept). A document's area stays light in dark mode.
+const DocStub = (name: string | undefined, kind: string, folder?: string): EntryComponent => function Doc() {
   useTabTitle(name);
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", borderBottom: "var(--moss-line-width) solid var(--moss-color-hairline)" }}>
-        <span style={{ fontWeight: 600 }}>{name ?? kind}</span>
+        <span data-doc-head={kind} style={name !== undefined && folder !== undefined ? { opacity: 0.7 } : { fontWeight: 600 }}>{name !== undefined && folder !== undefined ? folder : name ?? kind}</span>
         <span style={{ marginLeft: "auto", opacity: 0.7 }}>Save</span>
       </div>
       <div data-doc-area={kind} style={{ flex: 1, margin: 12, background: "#ffffff", color: "#1f1f1f", borderRadius: 6, backgroundImage: "linear-gradient(#e6e6e6 1px, transparent 1px), linear-gradient(90deg, #e6e6e6 1px, transparent 1px)", backgroundSize: "88px 24px" }} />
@@ -593,7 +594,7 @@ const SITE_ICON = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5
 const TAB_TITLES: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [1024, 1440].map((width) => ({
   id: `tab-titles-${width}`,
   title: `Panel tabs named after what they show, a ${width} window`,
-  notes: "Five tabs, each as wide as its name (at 1440 the panel fills the area, so every name shows whole; at 1024 each tab is its icon): the terminal named after its folder, a page with its site's icon, the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header repeats the tab's name beside Save. Its document stays light in dark mode.",
+  notes: "Five tabs, each as wide as its name (at 1440 the panel fills the area, so every name shows whole; at 1024 each tab is its icon): the terminal named after its folder, a page with its site's icon, the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header line beside Save is its folder only: the tab above already shows its name. Its document stays light in dark mode.",
   width,
   height: width === 1024 ? 700 : 900,
   config: {
@@ -603,8 +604,8 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
       transcripts: { "session-panels": { items: CODE_ITEMS } },
       browserTabs: [{ title: "Example Domain", url: "https://example.com/", icon: SITE_ICON }],
       extra: [
-        titledPanels("office", officeManifest, "sheets", DocStub("Budget.xlsx", "Sheets")),
-        titledPanels("creative", creativeManifest, "design", DocStub("Spring campaign poster.design", "Design")),
+        titledPanels("office", officeManifest, "sheets", DocStub("Budget.xlsx", "Sheets", "moss / finance")),
+        titledPanels("creative", creativeManifest, "design", DocStub("Spring campaign poster.design", "Design", "moss / marketing")),
         titledPanels("vscode", vscodeManifest, "vscode", DocStub(undefined, "MOSS Editor")),
         REAL_BROWSER_PLUGIN,
       ],
