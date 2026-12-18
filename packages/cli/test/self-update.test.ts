@@ -399,7 +399,7 @@ describe("a server's daemon updating itself", () => {
     const s = server({ releases: [{ version: "1.3.0", binary: versionScript("1.3.0") }], plugins: { refuse: why, final: true } });
     expect(await s.updater.check()).toEqual({ kind: "refused", why: `the bundled plugins for 1.3.0: ${why}` });
     const asked = s.asked.length;
-    expect(await s.updater.check()).toEqual({ kind: "refused", why: `1.3.0 is not downloaded again: its bundled plugins were refused (${why}); a newer version is taken when the feed offers one` });
+    expect(await s.updater.check()).toEqual({ kind: "refused", why: `1.3.0 is not downloaded again while this daemon runs: its bundled plugins were refused (${why}); a newer version is taken when the feed offers one` });
     // Only the listing and the update file with its signature were read: not the binary, not the plugins.
     expect(s.asked.slice(asked).filter((u) => !u.endsWith(".yml") && !u.endsWith(".yml.sig") && !u.includes("/releases?"))).toEqual([]);
     expect(s.staged).toEqual(["1.3.0 the new manifest"]);

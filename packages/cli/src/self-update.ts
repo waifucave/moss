@@ -602,7 +602,7 @@ export class SelfUpdater {
     const failed = this.#failed.get(feed.version);
     if (failed !== undefined && (this.d.now ?? Date.now)() < failed.until) return { kind: "refused", why: `${feed.version}'s swap failed; it is tried again later` };
     const pluginsRefused = this.#pluginsRefused.get(feed.version);
-    if (pluginsRefused !== undefined) return { kind: "refused", why: `${feed.version} is not downloaded again: its bundled plugins were refused (${pluginsRefused}); a newer version is taken when the feed offers one` };
+    if (pluginsRefused !== undefined) return { kind: "refused", why: `${feed.version} is not downloaded again while this daemon runs: its bundled plugins were refused (${pluginsRefused}); a newer version is taken when the feed offers one` };
     if (feed.file !== coreBinaryFile(feed.version, this.d.target)) return { kind: "refused", why: `${feedName} names ${feed.file}, not this target's binary` };
     this.#found = feed;
     const binUrl = asset(feed.file);
