@@ -6323,7 +6323,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
       }
       try {
-        const made = backfillEntryHomes(mossHome);
+        const made = blocking("parts: the scratch folders' home backfilled", () => backfillEntryHomes(mossHome));
         if (made > 0) console.error(`[mounts] ${made} scratch folder${made === 1 ? "" : "s"} given the home/ the engine keeps for live folders`);
       } catch (err) { console.error(`[mounts] the scratch folders' home/ weren't backfilled: ${err instanceof Error ? err.message : String(err)}`); }
       const cloudPoint = daemonParts.node?.cloud;
@@ -6332,17 +6332,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (partsStopping) return void (await closeStarted());
       // The lease is read now: a `host.start: "main"` host half starts here when this computer is the main (no lease
       // here: it is its own).
-      setPluginMain(daemonParts.main);
+      const mainHere = daemonParts.main;
+      blocking("parts: the main computer told to the plugin host", () => setPluginMain(mainHere));
       // The record bots' definitions on the person's other computers: in the background, never on the start path (its first
       // look and each catch-up run without being waited for); never fatal to the rest.
       const syncedService = daemonParts.bots?.bots;
       const syncedRecords = syncedService?.records;
       if (syncedService !== undefined && syncedRecords !== undefined) {
-        void startBotSync({
+        void blocking("parts: the bots' sync asked", () => startBotSync({
           home: mossHome, records: syncedRecords, bots: syncedService, self: links.key.id, key: links.key, secrets: contractSecrets,
           transport: links.transport, devices: links.registry, now: () => links.clock.now(), notices: engineNotices,
           log: (line) => console.error(`[bots sync] ${line}`),
-        }).then((started) => {
+        })).then((started) => {
           if (partsStopping || daemonLinks?.links !== links || daemonParts?.bots?.bots !== syncedService) return void started.stop();
           botSync = started;
         }, (err: unknown) => console.error(`[bots sync] not started (${err instanceof Error ? err.name : "error"})`));
@@ -6352,9 +6353,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const waitingSide = daemonParts.bots;
       if (waitingSide !== undefined && waitingCommands !== undefined) {
         const waiting = waitingCommands;
-        for (const id of waitingSide.bots.botsRunHere()) {
-          void waiting.restore(waitingSide.bots.mainSession(id)).catch((err: unknown) => console.error(`[approvals] ${id}: its waiting commands weren't raised again: ${err instanceof Error ? err.message : String(err)}`));
-        }
+        blocking("parts: the bots' waiting commands asked", () => {
+          for (const id of waitingSide.bots.botsRunHere()) {
+            void waiting.restore(waitingSide.bots.mainSession(id)).catch((err: unknown) => console.error(`[approvals] ${id}: its waiting commands weren't raised again: ${err instanceof Error ? err.message : String(err)}`));
+          }
+        });
       }
       // Windows background commands (lane WS7, the WS7 reviewer's item 2; spec §9.2: the pause switch pauses everything,
       // and a background command can't be held at a tool call as a turn is): MOSS ends a conversation's background
@@ -6365,7 +6368,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (process.platform === "win32") {
         const side = daemonParts.bots;
         const levels = daemonParts.node?.registry;
-        endWindowsBackgroundOn({ ...(side === undefined ? {} : { gate: side.gate, bots: side.bots }), ...(levels === undefined ? {} : { levels }) });
+        blocking("parts: the background commands' ends wired", () => endWindowsBackgroundOn({ ...(side === undefined ? {} : { gate: side.gate, bots: side.bots }), ...(levels === undefined ? {} : { levels }) }));
       }
       // The activity feed reads the session host: its sessions' states, tools and cards, never their words. A session that
       // stops takes its live pictures with it.
@@ -6376,16 +6379,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botName: (id) => { const name = daemonParts?.bots?.bots.get(id)?.name; return typeof name === "string" ? name : undefined; },
           onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },
         });
-        activityTracker.start();
+        const tracker = activityTracker;
+        blocking("parts: the activity feed started", () => tracker.start());
       }
       // The node is up with its ticks loaded: list the plugins' servers again, so a per-computer server this computer
       // ticks starts now (the registry's first listing ran before the node, when no server was ticked here yet).
       void pluginMcp?.refresh();
+      // Where the parts' start is: what waited on the parts (`partsReady`, the doors) runs next, in the same turn.
+      point("parts: the start's last piece asked; what waited on the parts runs next");
     } catch (err) {
       console.error(`[parts] the computer node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
-    .finally(() => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); });
+    .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); }));
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {

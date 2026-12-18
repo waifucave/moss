@@ -301,3 +301,15 @@ export function heldByItsOwnWork(loopLines: readonly string[]): string[] {
     return m !== null && Number(m[1]) >= 1 && Number(m[2]) >= 1;
   });
 }
+
+/** What of a block line's time its named steps (the loop watch's `blocking`, "steps that ran in it: <name> <s> s (<s> s CPU), …")
+ *  don't account for, in seconds; undefined for a line that is not a block line. Steps nested in one another count twice, so
+ *  it can only say less than the truth when a nested step is listed; the watch's own names don't nest in the start's path. */
+export function unnamedPartOf(line: string): number | undefined {
+  const m = /the event loop was blocked ([\d.]+) s from /.exec(line);
+  if (m === null) return undefined;
+  const steps = /; steps that ran in it: ([^;]*)/.exec(line)?.[1] ?? "";
+  let named = 0;
+  for (const s of steps.matchAll(/ ([\d.]+) s \([\d.]+ s CPU\)/g)) named += Number(s[1]);
+  return Math.max(0, Number(m[1]) - named);
+}
