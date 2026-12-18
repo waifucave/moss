@@ -1027,6 +1027,7 @@ export class AgentManager {
     } as Entry;
     let started = false;
     entry.driver = new AgentDriver({
+      threadId: id,
       after: (ms, fn) => {
         const h = this.#o.clock.setTimeout(fn, ms);
         return () => this.#o.clock.clearTimeout(h);

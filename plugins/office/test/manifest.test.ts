@@ -56,9 +56,10 @@ describe("the Office manifest", () => {
     }
   });
 
-  test("the downloads are the three pinned web builds, each unpacked from its root folder, and each app's command-line program for each platform", () => {
-    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual(APPS.map((a) => a.id).sort());
-    for (const app of APPS) {
+  test("the downloads are the pinned web builds of the editors MOSS doesn't build (Sheets' comes with MOSS), each unpacked from its root folder, and each app's command-line program for each platform", () => {
+    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual(APPS.filter((a) => a.bundled === undefined).map((a) => a.id).sort());
+    expect(APPS.filter((a) => a.bundled !== undefined).map((a) => [a.id, a.bundled])).toEqual([["gridcraft", "editors/gridcraft-web"]]);
+    for (const app of APPS.filter((a) => a.bundled === undefined)) {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
       expect(d.unpack).toBe("zip");
@@ -66,7 +67,7 @@ describe("the Office manifest", () => {
       expect(d.root).toBe(`${app.id}-web-${app.version}`);
       expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
-    expect(m.downloads.gridcraft!.sha256).toBe("0ae1cc078775c692fcdb1f034367024d56f41cd143d9e47086f1b63796f07e4e");
+    expect(m.downloads.gridcraft).toBeUndefined();
     expect(m.downloads.deckcraft!.sha256).toBe("43df09982a8472b7abf3519b9018c049f3b5024e77f7983ed7fd9644860e0551");
     expect(m.downloads.wordcraft!.sha256).toBe("56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f");
   });
@@ -105,6 +106,11 @@ describe("the Office manifest", () => {
     expect(typeof host.ui.open).toBe("function");
   });
 
+  test("Sheets' command bar: a device setting, MOSS's toolbar by default, or GridCraft's ribbon in MOSS's look", () => {
+    const s = (m as unknown as { settings: Record<string, { type: string; default: string; scope: string; options: { value: string }[] }> }).settings.sheetsLook!;
+    expect([s.type, s.default, s.scope, s.options.map((o) => o.value)]).toEqual(["enum", "toolbar", "device", ["toolbar", "themed"]]);
+  });
+
   test("it asks for files and the window's panels only: no network (the engine downloads)", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
     expect(m.capabilities.some((c) => c.startsWith("network"))).toBe(false);
@@ -114,6 +120,8 @@ describe("the Office manifest", () => {
     const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["documents", "sheets", "slides"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
     expect(shown).not.toMatch(/artcraft/i);
     for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
-    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Documents, Sheets and Slides run WordCraft, GridCraft and DeckCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases.");
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    expect(readme).toContain("Documents and Slides run WordCraft and DeckCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases.");
+    expect(readme).toContain("Sheets runs MOSS's own build of GridCraft by the ArtCraft team (MIT or Apache-2.0)");
   });
 });

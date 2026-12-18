@@ -52,7 +52,8 @@ export function buildAgentEnv(
     const allowed = names.has(name) || /^LC_[A-Z_]+$/.test(name) || (process.platform === "win32" && lower.has(name.toLowerCase()));
     if (allowed) env[name] = value;
   }
-  for (const [name, value] of Object.entries(set)) if (!/^MOSS_/i.test(name)) env[name] = value;
+  // A name the quirks both take from the person's environment and set is a DEFAULT: the person's own value stays.
+  for (const [name, value] of Object.entries(set)) if (!/^MOSS_/i.test(name) && !(allow.includes(name) && env[name] !== undefined)) env[name] = value;
   return env;
 }
 

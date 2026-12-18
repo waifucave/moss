@@ -700,7 +700,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     for (const end = Date.now() + scaled(15_000); flipped.on === first.on && Date.now() < end;) { await sleep(300); flipped = await readSwitch(); }
     if (flipped.on === first.on) fail(`the switch didn't flip (still ${first.on})`);
     // The daemon has it.
-    const readKept = async (): Promise<unknown> => (await rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/settings" })).settings.find((s) => s.key === "notifications.needsYou")?.value;
+    const readKept = async (): Promise<unknown> => (await rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" })).settings.find((s) => s.key === "needsYou")?.value;
     let kept = await readKept();
     for (const end = Date.now() + scaled(10_000); kept !== flipped.on && Date.now() < end;) { await sleep(300); kept = await readKept(); }
     if (kept !== flipped.on) fail(`the daemon keeps notifications.needsYou = ${String(kept)}, the switch shows ${flipped.on}`);

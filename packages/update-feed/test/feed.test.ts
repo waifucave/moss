@@ -153,6 +153,12 @@ test("the tarball: packed the same way every time, read back strictly", async ()
   expect(() => unpackTarball(enc("not gzip"))).toThrow("not a gzip stream");
 });
 
+test("the tarball's memory bound is 1 GiB, named in the refusal", async () => {
+  const { MAX_TARBALL_BYTES, unpackTarball } = await import("../src/index");
+  expect(MAX_TARBALL_BYTES).toBe(1024 * 1024 * 1024);
+  expect(() => unpackTarball(new TextEncoder().encode("not gzip"))).toThrow(`within ${1024 * 1024 * 1024} bytes`);
+});
+
 test("a tarball path every OS can hold: no Windows device name, no trailing dot or space", async () => {
   const { plainRelativePath, packTarball } = await import("../src/index");
   for (const p of ["a/CON", "a/nul.txt", "COM1/x", "a/lpt9.js", "a/x.", "a/x ", "a/com¹"]) expect(plainRelativePath(p)).toBe(false);

@@ -13,6 +13,7 @@ import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
@@ -64,6 +65,7 @@ import { Notifications } from "./notify";
 import { gateAnswer } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
 import { AppTray } from "./tray";
@@ -300,9 +302,28 @@ let updater: Updater | undefined;
 const ownRelease = appRelease(app.getVersion(), (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_RELEASE : undefined);
 // A test build may name the bundle its record carries (the acceptance run's stand-in app folder); a release build never reads it.
 const ownBundle = ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_BUNDLE : undefined) ?? bundlePathOf(app.getPath("exe"), process.platform, process.env);
+/** Tells the engine how many panels hold unsaved work (a count only; the names stay here) so no planned restart cuts them (`unsaved-report.ts`). */
+const unsavedReport = new UnsavedReporter({
+  // The host (no window, no panel) holds nothing: it never reports.
+  enabled: program !== "host",
+  count: () => runtime?.heldTitles().length ?? 0,
+  after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  log: (line) => log(line),
+});
+/** An update that restarts the app or its engine (the catch-up's install, "Switch now") while a panel holds unsaved work: the one question
+ *  (`unsavedAllowed`, naming the files), asked once; on the yes the engine is told nothing is held. */
+const updateConsent = new UpdateConsent({
+  panels: () => runtime?.heldTitles().length ?? 0,
+  ask: () => unsavedAllowed("update"),
+  release: () => unsavedReport.release(),
+});
 const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (`updateMayGo`).
+  mayInstall: () => updateConsent.mayGo(),
+  // An install that did not start: the panels are held again for the engine.
+  installFailed: () => unsavedReport.resume(),
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
   resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000),
@@ -323,7 +344,9 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
 const installs = new InstallGate({
   status: async () => {
     const r = await pair?.client?.request<{ idle?: unknown; busy?: unknown }>("update.status", {}, 5_000);
-    return typeof r?.idle === "boolean" ? { idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] } : undefined;
+    if (typeof r?.idle !== "boolean") return undefined;
+    // The idle install never asks: a panel holding unsaved work is busy (`withLocalUnsaved`).
+    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, unsavedPanels().length);
   },
   apply: async () => {
     const r = await pair?.client?.request<{ at?: unknown }>("update.apply", {}, 15_000);
@@ -494,6 +517,7 @@ async function ready(): Promise<void> {
   runtime = new UiRuntime({
     os, platform: process.platform, safeMode, log,
     sealed,
+    onHoldChange: () => unsavedReport.changed(),
     windowChanged: (windowId, closed, document) => replacer.lost(windowId, closed, document === undefined ? undefined : `p:${document.processId}:${document.routingId}`),
     onGone: (mount) => {
       views.drop(mount);
@@ -1782,6 +1806,8 @@ function makePair(): Pair {
     onConnected: (client, hello) => {
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
+      // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
+      unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
@@ -1814,7 +1840,10 @@ function makePair(): Pair {
       let firstFailed: () => void = () => {};
       const failedFirst = new Promise<void>((r) => { firstFailed = r; });
       const loading = loadWithRetry({
-        load: () => loadRegistry(client), waits: [1_000, 2_000, 4_000, 8_000, 15_000], current: () => pair.client === client,
+        load: async () => {
+          await moveNotificationSettings(client).catch((err) => log(`pair: transferring notification settings failed: ${why(err)}`));
+          await loadRegistry(client);
+        }, waits: [1_000, 2_000, 4_000, 8_000, 15_000], current: () => pair.client === client,
         sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log, onFirstFailure: firstFailed,
       });
       return Promise.race([loading.then((ok) => ({ ok })), failedFirst.then(() => undefined)]).then((first) => {
@@ -1825,6 +1854,8 @@ function makePair(): Pair {
     },
     onState: (s) => stateChanged(s),
     onStep: (step, ms) => startClock.took(`pair ${step}`, ms),
+    // A newer copy of this program took over: this one asks about unsaved work before it leaves (`unsavedAllowed`), and stays if kept open.
+    mayLeave: () => unsavedAllowed("update"),
     onDaemonQuit: (reason) => {
       log(`the daemon asked the app to quit (${reason})`);
       exitApp();
@@ -2311,7 +2342,8 @@ const pageDeps = {
   registryReady: () => registryReady,
   daemonDown: () => pair.stuck !== undefined,
   releaseNotice,
-  switchNow: () => void bringWatch.switchNow(),
+  // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
+  switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
   retryEngine: () => void bringWatch.retry(),
 };
 
@@ -2366,7 +2398,8 @@ function stateChanged(s: PairState): void {
   // Through a release switch the engine goes away and the new one comes up: watched (release.ts `BringWatch.connection`).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
-  if (s.kind !== "connected") layerLinks.closeAll();
+  updateConsent.reset();
+  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
     emptyAnswers = 0;
@@ -2480,6 +2513,7 @@ function exitApp(): void {
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  unsavedReport.stop();
   installs.stop();
   updater?.stop();
   try {
