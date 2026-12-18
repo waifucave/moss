@@ -9371,8 +9371,8 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
       if (k.needsYouMissing !== undefined) block(`the old run left no notifications.needsYou: ${k.needsYouMissing}`);
       fail("the old run's record has no notifications.needsYou, though its Settings step didn't fail: the harness missed it [scripts/acceptance/run.ts keepFacts, ui-steps.ts onSetting]");
     }
-    const stored = await c.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/settings" });
-    const v = stored.settings.find((x) => x.key === "notifications.needsYou")?.value;
+    const stored = await c.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" });
+    const v = stored.settings.find((x) => x.key === "needsYou")?.value;
     if (v !== k.needsYou) fail(`notifications.needsYou is ${String(v)}; the old run left it ${String(k.needsYou)}`);
     record(stepNo("a setting the old run changed"), "PASS", `notifications.needsYou is still ${String(v)}, as the old run left it`);
   } catch (err) {
@@ -9536,8 +9536,8 @@ async function keepFacts(session: string | undefined, pluginId: string | undefin
   if (settingsRow !== undefined && settingsRow.status !== "PASS") keptFacts.needsYouMissing = `the old run's Settings step: ${settingsRow.status}: ${settingsRow.detail.slice(0, 200)}`;
   try {
     const d = await appDriver();
-    const stored = await d.client.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/settings" });
-    const v = stored.settings.find((x) => x.key === "notifications.needsYou")?.value;
+    const stored = await d.client.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" });
+    const v = stored.settings.find((x) => x.key === "needsYou")?.value;
     if (typeof v === "boolean") keptFacts.needsYou = v;
     d.client.close();
   } catch (err) {
