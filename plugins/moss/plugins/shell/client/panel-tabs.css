@@ -157,6 +157,13 @@
   color: var(--moss-color-text-secondary);
 }
 
+/* A panel tab is as wide as its name, between 120 and 220 px, and the tabs give way together when the row is full: a short name
+   ("moss") does not keep a wide box while its neighbour is cut. The session strip's tabs keep their own sizes. */
+.cl-panel-tabs .cl-tab:not([data-compact]) {
+  flex: 0 1 auto;
+  max-width: 220px;
+}
+
 /* A tab with no room left for a readable name (layoutFor): its icon alone (its name is on hover and for a screen reader). */
 .cl-panel-tabs .cl-tab[data-compact] {
   flex: 0 0 auto;

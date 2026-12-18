@@ -76,8 +76,8 @@ describe("the Creative manifest", () => {
   });
 
   test("the downloads are the pinned releases, each unpacked from its root folder", () => {
-    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual([...APPS.map((a) => a.id), LIBRARY.id].sort());
-    for (const app of APPS) {
+    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual([...APPS.filter((a) => !a.bundled).map((a) => a.id), LIBRARY.id].sort());
+    for (const app of APPS.filter((a) => !a.bundled)) {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
       expect(d.unpack).toBe("zip");
@@ -87,8 +87,9 @@ describe("the Creative manifest", () => {
     }
     expect(m.downloads.vectorcraft!.sha256).toBe("5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24");
     expect(m.downloads.pdfcraft!.sha256).toBe("b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb");
-    expect(m.downloads.figcraft!.sha256).toBe("cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8");
-    expect(m.downloads.figcraft!.size).toBe(13022548);
+    expect(m.downloads.figcraft).toBeUndefined();
+    expect(APPS.filter((a) => a.bundled).map((a) => [a.id, a.bundled])).toEqual([["figcraft", "editors/figcraft-web"]]);
+    expect(JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")).placed).toEqual(["editors/figcraft-web"]);
   });
 
   test("PhotoCraft's command-line program: one download per platform, the release's own asset pinned by size and sha256, a root folder, the platform named, under the cap; the card's sizes are the manifest's", () => {
@@ -140,6 +141,6 @@ describe("the Creative manifest", () => {
     const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf", "design", "photos"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
     expect(shown.replace(/\.(vectorcraft|figcraft)/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft|figcraft/i);
     for (const app of [...APPS, { id: LIBRARY.id }]) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
-    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases.");
+    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0). Design uses MOSS’s build of FigCraft. Vector and PDF download unmodified from their GitHub releases.");
   });
 });

@@ -1,8 +1,11 @@
 // The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
+import { findBundled } from "../../../vendor/craft/bundle";
+import { editorTheme } from "../../../vendor/craft/host-theme";
+import { CreativeToolbar } from "./toolbar";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
 import { LibraryController, type LibraryView } from "./library";
@@ -16,8 +19,13 @@ const mb = (n: number) => (n / 1_000_000).toFixed(1);
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
 export function CreativePanel({ app, session, editor }: { app: CreativeApp; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
-  const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  const ed = useMemo<EditorLike>(() => editor ?? editorFor(app), [editor, app]);
+  const tokens = useTokens();
+  const pluginId = useEntry()?.pluginId ?? "creative";
+  useEffect(() => {
+    if (app.id === "figcraft") ed.setTheme?.(editorTheme(tokens));
+  }, [app, ed, tokens]);
+  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -56,6 +64,9 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
 }
 
 function DownloadCard({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: PanelController }) {
+  if (app.bundled) return view.fetched === "unbundled"
+    ? <p role="alert" className="creative__line creative__line--error">This build of MOSS is missing the {app.title} editor.</p>
+    : <p className="creative__line">Starting {app.title}…</p>;
   return (
     <section className="creative__card" aria-label={`${app.title}: get the editor`}>
       <h2 className="creative__title">{app.title}</h2>
@@ -81,6 +92,7 @@ function DownloadCard({ app, view, ctl }: { app: CreativeApp; view: PanelView; c
 }
 
 function Header({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: PanelController }) {
+  if (app.id === "figcraft") return <CreativeToolbar app={app} view={view} ctl={ctl} />;
   const ready = view.editor === "ready" && view.busy === undefined && view.sheet === undefined;
   return (
     <header className="creative__bar">

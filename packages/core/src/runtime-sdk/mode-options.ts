@@ -1397,7 +1397,7 @@ export function settingsAdditionalDirectories(settings: Record<string, unknown> 
 export function shellLeftOutNote(leftOut: readonly string[], outputsDir?: string): { model: string; notice: { kind: string; text: string } } | undefined {
   if (leftOut.length === 0) return undefined;
   return {
-    model: `# The shell on this computer\nThis computer's sandbox (a bubblewrap without the 2024 security update) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
+    model: `# The shell in this environment\nThis environment's sandbox (a bubblewrap without the 2024 security update) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
     notice: {
       kind: "shell-own-folders-unavailable",
       text: "On this computer a session started in your home folder can't use its own folders from the shell: start it in a project folder, or update bubblewrap (this one lacks its 2024 security update).",

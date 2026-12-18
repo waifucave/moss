@@ -68,7 +68,7 @@ describe.skipIf(process.platform === "win32")("transfers and this computer's sec
     mkdirSync(join(studio.home, ".aws"), { recursive: true });
     symlinkSync(join(studio.home, ".aws"), join(studio.home, "work", "cloud"));
     const aws = await studio.node.tools.run("Bash", { command: "cp home/Laptop1/key.pub home/Studio/work/cloud/credentials" }, { ...ctx, callId: "c8" });
-    expect([aws.isError, String(aws.output)]).toEqual([true, expect.stringMatching(/is in a place no bot reads or changes on this computer/)]);
+    expect([aws.isError, String(aws.output)]).toEqual([true, expect.stringMatching(/is in a place no bot reads or changes in this environment/)]);
     expect(existsSync(join(studio.home, ".aws", "credentials"))).toBe(false);
     const ok = await studio.node.tools.run("Bash", { command: "cp home/Studio/work/ok.txt home/Laptop1/ok.txt" }, { ...ctx, callId: "c9" });
     expect(ok.isError).toBe(false);

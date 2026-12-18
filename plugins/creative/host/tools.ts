@@ -100,6 +100,7 @@ async function readyFrame(d: ToolDeps, app: CreativeApp): Promise<Frame> {
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
+    if (app.bundled) return refuse(s?.fetched === "failed" ? `This build of MOSS is missing the ${app.title} editor.` : `${app.title}'s editor is still starting; try again in a moment.`);
     return refuse(s?.fetched === "fetching" ? `${app.title}'s editor is still downloading; try again in a moment.` : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel.`);
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
@@ -239,7 +240,7 @@ async function askedName(d: ToolDeps, f: Frame): Promise<string | null> {
 export async function status(d: ToolDeps): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
-    const fetched = await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
+    const fetched = app.bundled ? "bundled" : await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
     const p = d.frames.pending(app.id);
     out[app.panel] = {
       editor: `${app.editor} ${app.version}`,
@@ -286,6 +287,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if ("failed" in r) return refuse(`${baseName(path)} wasn't opened: ${r.failed}. The panel's file name and where it saves are unchanged.`);
   if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).`;
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).`;
+  if (app.bundled && r.frame.state?.fetched !== "ready") return `${baseName(path)} will open when the bundled ${app.title} editor is ready.`;
   if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.`;
   return `${baseName(path)} will open in ${app.title} as soon as its editor has started.`;
 }

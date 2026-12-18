@@ -645,7 +645,7 @@ export const Settings = z.object({
     enabled: z.boolean().optional(),
   }).optional(),
   /** How a session's shell and file tools pick their computer (tree/route.ts `ShellMode`), one setting for the person, on
-   *  every computer (it syncs, `SYNCED_SETTINGS_KEYS`). `attached`: one current computer, moved by `attach_computer`;
+   *  every computer (it syncs, `SYNCED_SETTINGS_KEYS`). `attached`: one current computer, moved by `attach_environment`;
    *  `by-folder`: the folder a command names (`cd home/<Computer>/…`). It decides the mode of the sessions that start
    *  AFTER a change (each session records its own when it starts); live like every setting here. A plain string and not an
    *  enum on purpose: a value a later release writes here (a third way) must not make this file invalid or be dropped, and

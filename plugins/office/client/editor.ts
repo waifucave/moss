@@ -8,7 +8,7 @@ import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { nameKey, withExt, type OfficeApp } from "../shared/apps";
 import { bind, closeCalls, DIFFERENT_DOCUMENT, describeSnapshot, isBound, isGone, judgeOpen, readSnapshot, switchCall, type Bound, type DocRef, type Snapshot } from "./identity";
-import type { EditorTheme } from "./craft-theme";
+import { sendTheme, type EditorTheme } from "./craft-theme";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 
@@ -173,9 +173,7 @@ export class Editor implements EditorLike {
   #sendTheme(): void {
     const t = this.#theme;
     if (t === undefined) return;
-    this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:theme`, { detail: { theme: JSON.stringify(t.theme), appearance: t.appearance } }));
-    // What was last sent, for a check from outside (the picture run reads it after a light↔dark switch).
-    this.canvas.setAttribute("data-moss-appearance", t.appearance);
+    sendTheme(this.canvas, this.app.id, t);
   }
 
   setChrome(chrome: EditorChrome): void {
@@ -553,54 +551,7 @@ export function glueLoaderOf(api: { readonly downloads?: Partial<Pick<DownloadsA
 }
 export const NO_LOADER = "this version of MOSS can't load a downloaded editor into a plugin's panel (it has no downloads.import)";
 
-/** Where MOSS's own build of an editor is served from: the plugin's own files (`/_p/<plugin id>/<folder>/`). */
-export function bundledBase(pluginId: string, folder: string): string {
-  return `/_p/${encodeURIComponent(pluginId)}/${folder.split("/").map(encodeURIComponent).join("/")}/`;
-}
-
-/** What `moss-editor.json` of a bundled build says (scripts/craft/stage-web.ts). */
-export interface BundledManifest { editor: string; version: string; glue: string; wasm: string; boot: string }
-
-/** A bundled build found: where it is, its files and the loader of its glue. */
-export interface Bundled { base: string; files: EditorFiles; load: GlueLoader; version: string }
-
-const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(js|wasm)$/;
-
-/** MOSS's build of `app` in the plugin's folder, or undefined when this MOSS doesn't ship it (no `moss-editor.json`
- *  there, or one that names files out of the folder). The glue is loaded by MOSS's boot module (a module script of the
- *  plugin's own origin: a built client can't import a module by a computed name), which leaves it on
- *  `globalThis.__mossCraftGlue[<app id>]`. */
-export async function findBundled(app: OfficeApp, pluginId: string, o: { fetch?: typeof fetch; doc?: Document } = {}): Promise<Bundled | undefined> {
-  if (app.bundled === undefined) return undefined;
-  const base = bundledBase(pluginId, app.bundled);
-  let m: BundledManifest;
-  try {
-    const r = await (o.fetch ?? fetch)(`${base}moss-editor.json`);
-    if (!r.ok) return undefined;
-    m = (await r.json()) as BundledManifest;
-  } catch {
-    return undefined;
-  }
-  if (m?.editor !== app.id || ![m.glue, m.wasm, m.boot].every((f) => typeof f === "string" && SAFE_FILE.test(f))) return undefined;
-  const doc = o.doc ?? document;
-  const load: GlueLoader = async () => {
-    const had = (globalThis as { __mossCraftGlue?: Record<string, unknown> }).__mossCraftGlue?.[app.id];
-    if (had === undefined) {
-      await new Promise<void>((resolve, reject) => {
-        const script = doc.createElement("script");
-        script.type = "module";
-        script.addEventListener("load", () => resolve(), { once: true });
-        script.addEventListener("error", () => reject(new Error(`${app.title}'s editor (${m.boot}) didn't load`)), { once: true });
-        script.src = `${base}${m.boot}`;
-        (doc.head ?? doc.documentElement).appendChild(script);
-      });
-    }
-    const glue = (globalThis as { __mossCraftGlue?: Record<string, unknown> }).__mossCraftGlue?.[app.id] as Awaited<ReturnType<GlueLoader>> | undefined;
-    if (typeof glue?.default !== "function") throw new Error(`${app.title}'s editor loaded without its start function`);
-    return glue;
-  };
-  return { base, files: { glue: m.glue, wasm: m.wasm }, load, version: m.version };
-}
+export { bundledBase, findBundled, type Bundled, type BundledManifest } from "../../../vendor/craft/bundle";
 
 /** The editors of this document, one per app, for the document's life (a module starts once per document). */
 const editors = new Map<string, Editor>();

@@ -34,13 +34,16 @@ type Log = string[];
  *  `attached` runs after `router.attach`). */
 class LoggedBook extends AttachmentBook {
   readonly #log: Log;
-  constructor(log: Log) {
+  readonly #nameOf: (device: string) => string;
+  constructor(log: Log, nameOf: (device: string) => string) {
     super();
     this.#log = log;
+    this.#nameOf = nameOf;
   }
-  override set(session: string, computer: string): void {
-    this.#log.push(`${session} attach ${computer}`);
-    super.set(session, computer);
+  /** The book keeps the device id; the log says the computer's name. */
+  override set(session: string, device: string): void {
+    this.#log.push(`${session} attach ${this.#nameOf(device)}`);
+    super.set(session, device);
   }
 }
 
@@ -84,7 +87,7 @@ function driverOn(alpha: TestComputer, log: Log, spawn: unknown, sessionId = "b_
   return new BotSessionDriver(ctx, {
     home: alpha.mossHome, spawn: spawn as never, canUseTool: allow, sandbox: () => ({ enabled: false }), stopGraceMs: 5_000, log: () => {}, toolHoldMs: 200,
     tree: {
-      shell: "attached", attachments: new LoggedBook(log),
+      shell: "attached", attachments: new LoggedBook(log, (device) => n.registry.byDevice(device)?.name ?? device),
       directory: n.peers.directory(), resolve: (p, as) => n.tree.resolve(p, as), names: () => n.registry.list().map((x) => x.name),
       tools: {
         run: async (tool, input, rc) => {
@@ -123,7 +126,7 @@ async function oneMessage(driver: BotSessionDriver, calls: readonly Call[]): Pro
   return JSON.parse(end.text ?? "[]") as Result[];
 }
 
-const attach = (computer: string): Call => ["attach_computer", { computer }];
+const attach = (computer: string): Call => ["attach_environment", { environment_id: computer }];
 const read = (file: string): Call => ["Read", { file_path: `proj/${file}` }];
 const write = (file: string, content: string): Call => ["Write", { file_path: file, content }];
 const wrote = (c: TestComputer, file: string): string | undefined => (existsSync(join(c.home, file)) ? readFileSync(join(c.home, file), "utf8") : undefined);
@@ -135,7 +138,7 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     const driver = driverOn(alpha, log, spawn);
     try {
       const results = await oneMessage(driver, [attach("Beta"), read("a"), write("wrote-b.txt", "b"), attach("Delta"), read("c"), write("wrote-d.txt", "d")]);
-      expect(results.map((r) => r.name)).toEqual(["attach_computer", "Read", "Write", "attach_computer", "Read", "Write"]);
+      expect(results.map((r) => r.name)).toEqual(["attach_environment", "Read", "Write", "attach_environment", "Read", "Write"]);
       expect(results.map((r) => r.isError)).toEqual([false, false, false, false, false, false]);
       expect(results[0]!.content).toContain("Attached to Beta");
       expect(results[1]!.content).toContain("a@Beta");
@@ -167,7 +170,7 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     try {
       // This computer's own files are named by their real path: a relative one is the runtime's own folder's.
       const results = await oneMessage(driver, [["Read", { file_path: join(alpha.home, "proj", "x") }], ["Read", { file_path: join(alpha.home, "proj", "y") }], attach("Delta"), read("z"), read("w")]);
-      expect(results.map((r) => r.name)).toEqual(["Read", "Read", "attach_computer", "Read", "Read"]);
+      expect(results.map((r) => r.name)).toEqual(["Read", "Read", "attach_environment", "Read", "Read"]);
       expect(results.map((r) => r.isError)).toEqual([false, false, false, false, false]);
       expect(results[0]!.content).toContain("x@Alpha");
       expect(results[1]!.content).toContain("y@Alpha");
@@ -189,9 +192,9 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     const driver = driverOn(alpha, log, spawn);
     try {
       const results = await oneMessage(driver, [attach("Beta"), read("a"), attach("Offline"), read("b")]);
-      expect(results.map((r) => r.name)).toEqual(["attach_computer", "Read", "attach_computer", "Read"]);
+      expect(results.map((r) => r.name)).toEqual(["attach_environment", "Read", "attach_environment", "Read"]);
       expect(results.map((r) => r.isError)).toEqual([false, false, true, false]);
-      expect(results[2]!.content).toContain("computer_offline");
+      expect(results[2]!.content).toContain("reason: offline");
       expect(results[2]!.content).toContain("you are still attached to Beta");
       expect(results[1]!.content).toContain("a@Beta");
       expect(results[3]!.content).toContain("b@Beta");
@@ -235,14 +238,14 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     }
   }, 120_000);
 
-  test("the door a script tool's nested call uses takes `computer` for that call alone: Delta for one, Beta for the calls around it", async () => {
+  test("the door a script tool's nested call uses takes `environment_id` for that call alone: Delta for one, Beta for the calls around it", async () => {
     if (process.platform === "win32") return;
     const { alpha, log } = await world();
     const driver = driverOn(alpha, log, spawn);
     const sig = new AbortController().signal;
-    const via = (file: string, computer?: string) => driver.dispatchRoutedCall({ name: "Read", input: { file_path: `proj/${file}` }, callId: `door-${file}`, ...(computer === undefined ? {} : { computer }) }, sig);
+    const via = (file: string, computer?: string) => driver.dispatchRoutedCall({ name: "Read", input: { file_path: `proj/${file}` }, callId: `door-${file}`, ...(computer === undefined ? {} : { environment_id: computer }) }, sig);
     try {
-      const attached = await driver.treeHooksForTest().computerTools().find((t) => t.name === "attach_computer")!.run({ computer: "Beta" }, { signal: sig });
+      const attached = await driver.treeHooksForTest().computerTools().find((t) => t.name === "attach_environment")!.run({ environment_id: "Beta" }, { signal: sig });
       expect(attached.isError).toBe(false);
       const [first, own, last] = [await via("a"), await via("c", "Delta"), await via("b")];
       expect((first as { text: string }).text).toContain("a@Beta");

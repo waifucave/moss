@@ -118,10 +118,10 @@ export function refusedWrong(what: string, seen: Seen | undefined, dummy: string
   return undefined;
 }
 
-/** What's wrong with a "computer offline" result, or undefined. */
+/** What's wrong with an "environment offline" result (an agent knows the computers as environments), or undefined. */
 export function offlineWrong(seen: Seen | undefined, tookMs: number): string | undefined {
   if (seen === undefined) return "the bot was given no result";
-  if (!seen.text.includes("computer offline")) return `not "computer offline" (${seen.text.slice(0, 160)})`;
+  if (!seen.text.includes("environment offline")) return `not "environment offline" (${seen.text.slice(0, 160)})`;
   if (tookMs > OFFLINE_BOUND_MS) return `it took ${tookMs} ms, past ${OFFLINE_BOUND_MS} ms`;
   return undefined;
 }

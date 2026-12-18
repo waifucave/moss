@@ -1,4 +1,4 @@
-// The one MOSS tool group every coding harness is fed (`bridge/group.ts`): list_computers, attach_computer, exec_command,
+// The one MOSS tool group every coding harness is fed (`bridge/group.ts`): list_environments, attach_environment, exec_command,
 // write_stdin, apply_patch, view_image and transfer_files, beside SendMessage, ListSessions and Glossary, for a session recorded as
 // attached. The manager is the real one over a fake ACP agent (so the group's wiring is real); the computers are three on the fake
 // link (the same door MOSS Code and the bots have). THE EXEC TOOLS ARE A FAKE: G4's `MossExecTools` isn't built (E1d); the fake
@@ -97,15 +97,15 @@ describe("the group a harness is fed", () => {
   test("seven tools with the same names beside the bridge's own; short descriptions that each say which computer; all preloaded; none when the session is by folder", async () => {
     const t = await started();
     const view = await t.h.tools(t.r.sessionId);
-    expect(view.tools.map((x) => x.name)).toEqual(["SendMessage", "ListSessions", "Glossary", "list_computers", "attach_computer", "exec_command", "write_stdin", "apply_patch", "view_image", "transfer_files"]);
+    expect(view.tools.map((x) => x.name)).toEqual(["SendMessage", "ListSessions", "Glossary", "list_environments", "attach_environment", "exec_command", "write_stdin", "apply_patch", "view_image", "transfer_files"]);
     const group = view.tools.filter((x) => !["SendMessage", "ListSessions", "Glossary"].includes(x.name));
     for (const d of group) {
       // The description's own words (the attached instruction may follow them, for a harness with no door of its own).
       expect(d.description.split("\n\n")[0]!.length).toBeLessThan(260);
       expect(d.preload).toBe(true);
     }
-    for (const n of ["exec_command", "apply_patch", "view_image"]) expect(group.find((x) => x.name === n)!.description).toContain("the computer you are attached to (this computer when you are not)");
-    expect(group.find((x) => x.name === "write_stdin")!.description).toContain("on the computer it runs on");
+    for (const n of ["exec_command", "apply_patch", "view_image"]) expect(group.find((x) => x.name === n)!.description).toContain("the environment you are attached to (where this session runs when you are not)");
+    expect(group.find((x) => x.name === "write_stdin")!.description).toContain("in the environment it runs in");
     // exec_command's shell: bash or powershell, nothing else.
     expect((group.find((x) => x.name === "exec_command")!.inputSchema as { properties: Record<string, { enum?: string[] }> }).properties["shell"]?.enum).toEqual(["bash", "powershell"]);
     await t.w.close();
@@ -118,16 +118,16 @@ describe("the group a harness is fed", () => {
 
   test("not attached: every tool acts on this computer, in the session's folder; attaching moves them all; attaching back moves them back", async () => {
     const t = await started();
-    expect(t.textOf(await t.call("list_computers"))).toContain("Studio (this computer, attached, online)");
+    expect(statusOf(t.textOf(await t.call("list_environments")), "Studio")).toEqual({ status: "attached", session_start: true });
     const here = await t.call("exec_command", { cmd: "ls" });
     expect(here.isError).toBe(false);
     expect(t.exec.calls.at(-1)).toMatchObject({ tool: "exec_command", folder: expect.stringContaining("project1") });
     expect(t.exec.calls.at(-1)!.computer).toBeUndefined();
 
-    const attach = await t.call("attach_computer", { computer: "Beta" });
+    const attach = await t.call("attach_environment", { environment_id: "Beta" });
     expect(attach.isError).toBe(false);
     expect(t.textOf(attach)).toContain("Attached to Beta");
-    expect(t.textOf(attach)).toContain("All your own built-in tools (shell, file reading and editing, search, images) still act on the computer you run on");
+    expect(t.textOf(attach)).toContain("All your own built-in tools (shell, file reading and editing, search, images) still act where you run");
     // ONE attachment: the host's record of the session is the same state, and the guard's source.
     expect(t.w.host.get(t.r.sessionId)!.attachedComputer).toBe(t.beta.node.registry.self().device);
 
@@ -156,11 +156,11 @@ describe("the group a harness is fed", () => {
     expect(readFileSync(join(t.gamma.home, "proj", "from-beta"), "utf8")).toBe("Beta\n");
 
     // Attached elsewhere, a second attach moves everything.
-    await t.call("attach_computer", { computer: "Gamma" });
+    await t.call("attach_environment", { environment_id: "Gamma" });
     expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who" }))).toBe("Gamma");
     // Detach: attaching back to this computer; the tools act here again, and say the reverse.
-    const back = await t.call("attach_computer", { computer: "Studio" });
-    expect(t.textOf(back)).toContain("Attached to Studio (this computer");
+    const back = await t.call("attach_environment", { environment_id: "Studio" });
+    expect(t.textOf(back)).toContain("Attached to Studio (where this session runs");
     expect(t.textOf(back)).toContain("Your own built-in tools act here too.");
     await t.call("exec_command", { cmd: "ls" });
     expect(t.exec.calls.at(-1)!.computer).toBeUndefined();
@@ -172,16 +172,16 @@ describe("the group a harness is fed", () => {
 
   test("a call's own `computer` is for that call alone: the attachment stays; this computer's own name runs it here", async () => {
     const t = await started();
-    await t.call("attach_computer", { computer: "Beta" });
-    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who", computer: "Gamma" }))).toBe("Gamma");
+    await t.call("attach_environment", { environment_id: "Beta" });
+    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who", environment_id: "Gamma" }))).toBe("Gamma");
     expect(t.exec.calls.at(-1)).toMatchObject({ computer: "Gamma" });
     expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who" }))).toBe("Beta");
-    await t.call("exec_command", { cmd: "ls", computer: "Studio" });
+    await t.call("exec_command", { cmd: "ls", environment_id: "Studio" });
     expect(t.exec.calls.at(-1)!.computer).toBeUndefined();
-    expect(t.textOf(await t.call("list_computers"))).toContain("Beta (attached, online)");
+    expect(statusOf(t.textOf(await t.call("list_environments")), "Beta")).toEqual({ status: "attached", session_start: false });
     const defs = (await t.h.tools(t.r.sessionId)).tools;
     for (const n of ["exec_command", "apply_patch", "view_image"]) expect(defs.find((d) => d.name === n)!.description).toContain("the attachment stays");
-    expect(defs.find((d) => d.name === "attach_computer")!.description).toContain("until you attach another");
+    expect(defs.find((d) => d.name === "attach_environment")!.description).toContain("until you call attach_environment again");
   }, 60_000);
 
   test("what the conversation shows beside a call is found by tool and arguments, whichever way the adapter wraps them", async () => {
@@ -212,7 +212,7 @@ describe("the group a harness is fed", () => {
     t.w.manager.setAttached(t.r.sessionId, "Gamma");
     expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who" }))).toBe("Gamma");
     expect(t.w.host.get(t.r.sessionId)!.attachedComputer).toBe(t.gamma.node.registry.self().device);
-    expect(t.textOf(await t.call("list_computers"))).toContain("Gamma (attached, online)");
+    expect(statusOf(t.textOf(await t.call("list_environments")), "Gamma")).toEqual({ status: "attached", session_start: false });
   }, 60_000);
 
   test("judged like any MOSS tool in the session: exec_command as the command, view_image of this computer's file as a Read, the others by name; a refusal runs nothing", async () => {
@@ -238,6 +238,14 @@ describe("the group a harness is fed", () => {
     const view = await t.h.tools(t.r.sessionId);
     // The broker's rule 2 reads the session's bridge list (`agent.bridge.tools`): every group tool is in it.
     const names = view.tools.map((x) => x.name);
-    for (const n of ["list_computers", "attach_computer", "exec_command", "write_stdin", "apply_patch", "view_image", "transfer_files"]) expect(names).toContain(n);
+    for (const n of ["list_environments", "attach_environment", "exec_command", "write_stdin", "apply_patch", "view_image", "transfer_files"]) expect(names).toContain(n);
   }, 60_000);
 });
+
+/** One environment's status in list_environments' text, and whether the session started there. */
+function statusOf(text: string, name: string): { status?: string; session_start?: boolean } {
+  const block = text.split("\n- ").find((b) => b.includes(`\n  name: ${name}\n`));
+  if (block === undefined) return {};
+  const field = (k: string) => /^\s*([a-z_]+): (.*)$/m.exec(block.split("\n").find((l) => l.trim().startsWith(`${k}:`)) ?? "")?.[2];
+  return { status: field("status"), session_start: field("session_start") === "true" };
+}

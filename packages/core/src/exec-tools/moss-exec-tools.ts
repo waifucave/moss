@@ -51,11 +51,11 @@ const CHARS_PER_TOKEN = 4;
  *  installed, which the answer says). On another computer the command runs in that computer's own shell (`SHELL_NOTE` when one is named). */
 export const TTY_NOTE = "(tty isn't available here: the command ran without a terminal; run it with its non-interactive flag (-y, --no-input, CI=1) or pipe the input with write_stdin)";
 export const LOGIN_NOTE = "(login isn't available here: the command ran in a plain shell, not a login shell)";
-export const SHELL_NOTE = "(shell isn't selectable here: the command ran in this computer's own shell)";
+export const SHELL_NOTE = "(shell isn't selectable here: the command ran in this environment's own shell)";
 /** A Windows command here asked for (or defaulting to) bash where Git Bash isn't installed. */
-export const POWERSHELL_FALLBACK_NOTE = "(Git Bash isn't installed on this computer: the command ran in Windows PowerShell)";
+export const POWERSHELL_FALLBACK_NOTE = "(Git Bash isn't installed in this environment: the command ran in Windows PowerShell)";
 /** `shell: "powershell"` for a command on macOS or Linux, in one line. */
-export const POWERSHELL_REFUSED = "exec_command: shell \"powershell\" runs only on Windows; leave shell out (or name \"bash\") to run the command in this computer's shell.";
+export const POWERSHELL_REFUSED = "exec_command: shell \"powershell\" runs only on Windows; leave shell out (or name \"bash\") to run the command in this environment's shell.";
 
 /** The shell a call names: "bash", "powershell" (any case), none, or a value that is neither. */
 export function shellOf(raw: unknown): "bash" | "powershell" | undefined | { bad: string } {
@@ -108,7 +108,7 @@ function endOf(outcome: RoutedOutcome): CommandEnd {
     return { code: null, why: "refused", note: outcome.text.replace(/^Error: /, "") };
   }
   if (outcome.kind === "denied") return { code: null, why: "refused", note: outcome.reason };
-  if (outcome.kind === "local") return { code: null, why: "refused", note: "that computer is this one: run the command again" };
+  if (outcome.kind === "local") return { code: null, why: "refused", note: "that environment is where this session runs: run the command again" };
   return { code: null, why: "refused", note: "the command couldn't be run there" };
 }
 
@@ -261,7 +261,7 @@ class ExecTools implements MossExecTools {
     else if (end.why === "exited") status = `Process exited with code ${end.code ?? 0}`;
     else if (end.why === "timeout") status = "Process was ended: it ran past its time limit";
     else if (end.why === "stopped") status = "Process was stopped";
-    else if (end.why === "lost") { status = end.note ?? "The link to its computer was lost; the command was stopped there"; isError = true; }
+    else if (end.why === "lost") { status = end.note ?? "The link to its environment was lost; the command was stopped there"; isError = true; }
     else { status = `The command could not run: ${end.note ?? "it was refused"}`; isError = true; }
     const lines = [`Wall time: ${secs} seconds`, status];
     if (end?.note !== undefined && end.why !== "lost" && end.why !== "refused") lines.push(end.note);

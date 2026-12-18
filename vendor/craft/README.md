@@ -1,6 +1,6 @@
 # MOSS's builds of the Craft editors
 
-MOSS's Sheets panel runs GridCraft (by the ArtCraft team; MIT or Apache-2.0), built by MOSS from its source with the
+MOSS builds Sheets from GridCraft and Design from FigCraft (by the ArtCraft team, MIT or Apache-2.0) with the
 changes below. The source is not kept here: `pins.json` names the exact upstream commits, and the patches in this folder
 are applied on them on GitHub's runners (`.github/workflows/craft-build.yml`). Nothing is built on a developer's computer.
 
@@ -10,8 +10,8 @@ are applied on them on GitHub's runners (`.github/workflows/craft-build.yml`). N
 
 - `editors.<id>`: the editor's repository, its release tag and that tag's full commit, the craft-libs rev it builds
   against, and the SHA-256 of each of its patches.
-- `libs`: storytold/craft-libs at that rev, and the SHA-256 of each patch on it.
-- `egui`: the egui fork rev the editor's lockfile names (for the record; Cargo reads it from the lockfile).
+- `libs`: storytold/craft-libs, its default revision and editor-specific revisions, and the SHA-256 of each shared patch.
+- `egui`: the default egui fork revision. An editor may specify its own `eguiRev`. The build verifies both library revisions against its upstream lockfile before patching.
 - `twoRevs`: a second craft-libs rev, the one another editor pins, on which the craft-libs patches are checked as well.
 
 `scripts/craft/prepare.ts verify` checks every patch against its SHA-256 and that no patch is on disk unpinned; the build
@@ -32,6 +32,56 @@ look at run time, and changes it live when the person's theme or appearance chan
 `libs/patches/0002-theme-name.patch`, in `crates/theme/themes/artcraft.json`: the built-in suite theme's display name
 is "Suite". Why: inside MOSS no picker or dialog shows another product's name (its id is unchanged, so nothing that
 selects it changes).
+
+`libs/patches/0003-embedded-chrome.patch`, in `crates/web-host/src/web.rs`: adds a shared reader for a page
+canvas's `data-host`, `data-chrome` and `data-command-key`. It distinguishes a host-owned bar from standalone
+chrome and supplies the host's Cmd or Ctrl label. Each editor must opt in and use the result when drawing its UI.
+The reader alone changes no editor's output.
+
+### FigCraft
+
+`figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
+appearance, resolved palette, corner radius and framework theme for this browser thread. A malformed message keeps
+the previous complete palette.
+
+`figcraft/patches/0002-host-and-chrome.patch` changes the following files.
+
+- `apps/figcraft-web/index.html` names the page and loading line Design. `src/web.rs` reads the shared canvas
+  settings before startup. A hosted session starts on an empty design and keeps managed saves.
+- `apps/figcraft-web/src/host.rs` receives the live theme message and requests a repaint.
+- `crates/ui-egui/src/lib.rs` exposes the new module. `app.rs` follows the page appearance, leaves out the standalone
+  tabs and home screen (including templates, samples and account controls), and keeps the drawing tools.
+- `crates/ui-egui/src/theme.rs` uses the resolved palette for controls, text, focus, selection and canvas overlays.
+  The selection ink contrasts with the page. Document colours and geometry remain the file's own.
+- `crates/ui-egui/src/framework.rs` gives dialogs the host theme and Design name. `shortcuts.rs` selects the host's
+  command modifier for all keymap labels. `dialogs.rs` and `app/commands.rs` remove upstream promotional links.
+
+`figcraft/patches/0003-command-help.patch` changes the description of agent preferences in
+`crates/engine/src/cmd/view.rs` to omit the upstream launcher name. In `crates/ui-egui/src/toolbar.rs` the floating
+help menu retains the keyboard reference and removes standalone help, update and product links. The command's
+implementation and the file format stay unchanged.
+
+The same patch fits the bottom tool bar to its panel (`toolbar.rs`, with `widgets/board_picker.rs` opening its Templates
+picker from the new button): too narrow for the whole pill (MOSS's 460 px drawer), the bar keeps its controls in order
+until the room is used and puts the rest in one More menu at its end, as MOSS's own toolbars do. The mode switcher goes
+first (or a board's Templates and Design panel), then Actions, then the tool groups from the last; a tool in use from
+the menu lights the More button. Wide enough, the pill is unchanged. Its tests (`crates/ui-egui/src/moss_toolbar_fit_tests.rs`,
+run by craft-build) put every tool bar button inside the canvas at canvas widths from 360 (the column minimum) through 460 (the drawer) to 2000 and pick a mode and a
+tool from the More menu.
+
+`figcraft/patches/0004-text-ink-tests.patch` adds tests only (`crates/engine/src/moss_text_ink_tests.rs`, run by
+craft-build): without the system's fonts, the build has Inter built in, a text typed with the Text tool draws ink, a PNG
+`file.export` of it has drawn pixels, and a family the build lacks falls back to a built-in face.
+
+#### Text faces (craft-fonts)
+
+The browser has no system fonts, so a web build draws text only with the faces compiled into it. Upstream's releases
+build with [craft-fonts](https://github.com/storytold/craft-fonts) through `CRAFT_FONTS_DIR` and `CRAFT_FONTS_REQUIRED=1`;
+MOSS does the same. `pins.json`'s `craftFonts` pins the commit (upstream FigCraft's `craft-fonts-ref`) and both manifests'
+SHA-256. An editor whose pin says `"craftFonts": true` is built with that checkout: `prepare.ts fetch` checks each manifest
+against its pin and every face it names against the manifest's own SHA-256, then sets `CRAFT_FONTS_DIR` and
+`CRAFT_FONTS_REQUIRED=1` for the build. FigCraft's web build embeds Inter, Noto Sans Georgian and Noto Sans Arabic (its
+`crates/text/build.rs`); `stage-web.ts` ships their OFL texts as `OFL-<folder>.txt` and names them in `MOSS-NOTICE.txt`.
 
 ### GridCraft
 
@@ -77,8 +127,8 @@ it links to no outside chat or site; the credit and licences stay (below).
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and
-`moss-editor.json` (`scripts/craft/stage-web.ts`). Each output carries GridCraft's `LICENSE-MIT`, `LICENSE-APACHE` and
-`NOTICE`, and `MOSS-NOTICE.txt`: "Based on GridCraft by the ArtCraft team." The Sheets panel's About line says the same.
+`moss-editor.json` (`scripts/craft/stage-web.ts`). Each output carries its editor's `LICENSE-MIT`, `LICENSE-APACHE` and
+`NOTICE`, and `MOSS-NOTICE.txt` with the upstream credit and patch list.
 An asset with a notice (Carlito's licence) ships it under the name `pins.json` gives it, and `MOSS-NOTICE.txt` names it.
 `scripts/craft/names.ts` fails the build if an output names the upstream's brand, its chat server, its site or its
 update endpoints anywhere but those licence and notice files.

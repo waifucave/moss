@@ -5,7 +5,7 @@
 // folder (J's `filesWatch`): a change lists the folders it touched again and reads the open file again, and a resync
 // lists every folder shown. The folder's name and its computer sit in the panel's header row.
 import type { FilesWithWatch } from "./local";
-import { usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { usePluginApi, useSpotEntries, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { previewTypeOf } from "./media";
@@ -81,6 +81,9 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, where?.root]);
+
+  // The tab is titled with the file open in it; with none, the panel's own name.
+  useTabTitle(open !== undefined ? nameOf(open.path) : undefined);
 
   if (!where) return null;
   return (

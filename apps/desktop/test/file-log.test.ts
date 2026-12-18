@@ -501,7 +501,7 @@ describe("what MOSS Code writes to its log file", () => {
     // The source: every tree-call log line says the method through `loggedMethod`.
     const src = readFileSync(join(import.meta.dir, "..", "src", "main", "ui", "tree-calls.ts"), "utf8");
     expect(src).not.toMatch(/log\(`tree: \$\{part\}: \$\{r\.method\}/);
-    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(6);
+    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(7);
   });
 
   // The acceptance run reads this log as evidence in a build that writes the raw line, and a real build writes only what `fileLine` lets

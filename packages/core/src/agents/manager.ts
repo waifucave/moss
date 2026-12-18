@@ -143,7 +143,7 @@ export interface AgentManagerOptions {
   /** A computer's level (§9.1), for an agent that acts without asking; read-only when it isn't known. */
   levelOf?: (computer: string) => Level | undefined;
   /** THE GROUP for the coding harnesses (`bridge/group.ts`): the door for a session recorded as attached (`routing`, the one MOSS Code
-   *  and the bots have) and G4's exec tools. Given, a harness session recorded as attached is fed list_computers, attach_computer,
+   *  and the bots have) and G4's exec tools. Given, a harness session recorded as attached is fed list_environments, attach_environment,
    *  exec_command, write_stdin, apply_patch, view_image and transfer_files beside SendMessage, ListSessions and Glossary, and
    *  `attachedElsewhere` is read from the door's own state. Without it a harness is fed what it always was. */
   group?: { routing: AgentRoutingFactory; exec?: MossExecTools };
@@ -2173,7 +2173,7 @@ export class AgentManager {
 
   /** The group a harness session is fed, made once its record says attached (`undefined` for MOSS's own coding agent, which serves the door
    *  itself, for a session on another computer, and where no group is given). The ONE attachment: the door's state is what
-   *  `attached` shows, the person's choice (`setAttached`) and the model's `attach_computer` both set it, and the host's record keeps it. */
+   *  `attached` shows, the person's choice (`setAttached`) and the model's `attach_environment` both set it, and the host's record keeps it. */
   #groupFor(e: Entry): HarnessGroup | undefined {
     const o = this.#o.group;
     if (o === undefined || e.backend.id === MOSS_CODE_ID || e.peer !== undefined) return undefined;
@@ -2227,7 +2227,7 @@ export class AgentManager {
     return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e), ...(this.#o.pathFolders === undefined ? {} : { pathFolders: this.#o.pathFolders }) }));
   }
 
-  /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_computer` sets. */
+  /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_environment` sets. */
   setAttached(sessionId: string, computer: string): void {
     const e = this.#entries.get(sessionId);
     const group = e === undefined ? undefined : this.#groupFor(e);

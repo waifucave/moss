@@ -2,7 +2,7 @@
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
 import { autoOpenBot } from "./auto-open";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { bridge } from "./bridge";
 import { BotList, type Page } from "./list/BotList";
@@ -12,6 +12,7 @@ import { RemoteScreen } from "./panel/RemoteScreen";
 import { SidePanel } from "./panel/SidePanel";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
 import { useEdges } from "./edges";
@@ -39,8 +40,26 @@ export function App() {
   const [panel, setPanel] = useState(false);
   /** Another computer whose screen the side panel shows (Settings' "Watch screen"), if any: it takes the panel's place while it is open. */
   const [watching, setWatching] = useState<string | undefined>(undefined);
-  /** The bot whose own choices Settings opens on (the side panel's settings button), if any. */
-  const [settingsBot, setSettingsBot] = useState<string | undefined>(undefined);
+  /** Settings, open over the window (MOSS Code's dialog), at a section and a row; undefined: closed. */
+  const [settings, setSettings] = useState<{ section?: string; item?: string } | undefined>(undefined);
+  /** The bot whose own settings panel is open (its menu in the list, the top of its conversation, the side panel), if any. */
+  // The person's look (MOSS Code's Settings sets the same one): main applies it to this window as it answers.
+  useEffect(() => { void bridge().appearance?.().catch(() => undefined); }, []);
+  const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
+  // Counts the bot panel's closes: the side panel under it stayed open, and reads its routines again on each (one written
+  // meanwhile is listed once the dialog is gone).
+  const [panelCloses, setPanelCloses] = useState(0);
+  const hadPanel = useRef(false);
+  useEffect(() => {
+    if (hadPanel.current && botPanel === undefined) setPanelCloses((n) => n + 1);
+    hadPanel.current = botPanel !== undefined;
+  }, [botPanel]);
+  /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
+  const cardsAtOpen = useRef<Set<string> | undefined>(undefined);
+  const openPage = (p: Page): void => {
+    if ("page" in p && p.page === "settings") { setBotPanel(undefined); setSettings({}); return; }
+    setPage(p);
+  };
   /** The setup guide: `auto` until the engine's setup says whether it opens by itself; `open` once shown (it stays
    *  until the person finishes or skips it, even as the setup gets ready under it); `closed` after. Settings opens it. */
   const [guide, setGuide] = useState<"auto" | "open" | "closed">("auto");
@@ -58,7 +77,7 @@ export function App() {
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
-    const show = (w: ShowWhat) => { setSettingsBot(undefined); setPage("page" in w ? { page: w.page } : { bot: w.bot }); };
+    const show = (w: ShowWhat) => { if ("page" in w) openPage({ page: w.page }); else setPage({ bot: w.bot }); };
     void bridge().pendingShow().then((w) => { if (w !== undefined) show(w); });
     return bridge().onShow(show);
   }, []);
@@ -77,12 +96,18 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { bot?: string; panel?: boolean; page?: "plugins" | "settings"; calm?: boolean; strip?: boolean; guide?: SetupStep | false }) => {
+      go: (g: { bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; calm?: boolean; strip?: boolean; guide?: SetupStep | false }) => {
         if (g.calm !== undefined) faceMotion.calm = g.calm;
         if (g.guide !== undefined) { setGuideStep(g.guide === false ? undefined : g.guide); setGuide(g.guide === false ? "closed" : "open"); }
         setStripShown(g.strip !== false);
-        if (g.page !== undefined) { setSettingsBot(g.page === "settings" ? g.bot : undefined); setPage({ page: g.page }); }
+        // A scene names what is open: Settings and a bot's panel close unless it opens one.
+        if (g.page === undefined && g.botPanel === undefined) { setSettings(undefined); setBotPanel(undefined); }
+        // An old scene's `page: settings` with a bot opens that bot's panel (over its conversation).
+        if (g.page === "settings" && g.bot !== undefined && g.bot !== "") { setSettings(undefined); setPage({ bot: g.bot }); setBotPanel(g.bot); }
+        else if (g.page === "settings") { setBotPanel(undefined); setSettings({ ...(g.section !== undefined ? { section: g.section } : {}), ...(g.item !== undefined ? { item: g.item } : {}) }); }
+        else if (g.page !== undefined) { setSettings(undefined); setBotPanel(undefined); setPage({ page: g.page }); }
         else if (g.bot !== undefined && g.bot !== "") setPage({ bot: g.bot });
+        if (g.botPanel !== undefined) { setSettings(undefined); setBotPanel(g.botPanel === false ? undefined : g.botPanel); if (g.botPanel !== false && g.bot === undefined) setPage({ bot: g.botPanel }); }
         if (g.panel !== undefined) setPanel(g.panel);
       },
     };
@@ -95,21 +120,26 @@ export function App() {
   // The strip: every card the router placed in this window that this conversation doesn't draw.
   const stripCards = view.cards.filter((c) => !inConversation.includes(c));
   const guideAside = view.cards.length > 0 || view.setupWaits === true;
+  // Settings and a bot's panel step aside only for a card that arrived while they were open (most often one they asked
+  // for: a level, a device, a deletion), never for the cards already waiting when the person opened them.
+  const dialogOpen = settings !== undefined || botPanel !== undefined;
+  if (!dialogOpen) cardsAtOpen.current = undefined;
+  else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(view.cards.map((c) => c.id));
+  const dialogAside = dialogOpen && view.cards.some((c) => !cardsAtOpen.current!.has(c.id));
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
   const banner = CONNECTION_WORDS[view.connection.kind];
   const panelShown = watching !== undefined || (bot !== undefined && panel);
   return (
     <div className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList view={view} page={shown ?? { page: "plugins" }} onPage={(p) => { setSettingsBot(undefined); setPage(p); }} />
+      <BotList view={view} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
         {banner !== "" ? <p className="banner" role="status">{view.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {view.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={view.setup.signedOut} notRunning={view.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {view.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{view.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
-          : shown !== undefined && "page" in shown && shown.page === "settings" ? <SettingsPage bots={view.bots} strip={strip} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} onSetupGuide={() => { setGuideStep("providers"); setGuide("open"); }} onWatchScreen={setWatching} {...(settingsBot !== undefined ? { bot: settingsBot } : {})} />
-          : bot !== undefined ? <Conversation bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} {...(view.talk !== undefined ? { talk: view.talk } : {})} />
+          : bot !== undefined ? <Conversation bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} {...(view.talk !== undefined ? { talk: view.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : view.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (
@@ -129,7 +159,21 @@ export function App() {
         </div>
       ) : null}
       {watching !== undefined ? <RemoteScreen key={watching} computer={watching} onClose={() => setWatching(undefined)} />
-        : bot !== undefined && panel ? <SidePanel bot={bot} cardsKey={view.cards.map((c) => c.id).join(",")} onClose={() => setPanel(false)} onSettings={() => { setSettingsBot(bot.id); setPage({ page: "settings" }); }} /> : null}
+        : bot !== undefined && panel ? <SidePanel bot={bot} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
+      {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
+          aside (kept as they are) and are back once no card waits. */}
+      {settings !== undefined ? (
+        <SettingsPage
+          bots={view.bots} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} aside={dialogAside}
+          {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
+          onClose={() => setSettings(undefined)}
+          onSetupGuide={() => { setSettings(undefined); setGuideStep("providers"); setGuide("open"); }}
+          onWatchScreen={(c) => { setSettings(undefined); setWatching(c); }}
+        />
+      ) : null}
+      {botPanel !== undefined && settings === undefined && view.bots.some((b) => b.id === botPanel) ? (
+        <BotPanel bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} onClose={() => { const id = botPanel; setBotPanel(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }} />
+      ) : null}
     </div>
   );
 }

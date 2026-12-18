@@ -54,11 +54,11 @@ export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
     try {
       e = await (d.entry ?? loadEntry)();
     } catch {
-      throw new Error("this computer's sandbox for a command isn't installed (agent runtime 0.0.117 or later)");
+      throw new Error("this environment's sandbox for a command isn't installed (agent runtime 0.0.117 or later)");
     }
     if (process.platform === "linux" && !e.linuxSandboxReady()) throw new Error(e.sandboxUnavailableMessage());
     const settings = d.settings(run.session);
-    if (settings === undefined) throw new Error("this session has no sandbox on this computer (it has ended)");
+    if (settings === undefined) throw new Error("this session has no sandbox in this environment (it has ended)");
     const inputs = e.buildHostSandboxRunInputs({
       cwd: run.cwd, env: { ...d.env(run.session) }, settings, writableRoots: [...(settings.filesystem?.allowWrite ?? []), ...(d.writable?.(run.session) ?? [])], home: d.home,
       winterHome: d.mossHome, brand: CORE_BRAND,
@@ -101,7 +101,7 @@ export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
           finish(notes.length > 0 ? { ...end, note: notes.join("\n") } : end);
         },
         (err: unknown) => {
-          const message = err instanceof Error ? err.message.slice(0, 300) : "this computer's sandbox refused the command";
+          const message = err instanceof Error ? err.message.slice(0, 300) : "this environment's sandbox refused the command";
           if (!spawned) reject(new Error(message));
           else finish({ code: null, why: "refused", note: message });
         },
@@ -151,7 +151,7 @@ class QueuedInput implements StdinPort {
 /** Windows: a command through MOSS's fenced spawner, with the fence's own sandbox and an input port. */
 export function fencedLocalStarter(d: FencedStarterDeps): LocalStarter {
   return (run) => async (ctx) => {
-    if (!d.spawner.available) throw new Error("a fenced process can't be started on this computer");
+    if (!d.spawner.available) throw new Error("a fenced process can't be started in this environment");
     const port = new QueuedInput();
     const enc = new TextEncoder();
     const sandbox = d.sandbox?.(run.session);

@@ -46,6 +46,25 @@
   --moss-space-xl: 24px;
   --moss-bubble-radius: 18px;
   --moss-bubble-user-background: var(--user-bg);
+  --moss-color-float: var(--float);
+  --moss-shadow-float: var(--float-shadow);
+  --moss-radius-medium: 8px;
+  --moss-line-width: 1px;
+  --moss-font-weight-regular: 400;
+  --moss-font-weight-medium: 500;
+}
+
+/* Settings and a bot's panel are MOSS Code's settings dialog (the settings plugin's styles.css, copied to settings.css): inside it
+   the type scale is MOSS Code's base theme's, so the same row reads at the same size in both apps. */
+.cl-settings, .bot-menu {
+  --moss-font-sans: var(--font);
+  --moss-font-size-caption: 12px;
+  --moss-font-size-label: 13px;
+  --moss-font-size-control: 14px;
+  --moss-font-size-body: 15px;
+  --moss-font-size-title: 20px;
+  --moss-font-line-body: 1.4;
+  --moss-font-line-tight: 1.25;
 }
 
 /* A reply is Markdown: its own blocks keep their spacing, not the bubble's pre-wrapped line breaks. */

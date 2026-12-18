@@ -17,6 +17,8 @@ import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch"
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { needsYouShown } from "./needs-you";
+import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
@@ -576,6 +578,19 @@ function startGlassSeam(): void {
   }
 }
 
+/** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
+ *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
+function applyTheme(theme: "light" | "dark" | "system"): void {
+  if (appearanceSeamOn()) return;
+  nativeTheme.themeSource = theme;
+  const w = mainWindow;
+  if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+}
+
+function appearanceSeamOn(): boolean {
+  return typeof __MOSS_TEST_BUILD__ === "string" && headless && process.env.MOSS_TEST_APPEARANCE_FILE !== undefined && process.env.MOSS_TEST_APPEARANCE_FILE !== "";
+}
+
 /** The test build's appearance seam (as MOSS Code's): the file `MOSS_TEST_APPEARANCE_FILE` names says `dark` or `light`, read
  *  every 250 ms, and this process's theme follows it (never the OS's); anything else lets the system's choice back. */
 function startAppearanceSeam(): void {
@@ -864,6 +879,26 @@ function wireBridge(): void {
     if (bot === undefined || pluginId === undefined || key === undefined || !personPressed(w)) return false;
     return engine.setBotSetting(bot, pluginId, key, a.value ?? null);
   });
+  // The look: read (and applied) when the window asks; a pick is the person's own press, applied once the engine kept it.
+  handle("moss:appearance", async () => {
+    const r = await engine.appearance();
+    if ("theme" in r) applyTheme(r.theme);
+    return r;
+  });
+  handle("moss:set-appearance", async (w, a) => {
+    const theme = a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : undefined;
+    if (theme === undefined || !personPressed(w)) return false;
+    const kept = await engine.setAppearance(theme);
+    if (kept) applyTheme(theme);
+    return kept;
+  });
+  // The notifier's switches: read when the page asks; a flip is the person's own press.
+  handle("moss:notifications", () => engine.notifications());
+  handle("moss:set-notification", (w, a) => {
+    const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey) : undefined;
+    if (key === undefined || typeof a.on !== "boolean" || !personPressed(w)) return { ok: false as const, why: "A notification setting changes only right after your own key press or click." };
+    return engine.setNotification(key, a.on);
+  });
   handle("moss:set-level", (w, a) => {
     const computer = str(a.computer, 128);
     const level = str(a.level, 32);
@@ -1071,14 +1106,19 @@ function wireBridge(): void {
   // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
   engine.onElsewhere((card) => {
     const who = card.botName ?? "A bot";
-    if (headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${headless ? "headless" : "no notifications"})`); return; }
+    // The person's needsYou switch off: no notification (said in the log as the other reasons are).
+    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on); });
+  });
+  const needsYou = (id: string, who: string, on: boolean): void => {
+    const card = { id };
+    if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
       const n = new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true });
       n.on("click", () => { void openWindow().then((w) => { if (!w.isDestroyed()) { w.show(); w.focus(); } }); });
       n.show();
     } catch { /* the desktop has no notifications */ }
-  });
+  };
   // A change the person made themselves, placed in this window while it is behind: the window comes forward, the card in its strip.
   engine.onOwnChange((id, notice) => {
     const w = mainWindow;

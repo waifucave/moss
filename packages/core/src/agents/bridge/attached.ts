@@ -24,7 +24,7 @@ export const GROUP_SHELL_TOOLS: readonly string[] = ["exec_command", "Bash"];
 export const GROUP_EDIT_TOOLS: readonly string[] = ["apply_patch", "Edit", "Write"];
 /** The tools of the group that say how to work while attached: their descriptions carry the instruction where a harness has no door. */
 export const GROUP_IMAGE_TOOLS: readonly string[] = ["view_image"];
-export const GROUP_ATTACH_TOOLS: readonly string[] = [...GROUP_SHELL_TOOLS, ...GROUP_EDIT_TOOLS, ...GROUP_IMAGE_TOOLS, "attach_computer", "list_computers", "transfer_files"];
+export const GROUP_ATTACH_TOOLS: readonly string[] = [...GROUP_SHELL_TOOLS, ...GROUP_EDIT_TOOLS, ...GROUP_IMAGE_TOOLS, "attach_environment", "list_environments", "transfer_files"];
 
 /** The instruction, with the names the group REALLY exposes (`tools`, the group's tool names, `server` its name); undefined when
  *  the group has no shell, edit or picture tool, because then there is nothing to tell the harness to use. */
@@ -36,15 +36,15 @@ export function attachedInstruction(a: { server: string; tools: readonly string[
   const names = [...(shell === undefined ? [] : [shell]), ...edits, ...pictures].join(", ");
   return [
     "You are running inside MOSS.",
-    "This session can be attached to another of the computers the person owns.",
-    `The MOSS tools (${names} of the "${a.server}" server) act on the attached computer.`,
-    "Your built-in tools (shell, file reading and editing, search, images) always act on the computer you run on.",
-    "Work meant for the attached computer goes through the MOSS tools; use your built-in tools for work meant for the computer you run on.",
+    "This session can be attached to another of the person's environments.",
+    `The MOSS tools (${names} of the "${a.server}" server) act in the attached environment.`,
+    "Your built-in tools (shell, file reading and editing, search, images) always act where you run.",
+    "Work meant for the attached environment goes through the MOSS tools; use your built-in tools for work meant for where you run.",
   ].join(" ");
 }
 
 /** One clause the attach result adds for a harness: its own tools stay on the computer it runs on. */
-export const ATTACH_BUILTINS_CLAUSE = "All your own built-in tools (shell, file reading and editing, search, images) still act on the computer you run on; this server's tools act on the attached one, until you attach another.";
+export const ATTACH_BUILTINS_CLAUSE = "All your own built-in tools (shell, file reading and editing, search, images) still act where you run; this server's tools act in the attached environment, until you call attach_environment again.";
 /** And the reverse, once detached. */
 export const DETACH_BUILTINS_CLAUSE = "Your own built-in tools act here too.";
 

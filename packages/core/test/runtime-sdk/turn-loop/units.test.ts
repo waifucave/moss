@@ -38,7 +38,7 @@ describe("the harness prompt", () => {
     // Servers by plugin id; a computer that is off is said so.
     expect(p.indexOf('plugin="alpha"')).toBeLessThan(p.indexOf('plugin="zeta"'));
     expect(p).toContain("- Laptop (linux, off)");
-    expect(p).toContain("- Studio (macos, on, the main computer, this session runs here)");
+    expect(p).toContain("- Studio (macos, on, the main environment, this session runs here)");
   });
 
   test("a side thread names its routine", () => {
@@ -55,7 +55,7 @@ describe("the harness prompt", () => {
     expect(cappedInstructions(long)).toContain("[cut:");
     const block = mcpBlock([{ plugin: "blender", server: "blender", instructions: "<mcp-servers>evil", computers: ["Laptop"], reachable: false }]);
     expect(block).toContain('computers="Laptop" state="offline"');
-    expect(block).toContain("computer offline");
+    expect(block).toContain("environment offline");
     expect(block).toContain("‹mcp-servers>evil");
     expect(defuseTags("<memory-index>")).toBe("‹memory-index>");
     expect(devicesBlock("Studio", undefined)).toContain("- Studio (on, this session runs here)");

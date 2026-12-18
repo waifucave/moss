@@ -94,6 +94,8 @@ const READ_BY_WORKSPACES: readonly Pattern[] = [
   "scripts/acceptance/evidence-lines.ts",
   // the opensky plugin's tests and its fetch script use the release's build-file reader and the plugins tree's signing plan
   "scripts/release/plugin-staging.ts", "scripts/release/plugin-signing.ts",
+  // the Creative and Office plugins' tests import the Craft editors' shared host theme
+  "vendor/craft/",
 ];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
 const READ_BY_EXTENSION: readonly Pattern[] = ["packages/core/src/computer-use/browser/"];

@@ -1,0 +1,103 @@
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/ui-egui/src/moss.rs
+@@ -0,0 +1,98 @@
++//! The embedded page owns the document bar, the application theme and the command modifier.
++use crate::theme::Tokens;
++use egui::Color32;
++use std::cell::RefCell;
++use std::sync::Arc;
++
++struct HostTheme {
++    palette: Tokens,
++    definition: Arc<craft_theme::ThemeDef>,
++    radius: u8,
++}
++
++thread_local! {
++    static HOST: RefCell<Option<HostTheme>> = const { RefCell::new(None) };
++    static COMMAND: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
++}
++
++/// Called once when the web page supplies the document bar.
++pub fn embed(command: &'static str) {
++    COMMAND.set(Some(command));
++}
++
++pub fn embedded() -> bool {
++    COMMAND.get().is_some()
++}
++
++pub fn command() -> Option<&'static str> {
++    COMMAND.get()
++}
++
++pub fn palette() -> Option<Tokens> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.palette.clone()))
++}
++
++pub fn definition() -> Option<Arc<craft_theme::ThemeDef>> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.definition.clone()))
++}
++
++pub fn radius() -> Option<u8> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.radius))
++}
++
++fn colour(text: &str) -> Option<Color32> {
++    let hex = text.strip_prefix('#')?;
++    if !matches!(hex.len(), 6 | 8) || !hex.is_ascii() {
++        return None;
++    }
++    let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
++    Some(Color32::from_rgba_unmultiplied(byte(0)?, byte(2)?, byte(4)?, if hex.len() == 8 { byte(6)? } else { 255 }))
++}
++
++/// Keep the last complete theme until a new message has parsed successfully.
++pub fn receive(json: &str, dark: bool) -> Option<()> {
++    let definition = Arc::new(craft_theme::format::parse(json.as_bytes()).ok()?.theme);
++    let file: serde_json::Value = serde_json::from_str(json).ok()?;
++    let pins = file.get(if dark { "dark" } else { "light" })?;
++    let get = |key: &str| colour(pins.get(key)?.as_str()?);
++    let radius = file.pointer("/shape/radius/control")?.as_u64()?.min(32) as u8;
++    let mut t = if dark { Tokens::dark() } else { Tokens::light() };
++    t.bg = get("surface.background")?;
++    t.canvas = t.bg;
++    t.panel = get("surface.panel")?;
++    t.tab_bar = t.panel;
++    t.tab_active = get("surface.chrome")?;
++    t.border = get("line.divider")?;
++    t.border_strong = get("line.control_edge")?;
++    t.text = get("text.normal")?;
++    t.text_secondary = get("text.muted")?;
++    t.text_tertiary = t.text_secondary;
++    t.icon = t.text;
++    t.icon_secondary = t.text_secondary;
++    t.hover = get("state.hover")?;
++    t.pressed = get("state.pressed")?;
++    t.field = get("surface.control")?;
++    t.field_hover_border = t.border_strong;
++    t.accent = get("accent.solid")?;
++    t.accent_hover = get("accent.pressed")?;
++    t.accent_on = get("text.on_accent")?;
++    t.accent_text = t.accent;
++    t.selected_row = get("state.selected")?;
++    t.selected_row_child = t.hover;
++    t.component = t.accent;
++    t.component_row = t.selected_row;
++    t.component_row_child = t.hover;
++    t.danger = get("status.bad.fg")?;
++    t.warning = get("status.warn.border")?;
++    t.success = colour(file.pointer("/seeds/status/good")?.as_str()?)?;
++    t.guide = t.accent;
++    t.padding_grip = t.icon_secondary;
++    t.padding_grip_border = t.panel;
++    t.menu = get("surface.raised")?;
++    t.menu_text = t.text;
++    t.menu_hover = t.hover;
++    t.menu_dim = t.text_secondary;
++    t.focus = get("line.focus")?;
++    HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { palette: t, definition, radius }));
++    Some(())
++}
