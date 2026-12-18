@@ -53,4 +53,38 @@ describe("a transport closed with work in flight", () => {
     await Bun.sleep(60);
     await new Promise<void>((resolve) => setImmediate(resolve));
   });
+
+  test("a request nobody awaits, in flight when the link ends, leaves no unhandled rejection and says so once in the log; an awaited one says nothing", async () => {
+    const unhandled: unknown[] = [];
+    const count = (e: unknown) => { unhandled.push(e); };
+    process.on("unhandledRejection", count);
+    try {
+      const lines: string[] = [];
+      const c = await makeLinkCluster(["a", "b"], { clock, transport: { log: (l: string) => lines.push(l) } });
+      stops.push(() => c.close());
+      const a = c.devices.get("a")!;
+      const b = c.devices.get("b")!;
+      b.transport.handle("hang", () => new Promise(() => {}));
+      b.transport.handle("hang2", () => new Promise(() => {}));
+      b.transport.handle("hang3", () => new Promise(() => {}));
+      const link = await a.transport.connect(b.id);
+      // Fire and forget, as product code that doesn't care for the answer does.
+      void link.request("hang", null);
+      const waiting = link.request("hang2", null).catch((e: unknown) => e);
+      // One consumed with `await` in a try, one with `.catch` only: neither is a dropped request.
+      const awaited = (async () => { try { await link.request("hang3", null); } catch { /* the caller's own */ } })();
+      void awaited;
+      await Bun.sleep(30);
+      await b.transport.close();
+      const refused = (await waiting) as Error & { detail?: Record<string, unknown> };
+      expect(isContractError(refused, "offline")).toBe(true);
+      expect(refused.detail).toMatchObject({ peer: b.id, method: "hang2" });
+      await Bun.sleep(60);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(lines.filter((l) => l.includes("nobody waited for"))).toEqual(["links: a request nobody waited for (hang) ended with offline"]);
+    } finally {
+      process.off("unhandledRejection", count);
+    }
+  });
 });

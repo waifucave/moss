@@ -50,6 +50,7 @@ import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { PersonReadRules } from "../../fence/person-reads";
 import { coreToolsServer, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { ASK_USER_QUESTION_TOOL } from "../../runtime-sdk/question-bridge";
+import { projectRootsOffLoop } from "../../runtime-sdk/project-keys";
 import type { AgentRouting, AgentRoutingFactory } from "./routing";
 
 export const MOSS_CODE_ID = "moss-code";
@@ -486,6 +487,8 @@ export class MossCodeBackend implements AgentBackend {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
+    // Its folder's project roots, off the loop, before anything here reads them (a trusted project's deny rules in its shell).
+    await projectRootsOffLoop(spec.root);
     // How many of its questions wait on the person now: the stall watchdog doesn't count that wait (as a permission card's).
     let asked = 0;
     // The root is a folder that exists: the manager resolved it; one that went away isn't made again here.

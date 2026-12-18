@@ -34,6 +34,12 @@ describe("where the answer key is kept", () => {
   const base = { packaged: false, headless: false, testBuild: false, profile: "dist" as const, platform: "darwin" as const };
   test("the dev app as MOSS Code's: memory from the checkout (a new key each start), the OS's store when packaged", () => {
     expect(vaultChoice({ ...base, profile: "dev" })).toEqual({ kind: "memory" });
+    // The dev copy keeps its key in the OS's store, so its restarts ask nothing; never a file, never headless or test-marked.
+    const dev = { ...base, profile: "dev" as const, devCopy: true };
+    expect(vaultChoice(dev)).toEqual({ kind: "safe-storage" });
+    expect(vaultChoice({ ...dev, headless: true })).toEqual({ kind: "memory" });
+    expect(vaultChoice({ ...dev, testBuild: true })).toEqual({ kind: "memory" });
+    expect(vaultChoice({ ...dev, profile: "dist" })).toEqual({ kind: "memory" });
     expect(vaultChoice({ ...base, profile: "dev", packaged: true })).toEqual({ kind: "safe-storage" });
   });
 

@@ -39,6 +39,8 @@ export interface CardRow {
   id: string;
   bot?: string;
   kind: string;
+  /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
+  own?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }
@@ -124,6 +126,10 @@ export interface SandboxRow {
   working: boolean;
   last?: { result: "done" | "declined" | "failed"; say: string };
 }
+
+/** "Use moss in the terminal" (the engine's `cli.path.get`): whether a new terminal finds `moss`, read from the shell startup file (Windows:
+ *  the user's Path); the line is the engine's. `available` is false where the switch can't be set here, and the line says why. */
+export interface CliPathRow { available: boolean; on: boolean; say: string }
 
 /** What macOS has granted MOSS Screen, the program that shares this computer's screen (the engine's `screen.permissions`). `available` is false
  *  where this computer has no such program, with the engine's `reason`. */
@@ -375,6 +381,14 @@ export interface Attached { id: string; name: string; kind: "image" | "file"; no
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
 export type ShowWhat = { bot: string } | { page: "settings" };
 
+/** The notifier's switches, by its own field names. */
+export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
+export type NotificationKey = (typeof NOTIFICATION_KEYS)[number];
+export type NotificationSwitches = Record<NotificationKey, boolean>;
+
+/** The window's look: light, dark, or the system's. */
+export type Theme = "light" | "dark" | "system";
+
 export interface MossBridge {
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
@@ -433,6 +447,16 @@ export interface MossBridge {
   botSettings(bot: string): Promise<BotSetting[] | { waiting: true }>;
   /** A person's change to a bot's plugin setting; main takes it only right after their own press. */
   setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean>;
+  /** The look the person chose (`ui.settings`' appearance, the one MOSS Code's Settings sets too): light, dark or the system's.
+   *  Main applies it to the window as it answers. */
+  appearance(): Promise<{ theme: Theme } | { waiting: true }>;
+  /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
+  setAppearance(theme: Theme): Promise<boolean>;
+  /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
+   *  them): none when the engine has no such plugin. */
+  notifications(): Promise<NotificationSwitches | { waiting: true }>;
+  /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
+  setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. The window is
@@ -510,6 +534,9 @@ export interface MossBridge {
    *  the answer is what is allowed at that moment, which may not yet include a grant the person is still giving). */
   screenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
   askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
+  /** "Use moss in the terminal" (a Settings row): where it stands, and the person's press on the switch (the engine adds or removes its one line). */
+  cliPath(): Promise<CliPathRow | { waiting: true }>;
+  setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;

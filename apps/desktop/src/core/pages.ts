@@ -438,8 +438,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
   };
 
   // The relay page (spec §8.3), reached from the done step: what a relay is for, n0's public relays on by default, the person's
-  // own server, or none. A relay plugin that is installed (the engine's `welcome.relay` lists them by what they bring) is shown and
-  // not offered yet ("Coming in a later version").
+  // own server, or none. A relay plugin the links don't take yet is not listed (the owner, 2026-12-16: no "coming later" lines).
   const relayStep = async (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => {
     const page = frame(host, t("welcome.relay-title"), undefined, t);
     host.querySelector("section")?.setAttribute("data-moss-welcome-step", "relay");
@@ -484,7 +483,6 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     save.disabled = true;
     try {
       saved = (await call("welcome.relay")) as NonNullable<typeof saved>;
-      for (const r of saved.plugins ?? []) plugins.append(choice(`plugin:${r.id}`, r.name, `${t("welcome.relay-plugin-detail")}${r.why ? ` (${r.why})` : ""}`, true));
       mode = saved.mode;
       url.value = saved.url ?? "";
       for (const input of host.querySelectorAll<HTMLInputElement>("input[name=relay]")) input.checked = !input.disabled && input.value === mode;

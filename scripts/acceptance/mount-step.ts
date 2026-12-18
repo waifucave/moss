@@ -5,8 +5,10 @@
 // has it is the job's setup, the only OS-specific part; the job then sets MOSS_ACCEPTANCE_LIVE_FOLDERS=1. Without it the
 // rows are recorded as not set up here (the verdict lists them apart, never as a pass).
 // The checks name no OS: the bot's own commands, the files on Beta's disk, and this computer's mount table.
-import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { COMPUTERS_PAIR_STEP } from "./computers-step";
 import { ENGINE_NO_LIVE_OPEN_STEP } from "./sync-open-trace";
 
@@ -89,3 +91,39 @@ export function hostLiveMountLines(): string[] {
 
 /** The line the bot is given once when the other computer went offline while its live folder was had. */
 export const OFFLINE_LINE_PART = "is offline";
+
+/** The disk watch's beat and the stall it says: it writes and flushes its own small file every `DISK_WATCH_EVERY_MS`, and
+ *  says each write over `DISK_WATCH_SLOW_MS`, and each beat whose timer came that much late (the process kept from a CPU). */
+export const DISK_WATCH_EVERY_MS = 250;
+export const DISK_WATCH_SLOW_MS = 500;
+
+/** A separate small process beside the engines, writing and flushing its own file in its own temporary folder, so a stall
+ *  of the engines can be set beside one of the machine's. `stop` ends it and gives its writes and its stall lines (each
+ *  with its time, as the engines' block lines carry theirs). */
+export function startDiskWatch(): { stop: () => Promise<{ writes: number; stalls: string[] }> } {
+  const dir = mkdtempSync(join(tmpdir(), "moss-disk-watch-"));
+  const script = `const fs = require("fs"); const p = process.argv[process.argv.length - 1]; let last = Date.now(); let n = 0;
+setInterval(() => {
+  const t0 = Date.now();
+  const fd = fs.openSync(p, "w"); fs.writeSync(fd, String(t0)); fs.fsyncSync(fd); fs.closeSync(fd);
+  const ms = Date.now() - t0; const late = t0 - last - ${DISK_WATCH_EVERY_MS}; last = t0; n++;
+  if (ms > ${DISK_WATCH_SLOW_MS} || late > ${DISK_WATCH_SLOW_MS}) console.log(new Date(t0).toISOString() + " write+flush " + ms + " ms" + (late > ${DISK_WATCH_SLOW_MS} ? ", its timer " + late + " ms late" : ""));
+  else if (n % 40 === 0) console.log("writes " + n);
+}, ${DISK_WATCH_EVERY_MS});
+process.on("SIGTERM", () => { console.log("writes " + n); process.exit(0); });`;
+  const child = spawn(process.execPath, ["-e", script, join(dir, "beat")], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  let out = "";
+  child.stdout!.on("data", (b: Buffer) => { out += b.toString("utf8"); });
+  const ended = new Promise<void>((resolve) => child.on("exit", () => resolve()));
+  return {
+    async stop() {
+      child.kill("SIGTERM");
+      await Promise.race([ended, new Promise((r) => setTimeout(r, 3_000))]);
+      if (child.exitCode === null) child.kill("SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+      const lines = out.split(/\r?\n/).filter((l) => l !== "");
+      const counts = lines.filter((l) => l.startsWith("writes ")).map((l) => Number(l.slice(7)));
+      return { writes: Math.max(0, ...counts), stalls: lines.filter((l) => !l.startsWith("writes ")) };
+    },
+  };
+}

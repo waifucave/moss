@@ -73,10 +73,14 @@ describe("the MOSS Editor panel", () => {
     try {
       const view = mount(f);
       await flush();
-      expect(f.calls.some((c) => c.name === "dirty")).toBe(true);
-      expect(seen().slice(before)).toEqual([true]);
       const ask = timers.find((t) => t.ms === DIRTY_MS)!;
       expect(ask).toBeDefined();
+      ask.fn();
+      await flush();
+      // Asked for this panel's folder, and the hold is one whose work survives a quit: nothing is asked before a close.
+      expect(f.calls.find((c) => c.name === "dirty")!.args).toMatchObject({ computer: "Mac", root: "home/Mac/proj" });
+      expect(bridgeCalls("holdAwake").slice(before).map((c) => c.args)).toEqual([[true, { survivesQuit: true }]]);
+      expect(seen().slice(before)).toEqual([true]);
       dirtyNow.value = false;
       ask.fn();
       await flush();
@@ -85,6 +89,49 @@ describe("the MOSS Editor panel", () => {
       ask.fn();
       await flush();
       expect(seen().slice(before)).toEqual([true, false, true]);
+      view.unmount();
+    } finally {
+      (globalThis as { setInterval: unknown }).setInterval = realSet;
+      dirtyNow.value = false;
+    }
+  });
+
+  test("the hold doesn't blink: it stands through a reload, a new page and a failed read, and goes only when a read says clean", async () => {
+    const seen = () => bridgeCalls("holdAwake").map((c) => c.args[0]);
+    let answer: OpenAnswer = READY;
+    const f = fakes(() => answer);
+    const realCall = f.api.host.call;
+    let failing = false;
+    f.api.host.call = async (name: string, args: any) => {
+      if (name === "dirty" && failing) throw new Error("the host half is starting again");
+      return realCall(name, args);
+    };
+    dirtyNow.value = true;
+    const realSet = globalThis.setInterval;
+    const timers: { fn: () => void; ms: number }[] = [];
+    (globalThis as { setInterval: unknown }).setInterval = ((fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }) as unknown as typeof setInterval;
+    try {
+      const view = mount(f);
+      // The layer's log is this test's from the mount on.
+      const before = seen().length;
+      await flush();
+      const ask = () => act(async () => { for (const t of timers.filter((x) => x.ms === DIRTY_MS)) t.fn(); await new Promise((r) => setTimeout(r, 5)); });
+      await ask();
+      expect(seen().slice(before)).toEqual([true]);
+      // The server was started again: a new page, the frame made anew.
+      answer = { ...READY, src: `${READY.src}&n=2`, page: `${READY.page}&n=2` };
+      await act(async () => { for (const t of timers.filter((x) => x.ms === BEAT_MS)) t.fn(); await new Promise((r) => setTimeout(r, 5)); });
+      await ask();
+      // Reads that fail meanwhile change nothing.
+      failing = true;
+      await ask();
+      await ask();
+      expect(seen().slice(before)).toEqual([true]);
+      // A read that says clean lets it go.
+      failing = false;
+      dirtyNow.value = false;
+      await ask();
+      expect(seen().slice(before)).toEqual([true, false]);
       view.unmount();
     } finally {
       (globalThis as { setInterval: unknown }).setInterval = realSet;

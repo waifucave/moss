@@ -28,7 +28,8 @@ describe("the settings window", () => {
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length);
+    // Keys and sign-ins is listed only where the host gives its doors (the Keys tab's own test).
+    expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length - 1);
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Approval level",
     ]);
@@ -117,15 +118,18 @@ describe("the settings window", () => {
     expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
   });
 
-  test("a level that cannot be changed here says where it can; one that can says nothing of the kind", () => {
+  test("a level that cannot be changed here is said, not a choice, and its question mark says where; one that can is a choice, one option a line", () => {
     const h = setup({ section: "levels", onRequestLevel: undefined });
-    expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
-    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("A change raises a card");
+    // Said, not drawn as a choice that can't be pressed; the question mark says where.
+    expect(screen.queryAllByRole("radiogroup")).toEqual([]);
+    expect([...document.querySelectorAll("[data-level]")].length).toBeGreaterThan(0);
+    fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    expect(screen.getByRole("tooltip").textContent).toBe("What its bots may do without asking you first. Change a level in MOSS, under Approval level.");
     cleanup();
     setup({ section: "levels", onRequestLevel: h.onRequestLevel });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
     expect(screen.queryByText(/open MOSS/)).toBeNull();
+    expect(screen.getByRole("radiogroup", { name: "Studio's level" }).classList.contains("cl-settings__segmented--list")).toBe(true);
   });
 
   test("nothing of the reference app's own features: no code page, no desktop page", () => {
@@ -183,8 +187,12 @@ describe("the settings window", () => {
     expect(screen.getByRole("status").textContent).toContain("KQ7-M2P");
     // Another device is in: the page says a card has the words; it has none to show and no button that confirms.
     rerender(<SettingsModal {...props} onPairBegin={onPairBegin} pairing={{ checking: true, peerName: "Pixel" }} />);
-    expect(screen.getByRole("status").textContent).toContain("Pixel is in");
-    expect(screen.getByRole("status").textContent).toContain("The words are on the card, not on this page");
+    expect(screen.getByRole("status").textContent).toContain("with Pixel.");
+    expect(screen.getByRole("status").textContent).toContain("Compare the four words on the card with Pixel.");
+    // A long name is whole in the line (the page wraps it, never cuts it) and the line is the one sentence.
+    const long = "Anastasia's travelling phone with the cracked blue case, the old one";
+    rerender(<SettingsModal {...props} onPairBegin={onPairBegin} pairing={{ checking: true, peerName: long }} />);
+    expect(screen.getByRole("status").textContent).toContain(`Compare the four words on the card with ${long}.`);
     expect(screen.queryByRole("button", { name: "They match" })).toBeNull();
   });
 });
@@ -244,27 +252,34 @@ describe("the Tools tab", () => {
     expect(screen.getAllByText(/Always allow runs a tool without asking/)).toHaveLength(1);
   });
 
-  test("the page explains its controls in two short plain lines, and the second shows only when a tool has the offered control", () => {
-    const PERMISSION = "Always allow runs a tool without asking; Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.";
-    const OFFERED = "Off hides a tool and refuses calls to it; On demand lets bots look it up when they need it; Always on gives it to them from the start. The plugin's own choice is marked default.";
+  test("the page keeps one warning line visible; the rest is behind the question mark, and the offered words only when a tool has that control", () => {
+    const OFFERED = "Off hides a tool and refuses calls to it";
     setup({ section: "tools", tools });
-    expect(screen.getByText(PERMISSION)).toBeTruthy();
-    expect(screen.queryByText(OFFERED)).toBeNull();
+    expect(screen.getByText("Always allow runs a tool without asking, for every bot here.")).toBeTruthy();
+    const mark = screen.getByRole("button", { name: "More about this" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(mark);
+    expect(screen.getByRole("tooltip").textContent).toContain("Always block refuses every use");
+    expect(screen.getByRole("tooltip").textContent).not.toContain(OFFERED);
+    expect(mark.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
     cleanup();
     const withSetting = { plugins: [{ pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
       { name: "Export", permission: "ask" as const, availability: "on-demand" as const, declared: "on-demand" as const, cardRules: [] },
     ] }] };
     setup({ section: "tools", tools: withSetting, onSetAvailability: mock(() => undefined) });
-    expect(screen.getByText(PERMISSION)).toBeTruthy();
-    expect(screen.getByText(OFFERED)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    expect(screen.getAllByRole("tooltip")[0]!.textContent).toContain(OFFERED);
     const page = document.body.textContent ?? "";
     for (const word of ["Glossary", "tool search", "still offered", "whatever it is given"]) expect(page).not.toContain(word);
   });
 
   test("two short lines say what the controls leave out: a tool that only reads, and an always-allowed tool in routines and after an update (the same words as MOSS's Plugins page)", () => {
     setup({ section: "tools", tools });
-    expect(screen.getByText("A tool that only reads may run without a card at Ask.")).toBeTruthy();
-    expect(screen.getByText("An always-allowed tool also runs in routines, and after its plugin is updated or edited.")).toBeTruthy();
+    // Behind the question mark beside the page's title: shown on focus.
+    fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    const tip = screen.getByRole("tooltip").textContent ?? "";
+    expect(tip).toContain("A tool that only reads may run without a card at Ask.");
+    expect(tip).toContain("An always-allowed tool also runs in routines, and after its plugin is updated or edited.");
   });
 
   test("each tool also has whether it is offered: off, on demand or always on, the plugin's own default marked, and it never reads as Always block", () => {
@@ -294,6 +309,7 @@ describe("the Tools tab", () => {
       { name: "Cut", permission: "ask" as const, availability: "always" as const, declared: "preload" as const, cardRules: [] },
     ] }] };
     setup({ section: "tools", tools: withSetting, onSetAvailability: mock(() => undefined) });
+    fireEvent.click(screen.getAllByRole("button", { name: "More about this" }).at(-1)!);
     expect(screen.getAllByText("A conversation already running may keep it loaded until it starts over.")).toHaveLength(1);
   });
 
@@ -325,7 +341,8 @@ describe("one at a time (spec §5.4)", () => {
     const group = screen.getByRole("radiogroup", { name: "Deck mode" });
     expect(within(group).getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["First", "true"], ["Second", "false"]]);
     expect(screen.queryByRole("radiogroup", { name: "Lone" })).toBeNull();
-    expect(screen.getByText("Only one of these is used at a time.")).toBeTruthy();
+    fireEvent.focus(within(screen.getByRole("region", { name: "Deck mode" })).getByRole("button", { name: "More about this" }));
+    expect(screen.getByRole("tooltip").textContent).toBe("Only one of these is used at a time.");
     fireEvent.click(within(group).getByRole("radio", { name: "Second" }));
     expect(onPickActive).toHaveBeenCalledWith("deck.mode", { pluginId: "two", entryId: "two" });
   });
@@ -333,5 +350,116 @@ describe("one at a time (spec §5.4)", () => {
   test("a pick that isn't running: the one standing in is pressed, and the row says so", () => {
     setup({ section: "plugins", oneAtATime: [point({ chosen: { pluginId: "three", entryId: "three" } })] });
     expect(screen.getByText("The one you picked isn't running, so First is used for now.")).toBeTruthy();
+  });
+});
+
+describe("Keys and sign-ins", () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    id: `p${i}#0`, name: i === 0 ? "Anthropic" : i === 1 ? "OpenAI" : `Provider ${String(i).padStart(2, "0")}`,
+    method: (i === 1 ? "oauth-pkce" : "api-key") as "api-key" | "oauth-pkce", connected: i < 2, status: i === 0 ? "Key saved" : "you@example.com",
+  }));
+
+  test("listed after Account where the host gives its doors; the connected ones first and the rest only behind Add a provider", () => {
+    const onKeySave = mock(async (_id: string, _key: string) => "Key saved.");
+    setup({ section: "keys", keys: rows, onKeySave, onKeySignIn: async () => undefined, onKeyRemove: async () => undefined });
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent).slice(0, 2)).toEqual(["Account", "Keys and sign-ins"]);
+    // Two rows, never a wall of 28 empty fields.
+    expect(document.querySelectorAll("[data-key-row]")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-key-field]")).toHaveLength(0);
+    expect(screen.getByRole("group", { name: "Anthropic" }).textContent).toContain("Key saved");
+    expect(within(screen.getByRole("group", { name: "OpenAI" })).getByRole("button", { name: "Sign out" })).toBeTruthy();
+    // Add a provider: a search and the first twelve, then one found by name.
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
+    expect(document.querySelectorAll("[data-key-row]:not([data-connected])")).toHaveLength(12);
+    expect(screen.getByText("16 more: type to find one.")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a provider" }), { target: { value: "provider 27" } });
+    const found = screen.getByRole("group", { name: "Provider 27" });
+    // A key's field opens in the row on its press, and goes once, emptied.
+    fireEvent.click(within(found).getByRole("button", { name: "Add key" }));
+    const field = within(found).getByLabelText("Provider 27's key") as HTMLInputElement;
+    expect(field.type).toBe("password");
+    fireEvent.change(field, { target: { value: "sk-dummy" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onKeySave).toHaveBeenCalledWith("p27#0", "sk-dummy");
+    expect(document.querySelector("[data-key-field]")).toBeNull();
+  });
+
+  test("a link that names a provider opens it among the rest, marked", () => {
+    setup({ section: "keys", item: "p20#0", keys: rows, onKeySave: async () => undefined });
+    const row = document.querySelector('[data-key-row="p20#0"]');
+    expect(row?.getAttribute("data-marked")).toBe("true");
+  });
+
+  test("a host that shows only some sections lists only them, and an added section with a section's id draws that page in its place", () => {
+    setup({ section: "devices", sections: ["account", "keys", "devices", "levels"], keys: [], onKeySave: async () => undefined, extraSections: [{ id: "devices", title: "Devices", render: () => <p>MOSS's own devices</p> }, { id: "archived", title: "Archived bots", render: () => <p>none</p> }] });
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Account", "Keys and sign-ins", "Devices", "Approval level", "Archived bots"]);
+    expect(screen.getByText("MOSS's own devices")).toBeTruthy();
+    expect(within(nav).getByRole("button", { name: "Devices" }).getAttribute("data-section")).toBe("devices");
+  });
+});
+
+describe("the Account section", () => {
+  test("has no name field: nothing would keep or read one (the account's own name is on its row)", () => {
+    setup({ section: "account", onOpenSetup: () => undefined });
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(screen.queryByText("Your name")).toBeNull();
+    expect(document.querySelectorAll(".cl-settings__page input:not([type=search])")).toHaveLength(0);
+  });
+});
+
+describe("a page that can't be drawn", () => {
+  test("a section page that throws draws one plain line and the dialog stays; another section draws afresh", () => {
+    const quiet = console.error;
+    console.error = () => undefined;
+    try {
+      const Boom = (): never => { throw new Error("boom"); };
+      const h = setup({ section: "account", sections: ["account", "appearance"], extraSections: [{ id: "account", title: "Account", render: () => <Boom /> }] });
+      expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+      expect(screen.getByText("This page couldn't be shown.")).toBeTruthy();
+      h.rerender(<SettingsModal {...h.props} section="appearance" />);
+      expect(screen.queryByText("This page couldn't be shown.")).toBeNull();
+    } finally {
+      console.error = quiet;
+    }
+  });
+  test("a chosen section this app doesn't list shows the first section, and the id is kept for when it is listed", () => {
+    const h = setup({ section: "keys", sections: ["account", "appearance"] });
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Account");
+    h.rerender(<SettingsModal {...h.props} sections={["account", "keys", "appearance"]} keys={[]} />);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Keys and sign-ins");
+  });
+});
+
+describe("the question mark", () => {
+  test("opens on hover, on focus and on a press, is a button with a name, and its text is tied to it", () => {
+    setup({ section: "account", onOpenSetup: () => undefined });
+    const row = document.querySelector('[data-help-mark]')!;
+    const mark = within(row as HTMLElement).getByRole("button", { name: "More about this" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseEnter(row);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    expect(mark.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+    fireEvent.mouseLeave(row);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(mark);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    fireEvent.blur(mark);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(mark);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+  });
+
+  test("no explanation longer than about twelve words stays visible on any page, unless it warns", () => {
+    for (const section of ["account", "appearance", "notifications", "plugins", "levels"] as const) {
+      cleanup();
+      setup({ section, onOpenSetup: () => undefined, onEraseEverything: () => undefined, onRequestLevel: () => undefined });
+      const page = document.querySelector(".cl-settings__page")!;
+      // A plugin's OKs are what it may do (what a setting exposes): a list of states, kept.
+      const lines = [...page.querySelectorAll(".cl-settings__detail:not(.cl-settings__oks), .cl-settings__note")].map((e) => e.textContent ?? "");
+      const warns = ["Deletes everything MOSS keeps on this computer, keys too."];
+      expect(lines.filter((l) => l.split(/\s+/).length > 12 && !warns.includes(l)), section).toEqual([]);
+    }
   });
 });

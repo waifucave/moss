@@ -224,7 +224,7 @@ describe("screen.permissions and screen.ask", () => {
       expect([role, allowedMethods(role).has("screen.permissions")]).toEqual([role, false]);
       expect([role, allowedMethods(role).has("screen.ask")]).toEqual([role, false]);
     }
-    expect(allowedMethods("remote").size).toBe(67);
+    expect(allowedMethods("remote").size).toBe(71); // 68, and the settings list's three (G1)
   });
 
   test("permissions reads and never asks; ask asks once and answers what macOS then says", async () => {

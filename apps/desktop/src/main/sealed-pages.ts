@@ -11,12 +11,17 @@
  * where a parsable page sees only its own). */
 
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
-import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
-import { SIZE_SCRIPT, esc, sealedPage as page } from "@waifucave/moss-plugin-sdk/sealed-look";
+import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { SIZE_SCRIPT, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
 import type { SealedValue } from "./sealed";
 import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
+
+/** Whether the pages carry MOSS's thin scroll bars (`@waifucave/moss-plugin-sdk/scroll-bars`): main sets it at start, on every OS but macOS
+ *  (`thinBarsOn(process.platform)`); off, a page is byte for byte what it was, as the tests draw it. */
+export const SEALED_BARS = { on: false };
+const page: typeof sealedPage = (input, ...rest) => sealedPage({ ...input, bars: SEALED_BARS.on }, ...rest);
 
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:
@@ -145,6 +150,15 @@ export function fieldPage(input: { cardId: string; token: string; field: string;
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
 
+
+/** A device's add card's `what` frame (a part that places the card's fields, Settings': `field:what`): the words block, with the other device's name and
+ *  kind from the card's own rows, so the one frame says what the person compares and with which device. `undefined` for any other card. */
+export function pairFieldPage(input: { cardId: string; token: string; fields: Readonly<Record<string, unknown>>; tokens?: Readonly<Record<string, TokenValue>> }): string | undefined {
+  const pair = pairCardOf(input.fields);
+  if (pair === undefined) return undefined;
+  const body = `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
+  return page(input, body, "seal-what", true, SIZE_SCRIPT);
+}
 
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
@@ -437,6 +451,10 @@ export function ownCardPage(input: {
     ? `<details class="all"><summary>Show everything this approves</summary>\n${bits}\n</details>`
     : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n")}\n</details>`;
   const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
+  // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
+  // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
+  const pair = pairCardOf(input.fields);
+  const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(REVIEW_BUTTON_TEXT)}</button><span class="review-note">${esc(REVIEW_NOTE_TEXT)}</span></div><h3 class="review-head" hidden>${esc(REVIEW_HEAD_TEXT)}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
@@ -456,8 +474,10 @@ export function ownCardPage(input: {
   window.addEventListener("resize", moved);
   document.addEventListener("pointerover", () => { pointerEntered = true; }, { passive: true });
   document.addEventListener("mouseover", () => { pointerEntered = true; }, { passive: true });
-  // The page's own height, for the window that holds it (numbers only).
-  const size = () => { try { b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
+  // The page's own height, for the window that holds it (numbers only). A reading made while the frame has no width is no reading (the frame
+  // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
+  // a width, and it is said when it does (the observer fires as the body takes its width).
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
@@ -585,9 +605,8 @@ export function ownCardPage(input: {
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
-<header class="own-head">${SHIELD}<div class="own-words">${head}</div></header>
-${preview}
-${all}
+<header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
+${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids)}
 ${review}
 <div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>

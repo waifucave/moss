@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { BashEditPairer, bashCommandOf, bashEditedPaths, stripHeredocBodies } from "../../src/sessions/bash-edits";
+import { liveMounts } from "../../src/fence/live-mounts";
 
 // The edited-files index's Bash source: the files a command WRITES, read statically off its text.
 const R = "/repo";
@@ -158,5 +159,28 @@ describe("BashEditPairer", () => {
     p.observe("c", call("c", "touch c"), R);
     expect(p.observe("a", result("a", false), undefined)).toEqual([]);   // evicted
     expect(p.observe("c", result("c", false), undefined)).toEqual(["/repo/c"]);
+  });
+});
+
+describe("a Bash target in a live folder", () => {
+  test("is recorded by its path alone: the engine never looks at it to tell a folder from a file", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "bash-edits-live-")));
+    const point = join(root, "home", "Beta");
+    mkdirSync(join(point, "project"), { recursive: true });
+    mkdirSync(join(root, "mine"), { recursive: true });
+    try {
+      // Without a live folder there, the folder is looked at: the move lands inside it.
+      // (A move's source is a change too: it is gone from where it was.)
+      const src = join(root, "a.txt");
+      expect(bashEditedPaths("mv a.txt home/Beta/project", root)).toEqual([join(point, "project", "a.txt"), src]);
+      expect(bashEditedPaths("mv a.txt mine", root)).toEqual([join(root, "mine", "a.txt"), src]);
+      liveMounts.add({ point, computer: "Beta", session: "s1" });
+      // In a live folder it is not looked at: the target is the path as the command names it. The bot's own folder still is.
+      expect(bashEditedPaths("mv a.txt home/Beta/project", root)).toEqual([join(point, "project"), src]);
+      expect(bashEditedPaths("mv a.txt mine", root)).toEqual([join(root, "mine", "a.txt"), src]);
+    } finally {
+      liveMounts.remove(point);
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

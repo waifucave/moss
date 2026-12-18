@@ -3,8 +3,12 @@
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { otherComputersLine } from "../../src/bots/prompt";
-import { computerField } from "../../src/tree/computer-tools";
-import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
+import { computerField, computerTools } from "../../src/tree/computer-tools";
+import { devicesBlock } from "../../src/runtime-sdk/turn-loop/prompt";
+import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, newSessionShellMode, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
+
+/** What no text of a top-level attached session may teach: a call that names its own computer (no such field is offered there). */
+const PER_CALL_COMPUTER = /name (the|that|a|its) computer|for (that|this) call|call alone|per-call|call's own computer/i;
 
 const LUNA: Caller = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" };
 const NAMES = ["Alpha", "Beta", "Gamma"];
@@ -28,8 +32,11 @@ function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
 
 describe("the mode", () => {
   test("the product's default and what a stored value reads as", () => {
-    expect(DEFAULT_SHELL_MODE).toBe("by-folder");
+    expect(DEFAULT_SHELL_MODE).toBe("attached");
     expect(shellModeOf("attached")).toBe("attached");
+    // A session that starts now: nothing stored is attached; what is stored is itself; an unknown value is by-folder. A session recorded
+    // before (no mode, or by-folder) keeps what it has: `shellModeOf` of its record, whatever the default is.
+    expect([undefined, "attached", "by-folder", "any-command"].map((v) => newSessionShellMode(v))).toEqual(["attached", "attached", "by-folder", "by-folder"]);
     for (const v of ["by-folder", "any-command", "", undefined, 5, null, "Attached"]) expect([v, shellModeOf(v)]).toEqual([v, "by-folder"]);
     expect(router(undefined).shell).toBe(DEFAULT_SHELL_MODE);
   });
@@ -126,7 +133,7 @@ describe("attached: where each call goes", () => {
     expect(r.route("Read", { file_path: "x" }, { computer: "Gamma" })).toEqual({ kind: "other", computer: "Gamma", online: true, cwd: "home/Gamma" });
     expect(r.route("Bash", { command: "ls" }, { computer: "Alpha" })).toEqual({ kind: "local" });
     const unknown = r.route("Bash", { command: "ls" }, { computer: "Nowhere" });
-    expect(unknown).toMatchObject({ kind: "refused", reason: expect.stringContaining("no computer is called Nowhere (the computers: Alpha, Beta, Gamma)") });
+    expect(unknown).toMatchObject({ kind: "refused", reason: expect.stringContaining("no environment is called Nowhere (the environments: Alpha, Beta, Gamma)") });
     expect(r.attachedTo).toBe("Beta");
     expect(router("by-folder").route("Bash", { command: "ls" }, { computer: "Beta" }).kind).toBe("refused");
   });
@@ -151,7 +158,7 @@ describe("what a session is taught", () => {
   test("attached teaches attach, list and transfer, and not cd into a computer; by-folder is as it was", () => {
     const base = { computer: "Alpha", scratch: "/s" };
     const attached = otherComputersLine({ ...base, shell: "attached" });
-    for (const word of ["list_computers", "attach_computer", "transfer_files", "does not move you", "computer offline"]) expect(attached).toContain(word);
+    for (const word of ["list_environments", "attach_environment", "transfer_files", "does not move you", "environment offline"]) expect(attached).toContain(word);
     expect(attached).not.toContain("start the command with");
     expect(attached).not.toContain("only `cp` and `mv`");
     // Attached mode never speaks of a live folder, whether or not this computer can make one: nothing is mounted for it.
@@ -161,8 +168,8 @@ describe("what a session is taught", () => {
     expect(mounted).not.toContain("start the command with");
     // By-folder, and nothing said: the same text, still teaching `cd home/<Computer>/…` and not the attach tools.
     expect(otherComputersLine({ ...base, shell: "by-folder" })).toBe(otherComputersLine(base));
-    expect(otherComputersLine(base)).toContain("A shell command that starts with `cd home/…` into another computer runs on that computer");
-    expect(otherComputersLine(base)).not.toContain("attach_computer");
+    expect(otherComputersLine(base)).toContain("A shell command that starts with `cd home/…` into another environment runs in that environment");
+    expect(otherComputersLine(base)).not.toContain("attach_environment");
     expect(otherComputersLine({ ...base, mount: {} })).toContain("start the command with `cd home/<Computer>/…`");
   });
 
@@ -170,17 +177,106 @@ describe("what a session is taught", () => {
     const by = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES);
     expect(by).toContain("Run it there (`cd home/Beta/work && <command>`)");
     const attached = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached");
-    expect(attached).toContain("attach_computer");
+    expect(attached).toContain("attach_environment");
     expect(attached).toContain("transfer_files");
-    expect(attached).toContain("name the computer for that call");
+    expect(attached).toContain("Attach to Beta (attach_environment) to run it there, or use transfer_files.");
+    expect(attached).not.toMatch(PER_CALL_COMPUTER);
     expect(attached).not.toMatch(/live folder|in your shell/);
     expect(attached).not.toContain("cd home/Beta/work");
   });
 
-  test("the per-call computer field is offered only with two or more computers", () => {
+  test("no text of an attached session teaches naming a computer for a call: only attach_environment and transfer_files", async () => {
+    // The hint after a failed command that names another computer's path.
+    const hint = elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached")!;
+    expect(hint).toContain("attach_environment");
+    expect(hint).toContain("transfer_files");
+    expect(hint).not.toMatch(PER_CALL_COMPUTER);
+    // The refusal of a workdir that is another computer's folder.
+    // (attached to another computer: on this one a call is the runtime's own and has no such refusal)
+    const onBeta = router("attached");
+    onBeta.attach("Beta");
+    const refused = onBeta.route("Bash", { command: "ls", workdir: "home/Gamma/proj" });
+    expect(refused.kind).toBe("refused");
+    const reason = (refused as { reason: string }).reason;
+    expect(reason).toContain("never moves it");
+    expect(reason).toContain("attach_environment");
+    expect(reason).toContain("transfer_files");
+    expect(reason).not.toMatch(PER_CALL_COMPUTER);
+    // The bot's and the coding session's computers line (the MOSS Code bridge's instructions are this line).
+    const line = otherComputersLine({ computer: "Alpha", scratch: "/s", shell: "attached" });
+    expect(line).toContain("attach_environment");
+    expect(line).toContain("transfer_files");
+    expect(line).not.toMatch(PER_CALL_COMPUTER);
+    // The devices block: a `computer` field is a plugin tool's, never a built-in tool's.
+    const devices = devicesBlock("Alpha", undefined, false, true);
+    expect(devices).toContain("(list_environments, attach_environment; an attach lasts across turns until you attach again); transfer_files carries files between environments.");
+    expect(devices).toContain("A plugin tool that takes a `computer` field says where it runs.");
+    expect(devicesBlock("Alpha", undefined, false, false)).toContain("A plugin tool that takes a `computer` field says where it runs.");
+    expect(devices).not.toContain("Where a tool takes");
+    expect(devices).not.toMatch(PER_CALL_COMPUTER);
+    // The tools' own texts: descriptions, parameter texts and every answer.
+    const here = router("attached");
+    const tools = computerTools({
+      router: here,
+      directory: { self: () => "Alpha", get: (n: string) => (NAMES.includes(n) ? { name: n, aliases: [], online: n !== "Gamma", level: "ask-risky", home: homeOf(n), os: "macos" } : undefined) } as never,
+      names: () => NAMES,
+      transfer: async () => ({ text: "Copied.", isError: false }),
+    });
+    const said: string[] = [];
+    for (const t of tools) said.push(t.name, t.description, JSON.stringify(t.inputSchema));
+    const by = (name: string) => tools.find((t) => t.name === name)!;
+    for (const answer of [
+      await by("list_environments").run({}),
+      await by("attach_environment").run({ environment_id: "Beta" }),
+      await by("attach_environment").run({ environment_id: "Alpha" }),
+      await by("attach_environment").run({ environment_id: "Gamma" }),
+      await by("attach_environment").run({ environment_id: "Nowhere" }),
+      await by("attach_environment").run({}),
+      await by("attach_environment").run({ environment_id: "Alpha", folder: "proj" }),
+      await by("transfer_files").run({}),
+      await by("transfer_files").run({ from: "a", to: "b" }),
+    ]) said.push(answer.text);
+    for (const text of said) expect([text, PER_CALL_COMPUTER.test(text)]).toEqual([text, false]);
+    expect(by("attach_environment").description).toContain("until you call attach_environment again");
+    expect(by("transfer_files").description).toContain("between environments");
+    expect(said.join("\n")).toContain("transfer_files moves files between environments.");
+  });
+  test("no text an attached agent reads says computer for an environment (computer use, the computer_offline code and a plugin's `computer` field aside)", async () => {
+    /** The word, once what is not about an environment is taken out. */
+    const COMPUTER_WORD = /\bcomputers?\b/i;
+    const strip = (t: string) => t.replace(/computer use/gi, "").replace(/computer_offline/g, "").replace(/a `computer` field/g, "");
+    const said: string[] = [];
+    said.push(otherComputersLine({ computer: "Alpha", scratch: "/s", shell: "attached" }));
+    said.push(devicesBlock("Alpha", [{ name: "Alpha", online: true, os: "macos", main: true }, { name: "Beta", online: false }], false, true));
+    said.push(elsewhereHint("cat home/Beta/work/a.txt", "Alpha", NAMES, "attached")!);
+    const onBeta = router("attached");
+    onBeta.attach("Beta");
+    said.push((onBeta.route("Bash", { command: "ls", workdir: "home/Gamma/proj" }) as { reason: string }).reason);
+    said.push((onBeta.route("Bash", { command: "ls" }, { computer: "Nowhere" }) as { reason: string }).reason);
+    said.push((onBeta.route("Read", { file_path: "home/Nowhere/x" }) as { reason: string }).reason);
+    said.push(JSON.stringify(computerField(["Alpha", "Beta"])));
+    const here = router("attached");
+    const tools = computerTools({
+      router: here,
+      directory: { self: () => "Alpha", get: (n: string) => (NAMES.includes(n) ? { name: n, aliases: [], online: n !== "Gamma", level: "ask-risky", home: homeOf(n), os: "macos" } : undefined) } as never,
+      names: () => NAMES,
+      transfer: async () => ({ text: "Copied.", isError: false }),
+      checkFolder: async () => "home/Beta/nope isn't a folder there.",
+    });
+    for (const t of tools) said.push(t.description, JSON.stringify(t.inputSchema));
+    const by = (name: string) => tools.find((t) => t.name === name)!;
+    for (const input of [{ environment_id: "Beta" }, { environment_id: "Beta", folder: "nope" }, { environment_id: "Alpha" }, { environment_id: "Gamma" }, { environment_id: "Nowhere" }, { environment_id: "Beta", strict_match: true }, { list_index: 7 }, {}, { environment_id: "Alpha", folder: "proj" }, { environment_id: "Beta", list_index: 0 }]) {
+      said.push((await by("attach_environment").run(input)).text);
+    }
+    said.push((await by("list_environments").run({})).text);
+    said.push((await by("transfer_files").run({})).text);
+    for (const text of said) expect([text, COMPUTER_WORD.test(strip(text))]).toEqual([text, false]);
+  });
+
+  test("the per-call environment_id field is offered only with two or more computers", () => {
     expect(computerField(["Alpha"])).toEqual({});
     expect(computerField([])).toEqual({});
-    expect(Object.keys(computerField(["Alpha", "Beta"]))).toEqual(["computer"]);
+    expect(Object.keys(computerField(["Alpha", "Beta"]))).toEqual(["environment_id"]);
     expect(JSON.stringify(computerField(["Alpha", "Beta"]))).toContain("Alpha, Beta");
   });
 });

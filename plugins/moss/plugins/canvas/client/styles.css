@@ -34,11 +34,6 @@
   color: inherit;
 }
 
-.cv :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 2px;
-}
-
 /* ---- Its line on the window's bar (`page.bar`): the count, ended sessions, and + at the right end ---- */
 
 .cv-barline {
@@ -59,11 +54,6 @@
   font: inherit;
   color: inherit;
   -webkit-app-region: no-drag;
-}
-
-.cv-barline :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 1px;
 }
 
 .cv-summary {
@@ -240,6 +230,30 @@
 
 .cv-node[data-open] .cv-card {
   box-shadow: var(--moss-shadow-float);
+}
+
+/* Open, the card takes the room that is free around it (Block.tsx fits it) and no more: its head and its composer keep their size, and
+   when the room is short the session's last line is what gives way and scrolls. */
+.cv-node[data-open] .cv-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.cv-node[data-open] .cv-head,
+.cv-node[data-open] .cv-composer,
+.cv-node[data-open] .cv-actions {
+  flex: none;
+}
+
+.cv-node[data-open] .cv-more {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cv-node[data-open] .cv-last {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .cv-node[data-motion="ended"] .cv-card {
@@ -751,7 +765,7 @@
 }
 
 .cv-composer:focus-within {
-  border-color: var(--moss-color-focus);
+  border-color: var(--moss-color-hairline-raised);
 }
 
 .cv .cv-composer__field {
@@ -1045,11 +1059,6 @@
 
 .cv-corner:hover {
   background: var(--moss-color-hover);
-}
-
-.cv-corner:focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 1px;
 }
 
 /* ---- A narrow window ---- */

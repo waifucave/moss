@@ -47,7 +47,7 @@ import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
 import { LEVEL_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
-import { blocking } from "../../loop-watch";
+import { blocking, point } from "../../loop-watch";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -325,6 +325,12 @@ export const MCP_FIRST_LISTING_WAIT_MS = 5_000;
 /** How long a listing that failed with "closed" waits for the host to say why (a stop, a crash) before it reads the state. */
 const HOST_STATE_WAIT_MS = 250;
 
+/** How long the listing that follows a worker's loss waits for the host to say the plugin runs again, before it lists anyway. */
+const HOST_RUNNING_WAIT_MS = 3_000;
+
+/** How many times a listing is made, in all, after a worker went: a worker that keeps going fails the listing (and says why). */
+const RELIST_TRIES = 3;
+
 /** How long a turn waits, at its start, for a plugin the host reports as still STARTING to list its tools, when nothing
  *  of it is being listed yet (its last listing failed on the way up, or its servers came with it): a couple of seconds,
  *  then the turn goes ahead without them (logged once per plugin) and the session is opened again with the tools when
@@ -487,19 +493,32 @@ export class PluginMcp {
   /** The manifest's instructions file, read inside the plugin's folder, capped. */
   #instructions(c: Contribution): string | undefined {
     const path = (c.value as HostServerEntry).instructions;
-    const folder = this.#o.registry.get(c.pluginId)?.folder;
+    const record = this.#o.registry.get(c.pluginId);
+    const folder = record?.folder;
     if (path === undefined || folder === undefined) return undefined;
+    // Read once per installed tree (a slow folder held the listing on it): the tree hash names the files, so an update
+    // reads again. A development folder (no tree hash) is read every time.
+    const key = record?.treeHash !== undefined ? `${c.pluginId}\0${record.treeHash}\0${folder}\0${path}` : undefined;
+    if (key !== undefined && this.#instructionsRead.has(key)) return this.#instructionsRead.get(key);
+    let out: string | undefined;
     try {
       const root = realpathSync(folder);
       const file = realpathSync(join(root, path));
       const rel = relative(root, file);
-      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
-      const text = readFileSync(file, "utf8").trim();
-      return text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) out = undefined;
+      else {
+        const text = readFileSync(file, "utf8").trim();
+        out = text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      }
     } catch {
-      return undefined;
+      out = undefined;
     }
+    if (key !== undefined) this.#instructionsRead.set(key, out);
+    return out;
   }
+
+  /** Each server's instructions as read, by its plugin's tree (`#instructions`). */
+  readonly #instructionsRead = new Map<string, string | undefined>();
 
   /** The key each active `host` server is served under, and the ones refused (with why). */
   #keys(): { served: { key: string; c: Contribution }[]; refused: { c: Contribution; why: string }[] } {
@@ -580,11 +599,13 @@ export class PluginMcp {
     });
     try {
       const r = await Promise.race([client.request("tools/list", {}, { timeoutMs }), timeout]);
+      point("plugin MCP: a server answered its listing");
       // A tool offered only while its plugin holds a capability (its server's `needs`, any plugin's): one that could only
       // refuse without it isn't listed (the web plugin's WebFetch reads any public page through `network:public`).
       const needs = (c.value as { needs?: Readonly<Record<string, string>> }).needs;
       const granted = needs === undefined ? [] : (this.#o.registry.get(c.pluginId)?.granted ?? []);
-      const tools = (isObject(r) && Array.isArray(r.tools) ? r.tools : []).filter((t): t is Record<string, unknown> => isObject(t) && typeof t.name === "string").filter((t) => {
+      // The listing's tools read (the loop watch names each step of a listing, so a block in one says which).
+      const tools = blocking("plugin MCP: a listing's tools read", () => (isObject(r) && Array.isArray(r.tools) ? r.tools : []).filter((t): t is Record<string, unknown> => isObject(t) && typeof t.name === "string").filter((t) => {
         const need = needs?.[t.name as string];
         return need === undefined || granted.includes(need);
       }).map((t) => {
@@ -606,8 +627,8 @@ export class PluginMcp {
           ...(ui === undefined ? {} : { ui }),
           ...(byLevel.texts === undefined ? {} : { descriptionByLevel: byLevel.texts }),
         };
-      });
-      const instructions = this.#instructions(c);
+      }));
+      const instructions = blocking("plugin MCP: a server's instructions read", () => this.#instructions(c));
       const record = this.#o.registry.get(c.pluginId);
       return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(instructions === undefined ? {} : { instructions }) };
     } finally {
@@ -634,7 +655,7 @@ export class PluginMcp {
     this.#want = want;
     let dropped = false;
     for (const key of [...this.#listed.keys()]) if (!want.has(key)) { this.#listed.delete(key); dropped = true; }
-    if (dropped) this.#listingWatchers.emit();
+    if (dropped) this.#emitListing();
     for (const [key, c] of this.#clients) {
       if (!want.has(key)) {
         c.client.close();
@@ -744,6 +765,52 @@ export class PluginMcp {
     }
   }
 
+  /** `#list` for the try after a worker went, kept on the plugin's host state. A stop, a restart or a reload closes the plugin's channels
+   *  FIRST and changes its state only after its worker has answered the stop, which on a busy computer is later than `HOST_STATE_WAIT_MS`:
+   *  a channel opened in between is never closed by it and would wait out the whole listing limit for a worker that is not coming back.
+   *  So the try is given up the moment the host says the plugin left `running` (or was stopped); stopped on purpose ends it (the caller
+   *  reads that), anything else waits (at most `HOST_RUNNING_WAIT_MS`) for the plugin to run again and lists once more, up to
+   *  `RELIST_TRIES` times. */
+  async #listWhileHosted(key: string, c: Contribution): Promise<Listed> {
+    const watch = this.#o.host.watch;
+    const state = (): string | undefined => { try { return this.#o.host.status?.(c.pluginId)?.state; } catch { return undefined; } };
+    if (watch === undefined) return this.#list(key, c);
+    for (let tries = 1; ; tries++) {
+      const wasRunning = state() === "running";
+      const sub: { off?: Unsubscribe } = {};
+      const left = new Promise<string>((resolve) => {
+        sub.off = watch.call(this.#o.host, (s) => { if (s.pluginId === c.pluginId && (s.state === "stopped" || (wasRunning && s.state !== "running"))) resolve(s.state); });
+      });
+      const listing = this.#list(key, c);
+      listing.catch(() => {});
+      let outcome: string | undefined;
+      try {
+        outcome = await Promise.race([listing.then(() => undefined), left]);
+        if (outcome === undefined) return await listing;
+      } finally {
+        sub.off?.();
+      }
+      // The plugin left `running` under this try: its channel (if one opened) is let go.
+      this.#clients.get(key)?.client.close();
+      this.#clients.delete(key);
+      if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${this.#o.host.status?.(c.pluginId)?.reason ?? "stopped"}`);
+      if (tries >= RELIST_TRIES || this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin's worker went again during the listing");
+      await this.#hostRunning(c.pluginId);
+    }
+  }
+
+  /** Until the host says the plugin runs, or it is stopped, or `HOST_RUNNING_WAIT_MS` passes. */
+  async #hostRunning(pluginId: string): Promise<void> {
+    const state = (): string | undefined => { try { return this.#o.host.status?.(pluginId)?.state; } catch { return undefined; } };
+    if (state() === "running" || state() === "stopped" || this.#o.host.watch === undefined) return;
+    await new Promise<void>((resolve) => {
+      let off: Unsubscribe | undefined;
+      const timer = setTimeout(done, HOST_RUNNING_WAIT_MS);
+      function done() { clearTimeout(timer); off?.(); resolve(); }
+      off = this.#o.host.watch!((s) => { if (s.pluginId === pluginId && (s.state === "running" || s.state === "stopped")) done(); });
+    });
+  }
+
   /** One server's listing task: lists it, again while it was asked to, and publishes each result. */
   #listOne(key: string): Promise<void> {
     // A listing any trigger but the retry timer starts counts the tries from the beginning.
@@ -760,6 +827,7 @@ export class PluginMcp {
         if (c === undefined || this.#closed) return;
         try {
           let listed: Listed;
+          let relisted = false;
           try {
             listed = await this.#list(key, c);
           } catch (err) {
@@ -772,28 +840,33 @@ export class PluginMcp {
             // see the plugin still "running" for an instant: the host's state is given that instant before it is read.
             await this.#hostStateSettled(c.pluginId);
             if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
-            this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`);
+            // What the host said when the worker went, as it is now: the line is written once the second listing has an outcome (below).
+            const went = `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`;
             try {
-              listed = await this.#list(key, c);
+              listed = await this.#listWhileHosted(key, c);
             } catch (again) {
-              // Removed or switched off while the second listing ran: not a failure either.
-              if (this.#stoppedOnPurpose(c.pluginId)) return;
+              // Removed or switched off while the second listing ran: not a failure either, and no line (the worker did not go
+              // under a server that was still wanted; its plugin was being stopped, slower than the host's state wait).
+              if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
+              this.#o.log?.(went);
               throw again;
             }
+            this.#o.log?.(went);
+            relisted = true;
           }
           if (this.#closed || this.#want.get(key) === undefined) return;
           const tries = this.#retries.get(key)?.n ?? 0;
           this.#clearRetry(key);
           const names = listed.tools.map((t) => t.name).join(", ");
           const before = this.#listed.get(key);
-          if (before === undefined || before.stopped !== undefined || before.tools.map((t) => t.name).join(", ") !== names) {
+          if (relisted || before === undefined || before.stopped !== undefined || before.tools.map((t) => t.name).join(", ") !== names) {
             this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: listed ${listed.tools.length} tool(s)${names === "" ? "" : `: ${names}`}${tries > 0 ? ` (after ${tries} ${tries === 1 ? "try" : "tries"})` : ""}`);
           }
           this.#listed.set(key, listed);
           this.#failed.delete(key);
-          this.#listingWatchers.emit();
-          this.#sayClashes();
-          try { this.#o.onListed?.(); } catch { /* a listener never fails a listing */ }
+          this.#emitListing();
+          blocking("plugin MCP: tool clashes checked", () => this.#sayClashes());
+          try { blocking("plugin MCP: onListed", () => this.#o.onListed?.()); } catch { /* a listener never fails a listing */ }
         } catch (err) {
           if (this.#closed) return;
           // Its plugin went while the listing was on (removed, switched off; the host closes its channels then): the server
@@ -817,10 +890,10 @@ export class PluginMcp {
           const before = this.#listed.get(key);
           if ((err as { code?: unknown } | null)?.code === "plugin_stopped" && before !== undefined) {
             this.#listed.set(key, { ...before, stopped: err instanceof Error ? err.message : "plugin stopped" });
-            this.#listingWatchers.emit();
+            this.#emitListing();
           } else {
             this.#listed.delete(key);
-            this.#listingWatchers.emit();
+            this.#emitListing();
             this.#clients.get(key)?.client.close();
             this.#clients.delete(key);
           }
@@ -829,6 +902,11 @@ export class PluginMcp {
     })().finally(() => { this.#inflight.delete(key); });
     this.#inflight.set(key, task);
     return task;
+  }
+
+  /** Tells the listing's watchers (each running session's tool list follows it), as a named step. */
+  #emitListing(): void {
+    blocking("plugin MCP: listing watchers told", () => this.#listingWatchers.emit());
   }
 
   /** Forgets a server's retries: its timer stopped and its count back to none. */

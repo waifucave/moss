@@ -81,7 +81,7 @@ describe("a replacing move on Windows, what it says", () => {
     const e = out as { code?: string; message?: string };
     console.log(`held by this engine: ${JSON.stringify(e?.message)} (code ${e?.code}) after ${Date.now() - started} ms; lines ${JSON.stringify(lines)}`);
     expect(e?.code).toBe("refused");
-    expect(e?.message).toBe("home/Studio/work/doc.txt is still being read by MOSS on this computer, so it can't be replaced yet; try again in a moment");
+    expect(e?.message).toBe("home/Studio/work/doc.txt is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment");
     expect(e?.message).not.toContain("close it there");
     expect(lines.some((l) => l.includes("at the first try"))).toBe(true);
     expect(lines.some((l) => l.includes("after 3 retries"))).toBe(true);
@@ -95,6 +95,6 @@ describe("a replacing move on Windows, what it says", () => {
     const { out } = await withErrors(() => h.move("home/Studio/work/doc.new", "home/Studio/work/doc.txt", { ...user, replace: true }));
     const e = out as { code?: string; message?: string };
     console.log(`held by this engine and another: ${JSON.stringify(e?.message)}`);
-    expect(e?.message).toBe("home/Studio/work/doc.txt is open in another program on this computer (EXCEL.EXE (pid 4242)), so it can't be replaced now; close it there and try again");
+    expect(e?.message).toBe("home/Studio/work/doc.txt is open in another program in this environment (EXCEL.EXE (pid 4242)), so it can't be replaced now; close it there and try again");
   }, 60_000);
 });

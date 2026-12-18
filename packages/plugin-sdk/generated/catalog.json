@@ -1025,7 +1025,7 @@
       "context": [
         "session"
       ],
-      "doc": "The panel host, keyed by panel: each stock panel (session, terminal, diff, files, browser, agent) is a plugin of its own, and replaceable. An entry whose key is not a stock one ADDS a panel of the plugin's own, with a button of its own beside the stock ones: it needs a `title`, `icon` is optional, and `when.session` (`bot`, `agent`, `coding`) says which tabs show it (all when absent). Inside a bot's plugin it shows on that bot's tab only; beside the bot (`\"app\": true`) or in a plugin with no bot, on every tab of the kinds it names. A panel for some sessions only says so with `when.session` (the code-only panels: `\"coding\"`); a stock key no plugin fills shows the host's placeholder.",
+      "doc": "The panel host, keyed by panel: each stock panel (session, terminal, diff, files, browser, agent) is a plugin of its own, and replaceable. An entry whose key is not a stock one ADDS a panel of the plugin's own, with a button of its own beside the stock ones: it needs a `title`, `icon` is optional, and `when.session` (`bot`, `agent`, `coding`) says which tabs show it (all when absent). Inside a bot's plugin it shows on that bot's tab only; beside the bot (`\"app\": true`) or in a plugin with no bot, on every tab of the kinds it names. A panel for some sessions only says so with `when.session` (the code-only panels: `\"coding\"`); a stock key no plugin fills shows the host's placeholder. Each part is a tab in the panel's row, titled with its entry's `title` until the part says what it shows: `useTabTitle(\"Budget.xlsx\")` (or the `setTitle` callback in its props) sets that tab's title, as plain text; the icon stays the entry's.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2388,10 +2388,10 @@
     {
       "name": "color.focus",
       "type": "color",
-      "default": "#0A0A0A",
-      "dark": "#F2F2F2",
+      "default": "#7A7A7A",
+      "dark": "#8C8C8C",
       "follows": "system",
-      "doc": "The keyboard focus ring."
+      "doc": "The keyboard focus ring: a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes."
     },
     {
       "name": "bubble.user.background",
@@ -2896,21 +2896,21 @@
     {
       "name": "focus.ring.color",
       "type": "color",
-      "default": "#0A0A0A",
-      "dark": "#F2F2F2",
-      "doc": "The focus ring's colour: the theme's ink (`color.focus`'s value)."
+      "default": "#7A7A7A",
+      "dark": "#8C8C8C",
+      "doc": "The focus ring's colour: a soft neutral grey (`color.focus`'s value)."
     },
     {
       "name": "focus.ring.width",
       "type": "dimension",
-      "default": "2px",
+      "default": "1.5px",
       "doc": "The focus ring's line."
     },
     {
       "name": "focus.ring.offset",
       "type": "dimension",
-      "default": "1px",
-      "doc": "The gap between a control and its focus ring (a panel's own ring sits inside it, at -2px)."
+      "default": "-2px",
+      "doc": "The gap between a control and its focus ring: negative, so the ring sits just inside the control's edge and follows its corner."
     },
     {
       "name": "line.width",

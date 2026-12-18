@@ -32,7 +32,6 @@
   line-height: var(--moss-font-line-body);
 }
 .cl-figure-settings button, .cl-figure-settings input { font: inherit; }
-.cl-figure-settings :focus-visible { outline: 2px solid var(--moss-color-focus); outline-offset: -2px; }
 .cl-figure-settings__text { display: flex; flex-direction: column; gap: var(--moss-space-xs); }
 .cl-figure-settings__label { font-weight: 600; }
 .cl-figure-settings__detail, .cl-figure-settings__empty, .cl-figure-settings__from { color: var(--moss-color-text-secondary); margin: 0; }

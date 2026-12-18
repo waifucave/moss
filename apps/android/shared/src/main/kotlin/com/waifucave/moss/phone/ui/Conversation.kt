@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.ui
 
+import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
@@ -63,6 +64,8 @@ data class ComposerPreset(
     val draft: String? = null, val focus: Boolean = false, val picker: Boolean = false,
     /** A sample file staged at the start; [bigFile] one over the limit, for the refusal (the fake build's pictures). */
     val file: PresetFile? = null, val bigFile: PresetFile? = null,
+    /** A control open at the start ([Controls]): the effort slider, the model sheet, the level sheet or the confirmation (the fake build's pictures). */
+    val controls: String? = null,
 )
 
 /** A file a picture stages: a name and a size; its bytes are zeros (never read from anywhere). */
@@ -113,6 +116,7 @@ fun ConversationScreen(
     val now = nowMs()
     val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(preset.picker) }
+    var controlsOpen by remember { mutableStateOf(preset.controls) }
     val density = LocalDensity.current
     LaunchedEffect(model) { model.run() }
     LaunchedEffect(preset.draft) { preset.draft?.let { model.draft = it } }
@@ -139,7 +143,7 @@ fun ConversationScreen(
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (model.statusLine != null) add(Item.Status)
+        if (model.turnLine != null) add(Item.Status)
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -204,16 +208,23 @@ fun ConversationScreen(
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
         if (bot == null) ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+        // The link coming back: one quiet line under the header, wherever the person is in the conversation.
+        if (bot == null && model.reconnecting) ReconnectingBar()
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
             Modifier.weight(1f).fillMaxWidth(),
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
+                // The list passes under a bot's top and the composer, and its rows fade out only where they pass under them
+                // (Android's fading edge, over the bars' own heights): nothing of ours is drawn over a message, so text reads fully
+                // right up to both, and at rest the first and the last rows start right at them.
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize().testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + BOT_TOP_FADE else 8.dp, bottom = composerH + COMPOSER_FADE + 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                    state = list, modifier = Modifier.fillMaxSize()
+                        .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
+                    // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
                     if (model.hasEarlier) item("earlier") {
                         TextButton(onClick = { scope.launch { model.loadEarlier() } }, modifier = Modifier.fillMaxWidth()) {
@@ -241,16 +252,10 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.padding(top = 6.dp))
-                            Item.Status -> StatusLine(model.statusLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
+                            Item.Status -> StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
                         }
                     }
                 }
-                    // What sits under the composer is the page's colour, with a soft fade above it: nothing of a message shows as a
-                    // smear behind the floating pill (the list's bottom padding keeps the newest message clear of the fade).
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        Box(Modifier.fillMaxWidth().height(COMPOSER_FADE).background(Brush.verticalGradient(0f to c.background.copy(alpha = 0f), 0.8f to c.background, 1f to c.background)))
-                        Box(Modifier.fillMaxWidth().height(composerH).background(c.background))
-                    }
                     if (pickerOpen) {
                         Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null) { pickerOpen = false }.clearAndSetSemantics {})
                     }
@@ -277,10 +282,11 @@ fun ConversationScreen(
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     }
-                    else Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it })
+                    else Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it })
                 }
             },
             overlay = { composerH ->
+                if (model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (pickerOpen && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
                         ComposerPicker(model, onClose = { pickerOpen = false },
@@ -291,7 +297,20 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
+    if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
     }
+    }
+}
+
+/**
+ * "Reconnecting…" while the link comes back, in a fixed place under the conversation's top: seen however far up the person
+ * has scrolled, and never over the newest message. The status line's own look, on the page's colour.
+ */
+@Composable
+internal fun ReconnectingBar(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().background(MossTheme.colors.background).testTag("reconnecting")) {
+        StatusLine(RECONNECTING_TEXT, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
     }
 }
 
@@ -313,12 +332,6 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
 private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
-        // Solid behind the face and the capsule (what passes under them is covered where the name is read), then a short fade.
-        // An opaque band in the page colour down to the capsule's lower edge, then a soft fade into the list below.
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).background(c.background))
-            Box(Modifier.fillMaxWidth().height(BOT_TOP_FADE).background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0f)))))
-        }
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
             Box(Modifier.align(Alignment.TopStart).padding(top = 12.dp)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
             if (browser) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp)) { RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) }
@@ -333,9 +346,8 @@ private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: ()
                 val density = LocalDensity.current
                 // The name keeps to a large-text limit so the capsule stays within the room the list leaves for it.
                 CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.3f))) {
-                    Text(
-                        bot.name, style = MossType.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
+                    Box(
+                        Modifier
                             .layout { m, constraints ->
                                 // The room under the face is shorter than the capsule (it overlaps the face): measured with no height limit.
                                 val p = m.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
@@ -346,7 +358,7 @@ private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: ()
                             .background(c.card.copy(alpha = 0.82f), CircleShape)
                             .border(0.5.dp, c.stroke, CircleShape)
                             .padding(horizontal = 18.dp, vertical = 5.dp),
-                    )
+                    ) { NameText(bot.name, MossType.title, c.text, Modifier.testTag("name")) }
                 }
             }
         }
@@ -373,7 +385,7 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onB
                     Modifier.align(Alignment.Center).padding(horizontal = if (model.browserTab != null) 108.dp else 60.dp).semantics(mergeDescendants = true) { heading() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(s.session.title ?: "Session", style = MossType.name.copy(fontSize = MossType.line.fontSize), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("session-title"))
+                    NameText(s.session.title ?: "Session", MossType.name.copy(fontSize = MossType.line.fontSize), c.text, Modifier.testTag("session-title"))
                     Text(listOfNotNull(AgentLook.of(s.session.backend).name, s.session.model).joinToString(" · "), style = MossType.small, color = c.secondary, maxLines = 1, modifier = Modifier.testTag("session-subtitle"))
                 }
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(40.dp).background(c.softButton, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
@@ -423,7 +435,6 @@ private fun MessageRow(message: ChatMessage, speaker: String, style: ReplyStyle,
         ) {
             Text(message.text, style = MossType.body, color = c.userBubbleText,
                 modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
-            message.device?.let { Text("from $it", style = MossType.small, color = c.secondary, modifier = Modifier.padding(top = 2.dp)) }
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {

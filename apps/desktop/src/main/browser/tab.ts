@@ -12,6 +12,7 @@ import { AGENT_VIEWPORT, MAX_VIEWPORT_PIXELS, isBrowserUrlAllowed, partitionFor,
 import { FrameStore } from "./frames";
 import { guardPage, hardenSession } from "./session";
 import { PRESENTING_RESETS } from "./presenting";
+import { firstIcon, siteIconData } from "./site-icon";
 
 /** Frame rates (S7 §7.1): a bot's tab draws at 10 fps while nobody watches, at 60 while the person does. */
 export const BOT_FPS = 10;
@@ -69,6 +70,11 @@ export abstract class BrowserTab {
   private readonly presented = new Set<string>();
   private presentedIn: string | undefined;
   private touchFromMouse = false;
+  /** The site's icon (`site-icon.ts`), the URL it was asked from (asked once per document), and the round of the ask
+   *  in flight: an answer from before a navigation is dropped. */
+  private icon: string | undefined;
+  private iconAsked: string | undefined;
+  private iconRound = 0;
 
   /** Whether the person's mouse reaches the page as touch (the device preview's `Emulation.setEmitTouchEventsForMouse`):
    *  the viewport then sends it as touch events itself (`viewport.ts`). */
@@ -90,6 +96,9 @@ export abstract class BrowserTab {
     guardPage(c);
     c.setWindowOpenHandler((details) => this.env.windowOpen(this, details));
     c.on("did-create-window", (child, details) => this.env.windowCreated(this, child, details));
+    // Another document (not a move within the page): its site icon is the new page's to declare; until then, none.
+    c.on("did-navigate", () => this.forgetIcon());
+    c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));
     for (const ev of ["did-start-loading", "did-stop-loading", "page-title-updated", "did-navigate", "did-navigate-in-page"] as const) {
       c.on(ev as "did-start-loading", () => this.changed());
     }
@@ -132,7 +141,32 @@ export abstract class BrowserTab {
       heldByUser: false,
       // lane HS: the view it is shown in, so a report never takes it away (the window half of the browser follows it).
       ...(this.place === "shown" && this.view !== undefined ? { view: this.view } : {}),
+      ...(!destroyed && this.icon !== undefined ? { icon: this.icon } : {}),
     };
+  }
+
+  /** The page declared its icons: the first is fetched once, through this tab's own session (`site-icon.ts`). The same
+   *  URL again asks nothing; a failure leaves the tab without one until the page's next declaration or document. */
+  private loadIcon(urls: readonly string[]): void {
+    const url = firstIcon(urls);
+    if (url === undefined || url === this.iconAsked || this.contents.isDestroyed()) return;
+    this.iconAsked = url;
+    const round = ++this.iconRound;
+    const session = this.contents.session;
+    void siteIconData(url, (u, init) => session.fetch(u, init)).then(
+      (icon) => {
+        if (round !== this.iconRound || this.contents.isDestroyed() || icon === this.icon) return;
+        this.icon = icon;
+        this.changed();
+      },
+      () => undefined,
+    );
+  }
+
+  private forgetIcon(): void {
+    this.iconRound++;
+    this.iconAsked = undefined;
+    this.icon = undefined;
   }
 
   changed(): void {

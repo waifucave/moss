@@ -70,6 +70,14 @@ class FakeEngineClient(
         tabBar,
         /** Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers. */
         tabBarMany,
+        /** Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends). */
+        longNames,
+        /** Paired; Alpha's conversation and the coding session c3's hold two messages each (a short conversation starts at the top). */
+        shortChat,
+        /** Paired; the coding session c2 runs on "6.3 Astra" with six efforts (high now) and its own approval level (ask before risky actions). */
+        composerControls,
+        /** Paired; an older engine: no session carries a level (they follow their computer's) and `session.setLevel` is not there. */
+        noLevel,
     }
 
     class Failure(message: String) : Exception(message)
@@ -111,6 +119,8 @@ class FakeEngineClient(
         paired = here
         when (scenario) {
             Scenario.quiet -> cardList = mutableListOf()
+            Scenario.composerControls -> {}
+            Scenario.noLevel -> sessionList.replaceAll { it.copy(level = null) }
             Scenario.idle, Scenario.loading, Scenario.sendFails, Scenario.browserTab, Scenario.screenShare -> {}
             Scenario.botLimit, Scenario.tallQuestion, Scenario.severalQuestions -> cardList = mutableListOf()
             Scenario.midTurn -> {
@@ -154,8 +164,19 @@ class FakeEngineClient(
                 conversations["c2"] = SampleData.deliveryConversation(MessageRole.agent).toMutableList()
             }
             Scenario.notices -> noticeList = SampleData.notices
-            Scenario.tabBar -> { cardList = mutableListOf(); setSessions(SampleData.tabBarSessions) }
-            Scenario.tabBarMany -> { cardList = mutableListOf(); setSessions(SampleData.tabBarSessions + SampleData.manySessions(60)) }
+            Scenario.tabBar -> { setSessions(SampleData.tabBarSessions) }
+            Scenario.tabBarMany -> { setSessions(SampleData.tabBarSessions + SampleData.manySessions(60)) }
+            Scenario.longNames -> {
+                botList = (SampleData.longNameBots + botList).toMutableList()
+                summaryList = (SampleData.longNameSummaries + summaryList).toMutableList()
+                sessionList.addAll(0, SampleData.longNameSessions)
+                for (b in SampleData.longNameBots) conversations[b.mainSession] = SampleData.conversation(b.id).toMutableList()
+                for (s in SampleData.longNameSessions) conversations[s.id] = SampleData.sessionMessages(s.id).toMutableList()
+            }
+            Scenario.shortChat -> {
+                conversations["s_alpha"] = SampleData.shortChat(MessageRole.bot).toMutableList()
+                conversations["c3"] = SampleData.shortChat(MessageRole.agent).toMutableList()
+            }
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }
@@ -286,11 +307,13 @@ class FakeEngineClient(
             ConversationKind.codingSession -> {
                 val row = sessionList.firstOrNull { it.id == session }
                 val options = SampleData.options(row?.backend ?: "claude-code")
-                val choices = options.models.map { it.choice }
-                val current = models[session] ?: row?.model ?: choices.firstOrNull()?.id
+                val astra = scenario == Scenario.composerControls && session == "c2"
+                val choices = (if (astra) listOf(SampleData.astra) + options.models else options.models).map { it.choice }
+                val current = models[session] ?: (if (astra) SampleData.astra.id else row?.model) ?: choices.firstOrNull()?.id
                 val levels = choices.firstOrNull { it.id == current }?.efforts ?: choices.firstOrNull()?.efforts ?: emptyList()
+                val resting = if (astra && current == SampleData.astra.id) "high" else null
                 ComposerOffers(pictures = true, commands = listOf(PluginCommand("tests.run", "Run the tests"), PluginCommand("review.diff", "Review the diff")),
-                    efforts = levels, effort = efforts[session] ?: levels.firstOrNull(), models = choices, model = current, files = true, fileLimit = FILE_LIMIT, fileCount = FILES_PER_MESSAGE)
+                    efforts = levels, effort = efforts[session] ?: resting ?: levels.firstOrNull(), models = choices, model = current, files = true, fileLimit = FILE_LIMIT, fileCount = FILES_PER_MESSAGE)
             }
         }
     }
@@ -513,6 +536,26 @@ class FakeEngineClient(
         letGo.addAll(follow.follow(session, seqs[session] ?: 0L))
     }
 
+    /** `setSessionLevel` calls, in order: (session, level, confirmed). */
+    val levelCalls = mutableListOf<Triple<String, String, Boolean>>()
+    /** Plays an older engine: it has no `session.setLevel` (-32601). */
+    var olderEngine = false
+    override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange {
+        maybeFail()
+        if (olderEngine || scenario == Scenario.noLevel) throw LevelNotOffered()
+        // The engine refuses fully automatic from a phone without the phone's confirmation.
+        if (level == PermissionLevel.Automatic.id && !confirmed) throw Failure("not confirmed")
+        levelCalls.add(Triple(session, level, confirmed))
+        val i = sessionList.indexOfFirst { it.id == session }
+        if (i < 0) return LevelChange()
+        // Lowering applies at once; raising, while a turn runs, at the turn's end (the engine's `applies`).
+        val order = PermissionLevel.values().map { it.id }
+        val raised = order.indexOf(level) > order.indexOf(sessionList[i].level ?: "")
+        sessionList[i] = sessionList[i].copy(level = level)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
+        return LevelChange(appliesWhenTurnEnds = raised && statusLines[session] != null)
+    }
+
     override suspend fun setSessionIcon(session: String, icon: String?) {
         maybeFail()
         iconCalls.add(session to icon)
@@ -557,6 +600,12 @@ class FakeEngineClient(
     /** The phone is back and dials again: every followed session is followed again from the last event the phone had heard in it, in one pass, and what was missed is replayed in order. */
     override suspend fun networkChanged() {
         networkChangedCount += 1
+        if (!holdsDial) comeBack()
+    }
+    /** The phone's dial is heard but the computer answers only when the test says so ([comeBack]): the link stays down meanwhile. */
+    var holdsDial = false
+    /** The computer answers the phone's dial: the link is back. */
+    fun comeBack() {
         if (!linkDown) return
         linkDown = false
         connection = ConnectionState.Connected

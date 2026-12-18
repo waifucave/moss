@@ -118,7 +118,7 @@ describe("a pieced write over a file", () => {
     expect(line).toContain(`(pid ${held.pid})`);
     console.log(`held open elsewhere: refused after ${took} ms with ${JSON.stringify(e?.message)} (code ${e?.code})`);
     expect(e?.code).toBe("refused");
-    expect(e?.message).toMatch(/^home\/Studio\/work\/Budget\.xlsx is open in another program on this computer \(.*(powershell|pwsh).*\)/i);
+    expect(e?.message).toMatch(/^home\/Studio\/work\/Budget\.xlsx is open in another program in this environment \(.*(powershell|pwsh).*\)/i);
     expect(took).toBeGreaterThan(1000);
     expect(Buffer.compare(readFileSync(file), OLD)).toBe(0);
     expect(temps(dir)).toEqual([]);
@@ -132,7 +132,7 @@ describe("a pieced write over a file", () => {
       const e = await rejection(commit(files, handle));
       console.log(`read-only target: ${JSON.stringify(e?.message)} (code ${e?.code})`);
       expect(e?.code).toBe("refused");
-      expect(e?.message).toBe("this computer refused home/Studio/work/Budget.xlsx");
+      expect(e?.message).toBe("this environment refused home/Studio/work/Budget.xlsx");
       expect(Buffer.compare(readFileSync(file), OLD)).toBe(0);
       expect(temps(dir)).toEqual([]);
     } finally {

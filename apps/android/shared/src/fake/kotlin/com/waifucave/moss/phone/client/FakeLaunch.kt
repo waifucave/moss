@@ -51,7 +51,7 @@ data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scen
                 scenario = b.getString("scenario")?.let { s -> FakeEngineClient.Scenario.entries.firstOrNull { it.name == s } } ?: FakeEngineClient.Scenario.idle,
                 startNew = b.getBoolean("startNew"), confirmUnpair = b.getBoolean("confirmUnpair"), scrollTop = b.getBoolean("scrollTop"), scrollTo = b.getString("scrollTo"),
                 openID = b.getString("open"),
-                composer = FakeComposer(b.getString("draft"), b.getBoolean("focus"), b.getBoolean("picker"), b.getBoolean("file"), b.getBoolean("bigFile")),
+                composer = FakeComposer(b.getString("draft"), b.getBoolean("focus"), b.getBoolean("picker"), b.getBoolean("file"), b.getBoolean("bigFile"), b.getString("controls")),
                 newBotName = b.getString("newBotName"),
             )
         }
@@ -59,8 +59,8 @@ data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scen
 }
 
 /** What a picture's composer starts with: a draft, the picker open, the sample file staged, or the big one refused. */
-data class FakeComposer(val draft: String? = null, val focus: Boolean = false, val picker: Boolean = false, val file: Boolean = false, val bigFile: Boolean = false) {
-    fun preset() = ComposerPreset(draft, focus, picker, if (file) FakeLaunch.SAMPLE_FILE else null, if (bigFile) FakeLaunch.BIG_FILE else null)
+data class FakeComposer(val draft: String? = null, val focus: Boolean = false, val picker: Boolean = false, val file: Boolean = false, val bigFile: Boolean = false, val controls: String? = null) {
+    fun preset() = ComposerPreset(draft, focus, picker, if (file) FakeLaunch.SAMPLE_FILE else null, if (bigFile) FakeLaunch.BIG_FILE else null, controls)
 }
 
 /** The sample computer the fake client serves ([SampleData]). */
@@ -68,11 +68,12 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
     override val now: Long = SampleData.now
     override val computerName: String = SampleData.computerName
     override val pinned: List<String> = SampleData.pinned
-    override val bots: List<Bot> = SampleData.bots
+    override val bots: List<Bot> = SampleData.bots + SampleData.longNameBots
     override val sessions: List<SessionRow> = when (scenario) {
         FakeEngineClient.Scenario.tabBar -> SampleData.tabBarSessions
         FakeEngineClient.Scenario.tabBarMany -> SampleData.tabBarSessions + SampleData.manySessions(60)
-        else -> SampleData.sessions
+        FakeEngineClient.Scenario.noLevel -> SampleData.sessions.map { it.copy(level = null) } + SampleData.longNameSessions
+        else -> SampleData.sessions + SampleData.longNameSessions
     }
     override val barSeed: List<String>? = if (scenario == FakeEngineClient.Scenario.tabBarMany) listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2") else null
     override val pairCode: String = "moss-pair:sample"

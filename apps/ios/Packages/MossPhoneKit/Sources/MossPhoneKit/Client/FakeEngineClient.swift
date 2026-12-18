@@ -60,6 +60,10 @@ public actor FakeEngineClient: EngineClient {
         case notices
         /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
         case tabBar
+        /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
+        case composerControls
+        /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
+        case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
     }
@@ -184,12 +188,24 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
         case .tabBar:
+            // The cards stay: c2's approval card is what the bar's "needs you" mark refers to.
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.tabBarSessions
+        case .composerControls:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            sessionList = SampleData.tabBarSessions
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
+            efforts["c2"] = "high"
+        case .longNames:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            botList = SampleData.longNameBots + SampleData.bots
+            summaryList = SampleData.longNameSummaries + SampleData.summaries
+            sessionList = SampleData.longNameSessions + SampleData.sessions
+            for b in SampleData.longNameBots { conversations[b.mainSession] = SampleData.conversation(for: b.id) }
+            for s in SampleData.longNameSessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
         case .tabBarMany:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-            cardList = []
             sessionList = SampleData.tabBarSessions + SampleData.manySessions(60)
             for r in sessionList where conversations[r.id] == nil { conversations[r.id] = SampleData.sessionMessages(for: r.id) }
         }
@@ -611,6 +627,25 @@ public actor FakeEngineClient: EngineClient {
         followedSeq[session] = nil
     }
 
+    /// The calls to `setSessionLevel`, in order; and whether this fake plays an older engine that refuses it from a phone.
+    public private(set) var levelCalls: [(session: String, level: String, confirmed: Bool)] = []
+    public private(set) var olderEngine = false
+    public struct FakeRefusal: Error {}
+    public func setOlderEngine(_ on: Bool) { olderEngine = on }
+    public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
+        try await maybeFail()
+        if olderEngine { throw LevelNotOffered() }
+        if level == "automatic" && !confirmed { throw FakeRefusal() }   // the engine refuses fully automatic without the phone's confirmation
+        levelCalls.append((session, level, confirmed))
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return LevelChange() }
+        // Lowering applies at once; raising, while a turn runs, at the turn's end (the engine's `applies`).
+        let order = PermissionLevel.allCases.map(\.level)
+        let raised = (order.firstIndex(of: level) ?? 0) > (order.firstIndex(of: sessionList[i].level ?? "") ?? 0)
+        sessionList[i].level = level
+        emit(.sessionChanged(sessionList[i]))
+        return LevelChange(appliesWhenTurnEnds: raised && statusLines[session] != nil)
+    }
+
     public func setSessionIcon(session: String, icon: String?) async throws {
         try await maybeFail()
         iconCalls.append((session, icon))
@@ -654,6 +689,13 @@ public actor FakeEngineClient: EngineClient {
     /// seen in it, in one pass, and what was missed is replayed in order.
     public func networkChanged() async {
         networkChangedCount += 1
+        if !holdsDial { comeBack() }
+    }
+    /// The phone's dial is heard but the computer answers only when the test says so (`comeBack`): the link stays down meanwhile.
+    public private(set) var holdsDial = false
+    public func setHoldsDial(_ v: Bool) { holdsDial = v }
+    /// The computer answers the phone's dial: the link is back.
+    public func comeBack() {
         guard linkDown else { return }
         linkDown = false
         connection = .connected

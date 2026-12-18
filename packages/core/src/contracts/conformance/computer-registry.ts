@@ -109,6 +109,19 @@ export function runComputerRegistryConformance(make: ComputerRegistryFactory): v
       expect(reg.self().level).toBe("ask");
     });
 
+    test("the settings list's confirmed proof raises a level, to Fully automatic too; without a proof a raise is still refused", async () => {
+      const clock = new FakeClock();
+      const reg = setup({ clock });
+      const refused = async (p: Promise<unknown>) => isContractError(await p.catch((e: unknown) => e), "refused");
+      await reg.setLevel("Studio", "read-only");
+      expect(await refused(reg.setLevel("Studio", "ask"))).toBe(true);
+      expect(reg.self().level).toBe("read-only");
+      await reg.setLevel("Studio", "ask", { via: "confirmed" });
+      expect(reg.self().level).toBe("ask");
+      await reg.setLevel("Studio", "automatic", { via: "confirmed" });
+      expect(reg.self().level).toBe("automatic");
+    });
+
     test("with no way to look a card up in the broker, no card raises a level (fails closed)", async () => {
       const clock = new FakeClock();
       const reg = setup({ clock });

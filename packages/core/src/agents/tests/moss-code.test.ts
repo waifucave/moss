@@ -51,7 +51,8 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
     extraBackends: (wire, self) => [new MossCodeBackend({
       clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: o.sandboxReady ?? SANDBOX_READY,
       // A bot's child is drawn by the bot's own builder (as `createAgents` hands it).
-      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome }),
+      // No PATH folders from the machine running the test (its own PATH may name folders of the person's real home).
+      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
       baseOptions: (x) => ({ ...baseOptionsFor(w.mossHome, spawn)(x), ...(o.base ?? {}) }),
       // The core always hands a gate (an open one without a switch); with none the backend fails closed.
       pause: o.pause ?? { mayAct: () => true },
@@ -89,13 +90,14 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const r = await attached.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "A", prompt: "hello", model: MODEL });
     expect(attached.host.get(r.sessionId)).toMatchObject({ shellMode: "attached", attachedComputer: "dev_beta_0000" });
     await attached.close();
-    // The product's default (by-folder) when the person's setting says nothing or something this version doesn't know; no start computer for a session nobody delegated from.
-    for (const stored of [undefined, "any-command", "by-folder"]) {
+    // Nothing stored: the product's default, attached, starting on the delegating bot's computer. A stored by-folder, or a value this version doesn't know: by-folder, with no start computer.
+    for (const [stored, want] of [[undefined, "attached"], ["any-command", "by-folder"], ["by-folder", "by-folder"]] as const) {
       const w = make(spawn, { durableHost: true, shellMode: () => stored, attachedOf: () => "dev_beta_0000" });
       world = w;
       const s = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "B", prompt: "hello", model: MODEL });
-      expect(w.host.get(s.sessionId)).toMatchObject({ shellMode: "by-folder" });
-      expect(w.host.get(s.sessionId)?.attachedComputer).toBeUndefined();
+      expect(w.host.get(s.sessionId)).toMatchObject({ shellMode: want });
+      if (want === "attached") expect(w.host.get(s.sessionId)?.attachedComputer).toBe("dev_beta_0000");
+      else expect(w.host.get(s.sessionId)?.attachedComputer).toBeUndefined();
       await w.close();
     }
     // Another backend's session records nothing.

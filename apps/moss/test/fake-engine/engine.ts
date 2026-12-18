@@ -11,13 +11,13 @@ import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "no
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
-  encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
+  ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, sealedCard, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -62,8 +62,15 @@ export interface FakeEngineOptions {
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
+  /** A pairing that reaches its four words right after `device.pair.begin`: the other device's name, and the engine's add card raised for it
+   *  (the renders' pairing scenes: the card, then Settings with the device paired once the card is answered yes). */
+  pairCard?: boolean;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** A third card waiting (Cobalt's): the strip scene with three cards. */
+  thirdCard?: boolean;
+  /** Juniper's short card and one long card: the strip scene with a card too tall for the strip's room. */
+  longCard?: boolean;
   /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
   names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
@@ -111,6 +118,8 @@ export interface FakeEngine {
   setActing(acting: boolean): void;
   /** A card the engine raises now: pending, routed, and told to every connection that follows the approvals. */
   raise(card: Card): void;
+  /** Makes the waiting cards the set a render scene names (the default two; with Cobalt's third; Juniper's with one long card): cards no longer in it are resolved, new ones raised. */
+  setCardSet(set: "default" | "three" | "long"): void;
   /** Runs before the next `card.list` is answered (a card raised between a connection's subscribe and its list). */
   beforeCardList(fn: () => void): void;
   /** Asks every app connection a request of the engine's own (`app.ping`, `app.quit`). */
@@ -153,7 +162,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const log: { method: string; params: unknown; conn: number }[] = [];
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
+  let pairedName: string | undefined;
+  let pairCardId: string | undefined;
+  let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
+  // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
+  let ui: { appearance?: "light" | "dark" | "system" } = {};
+  // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
+  let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
+  // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
+  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
@@ -235,8 +253,43 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pub.frame(o.picturePng);
     pictureId = pub.id;
   }
-  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now)).map((c) => [c.id, c]));
-  for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
+  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now, o.thirdCard === true, o.longCard === true)).map((c) => [c.id, c]));
+  const routedOf = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.kind === "change" && c.origin === "user" ? { own: true as const } : {}) });
+  const cardNow = new Map([...cards.keys()].map((id) => [id, id] as const));
+  const cardSeen = new Set(cards.keys());
+  let cardGen = 0;
+  for (const c of cards.values()) router.pending(routedOf(c));
+  const raiseCard = (card: Card): void => {
+    cards.set(card.id, card);
+    router.pending(routedOf(card));
+    event("approvals", { type: "card_requested", card });
+  };
+  /** The renders' pairing (`pairCard`): the other device is in and the engine's add card is raised, or (`done`) the device is already paired. */
+  const pairSteps = (pairingId: string, name: string, done = false): void => {
+    // The last pairing's card and device are put away, so each scene starts from the same Settings.
+    if (pairCardId !== undefined && cards.has(pairCardId)) { cards.delete(pairCardId); router.resolved(pairCardId); event("approvals", { type: "card_resolved", id: pairCardId, outcome: "denied", option: "deny" }); }
+    pairCardId = `card_pair_${++pairCount}`;
+    const cardId = pairCardId;
+    pairedName = undefined;
+    setTimeout(() => {
+      if (done) {
+        pairedName = name;
+        event("devices", { type: "pairing_changed", pairingId, step: "done" });
+        event("devices", { type: "device_changed", device: { id: "devphone000000000002", name, kind: "phone" } });
+        return;
+      }
+      event("devices", { type: "pairing_changed", pairingId, step: "words", peerName: name });
+      raiseCard(sealedCard({
+        id: cardId, kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
+        fields: {
+          title: { type: "text", text: "Add this device?" },
+          what: { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` },
+          detail: { type: "rows", rows: [{ label: ADD_CARD_ROW_LABELS.name, value: name, name: true }, { label: ADD_CARD_ROW_LABELS.kind, value: "phone" }, { label: ADD_CARD_ROW_LABELS.joins, value: "Studio", name: true }] },
+        },
+        options: [{ id: "deny", kind: "deny", label: "Don't add" }, { id: "approve", kind: "approve", label: "Add" }],
+      } as never));
+    }, 150);
+  };
 
   const conns = new Map<number, Conn>();
   let nextConn = 1;
@@ -586,11 +639,24 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         event("devices", { type: "account_changed", account });
         return { ok: true };
       case "device.list":
-        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }] };
+        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
         return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
+      case "cli.path.get":
+        return cliPath;
+      case "cli.path.set":
+        cliPath = { ...cliPath, on: params.on === true, say: params.on === true ? "On. New terminal windows find moss; windows already open don't." : cliPath.say };
+        return cliPath;
+      case "ui.settings":
+        return ui;
+      case "ui.set": {
+        const patch = (params.patch ?? {}) as { appearance?: unknown };
+        if (patch.appearance !== undefined && patch.appearance !== "light" && patch.appearance !== "dark" && patch.appearance !== "system") throw new RpcError(-32602, "appearance is light, dark or system");
+        ui = { ...ui, ...(patch.appearance !== undefined ? { appearance: patch.appearance } : {}) };
+        return { applied: true };
+      }
       case "device.relay.get":
         return relay;
       case "device.relay.set":
@@ -598,9 +664,14 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         relay = { mode: params.mode as "n0" | "off" | "custom", ...(params.mode === "custom" ? { url: String(params.url) } : {}) };
         return relay;
       case "device.pair.begin":
+        if (o.pairCard === true) pairSteps("pair_host", "Pixel");
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
         // The engine gives an app no words (its sealed card draws them): the fake sends none either.
+        if (o.pairCard === true) {
+          const code = String(params.code ?? "");
+          pairSteps("pair_join", code.startsWith("LONG") ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel", code === "PAIRED");
+        }
         return { pairingId: "pair_join", expiresAt: now + 600_000 };
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };
@@ -620,6 +691,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
             { key: "speakReplies", type: "boolean", title: "Speak replies", scope: "account", required: false, value: true, set: false },
           ] };
         }
+        if (params.id === "moss/notifications") return { settings: Object.entries(notices).map(([key, value]) => ({ key, type: "boolean", title: key, scope: "account", required: false, value, set: false })) };
         return { settings: [] };
       case "bot.pluginSettings":
         piece("bots", method);
@@ -628,6 +700,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           { key: "silent", type: "boolean", title: "No voice for this bot", scope: "bot", required: false, value: false, set: false },
         ] }] };
       case "plugin.settings.set":
+        if (params.id === "moss/notifications" && typeof params.key === "string" && params.key in notices && typeof params.value === "boolean") notices[params.key] = params.value;
         return { applied: true };
       default:
         throw notServed(method);
@@ -677,11 +750,29 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     answered: () => [...answered],
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
-    raise: (card) => {
-      cards.set(card.id, card);
-      router.pending({ id: card.id, ...(card.session !== undefined ? { session: card.session } : {}), ...(card.bot !== undefined ? { bot: card.bot } : {}) });
-      event("approvals", { type: "card_requested", card });
+    setCardSet: (set) => {
+      const want = new Map(cardsAt(now, set === "three", set === "long").map((c) => [c.id, c]));
+      // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
+      for (const [base, id] of [...cardNow]) {
+        if (want.has(base)) continue;
+        cards.delete(id);
+        router.resolved(id);
+        event("approvals", { type: "card_resolved", id, outcome: "denied", option: "deny" });
+        cardNow.delete(base);
+      }
+      for (const [base, c] of want) {
+        if (cardNow.has(base)) continue;
+        const id = cardSeen.has(base) ? `${base}_${++cardGen}` : base;
+        const { hash: _hash, ...rest } = c;
+        const card = id === base ? c : sealedCard({ ...rest, id } as Omit<Card, "hash">);
+        cardNow.set(base, id);
+        cardSeen.add(base);
+        cards.set(id, card);
+        router.pending(routedOf(card));
+        event("approvals", { type: "card_requested", card });
+      }
     },
+    raise: raiseCard,
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),

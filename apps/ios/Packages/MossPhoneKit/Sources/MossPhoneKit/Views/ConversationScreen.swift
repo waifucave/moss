@@ -74,14 +74,13 @@ public struct ConversationScreen: View {
                             .padding(.top, 6)
                             .id(card.id)
                     }
-                    if let line = model.statusLine {
+                    if let line = model.turnLine {
                         StatusLineView(line).padding(.horizontal, 4).padding(.top, 2).id("status")
                     }
-                    // The composer has a soft fade above it: the newest row ends above that.
-                    Color.clear.frame(height: ComposerFade.height).id("end")
+                    // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
+                    Color.clear.frame(height: 4).id("end")
                 }
-                // A bot's top has a soft fade below it: the first row starts below that (at rest nothing of it is faded).
-                .padding(.horizontal, 16).padding(.top, topBot == nil ? 8 : 8 + BotTopBar.fade)
+                .padding(.horizontal, 16).padding(.top, 8)
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -112,7 +111,7 @@ public struct ConversationScreen: View {
             .task(id: scrollTarget) { if let t = scrollTarget { try? await Task.sleep(for: .seconds(1)); proxy.scrollTo(t, anchor: .top) } }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             .onChange(of: model.messages.count) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
-            .onChange(of: model.statusLine) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
+            .onChange(of: model.turnLine) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
             // A card that opens a cut list is shown from its top: the view keeps its bottom in view when content grows (iOS 27),
             // which would put the list's end on screen at once with its middle never seen. From the card's top the list is
             // read down to its end, which is what the model counts.
@@ -153,22 +152,15 @@ public struct ConversationScreen: View {
                     ComposerView(model: model, placeholder: model.placeholder)
                 }
             }
-            // The page's colour behind the composer, with a soft fade above it: no message shows through as a smear under the pill.
-            .background(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    LinearGradient(stops: [.init(color: Color(uiColor: .systemBackground).opacity(0), location: 0), .init(color: Color(uiColor: .systemBackground), location: 0.8),
-                                           .init(color: Color(uiColor: .systemBackground), location: 1)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: ComposerFade.height)
-                    Color(uiColor: .systemBackground)
-                }
-                .padding(.top, -ComposerFade.height)
-                .ignoresSafeArea(edges: .bottom)
-            }
+            // Nothing of our own behind the composer: the system's soft bottom edge effect softens what passes under it.
             // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
             // design (its own elements are audited like any other).
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chrome-composer")
         }
+        // The link coming back: one quiet line in a fixed place under the top (the bot's top or the bar), wherever the person is
+        // in the conversation; the conversation is inset below it, so it never covers a message.
+        .safeAreaBar(edge: .top, spacing: 0) { if model.reconnecting { ReconnectingBar() } }
         .modifier(BotTopChrome(bot: topBot, onBack: { dismiss() }, onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -325,7 +317,6 @@ struct MessageRow: View {
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .foregroundStyle(Theme.userBubbleText)
                     .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                if let d = message.device { Text("from \(d)").font(.caption2).foregroundStyle(.secondary) }
                 if let mark = message.delivery { DeliveryMarkView(mark: mark) }
             }
 

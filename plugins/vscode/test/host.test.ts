@@ -238,13 +238,105 @@ describe("the editor's look", () => {
       const settings = { "workbench.colorTheme": "Default Light Modern", "workbench.colorCustomizations": { "editor.background": "#FFFFFF" } };
       expect((await t.host.open({ lease: "p1", computer: "Mac", root: "home/Mac/proj", look: settings })).kind).toBe("ready");
       const file = join(data, "server", "data", "Machine", "settings.json");
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(settings);
+      // MOSS's colours are scoped to MOSS's theme, by its id now and its old name.
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...settings, "workbench.colorCustomizations": { "[Light Modern][Default Light Modern]": { "editor.background": "#FFFFFF" } } });
       expect(t.host.look({ settings })).toEqual({ written: false });
       const dark = { ...settings, "workbench.colorTheme": "Default Dark Modern" };
       expect(t.host.look({ settings: dark })).toEqual({ written: true });
       expect(JSON.parse(readFileSync(file, "utf8"))["workbench.colorTheme"]).toBe("Default Dark Modern");
       // A look that isn't an object is ignored.
       expect(t.host.look({ settings: "no" })).toEqual({ written: false });
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
+  });
+
+  test("the person's own settings win: a look key they set is left out of the machine settings, the rest stays MOSS's, and their file is never written", async () => {
+    const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const data = mkdtempSync(join(tmpdir(), "moss-editor-look-"));
+    try {
+      const userDir = join(data, "server", "data", "User");
+      const machine = join(data, "server", "data", "Machine", "settings.json");
+      mkdirSync(join(data, "server", "data", "Machine"), { recursive: true });
+      // An install from before: the plugin's look over the whole file, and a machine key that isn't the look's.
+      writeFileSync(machine, JSON.stringify({ "editor.minimap.enabled": false, "workbench.colorTheme": "Default Light Modern", "remote.downloadExtensionsLocally": true }));
+      mkdirSync(userDir, { recursive: true });
+      const own = `{\n  // mine\n  "editor.minimap.enabled": true,\n  "workbench.colorTheme": "Solarized Dark",\n}\n`;
+      writeFileSync(join(userDir, "settings.json"), own);
+      const t = setup({ data });
+      const look = { "workbench.colorTheme": "Default Light Modern", "editor.minimap.enabled": false, "workbench.startupEditor": "none", "workbench.colorCustomizations": { "editor.background": "#FFFFFF" } };
+      expect((await t.host.open({ lease: "p1", computer: "Mac", root: "home/Mac/proj", look })).kind).toBe("ready");
+      const m = JSON.parse(readFileSync(machine, "utf8")) as Record<string, unknown>;
+      expect(Object.hasOwn(m, "editor.minimap.enabled")).toBe(false);
+      expect(Object.hasOwn(m, "workbench.colorTheme")).toBe(false);
+      expect(m["workbench.startupEditor"]).toBe("none");
+      expect(m["remote.downloadExtensionsLocally"]).toBe(true);
+      expect(readFileSync(join(userDir, "settings.json"), "utf8")).toBe(own);
+      // A file that doesn't parse (mid-edit): the last whole read stands, nothing changes.
+      writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": tru`);
+      expect(t.host.look({ settings: look })).toEqual({ written: false });
+      // The person takes the minimap back off by removing their key: MOSS's value again.
+      writeFileSync(join(userDir, "settings.json"), `{ "workbench.colorTheme": "Solarized Dark" }`);
+      expect(t.host.look({ settings: look })).toEqual({ written: true });
+      expect((JSON.parse(readFileSync(machine, "utf8")) as Record<string, unknown>)["editor.minimap.enabled"]).toBe(false);
+      t.host.close();
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
+  });
+
+  test("a setting the person saves while the editor is open is theirs at once: the watch writes the machine settings again, once", async () => {
+    const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const data = mkdtempSync(join(tmpdir(), "moss-editor-look-"));
+    try {
+      const t = setup({ data });
+      const look = { "workbench.colorTheme": "Default Dark Modern", "editor.minimap.enabled": false };
+      expect(t.host.look({ settings: look })).toEqual({ written: true });
+      const machine = join(data, "server", "data", "Machine", "settings.json");
+      const userDir = join(data, "server", "data", "User");
+      mkdirSync(userDir, { recursive: true });
+      writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": true }`);
+      const read = () => JSON.parse(readFileSync(machine, "utf8")) as Record<string, unknown>;
+      for (let i = 0; i < 100 && Object.hasOwn(read(), "editor.minimap.enabled"); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        t.clock.advance(200);
+      }
+      expect(Object.hasOwn(read(), "editor.minimap.enabled")).toBe(false);
+      expect(read()["workbench.colorTheme"]).toBe("Default Dark Modern");
+      // Nothing loops: the result is the same, so a further look writes nothing.
+      expect(t.host.look({ settings: look })).toEqual({ written: false });
+      t.host.close();
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
+  });
+
+  test("a save landing right after the host half starts is applied without waiting for the 30-second beat", async () => {
+    const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const data = mkdtempSync(join(tmpdir(), "moss-editor-look-"));
+    try {
+      // An install from before: the editor's user folder is there when the host half starts, so the watch starts with it.
+      const userDir = join(data, "server", "data", "User");
+      mkdirSync(userDir, { recursive: true });
+      const t = setup({ data });
+      expect(t.host.look({ settings: { "editor.minimap.enabled": false, "workbench.startupEditor": "none" } })).toEqual({ written: true });
+      // The person's save, at once: no beat comes (the clock moves under 30 s in all).
+      writeFileSync(join(userDir, "settings.json"), `{ "editor.minimap.enabled": true }`);
+      const machine = join(data, "server", "data", "Machine", "settings.json");
+      const read = () => JSON.parse(readFileSync(machine, "utf8")) as Record<string, unknown>;
+      for (let i = 0; i < 50 && Object.hasOwn(read(), "editor.minimap.enabled"); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        t.clock.advance(100);
+      }
+      expect(Object.hasOwn(read(), "editor.minimap.enabled")).toBe(false);
+      expect(read()["workbench.startupEditor"]).toBe("none");
+      t.host.close();
     } finally {
       rmSync(data, { recursive: true, force: true });
     }

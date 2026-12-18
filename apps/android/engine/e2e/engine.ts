@@ -10,15 +10,21 @@
 // Run from the repo root: bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts
 //   MOSS_LINK_BIN   the built sidecar (default native/link/target/release/moss-link)
 //   --link-port N   the sidecar's fixed port (default 47123); --control-port N the control port (default 8790)
+//   --relay default n0's public relays for the sidecar (default: none). With a sidecar that has no IP transport (the workflow's
+//                   wrapper sets MOSS_LINK_TEST_NO_IP=1, the link's own switch for tests), every connection goes through a relay.
 //
 // Control (GET, plain JSON answers; the QR goes only to the emulator that asked, never to a log):
 //   /pair                        begin a pairing; answers {pairingId, qr}. In the background the engine's person confirms
 //                                the four words the add card shows and approves the card.
 //   /words?pairing=ID            the four words the engine's person read, once shown ("w1 w2 w3 w4")
 //   /bot                         the test bot {id, mainSession}   /coding  the test coding session {id}
+//   /agentcoding                 a coding session run by the engine's agent manager (a scripted agent): {id}; it has its own approval level
+//   /setlevel?session=ID&level=L[&confirmed=1]   the engine's person sets that session's approval level (session.setLevel): {ok, applies}
 //   /card?bot=ID | ?session=ID   raise a card for that bot or session: {cardId}
 //   /decision?card=ID            the card's outcome once answered: {decision}
 //   /restart                     stop the engine and start it again on the same home
+//   /halt, /resume               stop the engine (the phone loses its link and dials with backoff), and start it again on the same
+//                                home (answers once it is up): the keep-alive timing (KeepAliveTimingTest)
 //   /phones                      the phones the engine has paired: [{id, app}]
 //   /late?what=card|bot&ms=N     the next card answer or bot made is done at once and answered N ms late
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
@@ -32,6 +38,8 @@ const { startDaemon } = await import(join(core, "src/daemon"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { MossSecretStore, KeychainValues, memoryVault } = await import(join(core, "src/secrets/moss-secret-store"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
+const { FakeAgentBackend } = await import(join(core, "src/contracts/fakes/agent-backend"));
+const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { catalogPointDecl } = await import(join(repo, "packages/plugin-sdk/src/catalogs/index"));
 const { decode, encode } = await import(join(core, "src/links/codec"));
 const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
@@ -45,6 +53,7 @@ const BIN = process.env.MOSS_LINK_BIN ?? join(repo, "native/link/target/release/
 const LINK_PORT = Number(opt("--link-port") ?? 47123);
 const CONTROL_PORT = Number(opt("--control-port") ?? 8790);
 const ADVERTISE = "10.0.2.2";
+const RELAY = opt("--relay") ?? "disabled";
 // A late answer (`/late`): the next card answer or bot made is done at once, then answered only after `ms`, so the call
 // times out on the phone though the computer took it, and the phone must read the computer back before it tries again.
 // The link stays live meanwhile: only that one call's answer waits. Armed once; a restart drops it.
@@ -133,11 +142,13 @@ async function connectApp(): Promise<App> {
   return conn;
 }
 
+const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
+
 async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
     links: {
-      binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${LINK_PORT}` }, handshake: null, publicTime: null,
+      binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: `127.0.0.1:${LINK_PORT}` }, handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
     },
     parts: {
@@ -147,7 +158,9 @@ async function boot(): Promise<void> {
         // The composer's door for a phone (`session.composerOffers`), as the daemon wires it by default: no model plugins
         // here, so no Model row; pictures and files as the engine's own rules decide.
         composerModels: async () => ({ models: [] }) },
-      agents: false,
+      // A scripted agent backend for the sessions `/agentcoding` starts (the engine's own agent manager runs them, so a session has
+      // its own approval level and `session.setLevel` is the real door); the bots and `/coding` keep the echo driver.
+      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent()] },
     },
   });
   await daemon.mossParts.ready;
@@ -234,6 +247,15 @@ async function coding(): Promise<string> {
   return testCoding;
 }
 
+let testAgentCoding: string | undefined;
+async function agentCoding(): Promise<string> {
+  if (testAgentCoding) return testAgentCoding;
+  const r = await ok<{ session: string }>("agent.start", { backend: "fake-agent", computer: "Studio", root: "home/Studio/project1" });
+  testAgentCoding = r.session;
+  log(`agent coding session ${testAgentCoding} started`);
+  return testAgentCoding;
+}
+
 async function raiseCard(target: { bot?: string; session?: string }): Promise<string> {
   let shown: (id: string) => void = () => {};
   const id = new Promise<string>((r) => { shown = r; });
@@ -247,11 +269,20 @@ async function raiseCard(target: { bot?: string; session?: string }): Promise<st
   return cardId;
 }
 
-async function restart(): Promise<void> {
-  log("restarting the engine");
+let halted = false;
+async function halt(): Promise<void> {
+  if (halted) return;
+  log("halting the engine");
   app.close();
   await daemon.stop();
+  halted = true;
+}
+
+async function restart(): Promise<void> {
+  log("restarting the engine");
+  await halt();
   await boot();
+  halted = false;
   // The coding session's driver was this process's: open it again under its id, so it answers after the restart too.
   if (testCoding) {
     const side = daemon.mossParts.bots()!;
@@ -261,6 +292,12 @@ async function restart(): Promise<void> {
       side.host.open({ id: testCoding, kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver());
     } catch (e) {
       log(`the coding session wasn't opened again: ${(e as Error).message}`);
+      // The engine's agent manager stops a coding session it did not start when the engine comes back (it has no agent record of it): it is
+      // reopened as a stopped session is, with this process's driver, once the manager's stop has landed.
+      const host = side.host as unknown as { reopenStopped(id: string, driver: unknown): void };
+      for (let i = 0; i < 50; i++) {
+        try { host.reopenStopped(testCoding, new EchoDriver()); log("the coding session reopened (it had been stopped)"); break; } catch { await Bun.sleep(100); }
+      }
     }
   }
   log("restarted");
@@ -287,6 +324,8 @@ Bun.serve({
         }
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
+        case "/agentcoding": return json({ id: await agentCoding() });
+        case "/setlevel": return json(await ok("session.setLevel", { id: u.searchParams.get("session"), level: u.searchParams.get("level"), ...(u.searchParams.get("confirmed") === "1" ? { confirmed: true } : {}) }));
         case "/card": {
           const b = u.searchParams.get("bot");
           const s = u.searchParams.get("session");
@@ -298,6 +337,14 @@ Bun.serve({
           return json({ decision: await Promise.race([d, Bun.sleep(60_000).then(() => "timeout")]) });
         }
         case "/restart": await restart(); return json({ ok: true });
+        case "/halt": await halt(); return json({ ok: true });
+        case "/resume": {
+          if (!halted) return json({ ok: true });
+          await restart();
+          // Over a relay the engine's endpoint takes a moment to reach its relay after it starts: the timing begins after that.
+          if (RELAY !== "disabled") await Bun.sleep(3_000);
+          return json({ ok: true });
+        }
         case "/late": {
           // The next card answer (`what=card`) or bot made (`what=bot`) is answered `ms` late.
           armLate();

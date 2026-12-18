@@ -168,6 +168,9 @@ export interface SessionSpec {
   /** The device an attached session starts attached to (`SessionView.attachedComputer`): recorded when the session is first
    *  made (a child's: its parent's current computer), never changed by a later open; `update` moves it. */
   attachedComputer?: string;
+  /** The session's own approval level (`SessionView.level`), recorded when an agent or coding session is first made: its computer's
+   *  level then, or its parent's. A later open of the same session never changes it; `update` does. */
+  level?: string;
 }
 
 export interface TurnEnd {
@@ -257,6 +260,8 @@ export interface SessionHost {
   open(spec: SessionSpec, driver: SessionDriver): SessionView;
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
+  /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
+  update?(id: string, patch: { level?: string }): SessionView;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first

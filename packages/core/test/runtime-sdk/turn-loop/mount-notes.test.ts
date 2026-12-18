@@ -25,7 +25,7 @@ function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"
   const allow: BotDriverDeps["canUseTool"] = () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> });
   const d = new BotSessionDriver(ctx, {
     home, spawn: (() => { throw new Error("no runtime in this test"); }) as never, canUseTool: allow, sandbox: () => ({}), log: () => {}, mounts, ...(mountWrites ? { mountWrites } : {}),
-    tree: { directory: { self: () => "Alpha", list: () => [] } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] },
+    tree: { directory: { self: () => "Alpha", list: () => [], get: () => undefined } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] },
     ...extra,
   });
   return { d, ctx };
@@ -248,7 +248,7 @@ test("a failing Bash still tells the model its dropped roots, in the call's adde
   expect(hso.additionalContext).toContain("couldn't finish checking /home/u/big");
   // The same line as a command that exits 0 gets in its result.
   const ok = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2", tool_input: { command: "ls" }, tool_response: `done\n${DROPPED}\n[exit 0]` }, "t2", signalOf());
-  const line = (s: string) => /\[MOSS\] This computer's sandbox[^\n"]*/.exec(s)?.[0];
+  const line = (s: string) => /\[MOSS\] This environment's sandbox[^\n"]*/.exec(s)?.[0];
   expect(line(hso.additionalContext)).toBeDefined();
   expect(line(hso.additionalContext)).toBe(line(JSON.stringify(ok)));
 });

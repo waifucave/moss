@@ -8,6 +8,7 @@ import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { nameKey, withExt, type OfficeApp } from "../shared/apps";
 import { bind, closeCalls, DIFFERENT_DOCUMENT, describeSnapshot, isBound, isGone, judgeOpen, readSnapshot, switchCall, type Bound, type DocRef, type Snapshot } from "./identity";
+import { sendTheme, type EditorTheme } from "./craft-theme";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 
@@ -25,7 +26,14 @@ export interface EditorLike {
   readonly dirty: boolean;
   /** The open document's name, as the panel last handed it or saved it. */
   readonly name?: string;
-  start(base: string, load?: GlueLoader): Promise<void>;
+  /** `files`: the glue module and wasm by name, when they aren't the app's own (`OfficeApp.glue`, `wasm`): MOSS's build. */
+  start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void>;
+  /** MOSS's look for an editor of MOSS's build (its `theme` host message), sent now when it is ready and again after
+   *  every `ready`. */
+  setTheme?(theme: EditorTheme): void;
+  /** Before the start, what of its own chrome the editor leaves out: `none` its title row and File tab (MOSS's toolbar stands in),
+   *  `notitlebar` its title row only (the panel's bar names the file). */
+  setChrome?(chrome: EditorChrome): void;
   /** Puts the canvas in `el` (the panel's stage). */
   attach(el: HTMLElement): void;
   call(method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot", args: unknown[]): Promise<unknown>;
@@ -44,9 +52,14 @@ export interface EditorLike {
   /** Tells the editor the file was stored under `name` (the shared contract's `saved`). */
   saved(name: string): void;
   onChange(fn: () => void): () => void;
+  /** The active cell's format each time it changes (an editor of MOSS's build says it; others never call). */
+  onFormat?(fn: (format: CellFormat) => void): () => void;
   /** A file the editor handed over that nobody asked for (its own Save, Save As or an export). */
   onHeld(fn: (file: HeldFile) => void): () => void;
 }
+
+/** The active cell's format as the editor tells it (`<app>:format`): what MOSS's toolbar shows as pressed. */
+export interface CellFormat { bold?: boolean; italic?: boolean; underline?: boolean; align?: string; wrap?: boolean; font?: string; size?: number }
 
 /** How long a Save waits for the file the editor hands over. */
 export const SAVE_EVENT_MS = 15_000;
@@ -97,6 +110,12 @@ export function bytesOfAnswer(r: unknown): Uint8Array | undefined {
   }
 }
 
+/** What of its own chrome an editor of MOSS's build leaves out (its `data-chrome`); undefined: all of it drawn. */
+export type EditorChrome = "none" | "notitlebar" | undefined;
+
+/** An editor build's files by name. */
+export interface EditorFiles { glue: string; wasm: string }
+
 export class Editor implements EditorLike {
   status: EditorStatus = "idle";
   error?: string;
@@ -112,6 +131,10 @@ export class Editor implements EditorLike {
   #line: Promise<unknown> = Promise.resolve();
   readonly #change = new Set<() => void>();
   readonly #held = new Set<(f: HeldFile) => void>();
+  readonly #format = new Set<(f: CellFormat) => void>();
+  /** The active cell's format last told. */
+  format: CellFormat | undefined;
+  #theme?: EditorTheme;
 
   constructor(readonly app: OfficeApp, private readonly doc: Document = document, private readonly o: { confirmMs?: number; pollMs?: number } = {}) {
     const c = doc.createElement("canvas");
@@ -120,7 +143,10 @@ export class Editor implements EditorLike {
     c.className = "office-canvas";
     c.tabIndex = 0;
     const id = app.id;
-    c.addEventListener(`${id}:ready`, () => this.#set("ready"));
+    c.addEventListener(`${id}:ready`, () => {
+      this.#set("ready");
+      this.#sendTheme();
+    });
     c.addEventListener(`${id}:failed`, (e) => {
       this.error = String(((e as CustomEvent).detail as { error?: unknown } | undefined)?.error ?? "the editor couldn't start");
       this.#set("failed");
@@ -130,7 +156,29 @@ export class Editor implements EditorLike {
       this.#tell();
     });
     c.addEventListener(`${id}:save`, (e) => this.#onSave((e as CustomEvent).detail));
+    c.addEventListener(`${id}:format`, (e) => {
+      const d = (e as CustomEvent).detail;
+      if (d === null || typeof d !== "object") return;
+      this.format = d as CellFormat;
+      for (const fn of [...this.#format]) fn(this.format);
+    });
     this.canvas = c;
+  }
+
+  setTheme(theme: EditorTheme): void {
+    this.#theme = theme;
+    if (this.status === "ready") this.#sendTheme();
+  }
+
+  #sendTheme(): void {
+    const t = this.#theme;
+    if (t === undefined) return;
+    sendTheme(this.canvas, this.app.id, t);
+  }
+
+  setChrome(chrome: EditorChrome): void {
+    if (chrome !== undefined) this.canvas.setAttribute("data-chrome", chrome);
+    else this.canvas.removeAttribute("data-chrome");
   }
 
   #set(s: EditorStatus): void {
@@ -145,6 +193,12 @@ export class Editor implements EditorLike {
   onChange(fn: () => void): () => void {
     this.#change.add(fn);
     return () => this.#change.delete(fn);
+  }
+
+  onFormat(fn: (format: CellFormat) => void): () => void {
+    this.#format.add(fn);
+    if (this.format !== undefined) fn(this.format);
+    return () => this.#format.delete(fn);
   }
 
   onHeld(fn: (file: HeldFile) => void): () => void {
@@ -177,15 +231,15 @@ export class Editor implements EditorLike {
     if (this.canvas.parentElement !== el) el.append(this.canvas);
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
     this.#set("loading");
     this.#starting = (async () => {
       try {
         const root = new URL(base.endsWith("/") ? base : `${base}/`, location.href);
-        const wasm = new URL(this.app.wasm, root).href;
+        const wasm = new URL(files?.wasm ?? this.app.wasm, root).href;
         if (load === undefined) throw new Error(NO_LOADER);
-        const mod = await load(this.app.glue);
+        const mod = await load(files?.glue ?? this.app.glue);
         await mod.default({ module_or_path: wasm });
         // Ready arrives while init runs; one that never comes is said after a while.
         const deadline = Date.now() + 120_000;
@@ -496,6 +550,8 @@ export function glueLoaderOf(api: { readonly downloads?: Partial<Pick<DownloadsA
   return async (glueFile) => (await downloads.import!(app.id, glueFile)) as unknown as Awaited<ReturnType<GlueLoader>>;
 }
 export const NO_LOADER = "this version of MOSS can't load a downloaded editor into a plugin's panel (it has no downloads.import)";
+
+export { bundledBase, findBundled, type Bundled, type BundledManifest } from "../../../vendor/craft/bundle";
 
 /** The editors of this document, one per app, for the document's life (a module starts once per document). */
 const editors = new Map<string, Editor>();

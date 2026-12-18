@@ -1,0 +1,56 @@
+{
+  "schema": "craft-design-theme",
+  "schema_version": 1,
+  "id": "moss.host",
+  "name": "MOSS",
+  "version": 1,
+  "variants": "both",
+  "seeds": {
+    "neutral": "#6B6B6B",
+    "accent": "#0A0A0A",
+    "status": {
+      "good": "#1E7F47",
+      "warn": "#C27C00",
+      "bad": "#C93C3C",
+      "info": "#6B6B6B"
+    }
+  },
+  "shape": {
+    "radius": {
+      "control": 8,
+      "surface": 8,
+      "window": 12,
+      "panel": 8,
+      "button": 8
+    }
+  },
+  "light": {
+    "surface.background": "#F5F5F5",
+    "surface.panel": "#FFFFFF",
+    "surface.raised": "#FFFFFF",
+    "surface.chrome": "#F7F7F7",
+    "surface.control": "#F0F0F0",
+    "surface.sunken": "#F5F5F5",
+    "line.border": "#E8E8E8",
+    "line.divider": "#E8E8E8",
+    "line.control_edge": "#DCDCDC",
+    "line.focus": "#7A7A7A",
+    "text.normal": "#1F1F1F",
+    "text.muted": "#6B6B6B",
+    "text.disabled": "#6D6D6D",
+    "text.on_accent": "#FFFFFF",
+    "accent.solid": "#0A0A0A",
+    "accent.pressed": "#3A3A3A",
+    "accent.soft": "#00000012",
+    "accent.border": "#0A0A0A",
+    "state.hover": "#EFEFEF",
+    "state.pressed": "#DFDFDF",
+    "state.selected": "#DFDFDF",
+    "status.bad.fg": "#C93C3C",
+    "status.warn.bg": "#F7F7F7",
+    "status.warn.border": "#C27C00",
+    "status.info.bg": "#F7F7F7",
+    "status.info.border": "#DCDCDC"
+  },
+  "dark": {}
+}

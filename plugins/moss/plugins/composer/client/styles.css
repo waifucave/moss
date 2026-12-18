@@ -26,11 +26,6 @@
   font: inherit;
 }
 
-.cl-composer :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 2px;
-}
-
 /* The box: attachments, then the row of + / text / microphone / send. */
 .cl-composer__box {
   position: relative;
@@ -45,7 +40,7 @@
 
 /* The field shows its focus on the box around it. */
 .cl-composer__box:focus-within {
-  border-color: var(--moss-color-focus);
+  border-color: var(--moss-color-hairline-raised);
 }
 
 .cl-composer__row {

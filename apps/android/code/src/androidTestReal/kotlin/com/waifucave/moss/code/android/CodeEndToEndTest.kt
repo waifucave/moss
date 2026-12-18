@@ -108,6 +108,16 @@ class CodeEndToEndTest {
             eventually("the icon cleared") { client.sessions().first { it.id == sessionId }.icon == null }
             Log.i(TAG, "the icon was set and cleared")
 
+            // The session's own approval level (`session.setLevel` through the core), on a session the engine's agent manager runs: "ask" is taken
+            // (at once or at the turn's end) and reads back on the session's row; fully automatic is taken with the phone's one confirmation.
+            val levelSession = Runner.json("/agentcoding").getString("id")
+            eventually("the agent session in the list") { client.sessions().any { it.id == levelSession } }
+            val asked = client.setSessionLevel(levelSession, "ask", false)
+            Log.i(TAG, "the level ask was taken, applies when the turn ends: ${asked.appliesWhenTurnEnds}")
+            eventually("the level on the row") { client.sessions().first { it.id == levelSession }.level == "ask" }
+            client.setSessionLevel(levelSession, "automatic", true)
+            Log.i(TAG, "the level automatic was taken after the confirmation")
+
             val conv = ConversationModel(ConversationModel.Source.OfSession(row), client)
             val listening = launch(Dispatchers.Default) { conv.run() }
             eventually("the session loaded") { conv.errorText == null && conv.offers != null }

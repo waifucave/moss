@@ -149,6 +149,58 @@ export function blankPicture(png: Uint8Array): { blank: boolean; reason: string 
   return { blank, reason: `${s.width}x${s.height}, the commonest colour holds ${(s.top * 100).toFixed(1)}%, ${s.colours} colours each hold 0.1% or more` };
 }
 
+/** A box of a picture in its own pixels. */
+export interface Box { x: number; y: number; w: number; h: number }
+
+const hex2 = (n: number) => n.toString(16).padStart(2, "0").toUpperCase();
+
+/** Whether a colour reads as blue: a hue between cyan and violet with some saturation (HSV), as docs/brand.md's rule 2 counts it. */
+export function blueHued(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (max === 0 || d / max < 0.15 || d < 15) return false;
+  const hue = max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+  const h = (hue + 360) % 360;
+  return h >= 185 && h <= 265;
+}
+
+/** A colour with a hue of its own, not a grey: an accent, a fill, a chart's ink. */
+export function tinted(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  return max > 0 && d >= 30 && d / max >= 0.25;
+}
+
+/** What a box of a picture is drawn in: its commonest colours with their shares (`#RRGGBB`), the share of blue-hued pixels,
+ *  the commonest colours with a hue (`tinted`), and the share of each `watch` colour (within `tolerance` on each channel). */
+export function boxColours(png: Uint8Array, box: Box, watch: readonly string[] = [], top = 6, tolerance = 3): { top: [string, number][]; blue: number; tinted: [string, number][]; watched: Record<string, number> } {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const x0 = Math.max(0, Math.floor(box.x)), x1 = Math.min(width, Math.ceil(box.x + box.w));
+  const y0 = Math.max(0, Math.floor(box.y)), y1 = Math.min(height, Math.ceil(box.y + box.h));
+  const want = watch.map((h) => [h, parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] as const);
+  const counts = new Map<number, number>();
+  const hued = new Map<number, number>();
+  const hits = new Map<string, number>();
+  let blue = 0;
+  let total = 0;
+  for (let y = y0; y < y1; y++) {
+    const line = rows[y]!;
+    for (let x = x0; x < x1; x++) {
+      const o = x * bpp;
+      const r = line[o]!, g = line[o + 1]!, b = line[o + 2]!;
+      total++;
+      counts.set((r << 16) | (g << 8) | b, (counts.get((r << 16) | (g << 8) | b) ?? 0) + 1);
+      if (blueHued(r, g, b)) blue++;
+      if (tinted(r, g, b)) { const k = (r << 16) | (g << 8) | b; hued.set(k, (hued.get(k) ?? 0) + 1); }
+      for (const [h, wr, wg, wb] of want) if (Math.abs(r - wr) <= tolerance && Math.abs(g - wg) <= tolerance && Math.abs(b - wb) <= tolerance) hits.set(h, (hits.get(h) ?? 0) + 1);
+    }
+  }
+  const share = (n: number) => (total === 0 ? 0 : Math.round((n / total) * 1000) / 1000);
+  const list = (m: Map<number, number>, k: number) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k).map(([c, n]) => [`#${hex2(c >> 16)}${hex2((c >> 8) & 255)}${hex2(c & 255)}`, share(n)] as [string, number]);
+  const topList = list(counts, top);
+  return { top: topList, blue: share(blue), tinted: list(hued, 5), watched: Object.fromEntries(watch.map((h) => [h, share(hits.get(h) ?? 0)])) };
+}
+
 /** The version in a download's title (`WordCraft 0.21.0 (word processor)`), else the whole title. */
 export function versionOf(title: string): string {
   return /\b(\d+\.\d+\.\d+(?:[-+][\w.]+)?)\b/.exec(title)?.[1] ?? title;
@@ -250,6 +302,86 @@ export function regionStats(png: Uint8Array, rect: Rect, scale: number, skip: re
   return n === 0 ? { lightness: 0, saturated: 0, pixels: 0 } : { lightness: lum / n, saturated: sat / n, pixels: n };
 }
 
+/** MOSS's own window (its left column, else its top bar), read in a picture: below this it is dark, above `SHELL_LIGHT` light. MOSS's
+ *  light fills are near white (lightness about 0.9 and up) and its dark ones near black (about 0.02): a mix in between is neither. */
+export const SHELL_DARK = 0.3;
+export const SHELL_LIGHT = 0.7;
+export function shellAppearance(lightness: number): Scheme | "unclear" {
+  return lightness <= SHELL_DARK ? "dark" : lightness >= SHELL_LIGHT ? "light" : "unclear";
+}
+/** The job's failure when a picture of MOSS's window is not in the appearance it was taken for; undefined when it is. */
+export function appearanceProblem(picture: string, asked: Scheme, lightness: number): string | undefined {
+  const seen = shellAppearance(lightness);
+  return seen === asked ? undefined : `${picture}: MOSS's window is ${seen === "unclear" ? "neither light nor dark" : seen} (lightness ${lightness.toFixed(3)}), not ${asked}`;
+}
+
+/** One line of dark text found in a strip of a picture (CSS pixels): where it is, how much ink it holds (the summed darkness of its
+ *  pixels, in CSS px²) and how far its upper half sits right of its lower half (italic leans right; upright text barely moves). */
+/** One line of text: its top and bottom (CSS px), its ink (summed darkness per CSS px²) and its slant (horizontal shift per
+ *  its edges' mean tilt: near 0 upright, clearly above 0 for an italic face). */
+export interface InkLine { top: number; bottom: number; ink: number; lean: number }
+
+/** The lines of dark text in `rect` (a cell column on the white grid), top to bottom. A pixel row belongs to a line when any pixel in it
+ *  is darker than half; rows up to `gap` device pixels apart join one line (an i's dot). Gridlines and fills are lighter and add nothing. */
+export function inkLines(png: Uint8Array, rect: Rect, scale: number, gap = 2): InkLine[] {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const x0 = Math.max(0, Math.floor(rect.x * scale)), y0 = Math.max(0, Math.floor(rect.y * scale));
+  const x1 = Math.min(width, Math.ceil((rect.x + rect.width) * scale)), y1 = Math.min(height, Math.ceil((rect.y + rect.height) * scale));
+  const lumAt = (line: Uint8Array, x: number) => { const o = x * bpp; return (0.2126 * line[o]! + 0.7152 * line[o + 1]! + 0.0722 * line[o + 2]!) / 255; };
+  const dark: boolean[] = [];
+  for (let y = y0; y < y1; y++) { let any = false; const line = rows[y]!; for (let x = x0; x < x1 && !any; x++) any = lumAt(line, x) < 0.5; dark.push(any); }
+  const spans: [number, number][] = [];
+  for (let i = 0; i < dark.length; i++) {
+    if (!dark[i]) continue;
+    const last = spans.at(-1);
+    if (last !== undefined && i - last[1] <= gap + 1) last[1] = i; else spans.push([i, i]);
+  }
+  return spans.map(([a, b]) => {
+    const mid = (a + b) / 2;
+    let ink = 0;
+    for (let i = a; i <= b; i++) {
+      const line = rows[y0 + i]!;
+      for (let x = x0; x < x1; x++) {
+        const d = 1 - lumAt(line, x);
+        if (d < 0.25) continue;
+        ink += d;
+      }
+    }
+    // The slant, from the strokes' edges: where a pixel sits on a near-upright edge (a strong left-right change in
+    // lightness), the up-down change beside it says how far the edge tilts (Sobel gradients, gy / gx, weighted by gx²).
+    // Upright text averages near 0, an italic face clearly above it, whatever its letters.
+    const L = (x: number, i: number) => lumAt(rows[y0 + i]!, x);
+    let num = 0, den = 0;
+    for (let i = a + 1; i < b; i++) {
+      for (let x = Math.max(x0, 1); x < Math.min(x1, width - 1); x++) {
+        const gx = L(x + 1, i - 1) + 2 * L(x + 1, i) + L(x + 1, i + 1) - L(x - 1, i - 1) - 2 * L(x - 1, i) - L(x - 1, i + 1);
+        const gy = L(x - 1, i + 1) + 2 * L(x, i + 1) + L(x + 1, i + 1) - L(x - 1, i - 1) - 2 * L(x, i - 1) - L(x + 1, i - 1);
+        if (Math.abs(gx) < 0.5 || Math.abs(gy) > Math.abs(gx)) continue;
+        num += gx * gx * (gy / gx);
+        den += gx * gx;
+      }
+    }
+    const lean = den > 0 ? num / den : 0;
+    return { top: (y0 + a) / scale, bottom: (y0 + b + 1) / scale, ink: ink / (scale * scale), lean };
+  });
+}
+
+/** Bold must hold clearly more ink than the same words upright and regular, and italic must lean clearly more. */
+export const BOLD_INK_RATIO = 1.2;
+export const ITALIC_LEAN = 0.03;
+/** What is wrong with four lines of the same words drawn regular, bold, italic and bold italic (the fixture's sample rows), one line each. */
+export function weightProblems(lines: readonly InkLine[]): string[] {
+  if (lines.length < 4) return [`only ${lines.length} line(s) of text were found where the four style samples are`];
+  const [regular, bold, italic, boldItalic] = lines.slice(-4) as [InkLine, InkLine, InkLine, InkLine];
+  const out: string[] = [];
+  const r = (x: number) => x.toFixed(2);
+  if (bold.ink < regular.ink * BOLD_INK_RATIO) out.push(`bold is drawn with ${r(bold.ink / regular.ink)}x the ink of regular, not ${BOLD_INK_RATIO}x or more`);
+  if (boldItalic.ink < italic.ink * BOLD_INK_RATIO) out.push(`bold italic is drawn with ${r(boldItalic.ink / italic.ink)}x the ink of italic, not ${BOLD_INK_RATIO}x or more`);
+  if (italic.lean - regular.lean < ITALIC_LEAN) out.push(`italic slants ${r(italic.lean - regular.lean)} more than regular, not ${ITALIC_LEAN} or more`);
+  if (boldItalic.lean - bold.lean < ITALIC_LEAN) out.push(`bold italic slants ${r(boldItalic.lean - bold.lean)} more than bold, not ${ITALIC_LEAN} or more`);
+  return out;
+}
+
 /** The measures as a table for index.md. */
 export function measuresMarkdown(rows: readonly Measure[]): string {
   const out = ["| panel | opened | first open (ms) | the first open counted | warm open (ms) | network on first open | asked the person | lightness light / dark | follows the theme | saturated share, top strip (light / dark) | other facts |", "|---|---|---|---|---|---|---|---|---|---|---|"];
@@ -286,3 +418,85 @@ export const parseSystem = (v: string | undefined): System => {
 export const systemOfPlatform = (p: NodeJS.Platform = process.platform): System => (p === "win32" ? "windows" : p === "darwin" ? "macos" : "linux");
 /** Whether a panel can show anything here (Device preview is a macOS tool). */
 export const panelHere = (e: EditorSpec, sys: System): boolean => e.system === undefined || (e.system === "darwin" && sys === "macos");
+
+// ---- Design's new-text evidence (no assertion: the numbers go to the measures) ----
+
+/** WCAG contrast ratio of two `#RRGGBB` colours (1 to 21), rounded to two places. */
+export function contrastRatio(a: string, b: string): number {
+  const lum = (hex: string): number => {
+    const ch = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
+
+/** The first solid colour in a Design node's JSON, as `#RRGGBB`: a hex string, or an `{r, g, b}` of 0..1 (or 0..255) channels. */
+export function firstFillHex(text: string): string | undefined {
+  const hex = /"#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?"/.exec(text);
+  if (hex !== null) return `#${hex[1]!.toUpperCase()}`;
+  const rgb = /"r"\s*:\s*([\d.]+)\s*,\s*"g"\s*:\s*([\d.]+)\s*,\s*"b"\s*:\s*([\d.]+)/.exec(text);
+  if (rgb === null) return undefined;
+  const ch = [rgb[1], rgb[2], rgb[3]].map(Number);
+  const scale = ch.every((c) => c <= 1) ? 255 : 1;
+  return `#${ch.map((c) => hex2(Math.round(c * scale))).join("")}`;
+}
+
+/** The commonest fully opaque colour of a PNG (an exported text layer: its fill, not the anti-aliased edges), as `#RRGGBB`. */
+export function commonestOpaque(png: Uint8Array): string | undefined {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const counts = new Map<number, number>();
+  for (let y = 0; y < height; y++) {
+    const line = rows[y]!;
+    for (let x = 0; x < width; x++) {
+      const o = x * bpp;
+      if (bpp === 4 && line[o + 3]! < 255) continue;
+      const k = (line[o]! << 16) | (line[o + 1]! << 8) | line[o + 2]!;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  return best === undefined ? undefined : `#${hex2(best[0] >> 16)}${hex2((best[0] >> 8) & 255)}${hex2(best[0] & 255)}`;
+}
+
+// ---- Design's bottom tool bar fits its panel ----
+
+/** Where Design's bottom tool bar ends in a picture, and whether its controls end inside it. The bar is FigCraft's floating pill: 48 CSS px
+ *  tall, its bottom 12 above the panel's, centred on the canvas (the panel's width in MOSS), its controls in a 32 px row at its middle, 8 px
+ *  of padding at each end. Read on one row 6 px below the pill's top (inside it, above its controls): from the panel's middle to the right
+ *  while the pill's own fill lasts, which is the pill's right edge (its corner curve is about 2 px in on that row). Then, on the controls' row,
+ *  how many columns just inside that edge are the pill's fill alone: a bar that fits ends with its padding clear; one whose controls run on
+ *  past its edge (cut off there) has none. `panel` is the panel's box in the picture's pixels, `k` the picture's pixels per CSS px. */
+export function toolBarFit(png: Uint8Array, panel: Box, k: number): { right: number; panelRight: number; clear: number; fill: string; fits: boolean; why: string } {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const at = (x: number, y: number): [number, number, number] => { const o = x * bpp; const l = rows[y]!; return [l[o]!, l[o + 1]!, l[o + 2]!]; };
+  const near = (a: [number, number, number], b: [number, number, number]) => a.every((c, i) => Math.abs(c - b[i]!) <= 6);
+  const hex = (c: [number, number, number]) => `#${c.map(hex2).join("")}`;
+  const bottom = Math.min(height, Math.round(panel.y + panel.h));
+  const edge = Math.min(width, Math.round(panel.x + panel.w));
+  const panelRight = Math.round(edge / k);
+  const y = Math.round(bottom - 54 * k);
+  const cx = Math.round(panel.x + panel.w / 2);
+  if (y < 0 || cx < 0 || cx >= width) return { right: NaN, panelRight, clear: 0, fill: "", fits: false, why: "the bar's row is outside the picture" };
+  const fill = at(cx, y);
+  let end = cx;
+  while (end < edge && near(at(end, y), fill)) end++;
+  const right = Math.round((end + 2 * k) / k);
+  if (end >= edge) return { right, panelRight, clear: 0, fill: hex(fill), fits: false, why: `the bar's fill ${hex(fill)} runs on to the panel's right edge (${panelRight})` };
+  const top = Math.round(bottom - 50 * k), low = Math.round(bottom - 22 * k);
+  let clear = 0;
+  for (let x = end - 1; x > cx; x--) {
+    let plain = true;
+    for (let yy = top; yy <= low && plain; yy++) plain = near(at(x, yy), fill);
+    if (!plain) break;
+    clear++;
+  }
+  const clearCss = Math.round((clear / k) * 10) / 10;
+  const fits = right <= panelRight && clearCss >= 3;
+  const why = fits
+    ? `the bar ends at ${right}, inside the panel's right edge ${panelRight}, its last ${clearCss} px clear`
+    : right > panelRight
+      ? `the bar ends at ${right}, past the panel's right edge ${panelRight}`
+      : `the bar's controls run on to its right edge at ${right} (${clearCss} px clear inside it, under 3): a control is cut off there`;
+  return { right, panelRight, clear: clearCss, fill: hex(fill), fits, why };
+}

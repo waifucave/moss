@@ -233,7 +233,10 @@ describe("the commands the docs print", () => {
   });
 
   test("every printed command is one the moss command has", () => {
-    const top = new Set([...readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8").matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    const mainText = readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8");
+    const top = new Set([...mainText.matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    // `--help` is no case of its own: main.ts answers it where it turns an unknown word away, with the usage.
+    if (mainText.includes(`cmdKey !== "--help"`)) top.add("--help");
     const pluginVerbs = new Set<string>(["list", "dev", "logs", "new", "validate", ...MOSS_PLUGIN_VERBS]);
     // `moss autostart`'s subcommands, from its own usage line (the command acts on the OS, so it is read, never run, here).
     const usage = /const AUTOSTART_USAGE = "usage: moss autostart ([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8"))![1]!;
@@ -537,8 +540,10 @@ describe("removing MOSS, as the page says", () => {
     const src = (...p: string[]) => readFileSync(join(REPO_ROOT, ...p), "utf8");
     const archiving = readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8");
     const settings = src("apps", "moss", "src", "window", "settings", "SettingsPage.tsx");
-    expect(settings).toContain(">Delete the conversation with {rec.name}</button>");
-    expect(settings).toContain(">Delete {rec.name}</button>");
+    // A bot's own settings are its panel (bots/BotPanel.tsx); the archived bots are a tab of Settings.
+    const panel = src("apps", "moss", "src", "window", "bots", "BotPanel.tsx");
+    expect(panel).toContain(">Delete the conversation with {rec.name}</button>");
+    expect(panel).toContain(">Delete {rec.name}</button>");
     expect(settings).toContain('<Card title="Archived bots"');
     expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other computers keep their copies until you delete it there too. This computer never takes them back."');
     expect(archiving).toContain("Your other computers keep their copies until you delete it there too, and this computer never takes them back.");

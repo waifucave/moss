@@ -190,3 +190,21 @@ describe("the handle", () => {
     expect(win().getAttribute("data-panel-mode")).toBe("column");
   });
 });
+
+describe("the panel filling the area", () => {
+  test("in the column it draws no edge handle, and the kept width is not touched; the split brings the handle back", () => {
+    const { rerender } = render(frame({ panelFull: true, panelWidth: 500 }));
+    expect(win().hasAttribute("data-panel-full")).toBe(true);
+    expect(document.querySelector('[role="separator"]')).toBeNull();
+    rerender(frame({ panelWidth: 500 }));
+    expect(win().hasAttribute("data-panel-full")).toBe(false);
+    expect(now()).toBe(500);
+  });
+
+  test("a narrow window shows the panel as a drawer, which already covers the conversation: no full-area state is drawn", () => {
+    box = { win: 600, side: 247, panel: 460 };
+    render(frame({ panelFull: true }));
+    expect(win().getAttribute("data-panel-mode")).toBe("drawer");
+    expect(win().hasAttribute("data-panel-full")).toBe(false);
+  });
+});

@@ -221,6 +221,9 @@ export interface SessionMeta {
   /** `SessionView.attachedComputer`: the device an attached session acts on. Absent: its own computer. Kept as it is when
    *  the meta is saved again, an unknown id included. */
   attachedComputer?: string;
+  /** `SessionView.level`: an agent's or coding session's own approval level, written when the person picks it. A plain string, kept
+   *  as it is when the meta is saved again (a value a later release wrote stays). Absent: it follows its computer's level. */
+  level?: string;
   startedAt: number;
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
@@ -243,7 +246,7 @@ export interface SessionMeta {
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
  *  `undefined` leaves a field as it is, and `null` clears it (the session's `computer` can't be cleared). */
-export type SessionSpecPatch = { computer?: string; attachedComputer?: string } & {
+export type SessionSpecPatch = { computer?: string; attachedComputer?: string; level?: string } & {
   [K in "title" | "backend" | "model" | "effort" | "root" | "routine" | "definition"]?: string | null;
 };
 
@@ -772,8 +775,29 @@ class Replay {
   }
 }
 
+/** The key of an open reply in a turn's open calls, and the most text kept for it (the driver ends a reply at 200,000). */
+const REPLY_KEY = "reply:";
+const REPLY_KEPT_MAX = 400_000;
+
+/** The end of a reply a stop, a restart or a takeover left open: what was said of it. */
+function openReplyEnd(key: string, said: string): { type: string; [key: string]: unknown } {
+  return { type: "agent_text_end", reply: key.slice(REPLY_KEY.length), text: said };
+}
+
 /** Keeps a turn's tool calls that have no result yet (the runtime's `tool_call` and `tool_result` events). */
 function trackCall(open: Map<string, string>, event: { type: string; [key: string]: unknown }): void {
+  // An agent's reply said in pieces is open until its end, the text so far kept (at most `REPLY_KEPT_MAX`) so a stop or a crash
+  // closes it with what was said (`#closeOpenCalls`).
+  if (event.type === "agent_text" && typeof event["reply"] === "string" && event["reply"] !== "" && typeof event["text"] === "string") {
+    const key = REPLY_KEY + event["reply"];
+    const so = open.get(key) ?? "";
+    if (so.length < REPLY_KEPT_MAX) open.set(key, so + event["text"]);
+    return;
+  }
+  if (event.type === "agent_text_end" && typeof event["reply"] === "string") {
+    open.delete(REPLY_KEY + event["reply"]);
+    return;
+  }
   const callId = callIdOf(event);
   if (callId === undefined) return;
   if (event.type === "tool_call") open.set(callId, typeof event["name"] === "string" ? event["name"] : "");
@@ -883,6 +907,7 @@ function readMeta(path: string): SessionMeta | undefined {
   // else is dropped, which reads as by-folder (a view never carries what it can't parse).
   if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
   if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
+  if (meta.level !== undefined && (typeof meta.level !== "string" || meta.level.length === 0 || meta.level.length > 32)) delete meta.level;
   // A damaged or edited record never widens who may reach a bot: only plain bot ids are kept, at most `WROTE_BOTS_MAX`.
   if (meta.wroteBy !== undefined) {
     const ids = Array.isArray(meta.wroteBy) ? [...new Set(meta.wroteBy.filter((b): b is string => typeof b === "string" && b !== "" && b.length <= 200))].slice(0, WROTE_BOTS_MAX) : [];
@@ -1009,6 +1034,8 @@ export class DurableSessionHost implements SessionHost {
     // (a restart, a takeover) never changes it, so a session from before the field stays by-folder.
     if (spec.shellMode !== undefined) meta.shellMode = spec.shellMode;
     if (spec.attachedComputer !== undefined) meta.attachedComputer = spec.attachedComputer;
+    // A coding session's own approval level is recorded here too, once; `update` is what changes it. A bot, its side threads and its agents have none.
+    if (spec.level !== undefined && spec.kind === "coding") meta.level = spec.level;
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {
@@ -2023,6 +2050,7 @@ export class DurableSessionHost implements SessionHost {
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
+      if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;
@@ -2040,6 +2068,8 @@ export class DurableSessionHost implements SessionHost {
     // The computer the session acts on, as the computer running it last said (a copy only: where it runs here, its own
     // attach is the truth).
     if (s.driver === undefined && view.attachedComputer !== undefined && view.attachedComputer !== s.meta.attachedComputer) this.#patchMeta(s, { attachedComputer: view.attachedComputer });
+    // Its own approval level too, as the computer running it last said.
+    if (s.driver === undefined && view.kind === "coding" && view.level !== undefined && view.level !== s.meta.level) this.#patchMeta(s, { level: view.level });
     const hosted = s;
     const target = this.#logOf(hosted);
     // The copies replayed onto what the session holds now, as a restart would read the whole log.
@@ -2176,7 +2206,11 @@ export class DurableSessionHost implements SessionHost {
     }
     const open = new Map<string, string>();
     if (start >= 0) for (const r of tail.slice(start + 1)) if (r.type === "driver") trackCall(open, r.event);
-    for (const callId of open.keys()) {
+    for (const [callId, said] of open) {
+      if (callId.startsWith(REPLY_KEY)) {
+        if (!this.#tryRecord(s, { type: "driver", event: openReplyEnd(callId, said) })) return 0;
+        continue;
+      }
       if (!this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, output: interruptedCallOutput(foreign.on), isError: true, interrupted: true } })) return 0;
       s.closedCalls.add(callId);
     }
@@ -2414,7 +2448,11 @@ export class DurableSessionHost implements SessionHost {
   /** Records each still-open call as interrupted (the core's own result) and remembers it closed. A subagent its call
    *  started ends failed with it. */
   #closeOpenCalls(s: Hosted, open: Map<string, string>): void {
-    for (const callId of open.keys()) {
+    for (const [callId, said] of open) {
+      if (callId.startsWith(REPLY_KEY)) {
+        this.#tryRecord(s, { type: "driver", event: openReplyEnd(callId, said) });
+        continue;
+      }
       this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, output: interruptedCallOutput(), isError: true, interrupted: true } });
       s.closedCalls.add(callId);
       if (this.graph.has(s.meta.id)) this.graph.subagentEnded(s.meta.id, callId, "failed");
@@ -3167,6 +3205,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.effort === undefined ? {} : { effort: meta.effort }),
     ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
     ...(meta.attachedComputer === undefined ? {} : { attachedComputer: meta.attachedComputer }),
+    ...(meta.level === undefined ? {} : { level: meta.level }),
     ...(meta.root === undefined ? {} : { root: meta.root }),
     ...(meta.routine === undefined ? {} : { routine: meta.routine }),
     ...(meta.definition === undefined ? {} : { definition: meta.definition }),

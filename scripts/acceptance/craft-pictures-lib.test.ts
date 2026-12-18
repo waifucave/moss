@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { ACCENT_FLAG, ALL_PANELS, blankPicture, regionStats, themeFollows, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
+import { ACCENT_FLAG, ALL_PANELS, appearanceProblem, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, blankPicture, shellAppearance, blueHued, boxColours, regionStats, themeFollows, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, toolBarFit, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
 
 const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -122,6 +122,39 @@ describe("the panel's look", () => {
     expect(themeFollows(0.2, 0.18)).toBe(false);
     expect(themeFollows(0.3, 0.9)).toBe(false);
   });
+  test("MOSS's window in a picture is light, dark or neither, and a picture taken for the other appearance fails", () => {
+    const p = png(100, 40, (x) => (x < 50 ? [250, 250, 250] : [25, 25, 25]));
+    const light = regionStats(p, { x: 0, y: 0, width: 25, height: 20 }, 2).lightness;
+    const dark = regionStats(p, { x: 25, y: 0, width: 25, height: 20 }, 2).lightness;
+    expect(shellAppearance(light)).toBe("light");
+    expect(shellAppearance(dark)).toBe("dark");
+    expect(shellAppearance(0.5)).toBe("unclear");
+    expect(appearanceProblem("sheets-full-light.png", "light", light)).toBeUndefined();
+    expect(appearanceProblem("sheets-full-dark.png", "dark", dark)).toBeUndefined();
+    expect(appearanceProblem("sheets-full-light.png", "light", dark)).toContain("sheets-full-light.png: MOSS's window is dark");
+    expect(appearanceProblem("sheets-460-dark.png", "dark", light)).toContain("is light");
+    expect(appearanceProblem("x.png", "dark", 0.5)).toContain("neither light nor dark");
+  });
+  test("the drawn weight: four lines of the same strokes, regular, bold, italic and bold italic, are told apart; four regular lines are not", () => {
+    // Four 12-pixel-high lines of five strokes each, 20 px apart, at 2 picture pixels per CSS pixel; bold strokes are twice as wide,
+    // italic strokes shift right by one pixel every two rows going up.
+    const line = (x: number, y: number, top: number, bold: boolean, italic: boolean): boolean => {
+      if (y < top || y >= top + 12) return false;
+      const shift = italic ? Math.floor((top + 12 - y) / 2) : 0;
+      const at = x - 4 - shift;
+      return at >= 0 && at < 50 && at % 10 < (bold ? 4 : 2);
+    };
+    const styles = [[false, false], [true, false], [false, true], [true, true]] as const;
+    const drawn = png(80, 90, (x, y) => (styles.some(([b, i], k) => line(x, y, 4 + k * 20, b, i)) ? [0, 0, 0] : [255, 255, 255]));
+    const lines = inkLines(drawn, { x: 0, y: 0, width: 40, height: 45 }, 2);
+    expect(lines.length).toBe(4);
+    expect(weightProblems(lines)).toEqual([]);
+    const flat = png(80, 90, (x, y) => (styles.some((_, k) => line(x, y, 4 + k * 20, false, false)) ? [0, 0, 0] : [255, 255, 255]));
+    const problems = weightProblems(inkLines(flat, { x: 0, y: 0, width: 40, height: 45 }, 2));
+    expect(problems).toHaveLength(4);
+    expect(problems[0]).toStartWith("bold is drawn with 1.00x the ink of regular");
+    expect(weightProblems(lines.slice(0, 2))[0]).toContain("only 2 line(s)");
+  });
   test("an accent is flagged from 4 percent", () => { expect(ACCENT_FLAG).toBe(0.04); });
   test("the measures table carries the theme, the accent and the facts, and flags a panel that does not follow", () => {
     const md = measuresMarkdown([{ key: "vector", panel: "Vector", plugin: "creative", os: "linux", status: "opened", reason: "", firstMs: 1, firstIncludes: "x", warmMs: 2, network: "no", networkWhat: "", asked: "no", askedWhat: "", theme: { light: 0.2, dark: 0.18, follows: false }, accent: { light: 0.1, dark: 0.0 }, facts: ["26 photos"] }]);
@@ -180,5 +213,71 @@ describe("the version and the index", () => {
     expect(md).toContain("| sheets | Sheets | 0.20.0 | pinned upstream (Get the editor) | ready in 12 s |");
     expect(md.trimEnd().endsWith("none")).toBe(true);
     expect(indexMarkdown({ when: "t", ref: "r", windowSize: "w", lines: [], editors: [], problems: ["x missing"] })).toContain("- x missing");
+  });
+});
+
+describe("what a box of a picture is drawn in", () => {
+  test("its commonest colours, its blue share and the watched colours' shares, inside the box only", () => {
+    // Left half MOSS's dark canvas, right half a blue; the box covers the left half and a quarter of the right.
+    const pic = png(8, 4, (x) => (x < 4 ? [0x20, 0x20, 0x20] : [0x2f, 0x6f, 0xed]));
+    const c = boxColours(pic, { x: 0, y: 0, w: 6, h: 4 }, ["#202020", "#191919"]);
+    expect(c.top).toEqual([["#202020", 0.667], ["#2F6FED", 0.333]]);
+    expect(c.blue).toBe(0.333);
+    expect(c.watched).toEqual({ "#202020": 0.667, "#191919": 0 });
+    expect([blueHued(0x2f, 0x6f, 0xed), blueHued(0x20, 0x20, 0x20), blueHued(0xc9, 0x3c, 0x3c)]).toEqual([true, false, false]);
+  });
+});
+
+describe("Design's new-text evidence", () => {
+  test("the contrast ratio is WCAG's, either order", () => {
+    expect(contrastRatio("#000000", "#FFFFFF")).toBe(21);
+    expect(contrastRatio("#FFFFFF", "#000000")).toBe(21);
+    expect(contrastRatio("#1A1B1E", "#1A1B1E")).toBe(1);
+    expect(contrastRatio("#000000", "#1A1B1E")).toBeLessThan(1.3);
+  });
+  test("a node's first fill, from a hex string or 0..1 channels", () => {
+    expect(firstFillHex(`{"fills":[{"type":"SOLID","color":"#1e1e1eff"}]}`)).toBe("#1E1E1E");
+    expect(firstFillHex(`{"fills":[{"type":"SOLID","color":{"r":1,"g":0.5,"b":0,"a":1}}]}`)).toBe("#FF8000");
+    expect(firstFillHex(`{"fills":[]}`)).toBeUndefined();
+  });
+  test("the commonest opaque colour of a picture", () => {
+    expect(commonestOpaque(png(4, 4, (x) => (x < 3 ? [10, 20, 30] : [200, 200, 200])))).toBe("#0A141E");
+  });
+});
+
+describe("Design's bottom tool bar fits its panel", () => {
+  // A panel 200 x 100 on the page's grey; the pill 48 tall with its bottom 12 above the panel's, a border, its controls in the middle row.
+  const look = (pillRight: number, lastControl: [number, number]) => (x: number, y: number): [number, number, number] => {
+    if (y < 40 || y >= 88 || x < 10 || x > pillRight) return [0xf5, 0xf5, 0xf5];
+    if (x === 10 || x === pillRight || y === 40 || y === 87) return [0xdd, 0xdd, 0xdd];
+    if (y >= 52 && y < 84 && ((x >= 20 && x < 52) || (x >= lastControl[0] && x < lastControl[1]))) return [0x33, 0x33, 0x33];
+    return [0xff, 0xff, 0xff];
+  };
+  const bar = (pillRight: number, lastControl: [number, number]) => png(200, 100, look(pillRight, lastControl));
+  const panel = { x: 0, y: 0, w: 200, h: 100 };
+  test("a bar whose controls end before its padding fits", () => {
+    const f = toolBarFit(bar(189, [140, 172]), panel, 1);
+    expect(f.fits).toBe(true);
+    expect(f.fill).toBe("#FFFFFF");
+    expect(f.right).toBe(191);
+    expect(f.clear).toBe(17);
+  });
+  test("a control running on under the bar's right edge (cut off there) fails", () => {
+    const f = toolBarFit(bar(189, [160, 189]), panel, 1);
+    expect(f.fits).toBe(false);
+    expect(f.clear).toBe(0);
+    expect(f.why).toContain("cut off");
+  });
+  test("a bar running on to the panel's right edge fails", () => {
+    const f = toolBarFit(bar(205, [140, 160]), panel, 1);
+    expect(f.fits).toBe(false);
+    expect(f.why).toContain("panel's right edge");
+  });
+  test("read at twice the pixels per CSS px", () => {
+    const one = look(189, [140, 172]);
+    const big = png(400, 200, (x, y) => one(Math.floor(x / 2), Math.floor(y / 2)));
+    const f = toolBarFit(big, { x: 0, y: 0, w: 400, h: 200 }, 2);
+    expect(f.fits).toBe(true);
+    expect(f.right).toBe(191);
   });
 });

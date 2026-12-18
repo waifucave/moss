@@ -360,7 +360,7 @@ export class PluginSpawns {
     s.run = undefined;
     if (run === undefined) return;
     this.#log(`[plugins] ${s.pluginId}: spawn ${s.name} stopped (pid ${run.child.pid}): ${why}`);
-    endChild(run.child, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
+    void endChild(run.child, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
     const limit = new Promise<void>((resolve) => { const t = setTimeout(resolve, (this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS) + 1_000); (t as { unref?: () => void }).unref?.(); });
     await Promise.race([run.ended.then(() => undefined), limit]);
   }
