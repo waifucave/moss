@@ -66,10 +66,14 @@ describe("a transport closed with work in flight", () => {
       const b = c.devices.get("b")!;
       b.transport.handle("hang", () => new Promise(() => {}));
       b.transport.handle("hang2", () => new Promise(() => {}));
+      b.transport.handle("hang3", () => new Promise(() => {}));
       const link = await a.transport.connect(b.id);
       // Fire and forget, as product code that doesn't care for the answer does.
       void link.request("hang", null);
       const waiting = link.request("hang2", null).catch((e: unknown) => e);
+      // One consumed with `await` in a try, one with `.catch` only: neither is a dropped request.
+      const awaited = (async () => { try { await link.request("hang3", null); } catch { /* the caller's own */ } })();
+      void awaited;
       await Bun.sleep(30);
       await b.transport.close();
       const refused = (await waiting) as Error & { detail?: Record<string, unknown> };

@@ -157,20 +157,26 @@ const LATE_SAID_EVERY_MS = 60_000;
  *  awaited is whether a `then`, `catch` or `finally` was ever called on the promise handed out; checked a macrotask after the
  *  rejection so a late attach still counts. Returns the same promise. */
 function droppedRequestSaid<R>(asked: Promise<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
-  let observed = false;
-  const then = asked.then;
-  asked.then = function (this: Promise<R>, ...a: Parameters<Promise<R>["then"]>) {
-    observed = true;
-    return then.apply(this, a);
-  } as Promise<R>["then"];
-  then.call(asked, undefined, (e: unknown) => {
+  const out = new WatchedRequest<R>((resolve, reject) => { asked.then(resolve, reject); });
+  Promise.prototype.then.call(out, undefined, (e: unknown) => {
     setTimeout(() => {
-      if (observed) return;
+      if (out.observed) return;
       const why = e instanceof ContractError ? e.code : e instanceof Error ? e.name : "failed";
       try { log?.(`links: a request nobody waited for (${method}) ended with ${why}`); } catch { /* a log line is never a reason to fail */ }
     }, 0);
   });
-  return asked;
+  return out;
+}
+
+/** A promise that knows whether anyone attached to it. A subclass, so `await` (which skips `then` on a plain native promise) goes
+ *  through `then`; `catch` and `finally` route through it too. Derived promises are plain ones. */
+class WatchedRequest<T> extends Promise<T> {
+  observed = false;
+  static override get [Symbol.species](): PromiseConstructor { return Promise; }
+  override then<A = T, B = never>(onfulfilled?: ((value: T) => A | PromiseLike<A>) | null, onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
+    this.observed = true;
+    return super.then(onfulfilled, onrejected);
+  }
 }
 const offline = (peer: string, extra: Record<string, unknown> = {}) => new ContractError("offline", `${peer} can't be reached`, { peer, ...extra });
 /** The error a link's end gives one request or stream it ended: the same class, code, message and detail, plus what names the one it
