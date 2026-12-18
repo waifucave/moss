@@ -232,6 +232,30 @@
   box-shadow: var(--moss-shadow-float);
 }
 
+/* Open, the card takes the room that is free around it (Block.tsx fits it) and no more: its head and its composer keep their size, and
+   when the room is short the session's last line is what gives way and scrolls. */
+.cv-node[data-open] .cv-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.cv-node[data-open] .cv-head,
+.cv-node[data-open] .cv-composer,
+.cv-node[data-open] .cv-actions {
+  flex: none;
+}
+
+.cv-node[data-open] .cv-more {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cv-node[data-open] .cv-last {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .cv-node[data-motion="ended"] .cv-card {
   opacity: 0.62;
 }
