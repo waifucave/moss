@@ -176,6 +176,13 @@ useHoldAwake(dirty); // true while the document has unsaved changes; false (or u
 It holds only the frame it is called in, and only while it is true: closing the part still removes it, and a frame whose
 layer stopped is still shown as stopped. Save the document (or tell your host half) when the user leaves it, not only on sleep.
 
+While it holds, MOSS asks before the panel closes, its tab is left, or the app quits or restarts. When the work is on disk and comes back by itself the next time the panel opens, without the person doing anything,
+say so and nothing is asked (the frame is still kept awake):
+
+```tsx
+useHoldAwake(dirty, { survivesQuit: true });
+```
+
 ## Points: what other plugins add to yours, and calling their handlers
 
 A plugin that takes plugins of its own (a video editor's effects, a board's widgets) declares a point, and other plugins

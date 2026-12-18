@@ -1954,23 +1954,49 @@ export function onDragRegion(target: EventTarget | null, style: (el: Element) =>
   return false;
 }
 
-/** How many parts of this document hold unsaved work now: the frame holds (`bridge.holdAwake`) from the first to the last. */
+/** How many parts of this document hold unsaved work now, and how many of those are to be asked about (no `survivesQuit`):
+ *  the frame holds (`bridge.holdAwake`) from the first to the last, as one that asks while any part asks. */
 let holding = 0;
+let holdingAsks = 0;
+/** What the frame last told: none, a hold that asks, or only holds that survive a quit. */
+let holdTold: "none" | "asks" | "survives" = "none";
+
+function tellHold(): void {
+  const now = holding === 0 ? "none" : holdingAsks > 0 ? "asks" : "survives";
+  if (now === holdTold) return;
+  holdTold = now;
+  const bridge = rt().bridge;
+  if (now === "none") bridge.holdAwake?.(false);
+  else if (now === "asks") bridge.holdAwake?.(true);
+  else bridge.holdAwake?.(true, { survivesQuit: true });
+}
+
+export interface HoldAwakeOptions {
+  /** True when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. The frame is still kept awake, but MOSS asks nothing before a quit, a restart or closing the panel.
+   *  Leave it out (false) for work held only in the page's memory. */
+  survivesQuit?: true;
+}
 
 /** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
  *  sleep for being away from the screen (scrolled away, in a hidden tab, in a minimized or hidden window) meanwhile, so
  *  its document isn't dropped and built again without what the page kept only in memory. False, or the part gone, lets
  *  the usual timer apply again. It keeps a part that is still shown awake; it does not keep a closed part (that still
- *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together. */
-export function useHoldAwake(held: boolean): void {
+ *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together.
+ *  While it holds, MOSS asks before the panel closes, the tab is left or the app quits or restarts, unless
+ *  `survivesQuit` says the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. */
+export function useHoldAwake(held: boolean, opts?: HoldAwakeOptions): void {
+  const survives = opts?.survivesQuit === true;
   useEffect(() => {
     if (!held) return;
-    const bridge = rt().bridge;
-    if (holding++ === 0) bridge.holdAwake?.(true);
+    holding++;
+    if (!survives) holdingAsks++;
+    tellHold();
     return () => {
-      if (--holding === 0) bridge.holdAwake?.(false);
+      holding--;
+      if (!survives) holdingAsks--;
+      tellHold();
     };
-  }, [held]);
+  }, [held, survives]);
 }
 
 /** The shell's window moves by its title areas (`-webkit-app-region: drag` in its CSS): Chromium honors the CSS only in
