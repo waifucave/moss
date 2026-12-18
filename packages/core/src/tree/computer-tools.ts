@@ -106,6 +106,11 @@ export function environmentIdOf(c: Pick<TreeComputer, "name" | "device">): strin
   return c.device === undefined ? c.name : c.device.slice(0, ENVIRONMENT_ID_LENGTH).toLowerCase();
 }
 
+/** What an agent reads of a Windows environment's shell, in its listing and when it attaches there: Windows PowerShell by default
+ *  (MOSS installs no Git Bash), Git Bash only by name. */
+export const WINDOWS_SHELL_SHORT = `commands run in Windows PowerShell; shell "bash" runs Git Bash where it is installed; paths C:\\…`;
+export const WINDOWS_SHELL_ATTACHED = `On Windows, commands run in Windows PowerShell 5.1 (join steps with ;, there is no &&); pass shell: "bash" to run one in Git Bash where Git for Windows is installed. Paths take C:\\….`;
+
 /** The environments, this computer first and the others by name, each with its place in that list. */
 export function environmentsOf(d: { directory: Pick<TreeDirectory, "self" | "get">; names(): readonly string[]; attachedTo?: string }): KnownEnvironment[] {
   const self = d.directory.self();
@@ -118,7 +123,7 @@ export function environmentsOf(d: { directory: Pick<TreeDirectory, "self" | "get
     const selected = d.attachedTo !== undefined && name === d.attachedTo;
     const status: EnvironmentStatus = c === undefined ? "unknown" : c.online !== true ? "offline" : selected ? "attached" : "online";
     const base = [name, osName(os === "unknown" ? undefined : os), kind === "unknown" ? undefined : kind].filter((x): x is string => x !== undefined).join(" · ");
-    const description = os === "windows" ? `${base} · commands run in Git Bash; shell "powershell" runs in PowerShell; paths C:\\… or /c/…` : base;
+    const description = os === "windows" ? `${base} · ${WINDOWS_SHELL_SHORT}` : base;
     return {
       entry: { environment_id: environmentIdOf({ name, ...(c?.device === undefined ? {} : { device: c.device }) }), name, description, kind, os, list_index, status, selected_for_turn: selected, session_start: name === self },
       device: c?.device?.toLowerCase(),
@@ -273,14 +278,14 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           const was = before === c.name ? "" : ` ${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
           const back = { environment_id: id, status: "attached", workspace_roots: [`home/${c.name}`], persists_across_turns: true };
           if (d.builtIns === true) {
-            return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
+            return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
           }
           return answer(back, false,
             `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's.${was} ${PERSISTS}`);
         }
         const start = folder ?? `home/${c.name}`;
         const there = { environment_id: id, status: "attached", workspace_roots: [start], persists_across_turns: true };
-        const winShell = c.os === "windows" ? ` On Windows, commands run in Git Bash by default; pass shell: "powershell" to run one in PowerShell, and paths take C:\\… or /c/….` : "";
+        const winShell = c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : "";
         // A coding harness's own tools (shell, file reading and editing, search, images) stay where the session runs: its result names only this server's tools as acting there.
         if (d.builtIns === true) {
           return answer(there, false,

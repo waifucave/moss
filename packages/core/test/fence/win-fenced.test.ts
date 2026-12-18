@@ -400,6 +400,13 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
       const said = r.kind === "refused" ? r.reason : "";
       expect(said).not.toContain("bash isn't installed");
     }
+    // Another computer's command that names bash: no switch to another shell for a shell asked by name, one plain line.
+    {
+      const m = machine();
+      const r = await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, shells: noBash } }).run({ ...runOf(m.home), shell: "bash", who: { caller: peer } });
+      const said = r.kind === "refused" ? r.reason : "";
+      expect(said).toContain("Git for Windows' bash isn't installed");
+    }
   });
 });
 

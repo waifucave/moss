@@ -199,6 +199,15 @@ export function bashTarget(command: string, cwd: string | undefined): { cwd: str
   return { cwd: folder, command: rest };
 }
 
+/** The shell a Bash call names for the computer it runs on: its own `shell` ("powershell" on a Windows environment; the holder
+ *  refuses it elsewhere). With none, an attached session's command on a Windows environment runs in Windows PowerShell, as its attach
+ *  answer says (MOSS installs no Git Bash, and `shell: "bash"` asks for it by name); a by-folder command, and one on a Mac or Linux
+ *  environment, names none and runs in that holder's own default. */
+export function callShell(named: unknown, attached: boolean, os: string | undefined): "bash" | "powershell" | undefined {
+  if (named === "bash" || named === "powershell") return named;
+  return attached && os === "windows" ? "powershell" : undefined;
+}
+
 /** An attached session's Bash: the attached computer's folder, the command as written. */
 function attachedPlan(command: string, cwd: string | undefined): { cwd: string; command: string | null; leadingCd: boolean } {
   if (cwd === undefined) throw new ContractError("invalid", "Bash on the folder tree needs a working folder");
@@ -626,8 +635,7 @@ export class TreeTools {
       if (ends.some((e) => e !== loc.computer)) return this.#transfer(direct, ctx, as, loc.computer, cwd);
     }
     const timeoutMs = num(i.timeout);
-    // The call's own shell (`shell: "powershell"` on a Windows environment; the holder refuses it elsewhere).
-    const shell = i.shell === "bash" || i.shell === "powershell" ? i.shell : undefined;
+    const shell = callShell(i.shell, ctx.attached === true, c?.os);
     const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(shell === undefined ? {} : { shell }), ...(ctx.stdin === true ? { stdin: true } : {}), ...(ctx.background === true ? { background: true } : {}) };
     const output = ctx.onOutput ?? (() => {});
     // A command in this computer's folders is never run here for a session: it runs in the session's own shell, under

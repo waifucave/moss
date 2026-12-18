@@ -46,7 +46,7 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
       cmd: { type: "string", description: "The shell command to run." },
       environment_id: ENVIRONMENT_ARG,
       workdir: { type: "string", description: "The folder to run it in (a folder of the environment it runs in); the working folder when left out." },
-      shell: { type: "string", enum: ["bash", "powershell"], description: "The shell: bash (on Windows Git Bash) unless powershell is named; powershell is for Windows only." },
+      shell: { type: "string", enum: ["bash", "powershell"], description: "The shell. On Windows Windows PowerShell unless bash is named (Git Bash, where Git for Windows is installed); on macOS and Linux bash, and powershell is refused." },
       tty: { type: "boolean", description: "Run it in a terminal." },
       yield_time_ms: { type: "number", description: "How long to wait for output before answering with what there is." },
       max_output_tokens: { type: "number", description: "The most output to return." },
@@ -93,6 +93,9 @@ export interface GroupOptions {
   /** G4's exec tools. Without them the group has no exec_command, write_stdin or apply_patch. */
   exec?: MossExecTools;
   judge: GroupJudge;
+  /** The system a command here runs on (default: this one's): on Windows an exec_command here is judged as PowerShell unless it
+   *  names bash. */
+  platform?: NodeJS.Platform;
 }
 
 /** The most characters of one result the model is given; a longer one is cut, saved whole, and the file named, as the runtime does
@@ -167,6 +170,18 @@ export class HarnessGroup {
     return { content, isError: r.isError, ...(display === undefined ? {} : { display }) };
   }
 
+  /** The tool an exec_command call is judged as: `PowerShell` for a command that runs in PowerShell on this Windows computer (no shell
+   *  named, or powershell), else `Bash`. */
+  #shellHere(input: Record<string, unknown>): "Bash" | "PowerShell" {
+    if ((this.#o.platform ?? process.platform) !== "win32") return "Bash";
+    const own = this.#callComputer(input);
+    if (typeof own === "object") return "Bash";
+    const here = own === undefined ? this.#o.routing.attached() === undefined : own === this.#o.self;
+    const named = input["shell"];
+    const shell = typeof named === "string" ? named.trim().toLowerCase() : "";
+    return here && shell !== "bash" ? "PowerShell" : "Bash";
+  }
+
   /** The computer a call acts on: its own `environment_id`, else the attached one, else this one. */
   #where(input: Record<string, unknown>): string {
     const own = this.#callComputer(input);
@@ -212,7 +227,9 @@ export class HarnessGroup {
     switch (tool) {
       case "exec_command": {
         if (exec === undefined) return text("exec_command isn't available here.", true);
-        const verdict = await this.#judge("Bash", { command: typeof input["cmd"] === "string" ? input["cmd"] : "" }, ctx.callId);
+        // Judged as the shell it runs in here: on Windows PowerShell unless bash is named (exec-tools' own default), so its rule
+        // and its card are PowerShell's; elsewhere, and for another computer (whose holder judges it again there), Bash.
+        const verdict = await this.#judge(this.#shellHere(input), { command: typeof input["cmd"] === "string" ? input["cmd"] : "" }, ctx.callId);
         if (verdict !== undefined) return verdict;
         const where = this.#callComputer(input);
         if (typeof where === "object") return text(where.refused, true);

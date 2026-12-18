@@ -2352,10 +2352,11 @@ export function winFencedSpawner(o: {
       point("win fence: profile grant");
       let shell: WinShell = r.shell ?? "bash";
       let exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
-      // Another computer's command on a Windows environment with no Git Bash here runs in PowerShell instead of
-      // being refused (the answer says so, below); this computer's own Bash is refused as before.
+      // Another computer's command on a Windows environment with no Git Bash here, sent with no shell named (an
+      // older MOSS, or a by-folder command), runs in PowerShell instead of being refused (the answer says so, below);
+      // one that names bash is refused in one line, as this computer's own Bash is.
       let fellBackToPowerShell = false;
-      if (exe === null && shell === "bash" && deps.shells.powershell !== null && r.who.caller.kind === "peer") {
+      if (exe === null && r.shell === undefined && deps.shells.powershell !== null && r.who.caller.kind === "peer") {
         shell = "powershell";
         exe = deps.shells.powershell;
         fellBackToPowerShell = true;
