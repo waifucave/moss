@@ -97,13 +97,16 @@ export function fileVault(file: string): KeyVault {
  *  `answerKey()`); a secret is never in a plain file of a real build:
  *  - a test-marked headless run given an absolute `MOSS_TEST_ANSWER_KEY`: that file (the acceptance's kept key, in a
  *    throwaway temp home; a real build compiles the variable out);
- *  - any other headless or test-marked run, and any unpackaged run (the dev app from the checkout): memory, a new key at
- *    each start (the engine then asks for the new key on a replacement card, as for MOSS Code's dev key);
- *  - a packaged app, dist or dev: the OS's store through safeStorage, unless Linux's store is plain text (then memory). */
-export function vaultChoice(o: { packaged: boolean; headless: boolean; testBuild: boolean; profile: "dist" | "dev"; platform: NodeJS.Platform; testKeyFile?: string; linuxPlainText?: boolean }): { kind: "file"; file: string } | { kind: "memory" } | { kind: "safe-storage" } {
+ *  - any other headless or test-marked run, and an unpackaged run from the checkout: memory, a new key at each start
+ *    (the engine then asks for the new key on a replacement card, as for MOSS Code's dev key);
+ *  - a packaged app, dist or dev, and the dev copy (`bun run dev:copy`: unpackaged on the dev profile, but its copy of
+ *    Electron is signed with one identity and made again only for another Electron): the OS's store through safeStorage,
+ *    unless Linux's store is plain text (then memory). So a restart or an update of the dev copy registers the same key
+ *    and the engine asks nothing (the owner, 2026-12-18, of the card at each of its starts: "get rid of it"). */
+export function vaultChoice(o: { packaged: boolean; headless: boolean; testBuild: boolean; profile: "dist" | "dev"; platform: NodeJS.Platform; testKeyFile?: string; linuxPlainText?: boolean; devCopy?: boolean }): { kind: "file"; file: string } | { kind: "memory" } | { kind: "safe-storage" } {
   if (o.testBuild && o.headless && o.testKeyFile !== undefined && isAbsolute(o.testKeyFile)) return { kind: "file", file: o.testKeyFile };
   if (o.headless || o.testBuild) return { kind: "memory" };
-  if (!o.packaged) return { kind: "memory" };
+  if (!o.packaged && !(o.devCopy === true && o.profile === "dev")) return { kind: "memory" };
   if (o.platform === "linux" && o.linuxPlainText === true) return { kind: "memory" };
   return { kind: "safe-storage" };
 }
