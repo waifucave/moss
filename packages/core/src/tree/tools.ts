@@ -722,7 +722,7 @@ export class TreeTools {
       };
       const computer = this.#o.tree.computersFor([d.to])[0]!;
       if (d.sources.every((x) => this.#o.tree.computersFor([x.path])[0] === computer)) {
-        return { output: `${d.sources.map((x) => x.path).join(", ")} and ${d.to} are all on ${computer}: this is not a transfer between computers; copy or move them with cp or mv in a shell on ${computer}${computer === this.#o.directory.self() ? ", on their real paths" : " (attach to it)"}.`, isError: true, computer };
+        return { output: `${d.sources.map((x) => x.path).join(", ")} and ${d.to} are all on ${computer}: this is not a transfer between environments; copy or move them with cp or mv in a shell on ${computer}${computer === this.#o.directory.self() ? ", on their real paths" : " (attach to it)"}.`, isError: true, computer };
       }
       return await this.#transfer(d, ctx, as, computer, d.to);
     } catch (e) {

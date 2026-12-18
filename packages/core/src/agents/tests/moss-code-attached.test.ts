@@ -167,7 +167,7 @@ test("a recorded computer that is paired but off fails the call and stays; one t
   const sig = { signal: new AbortController().signal } as never;
   for (const m of off.hooks.route) for (const h of m.hooks) await h(raw as never, "o1", sig);
   const failed = (await off.hooks.handOff[0]!.hooks[0]!(raw as never, "o1", sig)) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
-  expect(failed.hookSpecificOutput.toolResult).toEqual({ content: "Error: computer offline: Beta is offline", isError: true });
+  expect(failed.hookSpecificOutput.toolResult).toEqual({ content: "Error: environment offline: Beta is offline", isError: true });
   expect(ran).toEqual([]);
   expect(off.instructions).not.toContain("no longer one of the user's");
   const lost = session("dev_not_paired_0000");

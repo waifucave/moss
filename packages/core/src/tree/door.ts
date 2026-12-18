@@ -10,7 +10,7 @@ import { strictestLevel } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
-import { type AttachmentBook, computerTools, environmentIdOf, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink } from "./computer-tools";
+import { type AttachmentBook, computerTools, environmentIdOf, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink, withEnvironmentName } from "./computer-tools";
 import type { HereJudge } from "./here-judge";
 import { treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
 import { ContractError } from "../contracts/common";
@@ -201,8 +201,9 @@ export class TreeDoor {
     // The input as it runs there: a path the router read as the attached computer's is its tree path now.
     const input = route.input ?? call.input;
     const tools = this.#tree.tools;
-    if (tools === undefined) return { kind: "denied", reason: "this computer can't reach another's tree" };
-    if (!route.online) return { kind: "answered", text: `Error: computer offline: ${route.computer} is offline`, isError: true };
+    if (tools === undefined) return { kind: "denied", reason: "the other environments' files can't be reached from here" };
+    // The same error either way; an attached session knows the computers as environments.
+    if (!route.online) return { kind: "answered", text: `Error: ${this.#router.shell === "attached" ? "environment" : "computer"} offline: ${route.computer} is offline`, isError: true };
     // This computer's own floors for the call, before anything runs there (the review's should-fix 3): a write by a
     // file tool to a place that runs later is refused by name, as bot-check refuses it for a path it can't resolve.
     const floor = this.#tree.remoteFloor?.(name, input, route.cwd);
@@ -215,7 +216,7 @@ export class TreeDoor {
     // own card, where its rules ask, still follows: two askers, two cards.
     if (pre.ask !== undefined) {
       const askHere = this.#tree.askHere;
-      if (askHere === undefined) return { kind: "denied", reason: `a plugin asks before this call, and this computer can't show its card for a call on ${route.computer}` };
+      if (askHere === undefined) return { kind: "denied", reason: `a plugin asks before this call, and its card can't be shown here for a call on ${route.computer}` };
       const yes = await askHere({ ctx: this.#h.askContext!(), tool: name, input: input, computer: route.computer, reason: pre.ask, ...(pre.askBy === undefined ? {} : { plugin: pre.askBy }), origin: this.#h.origin(), signal });
       if (!yes) return { kind: "denied", reason: `${name} was refused: the person declined the plugin's card for it` };
       const after = await this.#h.gate(signal);
@@ -267,7 +268,7 @@ export class TreeDoor {
       const given = (call.input as { file_path?: unknown; path?: unknown } | null)?.file_path ?? (call.input as { path?: unknown } | null)?.path;
       if (typeof given === "string") {
         const there = await this.#h.hereHint(given).catch(() => undefined);
-        if (there !== undefined) text = `${text}\n${given} is not on ${route.computer}; on this computer it is ${there}.`;
+        if (there !== undefined) text = `${text}\n${given} is not on ${route.computer}; where this session runs it is ${there}.`;
       }
     }
     if (r.isError && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "refused") return { kind: "denied", reason: text, held: true };
@@ -401,7 +402,7 @@ export class TreeDoor {
     const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()] });
     const m = matchEnvironment(all, id, false);
     if ("found" in m) return { name: m.found.entry.name };
-    if ("ambiguous" in m) return { refused: `environment_id ${id} fits ${m.ambiguous.length} environments: ${m.ambiguous.map((e) => `${e.entry.name} (environment_id ${e.entry.environment_id})`).join(", ")}; name one by its environment_id` };
+    if ("ambiguous" in m) return { refused: `environment_id ${id} fits ${m.ambiguous.length} environments: ${m.ambiguous.map((e) => `${e.entry.name} (${e.device ?? e.entry.environment_id})`).join(", ")}; name one by its full id` };
     return { name: id };
   }
 
@@ -410,6 +411,16 @@ export class TreeDoor {
     const self = this.#tree.directory.self();
     const device = this.#tree.directory.get(self)?.device;
     return environmentIdOf({ name: self, ...(device === undefined ? {} : { device }) });
+  }
+
+  /** transfer_files' input with each `home/<environment_id>/…` under that environment's name. */
+  #transferByName(input: unknown): unknown {
+    if (input === null || typeof input !== "object") return input;
+    const tree = this.#tree;
+    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()] });
+    const i = input as { from?: unknown; to?: unknown };
+    const named = (p: unknown) => (typeof p === "string" ? withEnvironmentName(p, all) : Array.isArray(p) ? p.map((x) => (typeof x === "string" ? withEnvironmentName(x, all) : x)) : p);
+    return { ...i, from: named(i.from), to: named(i.to) };
   }
 
   /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one. */
@@ -490,7 +501,9 @@ export class TreeDoor {
   computerFor(call: { name: string; input: unknown; environment_id?: string }): string {
     const tree = this.#tree;
     const own = call.environment_id === undefined ? undefined : this.#environmentName(call.environment_id);
-    const name = this.#router.computerOf(call.name, call.input, own === undefined || "refused" in own ? {} : { computer: own.name });
+    // transfer_files names an environment by its id as it names it by its name (`withEnvironmentName`, as the tool itself reads it).
+    const input = call.name === "transfer_files" ? this.#transferByName(call.input) : call.input;
+    const name = this.#router.computerOf(call.name, input, own === undefined || "refused" in own ? {} : { computer: own.name });
     return tree?.deviceOf?.(name) ?? tree?.deviceOf?.(this.#h.computer) ?? name;
   }
 

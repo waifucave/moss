@@ -157,7 +157,9 @@ export function withEnvironmentName(path: string, list: readonly KnownEnvironmen
 }
 
 /** Each environment by name and id, for a message that names them. */
-const named = (list: readonly KnownEnvironment[]): string => list.map((e) => `${e.entry.name} (environment_id ${e.entry.environment_id})`).join(", ");
+const named = (list: readonly KnownEnvironment[]): string => list.map((e) => `${e.entry.name} (environment_id ${e.entry.environment_id}, list_index ${e.entry.list_index})`).join(", ");
+/** Each environment that fits, with what tells it apart: its full id and its list_index (two that fit one start share their 8 characters). */
+const namedApart = (list: readonly KnownEnvironment[]): string => list.map((e) => `${e.entry.name} (environment_id ${e.entry.environment_id}${e.device === undefined || e.device === e.entry.environment_id ? "" : `, full id ${e.device}`}, list_index ${e.entry.list_index})`).join(", ");
 
 /** Fields as the plain text a model reads: one `key: value` line each, a list's items joined by commas. */
 export function fieldsText(fields: Record<string, unknown>, indent = ""): string {
@@ -234,7 +236,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         if (i.environment_id !== undefined) {
           if (typeof i.environment_id !== "string" || i.environment_id.trim() === "") return notFound(`environment_id is an environment's id from list_environments. ${still()}`);
           const m = matchEnvironment(all, i.environment_id, strict);
-          if ("ambiguous" in m) return notFound(`${i.environment_id.trim()} fits ${m.ambiguous.length} environments: ${named(m.ambiguous)}. Name one by its environment_id. ${still()}`);
+          if ("ambiguous" in m) return notFound(`${i.environment_id.trim()} fits ${m.ambiguous.length} environments: ${namedApart(m.ambiguous)}. Name one by its full id or its list_index. ${still()}`);
           if ("none" in m) return notFound(`No environment ${strict ? "has the environment_id" : "matches"} ${i.environment_id.trim()} (the environments: ${named(all)}).${strict ? " With strict_match only an environment_id counts, never a name." : ""} ${still()}`);
           byId = m.found;
         }

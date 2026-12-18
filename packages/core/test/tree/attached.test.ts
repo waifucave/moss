@@ -158,7 +158,7 @@ describe("what a session is taught", () => {
   test("attached teaches attach, list and transfer, and not cd into a computer; by-folder is as it was", () => {
     const base = { computer: "Alpha", scratch: "/s" };
     const attached = otherComputersLine({ ...base, shell: "attached" });
-    for (const word of ["list_environments", "attach_environment", "transfer_files", "does not move you", "computer offline"]) expect(attached).toContain(word);
+    for (const word of ["list_environments", "attach_environment", "transfer_files", "does not move you", "environment offline"]) expect(attached).toContain(word);
     expect(attached).not.toContain("start the command with");
     expect(attached).not.toContain("only `cp` and `mv`");
     // Attached mode never speaks of a live folder, whether or not this computer can make one: nothing is mounted for it.
@@ -241,10 +241,10 @@ describe("what a session is taught", () => {
     expect(by("transfer_files").description).toContain("between environments");
     expect(said.join("\n")).toContain("transfer_files moves files between environments.");
   });
-  test("no text an attached agent reads says computer for an environment (computer use, the `computer offline` code and a plugin's `computer` field aside)", async () => {
+  test("no text an attached agent reads says computer for an environment (computer use, the computer_offline code and a plugin's `computer` field aside)", async () => {
     /** The word, once what is not about an environment is taken out. */
     const COMPUTER_WORD = /\bcomputers?\b/i;
-    const strip = (t: string) => t.replace(/computer use/gi, "").replace(/"computer offline"|computer offline|computer_offline/gi, "").replace(/a `computer` field/g, "");
+    const strip = (t: string) => t.replace(/computer use/gi, "").replace(/computer_offline/g, "").replace(/a `computer` field/g, "");
     const said: string[] = [];
     said.push(otherComputersLine({ computer: "Alpha", scratch: "/s", shell: "attached" }));
     said.push(devicesBlock("Alpha", [{ name: "Alpha", online: true, os: "macos", main: true }, { name: "Beta", online: false }], false, true));

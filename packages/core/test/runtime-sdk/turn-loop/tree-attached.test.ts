@@ -221,7 +221,7 @@ test("attach to an offline computer fails at once and changes nothing; an attach
     await until(() => alpha.node.registry.get("Beta")?.state !== "online", 5000, "Beta offline on Alpha");
     const off = await s.bash("cat proj/who");
     expect(off).toMatchObject({ kind: "ran", isError: true });
-    expect(textOf(off)).toContain("computer offline: Beta is offline");
+    expect(textOf(off)).toContain("environment offline: Beta is offline");
     expect((await s.call("Read", { file_path: "proj/who" })).kind === "ran").toBe(true);
     expect(await stateOf(s, "Beta")).toBe("offline+selected");
     expect(ran.Gamma).toEqual([]);
@@ -262,7 +262,7 @@ test("transfer_files copies and moves between computers by the direct path, over
     // Not a transfer between computers.
     const same = await s.tool("transfer_files", { from: "home/Beta/again", to: "home/Beta/twice" });
     expect(same.isError).toBe(true);
-    expect(same.text).toContain("not a transfer between computers");
+    expect(same.text).toContain("not a transfer between environments");
     expect(existsSync(join(beta.home, "twice"))).toBe(false);
   } finally {
     await driver.stop();
@@ -395,7 +395,7 @@ test("the attached computer is recorded as a device and kept: a restart starts o
   try {
     const failed = await s3.bash("cat proj/who");
     expect(failed).toMatchObject({ kind: "ran", isError: true });
-    expect(textOf(failed)).toContain("computer offline: Beta is offline");
+    expect(textOf(failed)).toContain("environment offline: Beta is offline");
     expect(await stateOf(s3, "Beta")).toBe("offline+selected");
     expect(ran.Alpha).toEqual([]);
     expect(ran.Gamma).toEqual([]);

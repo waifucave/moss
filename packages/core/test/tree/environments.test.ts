@@ -243,7 +243,7 @@ describe("attach_environment", () => {
     for (const id of ["bbbbbbbb", "bbbbbbbbbb", "beta"]) {
       const r = await attach.run({ environment_id: id });
       expect([id, r.fields!.status]).toEqual([id, "not_found"]);
-      expect(String(r.fields!.message)).toContain("fits 2 environments: Beta (environment_id bbbbbbbb), Gamma (environment_id bbbbbbbb)");
+      expect(String(r.fields!.message)).toContain(`fits 2 environments: Beta (environment_id bbbbbbbb, full id ${computers.Beta!.device}, list_index 1), Gamma (environment_id bbbbbbbb, full id ${computers.Gamma!.device}, list_index 2). Name one by its full id or its list_index.`);
       expect(String(r.fields!.message)).toContain("Nothing changed: you are still attached to Alpha.");
       expect(router.attachedTo).toBe("Alpha");
     }
@@ -266,6 +266,8 @@ describe("an environment_id beside the name", () => {
       const own = await driver.dispatchRoutedCall({ name: "Bash", input: { command: "cat proj/who" }, callId: "own-1", environment_id: idOf(gamma) }, sig);
       expect(own).toMatchObject({ kind: "answered", text: "Gamma" });
       expect(driver.computerFor({ name: "Bash", input: { command: "ls" }, environment_id: idOf(gamma) })).toBe(gamma.device);
+      // The lock key of a transfer by id is its destination's, as by name.
+      expect(driver.computerFor({ name: "transfer_files", input: { from: "proj/who", to: `home/${idOf(gamma)}/x` } })).toBe(gamma.device);
       expect(await s.bash("cat proj/who")).toBe("local");
     } finally {
       await driver.stop();
@@ -311,6 +313,37 @@ describe("the attachment is by device id", () => {
     } finally {
       await driver.stop();
     }
+  }, 60_000);
+});
+
+describe("words", () => {
+  test("the real answers an attached agent reads say environment, never computer (the computer_offline code aside)", async () => {
+    if (process.platform === "win32") return;
+    const { alpha, beta, gamma } = await threeComputers();
+    const driver = driverOn(alpha);
+    const said: string[] = [];
+    try {
+      const s = session(driver);
+      said.push((await s.tool("list_environments")).text);
+      said.push((await s.tool("attach_environment", { environment_id: idOf(beta), folder: "proj" })).text);
+      said.push((await s.tool("attach_environment", { environment_id: "zzzzzzzz" })).text);
+      said.push((await s.tool("attach_environment", { environment_id: "Beta", folder: "nowhere" })).text);
+      said.push((await s.tool("transfer_files", { from: "home/Beta/proj/who", to: "home/Gamma/w1" })).text);
+      said.push((await s.tool("transfer_files", { from: "home/Beta/proj/who", to: "home/Gamma/w1" })).text);
+      said.push((await s.tool("transfer_files", { from: "home/Beta/proj/who", to: "home/Beta/w2" })).text);
+      said.push(await s.bash("cat home/Gamma/proj/who"));
+      said.push((await s.tool("attach_environment", { environment_id: "Alpha" })).text);
+      cluster!.net.partition(gamma.device);
+      await until(() => alpha.node.registry.get("Gamma")?.state !== "online", 5000, "Gamma offline on Alpha");
+      said.push((await s.tool("attach_environment", { environment_id: "Gamma" })).text);
+      await s.tool("attach_environment", { environment_id: "Beta" });
+      cluster!.net.partition(beta.device);
+      await until(() => alpha.node.registry.get("Beta")?.state !== "online", 5000, "Beta offline on Alpha");
+      said.push(await s.bash("cat proj/who"));
+    } finally {
+      await driver.stop();
+    }
+    for (const text of said) expect([text, /\bcomputers?\b/i.test(text.replace(/computer_offline/g, ""))]).toEqual([text, false]);
   }, 60_000);
 });
 
