@@ -129,6 +129,12 @@ export interface SidebarProps {
   onResume?: () => void;
   safeMode?: boolean;
   onOpenPluginManager?: () => void;
+  /** The sessions in windows of their own: each row says so with a small mark. */
+  windows?: readonly string[];
+  /** A shift-click on a row: its session to a window of its own. */
+  onOpenWindow?: (sessionId: string) => void;
+  /** A row's menu (a secondary click), at a point in the page. */
+  onSessionMenu?: (sessionId: string, at: { x: number; y: number }) => void;
   /** The button at the sidebar's top that hides it. The window draws a hidden sidebar nowhere: no rail, and its show button is the window's. */
   onToggleCollapsed?: () => void;
 }

@@ -51,6 +51,22 @@ moss code ~/projects/web-app --computer Studio --backend opencode -p "Fix the fl
 
 `--computer` is this computer's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.
 
+## Tabs and windows
+
+Each session you open gets a tab in the bar at the top of the window, after the start page's tab. Closing a tab closes only the tab: the session stays in the sidebar. **Ctrl+Tab** and **Ctrl+Shift+Tab** move between the tabs.
+
+A session can also have a window of its own, with the same conversation, message box and panels, and the session's name as the window's title. There are three ways to open one:
+
+- Drag its tab out of the bar and let go outside the window. The new window opens where you let go.
+- Shift-click its tab, or its row in the sidebar.
+- Choose **Open in its own window** from the tab's menu or the row's menu (a right-click).
+
+A session is in one place at a time. While it has a window of its own, it has no tab in the main window, and its row in the sidebar has a small window mark. Clicking the row brings its window to the front.
+
+To bring it back, drag the window's tab onto the main window's tab bar, or choose **Move back to the main window** from that tab's menu. Closing the window doesn't add a tab back; the session stays in the sidebar.
+
+When MOSS Code opens again, these windows open where they were. A window whose screen is no longer connected opens on your main screen. A session you deleted doesn't come back. This works the same on macOS, Windows and Linux. On Linux under Wayland, a tab you drag back onto the main window stays where it is: use the menu instead.
+
 ## The canvas
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.
