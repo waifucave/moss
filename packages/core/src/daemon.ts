@@ -5403,6 +5403,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
+      // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
+      otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         sessionsOf = () => side()?.host;
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
@@ -5695,6 +5697,27 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           mcpApps: { service: mcpApps, ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
           // What a code session's (or a bot's agent's) plugin call saw, kept as a bot's call's is.
           observeResult: (ctx, tool, response, toolInput) => observeToolResult(ctx, tool, response, toolInput),
+          // An attached session's environments (`tree/run-tool.ts`): where it is, where it has been, the tools only others have.
+          ...(node === undefined ? {} : {
+            environments: {
+              of: (sessionId: string) => {
+                if (!attachments.isAttached(sessionId)) return undefined;
+                const self = node.registry.self().name;
+                const nameOf = (at: string): { name: string; phone?: true } | undefined => {
+                  const phone = phones?.().find((p) => p.device === at || p.name === at);
+                  if (phone !== undefined) return { name: phone.name, phone: true };
+                  const c = node.registry.byDevice(at) ?? node.registry.get(at);
+                  return c === undefined ? undefined : { name: c.name };
+                };
+                const at = attachments.get(sessionId);
+                const now = at === undefined ? { name: self } : nameOf(at) ?? { name: self };
+                const visited = attachments.seen(sessionId).map((v) => nameOf(v)?.name).filter((n): n is string => n !== undefined);
+                return { attached: now.name, ...(now.phone === true ? { phone: now.name } : {}), visited };
+              },
+              tree: { directory: node.peers.directory(), names: () => node.registry.list().map((c) => c.name), ...(phones === undefined ? {} : { phones }) },
+              remoteOnly: (kind: "agent" | "coding", backend: string, bot?: string) => mcp.remoteOnly(kind, backend, bot),
+            },
+          }),
           log: (line) => console.error(`[agents] ${line}`),
         };
         // Lane XC: the other computers' live folders in a bot's shell (mount/engine-mounts.ts); the manager follows the registry.

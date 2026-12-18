@@ -16,6 +16,8 @@
 // Everything here reads memory only.
 import type { BotMcpServer, CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import type { TreeDirectory } from "./tree";
+import type { PhoneEnvironment } from "./route";
+import { environmentsOf, matchEnvironment } from "./computer-tools";
 
 export const RUN_TOOL_NAME = "run_tool";
 
@@ -204,10 +206,21 @@ export function namedEnvironment(o: { nameOf(id: string): { name: string } | { r
   return { computer: c.name, online: c.online === true };
 }
 
-/** Whether this computer has another environment that runs the engine (`run_tool` is offered only then). */
+/** A call's `environment` as an environment's name, as `TreeDoor.environmentNameOf` reads it (`matchEnvironment`, not strict), for a
+ *  caller with no door (the bridge's). In memory. */
+export function environmentNameIn(tree: { directory: Pick<TreeDirectory, "self" | "get">; names(): readonly string[]; phones?(): readonly PhoneEnvironment[] }, id: string): { name: string } | { refused: string } {
+  const all = environmentsOf({ directory: tree.directory, names: () => tree.names(), ...(tree.phones === undefined ? {} : { phones: tree.phones() }) });
+  const m = matchEnvironment(all, id, false);
+  if ("found" in m) return { name: m.found.entry.name };
+  if ("ambiguous" in m) return { refused: `environment ${id} fits ${m.ambiguous.length} environments: ${m.ambiguous.map((e) => `${e.entry.name} (${e.device ?? e.entry.environment_id})`).join(", ")}; name one by its full id` };
+  return { name: id };
+}
+
+/** Whether this computer has another environment that runs the engine (`run_tool` is offered only then): the tree's names are
+ *  the person's computers (each runs the engine); a phone is never one of them. */
 export function hasOtherEngine(names: readonly string[], self: string): boolean {
   const me = self.toLowerCase();
-  return names.some((n) => n.toLowerCase() !== me && n.toLowerCase() !== "memory");
+  return names.some((n) => n.toLowerCase() !== me);
 }
 
 export interface RunToolDeps {
@@ -237,6 +250,38 @@ export function coreResultOf(r: { content: unknown[]; isError?: boolean }): Core
   return { text: text.join("\n"), isError: r.isError === true, ...(images.length > 0 ? { images } : {}) };
 }
 
+/** A `run_tool` call checked before anything runs: the tool, the environment that runs it and its arguments, or the one line the
+ *  model is told (nothing ran). The same for a bot's call and an agent's (the bridge's). */
+export type RunToolPrepared = { error: string } | { tool: OtherTool; at: string; arguments: Record<string, unknown> };
+
+export function prepareRunTool(d: Omit<RunToolDeps, "run">, input: unknown): RunToolPrepared {
+  const i = (input ?? {}) as Record<string, unknown>;
+  if (typeof i.tool !== "string" || i.tool === "") return { error: "run_tool takes tool: the tool's name as the tool search gave it." };
+  if (typeof i.environment !== "string" || i.environment === "") return { error: "run_tool takes environment: the environment_id or name of the environment that has the tool." };
+  if (i.arguments === null || typeof i.arguments !== "object" || Array.isArray(i.arguments)) return { error: "run_tool takes arguments: an object with the tool's own arguments." };
+  const name = i.tool;
+  const args = i.arguments as Record<string, unknown>;
+  if (d.home().has(name)) return { error: `${name} is one of your tools here: call it directly, not through run_tool.` };
+  const env = d.environment(i.environment);
+  if ("refused" in env) return { error: env.refused };
+  if ("phone" in env) return { error: `${env.phone} is a phone, which has the Browser only: ${name} doesn't run there. Nothing ran.` };
+  if (env.computer === d.self()) return { error: `${name} isn't one of this environment's tools. Nothing ran.` };
+  const others = d.others();
+  const tool = others.find((t) => t.full === name && t.computers.includes(env.computer));
+  if (tool === undefined) {
+    const there = others.filter((t) => t.computers.includes(env.computer)).map((t) => t.full);
+    return { error: `${env.computer} has no tool ${name}${there.length > 0 ? ` (it has: ${there.slice(0, 20).join(", ")}${there.length > 20 ? ", …" : ""})` : ""}. Nothing ran.` };
+  }
+  if (!env.online) return { error: `environment offline: ${env.computer} is offline, so ${name} didn't run.` };
+  const wrong = schemaError(tool.inputSchema, args);
+  if (wrong !== undefined) {
+    let schema = "{}";
+    try { schema = JSON.stringify(tool.inputSchema); } catch { /* shown empty */ }
+    return { error: `${name} wasn't run: ${wrong}. Its input schema: ${schema}` };
+  }
+  return { tool, at: env.computer, arguments: args };
+}
+
 /** The `run_tool` core tool. */
 export function runToolDef(d: RunToolDeps): CoreToolDef {
   return {
@@ -244,27 +289,10 @@ export function runToolDef(d: RunToolDeps): CoreToolDef {
     description: RUN_TOOL_DESCRIPTION,
     inputSchema: RUN_TOOL_SCHEMA as unknown as Record<string, unknown>,
     async run(input, extra) {
-      const i = (input ?? {}) as Record<string, unknown>;
-      if (typeof i.tool !== "string" || i.tool === "") return { text: "run_tool takes tool: the tool's name as the tool search gave it.", isError: true };
-      if (typeof i.environment !== "string" || i.environment === "") return { text: "run_tool takes environment: the environment_id or name of the environment that has the tool.", isError: true };
-      if (i.arguments === null || typeof i.arguments !== "object" || Array.isArray(i.arguments)) return { text: "run_tool takes arguments: an object with the tool's own arguments.", isError: true };
-      const name = i.tool;
-      const args = i.arguments as Record<string, unknown>;
-      if (d.home().has(name)) return { text: `${name} is one of your tools here: call it directly, not through run_tool.`, isError: true };
-      const env = d.environment(i.environment);
-      if ("refused" in env) return { text: env.refused, isError: true };
-      if ("phone" in env) return { text: `${env.phone} is a phone, which has the Browser only: ${name} doesn't run there. Nothing ran.`, isError: true };
-      if (env.computer === d.self()) return { text: `${name} isn't one of this environment's tools. Nothing ran.`, isError: true };
-      const tool = d.others().find((t) => t.full === name && t.computers.includes(env.computer));
-      if (tool === undefined) {
-        const there = d.others().filter((t) => t.computers.includes(env.computer)).map((t) => t.full);
-        return { text: `${env.computer} has no tool ${name}${there.length > 0 ? ` (it has: ${there.slice(0, 20).join(", ")}${there.length > 20 ? ", …" : ""})` : ""}. Nothing ran.`, isError: true };
-      }
-      if (!env.online) return { text: `environment offline: ${env.computer} is offline, so ${name} didn't run.`, isError: true };
-      const wrong = schemaError(tool.inputSchema, args);
-      if (wrong !== undefined) return { text: `${name} wasn't run: ${wrong}. Its input schema: ${JSON.stringify(tool.inputSchema)}`, isError: true };
+      const p = prepareRunTool(d, input);
+      if ("error" in p) return { text: p.error, isError: true };
       try {
-        const r = await d.run({ server: tool.server, tool: tool.tool, at: env.computer, input: args, ...(extra?.signal === undefined ? {} : { signal: extra.signal }), ...(extra?.callId === undefined ? {} : { callId: extra.callId }) });
+        const r = await d.run({ server: p.tool.server, tool: p.tool.tool, at: p.at, input: p.arguments, ...(extra?.signal === undefined ? {} : { signal: extra.signal }), ...(extra?.callId === undefined ? {} : { callId: extra.callId }) });
         return coreResultOf(r);
       } catch (err) {
         const code = (err as { code?: unknown }).code;

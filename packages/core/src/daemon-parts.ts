@@ -124,6 +124,9 @@ export interface DaemonBotsInput {
   /** The bots' drivers, given the daemon's one approval broker (when the node runs): a bot's calls that ask raise a card
    *  on it (lane C's `botApprovalCheck`). */
   drivers(parts: { side(): BotSide | undefined; node: ComputerNode | undefined; main: MainComputer; broker: MossApprovalBroker | undefined; fence: MossFence; agents(): DaemonAgents | undefined; attachments: AttachmentBook; phones?: () => readonly PhoneEnvironment[] }): DriverFactory;
+  /** The tools only other computers have, for an attached agent session (`PluginMcp.remoteOnly`, read at each call): its attach
+   *  answer counts those on the environment it attached to (`tree/run-tool.ts`). */
+  otherTools?(kind: "agent" | "coding", bot?: string): readonly import("./runtime-sdk/turn-loop/servers").BotMcpServer[];
   /** The bot side is up: what the drivers keep per bot or session hears the bots' removals and the sessions' ends (lane
    *  C's shell grants). Its result is called when the side closes. */
   sideUp?(side: BotSide): () => void;
@@ -694,6 +697,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   attachments, phones,
                 },
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
+                ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
                 log: (line) => console.error(`[agents] ${line}`),
           };
           const routingFactory = agentRouting(routingInput);

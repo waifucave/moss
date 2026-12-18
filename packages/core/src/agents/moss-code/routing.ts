@@ -17,7 +17,8 @@ import { sessionScratchDir } from "../../bots/paths";
 import { insideEnginePlace } from "../../tree/engine-places";
 import type { Os } from "@waifucave/moss-protocol";
 import { NO_HOOKS, type TurnHooks } from "../../runtime-sdk/turn-loop/hooks";
-import type { CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import type { BotMcpServer, CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import { otherToolsOf } from "../../tree/run-tool";
 import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
 import type { HereJudge } from "../../tree/here-judge";
 import { isAbsolute, join } from "node:path";
@@ -96,6 +97,8 @@ export interface AgentRoutingDeps {
   pluginFolders?(): readonly string[];
   /** The plugins' hooks for a direct call through the door; none without them. */
   hooks?: TurnHooks;
+  /** The tools only other computers have (`PluginMcp.remoteOnly`): an attach answer says how many the environment has. */
+  otherTools?(kind: "agent" | "coding", bot?: string): readonly BotMcpServer[];
   log?(line: string): void;
 }
 
@@ -134,6 +137,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach.
     const startsOn = phone?.device ?? attachedDevice ?? attached;
     if (startsOn !== undefined) tree.attachments?.set(s.sessionId, startsOn);
+    else tree.attachments?.markAttached(s.sessionId);
     const door = new TreeDoor({
       sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer, ...(s.level === undefined ? {} : { level: s.level }),
       gate: async (signal) => ((await s.hold(signal)) ? undefined : PAUSED),
@@ -206,7 +210,9 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       }],
     }];
 
-    const tools = door.computerTools(s.harness === true ? { builtIns: true } : {});
+    // An attach answer says in one line how many tools that environment has that this one lacks (`tree/run-tool.ts`).
+    const otherToolsOn = d.otherTools === undefined ? undefined : (computer: string): number => otherToolsOf(d.otherTools!(s.kind, s.bot)).filter((t) => t.computers.includes(computer)).length;
+    const tools = door.computerTools({ ...(s.harness === true ? { builtIns: true as const } : {}), ...(otherToolsOn === undefined ? {} : { otherToolsOn }) });
     const names = new Set(tools.map((t) => t.name));
     const note = lost ? ` The environment you were attached to is no longer one of the user's, so you are attached to ${s.computer}, where this session runs.` : "";
     return {

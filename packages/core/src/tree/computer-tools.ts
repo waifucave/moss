@@ -28,14 +28,36 @@ import type { TreeComputer, TreeDirectory } from "./tree";
  *  current computer; moving it afterwards never moves the parent. */
 export class AttachmentBook {
   readonly #by = new Map<string, string>();
+  /** The sessions recorded as attached (their calls pick their environment by attaching), whether they moved yet or not. */
+  readonly #attachedMode = new Set<string>();
+  /** Every device (or name) each session has been attached to: the tools only those environments have are what its tool search
+   *  finds (`tree/run-tool.ts`). */
+  readonly #seen = new Map<string, Set<string>>();
   set(session: string, device: string): void {
     this.#by.set(session, device);
+    this.#attachedMode.add(session);
+    let seen = this.#seen.get(session);
+    if (seen === undefined) this.#seen.set(session, (seen = new Set()));
+    seen.add(device);
   }
   get(session: string): string | undefined {
     return this.#by.get(session);
   }
+  /** The session is an attached one (it starts where it runs, so nothing is `set` for it yet). */
+  markAttached(session: string): void {
+    this.#attachedMode.add(session);
+  }
+  isAttached(session: string): boolean {
+    return this.#attachedMode.has(session);
+  }
+  /** The devices (or names) the session has been attached to, in the order first met. */
+  seen(session: string): readonly string[] {
+    return [...(this.#seen.get(session) ?? [])];
+  }
   drop(session: string): void {
     this.#by.delete(session);
+    this.#attachedMode.delete(session);
+    this.#seen.delete(session);
   }
 }
 
