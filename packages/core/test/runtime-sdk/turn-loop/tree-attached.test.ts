@@ -681,7 +681,7 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     expect(lines).toHaveLength(6);
     expect(attach.text).toContain("Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.");
     expect(attach.text).not.toContain("not with the file tools");
-    expect(attach.text).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\. The attach lasts across turns until attach_environment is called again, also to come back to this one\.$/m);
+    expect(attach.text).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\.( On Windows, commands run in Git Bash by default; pass shell: "powershell" to run one in PowerShell, and paths take C:\\… or \/c\/…\.)? The attach lasts across turns until attach_environment is called again, also to come back to this one\.$/m);
     expect(attach.text).toContain("A path you give (/…, ~, C:\\… or a relative one) is Beta's; the files of Alpha, where this session runs, are home/Alpha/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there.");
 
     // `Read <path>` and `cat <path>` give the same file: Beta's.

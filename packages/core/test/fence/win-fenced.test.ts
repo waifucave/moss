@@ -382,6 +382,25 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     expect(await s.run(runOf(m.home))).toMatchObject({ kind: "refused" });
     expect(await s.run({ ...runOf(m.home), shell: "powershell" })).toMatchObject({ kind: "refused" });
   });
+
+  test("another computer's command with no Git Bash here runs in PowerShell instead of being refused; this computer's own Bash still is refused", async () => {
+    const peer: Caller = { kind: "peer", device: "d_other", computer: "Other" } as Caller;
+    const noBash = { bash: null, powershell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" };
+    // This computer's own: refused with the Git Bash reason, as before (the agent here has its PowerShell tool).
+    {
+      const m = machine();
+      const r = await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, shells: noBash } }).run(runOf(m.home));
+      expect(r.kind === "refused" ? r.reason : "").toContain("Git for Windows' bash isn't installed");
+    }
+    // Another computer's: it gets past the shell choice to the launch (the fake launcher can't start off Windows, so
+    // the answer is the spawn's own refusal, never the Git Bash one).
+    {
+      const m = machine();
+      const r = await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, shells: noBash } }).run({ ...runOf(m.home), who: { caller: peer } });
+      const said = r.kind === "refused" ? r.reason : "";
+      expect(said).not.toContain("bash isn't installed");
+    }
+  });
 });
 
 describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {

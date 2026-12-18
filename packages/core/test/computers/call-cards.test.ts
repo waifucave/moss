@@ -64,6 +64,13 @@ describe("the call cards", () => {
     expect(render({ computer: "Laptop1", method: "tree.transfer", params: move })!.binds).toEqual({ computer: "Studio", source: "Laptop1", method: "tree.transfer", params: sha256(callBindingInput("tree.transfer", move)) });
     const bash = render({ computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "make test", cwd: "home/Studio/p" } } })!;
     expect(bash.fields.command).toEqual({ type: "code", code: "make test" });
+    // The shell the command runs in is on the card: the default is Bash, a PowerShell choice says PowerShell.
+    const shellOf = (c: ReturnType<typeof render>) => (c!.fields.detail as { rows?: { label: string; value: string }[] } | undefined)?.rows?.find((r) => r.label === "Shell")?.value;
+    expect(shellOf(bash)).toBe("Bash");
+    const ps = render({ computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "Write-Output hi", cwd: "home/Studio/p", shell: "powershell" } } })!;
+    expect(shellOf(ps)).toBe("PowerShell");
+    const sh = render({ computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "echo hi", shell: "bash" } } })!;
+    expect(shellOf(sh)).toBe("Bash");
   });
 
   test("a mount's write grant: ONE card for a command's folders on a computer, the command, then the folders with the computer's name", () => {

@@ -119,6 +119,9 @@ export const BashInput = z.object({
   /** No default timeout: it runs until it ends, is cancelled, or the link to its caller drops (an older holder runs it
    *  under its default timeout). */
   background: z.boolean().optional(),
+  /** The call's own shell choice: PowerShell on a Windows environment (the holder refuses it elsewhere; an older
+   *  holder ignores it and runs its default). */
+  shell: z.enum(["bash", "powershell"]).optional(),
 }).passthrough();
 
 

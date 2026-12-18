@@ -2350,8 +2350,16 @@ export function winFencedSpawner(o: {
       const readNote = await grantProfile();
       if (readNote === null) await refreshExcludes();
       point("win fence: profile grant");
-      const shell: WinShell = r.shell ?? "bash";
-      const exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
+      let shell: WinShell = r.shell ?? "bash";
+      let exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
+      // Another computer's command on a Windows environment with no Git Bash here runs in PowerShell instead of
+      // being refused (the answer says so, below); this computer's own Bash is refused as before.
+      let fellBackToPowerShell = false;
+      if (exe === null && shell === "bash" && deps.shells.powershell !== null && r.who.caller.kind === "peer") {
+        shell = "powershell";
+        exe = deps.shells.powershell;
+        fellBackToPowerShell = true;
+      }
       if (exe === null) return refuse(shell === "powershell" ? "Windows PowerShell isn't in System32" : "Git for Windows' bash isn't installed (Program Files\\Git, or this user's Programs\\Git)");
       // Rules 2 and 9: a principal for this command alone, and a fresh one.
       let leases: LeaseStore;
@@ -2833,7 +2841,7 @@ export function winFencedSpawner(o: {
           const after = gitPlaces(beltRoots);
           point("win fence: git places after");
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
-          const notes = [readNote === null ? null : `moss: ${readNote}\n`, fresh?.note == null ? null : `moss: ${fresh.note}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
+          const notes = [fellBackToPowerShell ? "moss: ran in PowerShell (no Git Bash here)\n" : null, readNote === null ? null : `moss: ${readNote}\n`, fresh?.note == null ? null : `moss: ${fresh.note}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), blocking("fence: git config revert", () => revertPlantedGitKeys(configBefore)), blocking("fence: hooks quarantine", () => quarantineHooks(hooksBefore, after.hooks, fence.mossHome)), blocking("fence: planted-path quarantine", () => quarantineWin(missingFenced, fence.mossHome)),
             blocking("fence: pattern quarantine", () => quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome))].filter((n): n is string => n !== null);
           mark("belt");

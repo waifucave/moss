@@ -626,7 +626,9 @@ export class TreeTools {
       if (ends.some((e) => e !== loc.computer)) return this.#transfer(direct, ctx, as, loc.computer, cwd);
     }
     const timeoutMs = num(i.timeout);
-    const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(ctx.stdin === true ? { stdin: true } : {}), ...(ctx.background === true ? { background: true } : {}) };
+    // The call's own shell (`shell: "powershell"` on a Windows environment; the holder refuses it elsewhere).
+    const shell = i.shell === "bash" || i.shell === "powershell" ? i.shell : undefined;
+    const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(shell === undefined ? {} : { shell }), ...(ctx.stdin === true ? { stdin: true } : {}), ...(ctx.background === true ? { background: true } : {}) };
     const output = ctx.onOutput ?? (() => {});
     // A command in this computer's folders is never run here for a session: it runs in the session's own shell, under
     // the runtime's sandbox and the approval check (tree/route.ts routes it there). The node's executor serves only
