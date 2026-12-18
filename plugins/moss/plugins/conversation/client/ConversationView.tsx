@@ -19,6 +19,7 @@ import { IconArrowDown, IconMoss } from "./icons";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
+import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
 import { QuestionMessage } from "./messages/QuestionMessage";
 import { RoutineResult } from "./messages/RoutineResult";
@@ -209,6 +210,9 @@ function MessageUnit({
       const R = renderers.note;
       return <R bot={{ id: ctx.botId, name: ctx.botName }} session={ctx.session} item={item} ctx={ctx} />;
     }
+    case "files":
+      // No spot key: the view draws a `send_file` row itself, like `thinking`.
+      return <FilesMessage item={item} ctx={ctx} />;
   }
 }
 
@@ -282,6 +286,7 @@ export function ConversationView(props: ConversationViewProps) {
     onSkipQuestion,
     onOpenLink,
     onOpenFile,
+    onReplyFile,
     onOpenDiff,
     onOpenThread,
     onOpenAgent,
@@ -306,7 +311,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onOpenDiff, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};

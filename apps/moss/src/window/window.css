@@ -272,6 +272,17 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .attachment__text { display: grid; min-width: 0; }
 .attachment__name { font-weight: 600; overflow: hidden; white-space: nowrap; }
 .attachment__kind { color: var(--muted); font-size: 12px; }
+.reply-files { align-self: flex-start; max-width: 100%; margin-top: 6px; }
+.reply-files__caption { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.reply-files__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.reply-files__picture { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
+.reply-files__img { display: block; max-width: 320px; max-height: 240px; border-radius: 12px; border: 1px solid var(--line); }
+.reply-files__chip { font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.reply-files__chip[data-gone] { opacity: .55; cursor: default; }
+.reply-files__backdrop { position: fixed; inset: 0; z-index: 40; }
+.reply-files__menu { position: fixed; z-index: 41; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.reply-files__menu button { display: block; width: 100%; padding: 6px 12px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.reply-files__menu button:hover { background: var(--file-bg); }
 
 .card { align-self: stretch; max-width: 560px; margin: 10px 0; }
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }

@@ -58,6 +58,27 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
   return { ...m, ...(seq !== undefined ? { seq } : {}), ...(e.disposition === queued ? { delivery: { state: "queued" as const } } : {}) };
 }
 
+/** A reply's file entries (`files` on its `assistant_message`, or a `reply_files` event) as attachments: a
+ *  picture with its preview draws inline, any other file as a chip. Only an entry that parses whole is carried. */
+function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: Attachment[] = [];
+  for (const f of v) {
+    if (f === null || typeof f !== "object") continue;
+    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown };
+    if (typeof r.n !== "number" || typeof r.name !== "string" || r.name === "" || (r.kind !== "picture" && r.kind !== "file")) continue;
+    out.push({
+      name: r.name.slice(0, 255),
+      kind: r.kind === "picture" ? "image" : "file",
+      n: r.n,
+      ...(seq !== undefined ? { seq } : {}),
+      ...(typeof r.state === "string" ? { state: r.state } : {}),
+      ...(typeof r.preview === "string" && r.preview !== "" ? { preview: `data:image/jpeg;base64,${r.preview}` } : {}),
+    });
+  }
+  return out.length === 0 ? undefined : out;
+}
+
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
@@ -68,7 +89,17 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), ...(said.call !== undefined ? { answers: said.call } : {}), at };
     return { id, from: "user", text: stripTokens(e.text), at, ...(all.length > 0 ? { files: all } : {}) };
   }
-  if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "bot", text: e.text, at };
+  if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") {
+    const files = replyAttachmentsOf(e.files, typeof e.seq === "number" ? e.seq : undefined);
+    return { id, from: "bot", text: e.text, at, ...(files !== undefined ? { files } : {}) };
+  }
+  // The files one `send_file` call showed: a bubble of chips (and its caption), no words of its own.
+  if (e.type === "reply_files") {
+    const files = replyAttachmentsOf(e.files, typeof e.seq === "number" ? e.seq : undefined);
+    if (files === undefined) return undefined;
+    const caption = typeof e.caption === "string" && e.caption.trim() !== "" ? e.caption.trim().slice(0, 500) : undefined;
+    return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
+  }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
@@ -1537,6 +1568,19 @@ export class MossEngine {
     const m = this.questions.answered(session, callId, answers, notes, skipped);
     if (m !== undefined) for (const l of this.messageListeners) l(bot, m);
     return { ok: true };
+  }
+
+  /** A file a reply listed (`session.replyFileOpen`): open it here, show it in its folder, or ask (`stat`) whether it is still there. */
+  async openReplyFile(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }> {
+    const client = this.client;
+    const session = this.records.get(bot)?.mainSession;
+    if (client === undefined || session === undefined) return { ok: false };
+    try {
+      const r = await client.request<{ exists?: boolean; size?: number }>("session.replyFileOpen", { id: session, seq, n, action }, 15_000);
+      return { ok: true, ...(r.exists === undefined ? {} : { exists: r.exists }), ...(r.size === undefined ? {} : { size: r.size }) };
+    } catch {
+      return { ok: false };
+    }
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */
