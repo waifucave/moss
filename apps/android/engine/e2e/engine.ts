@@ -277,7 +277,9 @@ async function restart(): Promise<void> {
     try {
       side.host.open({ id: testCoding, kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver());
     } catch (e) {
+      // The engine's agent manager ends a coding session it did not start when the engine comes back: the next `/coding` opens a new one.
       log(`the coding session wasn't opened again: ${(e as Error).message}`);
+      testCoding = undefined;
     }
   }
   log("restarted");
