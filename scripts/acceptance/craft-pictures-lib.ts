@@ -418,3 +418,85 @@ export const parseSystem = (v: string | undefined): System => {
 export const systemOfPlatform = (p: NodeJS.Platform = process.platform): System => (p === "win32" ? "windows" : p === "darwin" ? "macos" : "linux");
 /** Whether a panel can show anything here (Device preview is a macOS tool). */
 export const panelHere = (e: EditorSpec, sys: System): boolean => e.system === undefined || (e.system === "darwin" && sys === "macos");
+
+// ---- Design's new-text evidence (no assertion: the numbers go to the measures) ----
+
+/** WCAG contrast ratio of two `#RRGGBB` colours (1 to 21), rounded to two places. */
+export function contrastRatio(a: string, b: string): number {
+  const lum = (hex: string): number => {
+    const ch = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
+
+/** The first solid colour in a Design node's JSON, as `#RRGGBB`: a hex string, or an `{r, g, b}` of 0..1 (or 0..255) channels. */
+export function firstFillHex(text: string): string | undefined {
+  const hex = /"#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?"/.exec(text);
+  if (hex !== null) return `#${hex[1]!.toUpperCase()}`;
+  const rgb = /"r"\s*:\s*([\d.]+)\s*,\s*"g"\s*:\s*([\d.]+)\s*,\s*"b"\s*:\s*([\d.]+)/.exec(text);
+  if (rgb === null) return undefined;
+  const ch = [rgb[1], rgb[2], rgb[3]].map(Number);
+  const scale = ch.every((c) => c <= 1) ? 255 : 1;
+  return `#${ch.map((c) => hex2(Math.round(c * scale))).join("")}`;
+}
+
+/** The commonest fully opaque colour of a PNG (an exported text layer: its fill, not the anti-aliased edges), as `#RRGGBB`. */
+export function commonestOpaque(png: Uint8Array): string | undefined {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const counts = new Map<number, number>();
+  for (let y = 0; y < height; y++) {
+    const line = rows[y]!;
+    for (let x = 0; x < width; x++) {
+      const o = x * bpp;
+      if (bpp === 4 && line[o + 3]! < 255) continue;
+      const k = (line[o]! << 16) | (line[o + 1]! << 8) | line[o + 2]!;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  return best === undefined ? undefined : `#${hex2(best[0] >> 16)}${hex2((best[0] >> 8) & 255)}${hex2(best[0] & 255)}`;
+}
+
+// ---- Design's bottom tool bar fits its panel ----
+
+/** Where Design's bottom tool bar ends in a picture, and whether its controls end inside it. The bar is FigCraft's floating pill: 48 CSS px
+ *  tall, its bottom 12 above the panel's, centred on the canvas (the panel's width in MOSS), its controls in a 32 px row at its middle, 8 px
+ *  of padding at each end. Read on one row 6 px below the pill's top (inside it, above its controls): from the panel's middle to the right
+ *  while the pill's own fill lasts, which is the pill's right edge (its corner curve is about 2 px in on that row). Then, on the controls' row,
+ *  how many columns just inside that edge are the pill's fill alone: a bar that fits ends with its padding clear; one whose controls run on
+ *  past its edge (cut off there) has none. `panel` is the panel's box in the picture's pixels, `k` the picture's pixels per CSS px. */
+export function toolBarFit(png: Uint8Array, panel: Box, k: number): { right: number; panelRight: number; clear: number; fill: string; fits: boolean; why: string } {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const at = (x: number, y: number): [number, number, number] => { const o = x * bpp; const l = rows[y]!; return [l[o]!, l[o + 1]!, l[o + 2]!]; };
+  const near = (a: [number, number, number], b: [number, number, number]) => a.every((c, i) => Math.abs(c - b[i]!) <= 6);
+  const hex = (c: [number, number, number]) => `#${c.map(hex2).join("")}`;
+  const bottom = Math.min(height, Math.round(panel.y + panel.h));
+  const edge = Math.min(width, Math.round(panel.x + panel.w));
+  const panelRight = Math.round(edge / k);
+  const y = Math.round(bottom - 54 * k);
+  const cx = Math.round(panel.x + panel.w / 2);
+  if (y < 0 || cx < 0 || cx >= width) return { right: NaN, panelRight, clear: 0, fill: "", fits: false, why: "the bar's row is outside the picture" };
+  const fill = at(cx, y);
+  let end = cx;
+  while (end < edge && near(at(end, y), fill)) end++;
+  const right = Math.round((end + 2 * k) / k);
+  if (end >= edge) return { right, panelRight, clear: 0, fill: hex(fill), fits: false, why: `the bar's fill ${hex(fill)} runs on to the panel's right edge (${panelRight})` };
+  const top = Math.round(bottom - 50 * k), low = Math.round(bottom - 22 * k);
+  let clear = 0;
+  for (let x = end - 1; x > cx; x--) {
+    let plain = true;
+    for (let yy = top; yy <= low && plain; yy++) plain = near(at(x, yy), fill);
+    if (!plain) break;
+    clear++;
+  }
+  const clearCss = Math.round((clear / k) * 10) / 10;
+  const fits = right <= panelRight && clearCss >= 3;
+  const why = fits
+    ? `the bar ends at ${right}, inside the panel's right edge ${panelRight}, its last ${clearCss} px clear`
+    : right > panelRight
+      ? `the bar ends at ${right}, past the panel's right edge ${panelRight}`
+      : `the bar's controls run on to its right edge at ${right} (${clearCss} px clear inside it, under 3): a control is cut off there`;
+  return { right, panelRight, clear: clearCss, fill: hex(fill), fits, why };
+}

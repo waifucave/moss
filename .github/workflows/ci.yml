@@ -2397,6 +2397,10 @@ jobs:
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
 
+      - name: Design's web build from the Creative plugin's pinned release
+        if: matrix.unit == 'creative'
+        run: bun scripts/ci/stage-source-builds.ts plugins/creative
+
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
         env:
@@ -2610,6 +2614,10 @@ jobs:
       - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
+
+      - name: Design's web build from the Creative plugin's pinned release
+        if: matrix.unit == 'creative'
+        run: bun scripts/ci/stage-source-builds.ts plugins/creative
 
       - name: Acceptance on Linux · ${{ matrix.unit }}
         # No window manager on purpose: the window rows are written for a window that is not focused or shown (offscreen), and a manager
@@ -2829,6 +2837,10 @@ jobs:
       - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
+
+      - name: Design's web build from the Creative plugin's pinned release
+        if: matrix.unit == 'creative'
+        run: bun scripts/ci/stage-source-builds.ts plugins/creative
 
       - name: Acceptance on Windows · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-windows-${{ matrix.unit }}"

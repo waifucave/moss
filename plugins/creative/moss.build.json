@@ -1,0 +1,15 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, MOSS's own FigCraft web build (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "all": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.1.0/figcraft-0.20.0-web.zip",
+        "sha256": "60776c9c37b8610f12acbc2787cd97a2ef404f1e1fd0564671d53cd69cd03995",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/figcraft-web"
+      }
+    ]
+  }
+}
