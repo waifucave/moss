@@ -62,7 +62,7 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
 }
 `);
 
-edit("crates/ui-egui/src/lib.rs", [["\npub mod fonts;\n", "\npub mod fonts;\npub mod moss;\n"]]);
+edit("crates/ui-egui/src/lib.rs", [["\npub mod fonts;\nmod frame_guard;", "\npub mod fonts;\npub mod moss;\nmod frame_guard;"]]);
 
 edit("crates/ui-egui/src/app.rs", [
   ["            .mode(self.theme_preference)",
@@ -242,6 +242,12 @@ fn the_fallback_face_for_a_missing_family_draws_the_character() {
 `);
 
 edit("crates/fonts/src/lib.rs", [["\nmod script;\n", "\nmod script;\n#[cfg(test)]\nmod moss_text_ink_tests;\n"]]);
+
+// --- 0004: names out (the mark's bytes and a remaining community string; applied on top of 0001-0003) ---
+edit("crates/ui-egui/src/brand.rs", [
+  [/^[^\n]*const MARK: &\[u8\] = include_bytes!\([^\n]*\n/m, ""],
+  ['    let _ = Picture::svg("PDF".to_string(), MARK).extent(size).show(ui);', "    let _ = size;"],
+]);
 
 edit("crates/ui-egui/src/home.rs", [
   ["Join the ArtCraft community", "Community"],
