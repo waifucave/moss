@@ -3,7 +3,7 @@
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";

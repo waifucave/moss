@@ -2,7 +2,7 @@
 // are the engine's (`sandbox.state`); this draws them, asks again while the setup is going, and presses the button when the person does. A No at
 // Windows' prompt leaves the sentence and the button. Nothing is drawn on another system, with no core to ask, or from an engine that has no answer.
 // The host gives the core's call (`call`): MOSS Code's through its plugin API, MOSS's through its window's bridge.
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { S } from "./strings";
 
