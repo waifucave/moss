@@ -50,6 +50,10 @@ Every tool a plugin gives your bots has two settings of its own: on MOSS's Plugi
 
 *On demand* keeps a plugin with many tools from filling a bot's context: the bot finds the tool when a job calls for it.
 
+## A plugin on another of your computers
+
+A bot's tools come from the plugins installed on the computer it runs on, and they stay the same when it [attaches](/docs/computers/) to another computer: those plugins keep answering from this computer. A plugin installed only on another computer is reached differently. After the bot has attached to that computer once, the tool search finds its tools, with their description and input, and the bot runs one with `run_tool`. The tool runs on that computer, and its settings there apply: **Always block** on that computer refuses it, and **Ask** follows that computer's approval level. Cards, the conversation and plugins' hooks show the tool itself, not `run_tool`.
+
 ## Turning one off, updating, removing
 
 In MOSS Code, open a plugin from **Installed** to see what it may do, the tools it gives your bots, its settings, its sign-ins and its log, with these buttons:
