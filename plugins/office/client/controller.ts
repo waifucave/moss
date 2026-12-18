@@ -8,12 +8,13 @@ import { baseName, extOf, OPEN_MAX, type OfficeApp } from "../shared/apps";
 import { buildManifest, FALLBACK_NOTE, keptNote, lostInRoundTrip, offersSaveAs, refusalLine, refusalText, TOO_BIG_NOTE, UNREADABLE_NOTE, type Refused } from "../shared/save-guard";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel, type WriteAnswer } from "../shared/wire";
-import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
+import { glueLoaderOf, type Bundled, type EditorLike, type HeldFile } from "./editor";
 import { DIFFERENT_DOCUMENT } from "./identity";
 
 export interface PanelView {
-  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
-  fetched: PanelState["fetched"] | "checking";
+  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button).
+   *  "unbundled": the editor is one MOSS builds and ships (`OfficeApp.bundled`), and this MOSS has no build of it. */
+  fetched: PanelState["fetched"] | "checking" | "unbundled";
   got?: number;
   size: number;
   fetchError?: string;
@@ -43,6 +44,11 @@ export interface ControllerOptions {
   newAfterMs?: number;
   reconnectMs?: number;
   now?: () => number;
+  /** MOSS's own build of the editor, looked up first: when it answers a build, the editor starts from it and nothing is
+   *  downloaded; when it answers none, the panel says this MOSS has no build of it. Left out: the download, as before. */
+  bundle?: () => Promise<Bundled | undefined>;
+  /** Waited for before the editor starts (the panel's look setting, which the editor reads once, at its start). */
+  beforeStart?: () => Promise<void>;
 }
 
 /** The most a Save or a bot's copy waits for the round trip of the opened document: over the editor's own bounds (EDITOR_SAVE_MAX_MS). */
@@ -147,7 +153,7 @@ export class PanelController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       ...(v.held !== undefined ? { held: v.held.name } : {}),
@@ -168,6 +174,15 @@ export class PanelController {
   /** Reads where the download stands; starts the editor if it is already there. Connects to the host half. */
   async init(): Promise<void> {
     void this.#connect();
+    if (this.#o.bundle !== undefined) {
+      const b = await this.#o.bundle().catch(() => undefined);
+      if (this.#disposed) return;
+      if (b === undefined) return this.#update({ fetched: "unbundled" });
+      this.#update({ fetched: "ready" });
+      await this.#o.beforeStart?.().catch(() => undefined);
+      void this.#o.editor.start(b.base, b.load, b.files);
+      return;
+    }
     try {
       const s = await this.#o.api.downloads.status(this.#o.app.id);
       this.#update({ fetched: s.state, size: s.size || this.#o.app.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
@@ -207,6 +222,7 @@ export class PanelController {
   }
 
   async #start(base: string): Promise<void> {
+    await this.#o.beforeStart?.().catch(() => undefined);
     const load = glueLoaderOf(this.#o.api, this.#o.app);
     await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load));
   }
@@ -305,8 +321,9 @@ export class PanelController {
       this.#verdict = undefined;
       this.#checkId++;
       this.#check = undefined;
-      // What the host half found in the file that a save can't keep is said with the open, with a way out.
-      this.#update({ name, dirty: false, note: { text: [`Opened ${name}.`, ...notes].join(" "), ...(notes.some(offersSaveAs) ? { saveAs: true } : {}) }, ...(target !== undefined ? { target } : { target: undefined }) });
+      // What the host half found in the file that a save can't keep is said with the open, with a way out. An open with nothing
+      // to say says nothing: the file's name in the bar is the panel's one title.
+      this.#update({ name, dirty: false, note: notes.length > 0 ? { text: [`Opened ${name}.`, ...notes].join(" "), ...(notes.some(offersSaveAs) ? { saveAs: true } : {}) } : undefined, ...(target !== undefined ? { target } : { target: undefined }) });
       // The editor's own list has confirmed the document: the round trip asks it for a copy of that one.
       if (target?.kind === "path" && said.blocked === undefined && GUARDED.includes(extOf(target.path))) this.#startCheck(bytes, target.path);
       return { opened: true };
@@ -364,19 +381,26 @@ export class PanelController {
     return kinds === "" ? { passed: true } : { kinds };
   }
 
+  /** The open's note while nothing has replaced it: the one it said, or (an open with nothing to say leaves none) its line. */
+  #openNote(): NonNullable<PanelView["note"]> | undefined {
+    const n = this.view.note;
+    if (n === undefined) return this.view.name !== undefined ? { text: `Opened ${this.view.name}.` } : undefined;
+    return n.text.startsWith("Opened ") ? n : undefined;
+  }
+
   /** The round trip's result: said in the note, kept for the Save that refuses, and told to the host half. A result for an
    *  open that has been replaced is dropped. */
   #judged(path: string, id: number, result: { kinds: string } | { passed: true } | { fallback: true; why?: string }): void {
     if (id !== this.#checkId || this.#disposed) return;
     if ("kinds" in result) {
       this.#blocked = result.kinds;
-      const n = this.view.note;
-      if (n !== undefined && n.text.startsWith("Opened ")) this.#update({ note: { text: `${n.text} ${keptNote(result.kinds)}`, saveAs: true } });
+      const n = this.#openNote();
+      if (n !== undefined) this.#update({ note: { text: `${n.text} ${keptNote(result.kinds)}`, saveAs: true } });
     } else if ("fallback" in result) {
       // Said plainly: from here each save is compared with the original, so a deliberate removal is refused too. (A file the host
       // half already said it can't read is told that, not this.)
-      const n = this.view.note;
-      if (n !== undefined && n.text.startsWith("Opened ") && !n.text.includes(UNREADABLE_NOTE) && !n.text.includes(TOO_BIG_NOTE)) this.#update({ note: { ...n, text: `${n.text} ${FALLBACK_NOTE}` } });
+      const n = this.#openNote();
+      if (n !== undefined && !n.text.includes(UNREADABLE_NOTE) && !n.text.includes(TOO_BIG_NOTE)) this.#update({ note: { ...n, text: `${n.text} ${FALLBACK_NOTE}` } });
     }
     this.#verdict = { path, result };
     void this.#tellVerdict();

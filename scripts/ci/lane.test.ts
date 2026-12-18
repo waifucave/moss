@@ -277,6 +277,17 @@ describe("lane start", () => {
     expect(lane(["start", "--only", ","]).code).toBe(2);
   });
 
+  test("--only acceptance-upgrade starts the upgrade pair's run, and --from names its old build (only there)", () => {
+    fixtures({});
+    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo);
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    expect(lane(["start", "--only", "acceptance-upgrade", "--from", "try-31"]).code).toBe(0);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("workflow run ci.yml --ref lane/x -f only=acceptance-upgrade -f scope=all -f from=try-31");
+    expect(lane(["start", "--only", "acceptance", "--from", "try-31"]).code).toBe(2);
+    expect(lane(["start", "--from", "try-31"]).code).toBe(2);
+  });
+
   test("the usage names the own run as the default, the other scopes, and that the phone apps have workflows of their own", () => {
     const r = lane([]);
     expect(r.code).toBe(2);

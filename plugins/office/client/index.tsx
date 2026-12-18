@@ -1,20 +1,41 @@
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
-import { editorFor, type EditorLike } from "./editor";
+import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
+import { editorTheme } from "./craft-theme";
+import { lookOf, SheetsToolbar, type Look } from "./toolbar";
 
 type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
-/** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function OfficePanel({ app, session, editor }: { app: OfficeApp; session?: string; editor?: EditorLike }) {
+/** One panel: the download card until its editor is there, then a slim header above the editor's canvas. An editor MOSS
+ *  builds itself (`app.bundled`) has no download: it starts from the plugin's own folder, in MOSS's look (the layer's
+ *  tokens, live), and with the look setting's "MOSS toolbar" its own chrome is off and MOSS's toolbar stands in. */
+export function OfficePanel({ app, session, editor, bundle }: { app: OfficeApp; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
   const api = usePluginApi();
+  const pluginId = useEntry()?.pluginId ?? "office";
+  const tokens = useTokens();
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  // The look the editor starts in: read once, before the start (the editor reads its chrome only then).
+  const lookAtStart = useMemo<Promise<Look>>(() => (app.bundled === undefined ? Promise.resolve("themed") : lookOf(api)), [api, app]);
+  const [look, setLook] = useState<Look | undefined>(undefined);
+  useEffect(() => void lookAtStart.then(setLook), [lookAtStart]);
+  const ctl = useMemo(() => {
+    const find = bundle === null ? undefined : bundle ?? (app.bundled !== undefined ? () => findBundled(app, pluginId) : undefined);
+    return new PanelController({
+      api, app, ...(session !== undefined ? { session } : {}), editor: ed,
+      // The editor's own title row never shows (the panel's bar or MOSS's toolbar names the file); with MOSS's toolbar its File tab goes too.
+      ...(find !== undefined ? { bundle: find, beforeStart: () => lookAtStart.then((l) => ed.setChrome?.(l === "toolbar" ? "none" : "notitlebar")) } : {}),
+    });
+  }, [api, app, ed]);
+  // MOSS's look, live: every change of the tokens (a theme, light and dark) reaches the editor.
+  useEffect(() => {
+    if (app.bundled !== undefined) ed.setTheme?.(editorTheme(tokens));
+  }, [app, ed, tokens]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -36,7 +57,7 @@ export function OfficePanel({ app, session, editor }: { app: OfficeApp; session?
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {started && look === "toolbar" ? <ToolbarBar app={app} view={view} ctl={ctl} editor={ed} /> : started ? <Header app={app} view={view} ctl={ctl} /> : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="office__held" role="status" data-office-held={view.held.name}>
           <span>{app.title} made {view.held.name}.</span>
@@ -48,6 +69,17 @@ export function OfficePanel({ app, session, editor }: { app: OfficeApp; session?
       {view.editor === "failed" ? <p className="office__line office__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
       <div ref={stage} className="office__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
     </div>
+  );
+}
+
+/** An editor MOSS builds that this MOSS doesn't ship (a development tree before the release staged it). */
+function Unbundled({ app }: { app: OfficeApp }) {
+  return (
+    <section className="office__card" aria-label={app.title} data-office-unbundled="">
+      <h2 className="office__title">{app.title}</h2>
+      <p>{app.title} runs {app.kind} that comes with MOSS, and this copy of MOSS doesn't have it.</p>
+      <p className="office__credit">{creditOf(app)}</p>
+    </section>
   );
 }
 
@@ -76,19 +108,84 @@ function DownloadCard({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl
   );
 }
 
-function Header({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl: PanelController }) {
+/** The file's name and its unsaved mark: the panel's one title. */
+function FileName({ app, view }: { app: OfficeApp; view: PanelView }) {
+  // A name that doesn't fit fades out at its end (no "…"), as the shell's tabs do.
+  const el = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    const n = el.current;
+    if (n === null) return;
+    const check = () => n.toggleAttribute("data-fade", n.scrollWidth > n.clientWidth + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(n);
+    return () => ro.disconnect();
+  }, [view.name]);
+  return (
+    <div className="office__file">
+      <span ref={el} className="office__name" title={view.target?.kind === "path" ? view.target.path : view.name}>{view.name ?? `Untitled ${app.untitled.toLowerCase()}`}</span>
+      {view.dirty ? <span className="office__dot" aria-label="Unsaved changes" title="Unsaved changes" data-office-dirty="" /> : null}
+    </div>
+  );
+}
+
+/** Open…, Save, Save as… and (for MOSS's own build) About. */
+function FileActions({ app, view, ctl, about, setAbout }: { app: OfficeApp; view: PanelView; ctl: PanelController; about: boolean; setAbout: (v: boolean) => void }) {
   const ready = view.editor === "ready" && view.busy === undefined;
   return (
+    <div className="office__actions">
+      <button type="button" disabled={!ready} onClick={() => void ctl.open()}>Open…</button>
+      <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-office-save="">Save</button>
+      <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()}>Save as…</button>
+      {app.bundled !== undefined ? <button type="button" className="office__quiet" aria-expanded={about} onClick={() => setAbout(!about)}>About</button> : null}
+    </div>
+  );
+}
+
+/** Sheets with MOSS's toolbar: one row, the file's name first, Save, the editor's commands (showing the active cell's
+ *  format), Open… and Save as…; what doesn't fit, and About, in More. Its notes under it. */
+function ToolbarBar({ app, view, ctl, editor }: { app: OfficeApp; view: PanelView; ctl: PanelController; editor: EditorLike }) {
+  const [about, setAbout] = useState(false);
+  const [format, setFormat] = useState<CellFormat>({});
+  useEffect(() => editor.onFormat?.(setFormat), [editor]);
+  const ready = view.editor === "ready" && view.busy === undefined;
+  return (
+    <header className="office__bar office__bar--toolbar">
+      <SheetsToolbar
+        editor={editor}
+        format={format}
+        disabled={view.editor !== "ready"}
+        name={<FileName app={app} view={view} />}
+        save={{ key: "file:save", label: "Save", run: () => void ctl.save(), disabled: !ready, attrs: { "data-office-save": "" } }}
+        file={[
+          { key: "file:open", label: "Open…", run: () => void ctl.open(), disabled: !ready },
+          { key: "file:saveas", label: "Save as…", run: () => void ctl.saveAs(), disabled: !ready },
+        ]}
+        about={() => setAbout((v) => !v)}
+      />
+      <Notes app={app} view={view} ctl={ctl} about={about} />
+    </header>
+  );
+}
+
+function Header({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl: PanelController }) {
+  const [about, setAbout] = useState(false);
+  return (
     <header className="office__bar">
-      <div className="office__file">
-        <span className="office__name" title={view.target?.kind === "path" ? view.target.path : view.name}>{view.name ?? `Untitled ${app.untitled.toLowerCase()}`}</span>
-        {view.dirty ? <span className="office__dot" aria-label="Unsaved changes" title="Unsaved changes" data-office-dirty="" /> : null}
-      </div>
-      <div className="office__actions">
-        <button type="button" disabled={!ready} onClick={() => void ctl.open()}>Open…</button>
-        <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-office-save="">Save</button>
-        <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()}>Save as…</button>
-      </div>
+      <FileName app={app} view={view} />
+      <FileActions app={app} view={view} ctl={ctl} about={about} setAbout={setAbout} />
+      <Notes app={app} view={view} ctl={ctl} about={about} />
+    </header>
+  );
+}
+
+/** What the panel has to say: About, a save's or an open's line, its Save as… offer, what is missing. */
+function Notes({ app, view, ctl, about }: { app: OfficeApp; view: PanelView; ctl: PanelController; about: boolean }) {
+  const ready = view.editor === "ready" && view.busy === undefined;
+  return (
+    <>
+      {about ? <p className="office__note" data-office-about="">{creditOf(app)} Its licence and notice files (LICENSE-MIT, LICENSE-APACHE, NOTICE) come with it.</p> : null}
       {view.busy !== undefined || view.note !== undefined ? (
         <p className={`office__note${view.note?.error === true ? " office__note--error" : ""}`} role="status" data-office-note="">{view.busy ?? view.note?.text}</p>
       ) : null}
@@ -96,7 +193,7 @@ function Header({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl: Pane
         <button type="button" className="office__primary" disabled={!ready} onClick={() => void ctl.saveAs()} data-office-saveas-offer="">Save as…</button>
       ) : null}
       {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">Missing: {view.note.missing}</p> : null}
-    </header>
+    </>
   );
 }
 

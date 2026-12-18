@@ -57,3 +57,15 @@ test("a listing that couldn't be made fails even for a removed plugin", () => {
   const bad = "[plugins] plugin MCP acc-juniper/stage: its tools couldn't be listed (x)";
   expect(bundledFailure(bad, undefined, [{ id: "acc-juniper", at: 0 }])).toBe(bad);
 });
+
+test("a worker that went after the judged turn and listed again afterwards, both after it, is not a failure", () => {
+  const turn = "[plugins] plugin MCP moss/web/web: listed 2 tool(s): WebSearch, WebFetch\n";
+  const log = `${turn}${went}\n[plugins] plugin MCP acc-fields/local: listed 1 tool(s): FieldsLocal\n`;
+  expect(bundledFailure(log, turn.length)).toBeUndefined();
+});
+
+test("a worker that went after the judged turn and never listed again anywhere still fails", () => {
+  const turn = "[plugins] plugin MCP moss/web/web: listed 2 tool(s): WebSearch, WebFetch\n";
+  const log = `${turn}${went}\n[plugins] plugin MCP other/x: listed 1 tool(s): A\n`;
+  expect(bundledFailure(log, turn.length)).toBe(went);
+});

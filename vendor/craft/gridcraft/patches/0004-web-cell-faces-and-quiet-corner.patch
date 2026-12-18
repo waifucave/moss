@@ -1,0 +1,62 @@
+diff --git a/crates/ui-egui/src/theme/font_setup.rs b/crates/ui-egui/src/theme/font_setup.rs
+index 72f5058..d7803d9 100644
+--- a/crates/ui-egui/src/theme/font_setup.rs
++++ b/crates/ui-egui/src/theme/font_setup.rs
+@@ -33,6 +33,27 @@ mod craft_fonts {
+     include!(concat!(env!("OUT_DIR"), "/craft_fonts.rs"));
+ }
+ 
++/// MOSS: the cell faces a browser build draws with. A browser has no system fonts, so without these every cell role fell back
++/// to egui's one bundled regular face, and bold, italic and bold italic text were drawn regular. Carlito (SIL Open Font
++/// License 1.1, metric-compatible with Calibri) is the face native builds look for first ([`candidates`]); MOSS's build puts
++/// its four files in `crates/ui-egui/moss-fonts/` from a pinned commit of github.com/google/fonts (vendor/craft/pins.json).
++#[cfg(target_arch = "wasm32")]
++fn moss_web_cell_face(role: &str) -> Option<FontData> {
++    let bytes: &'static [u8] = match role {
++        CELL => include_bytes!("../../moss-fonts/Carlito-Regular.ttf"),
++        CELL_BOLD => include_bytes!("../../moss-fonts/Carlito-Bold.ttf"),
++        CELL_ITALIC => include_bytes!("../../moss-fonts/Carlito-Italic.ttf"),
++        CELL_BOLD_ITALIC => include_bytes!("../../moss-fonts/Carlito-BoldItalic.ttf"),
++        _ => return None,
++    };
++    Some(FontData::from_static(bytes))
++}
++
++#[cfg(not(target_arch = "wasm32"))]
++fn moss_web_cell_face(_role: &str) -> Option<FontData> {
++    None
++}
++
+ /// The light or dark value of a colour, by mode.
+ pub(super) fn pick<T>(dark: bool, light: T, dark_value: T) -> T {
+     if dark { dark_value } else { light }
+@@ -564,7 +585,7 @@ fn build_role_chain(
+     let paths = candidates(role);
+     let refs: Vec<(&str, u32)> = paths.iter().map(|(p, i)| (p.as_str(), *i)).collect();
+     let mut chain: Vec<String> = Vec::new();
+-    let loaded = if system { try_load(&refs) } else { None };
++    let loaded = if system { try_load(&refs) } else { None }.or_else(|| moss_web_cell_face(role));
+     if let Some(mut fd) = loaded {
+         // Helvetica Neue Bold's own TrueType hints close Cyrillic е into ө at 13 pt on a Retina
+         // screen (#1184). Core Text never runs them, so this draws it the way macOS does.
+diff --git a/crates/ui-egui/src/grid/interact.rs b/crates/ui-egui/src/grid/interact.rs
+index fdf3039..f1708b8 100644
+--- a/crates/ui-egui/src/grid/interact.rs
++++ b/crates/ui-egui/src/grid/interact.rs
+@@ -1200,9 +1200,13 @@ fn freeze_boundary(geo: &Geo, sh: &Sheet, p: Pos2, cols: bool) -> u32 {
+ /// Paints the freeze handles and, while one is dragged, where the freeze line will go.
+ pub(super) fn paint_freeze_handles(p: &Painter, geo: &Geo, sh: &Sheet, drag: &Drag, t: &Tokens) {
+     let (cols, rows) = freeze_handles(geo);
+-    let bar = Color32::from_gray(150);
+-    p.rect_filled(Rect::from_center_size(cols.center(), vec2(3.0, cols.height())), 1.0, bar);
+-    p.rect_filled(Rect::from_center_size(rows.center(), vec2(rows.width(), 3.0)), 1.0, bar);
++    // MOSS: the handles show while the pointer is near one or one is dragged; at rest they read as stray marks in the corner.
++    let near = p.ctx().pointer_hover_pos().is_some_and(|at| cols.expand(6.0).contains(at) || rows.expand(6.0).contains(at));
++    if near || matches!(drag, Drag::Freeze { .. }) {
++        let bar = Color32::from_gray(150);
++        p.rect_filled(Rect::from_center_size(cols.center(), vec2(3.0, cols.height())), 1.0, bar);
++        p.rect_filled(Rect::from_center_size(rows.center(), vec2(rows.width(), 3.0)), 1.0, bar);
++    }
+     if let Drag::Freeze { cols, to: Some(to) } = *drag {
+         let stroke = Stroke::new(2.0, t.accent);
+         if cols {

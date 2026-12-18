@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "office",
   "name": "Office",
-  "description": "Documents, Sheets and Slides panels beside a session: a word processor, a spreadsheet editor and a presentation editor for .docx, .xlsx and .pptx files. Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open document with its tools.",
+  "description": "Documents, Sheets and Slides panels beside a session: a word processor, a spreadsheet editor and a presentation editor for .docx, .xlsx and .pptx files. Documents and Slides are open-source editors downloaded unmodified from their GitHub releases when you first ask for them; Sheets is MOSS's own build of the open-source GridCraft, in MOSS's look, and comes with MOSS. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open document with its tools.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -25,6 +25,25 @@
     "files",
     "shell.control"
   ],
+  "settings": {
+    "sheetsLook": {
+      "type": "enum",
+      "title": "Sheets' toolbar",
+      "description": "MOSS's toolbar over the sheet (GridCraft's own title row, ribbon and File tab off), or GridCraft's own ribbon. Both are drawn in MOSS's look. Takes effect the next time the Sheets panel starts.",
+      "options": [
+        {
+          "value": "toolbar",
+          "title": "MOSS's toolbar"
+        },
+        {
+          "value": "themed",
+          "title": "GridCraft's ribbon, in MOSS's look"
+        }
+      ],
+      "default": "toolbar",
+      "scope": "device"
+    }
+  },
   "downloads": {
     "wordcraft": {
       "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-web-0.21.0.zip",
@@ -33,14 +52,6 @@
       "unpack": "zip",
       "root": "wordcraft-web-0.21.0",
       "title": "WordCraft 0.21.0 (word processor)"
-    },
-    "gridcraft": {
-      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-web-0.20.0.zip",
-      "sha256": "0ae1cc078775c692fcdb1f034367024d56f41cd143d9e47086f1b63796f07e4e",
-      "size": 14452431,
-      "unpack": "zip",
-      "root": "gridcraft-web-0.20.0",
-      "title": "GridCraft 0.20.0 (spreadsheet editor)"
     },
     "deckcraft": {
       "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-web-0.20.0.zip",

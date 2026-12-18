@@ -34,6 +34,9 @@ export class Frames {
   readonly #frames = new Map<string, Frame>();
   readonly #pending = new Map<AppId, PendingOpen>();
   readonly #claims = new Map<string, (frame: Frame) => void>();
+  /** The files being handed to each editor right now: an open is over when the panel has loaded the file AND read its media from
+   *  beside it, and a bot's call that lands before then would see the project half made. */
+  readonly #handing = new Map<AppId, Set<{ name: string; job: Promise<unknown> }>>();
   #seq = 0;
   #log?: MediaLog;
 
@@ -125,7 +128,35 @@ export class Frames {
     }
   }
 
-  async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
+  /** Resolves when no file is being handed to this editor: a bot's call waits on this, so it never sees a project that is half open.
+   *  It ends with the hand-over: the panel's answer, the frame closing, or the channel's own bound (OPEN_RELAY_MS). Names the files
+   *  whose hand-over was lost (the frame went or the request failed), so the call can say so instead of reading a half-open project. */
+  async settled(app: AppId): Promise<string[]> {
+    const lost: string[] = [];
+    while ((this.#handing.get(app)?.size ?? 0) > 0) {
+      const jobs = [...(this.#handing.get(app) ?? [])];
+      const results = await Promise.allSettled(jobs.map((j) => j.job));
+      results.forEach((r, i) => {
+        if (r.status === "rejected") lost.push(jobs[i]!.name);
+      });
+    }
+    return lost;
+  }
+
+  #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
+    const job = this.#sendNow(frame, file, o);
+    const entry = { name: file.name, job };
+    const set = this.#handing.get(frame.app) ?? new Set<{ name: string; job: Promise<unknown> }>();
+    this.#handing.set(frame.app, set);
+    set.add(entry);
+    const done = (): void => {
+      set.delete(entry);
+    };
+    job.then(done, done);
+    return job;
+  }
+
+  async #sendNow(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
     const msg: ToPanel = file.import === true
       ? { op: "import", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}) }
       : { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) };

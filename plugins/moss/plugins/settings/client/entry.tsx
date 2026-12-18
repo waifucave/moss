@@ -5,7 +5,7 @@
 // It reads and changes them through the core, as the `moss` layer may (§5.5): `plugin.list` and `plugin.get` for the
 // plugins, `plugin.setEnabled`, `plugin.logs`, `ui.settings` and `ui.set` for the theme and language, `account.status`.
 // The computers, devices and bots come through the plugin API. A sensitive change (a computer's level, removing a
-// device) comes back as a sealed card, and the window closes Settings while it waits (the shell's `cardPending`).
+// device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
 import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
+import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
 import { S } from "./strings";
 import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
@@ -454,6 +455,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
 
   return (
     <SettingsModal
+      cards={<SettingsCards />}
       {...(failure !== undefined ? { failure } : {})}
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}

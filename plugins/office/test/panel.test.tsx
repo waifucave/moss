@@ -5,10 +5,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type Channel, type DownloadStatus, type FilePickResult } from "@waifucave/moss-plugin-sdk";
-import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { emitLayerMessage, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { EditorTheme } from "../client/craft-theme";
 import { PanelController } from "../client/controller";
-import { glueLoaderOf, NO_LOADER } from "../client/editor";
-import type { EditorLike, EditorStatus, HeldFile, OpenResult } from "../client/editor";
+import { bundledBase, findBundled, glueLoaderOf, NO_LOADER } from "../client/editor";
+import type { Bundled, CellFormat, EditorChrome, EditorFiles, EditorLike, EditorStatus, HeldFile, OpenResult } from "../client/editor";
 import { OfficePanel, OfficePreview } from "../client/index";
 import { appById, type OfficeApp } from "../shared/apps";
 import { SAVE_REFUSED_LINE } from "../shared/save";
@@ -42,7 +45,15 @@ class FakeEditor implements EditorLike {
   #held = new Set<(f: HeldFile) => void>();
   constructor(readonly app: OfficeApp) {}
   tell() { for (const f of [...this.#change]) f(); }
-  async start(base: string, load?: (f: string) => Promise<never>) { this.started.push(base); this.loaders.push(load); this.status = "loading"; this.tell(); }
+  files: (EditorFiles | undefined)[] = [];
+  themes: EditorTheme[] = [];
+  chrome: EditorChrome[] = [];
+  async start(base: string, load?: (f: string) => Promise<never>, files?: EditorFiles) { this.started.push(base); this.loaders.push(load); this.files.push(files); this.status = "loading"; this.tell(); }
+  setTheme(t: EditorTheme) { this.themes.push(t); }
+  setChrome(chrome: EditorChrome) { this.chrome.push(chrome); }
+  #format = new Set<(f: CellFormat) => void>();
+  onFormat(fn: (f: CellFormat) => void) { this.#format.add(fn); return () => this.#format.delete(fn); }
+  sayFormat(f: CellFormat) { for (const fn of [...this.#format]) fn(f); }
   becomeReady() { this.status = "ready"; this.tell(); }
   attach() {}
   async call(method: string, args: unknown[]) { this.calls.push({ method, args }); return { ok: method }; }
@@ -77,6 +88,9 @@ class FakeEditor implements EditorLike {
 }
 
 const sheets = appById("gridcraft")!;
+const slides = appById("deckcraft")!;
+/** Sheets' bundled build, as findBundled answers it. */
+const BUNDLED: Bundled = { base: "/_p/office/editors/gridcraft-web/", files: { glue: "gridcraft-web-abc.js", wasm: "gridcraft-web-abc_bg.wasm" }, load: async () => ({ default: async () => undefined }) as never, version: "0.20.0" };
 
 /** A panel's world: the plugin API (its downloads controlled by the test), the host half's end of the channel (its
  *  writes recorded), and the picks the person makes. */
@@ -149,12 +163,12 @@ describe("the download card", () => {
     const w = world();
     let answer!: (s: DownloadStatus) => void;
     (w.api.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
-    const editor = new FakeEditor(sheets);
+    const editor = new FakeEditor(slides);
     const runtime = runtimeWith({ api: () => w.api });
-    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} /></TestLayer>);
+    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} /></TestLayer>);
     await act(() => settle());
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
-    expect(screen.getByText(`Starting ${sheets.title}…`)).toBeTruthy();
+    expect(screen.getByText(`Starting ${slides.title}…`)).toBeTruthy();
     expect(container.querySelector("[data-office-state]")?.getAttribute("data-office-state")).toBe("download-checking");
     await act(async () => { answer({ state: "absent", size: sheets.size }); await settle(); });
     expect(screen.getByRole("button", { name: "Get the editor" })).toBeTruthy();
@@ -203,12 +217,12 @@ describe("the download card", () => {
   test("drawn: the card with its size, source and credit, then progress, then the header over the editor", async () => {
     let finish!: (v: { base: string }) => void;
     const w = world({ fetch: () => new Promise((r) => (finish = r)) });
-    const editor = new FakeEditor(sheets);
+    const editor = new FakeEditor(slides);
     const runtime = runtimeWith({ api: () => w.api });
-    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} /></TestLayer>);
+    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} /></TestLayer>);
     await act(() => settle());
-    expect(screen.getByText(/about 14 MB, from github\.com\/storytold\/gridcraft/)).toBeTruthy();
-    expect(screen.getByText(/Based on GridCraft 0\.20\.0 by the ArtCraft team \(MIT or Apache-2\.0\)/)).toBeTruthy();
+    expect(screen.getByText(/about 14 MB, from github\.com\/storytold\/deckcraft/)).toBeTruthy();
+    expect(screen.getByText(/Based on DeckCraft 0\.20\.0 by the ArtCraft team \(MIT or Apache-2\.0\), downloaded unmodified/)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Get the editor" })); await settle(); });
     w.setStatus({ state: "fetching", size: sheets.size, got: 7_226_000 });
     await act(async () => { await new Promise((r) => setTimeout(r, 650)); await settle(); });
@@ -218,8 +232,99 @@ describe("the download card", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
-    expect(screen.getByText("Untitled workbook")).toBeTruthy();
-    expect(document.querySelector("[data-office-panel=gridcraft]")?.getAttribute("data-office-state")).toBe("ready");
+    expect(screen.getByText("Untitled presentation")).toBeTruthy();
+    expect(document.querySelector("[data-office-panel=deckcraft]")?.getAttribute("data-office-state")).toBe("ready");
+  });
+});
+
+describe("Sheets: MOSS's own build", () => {
+  const resolved = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "moss", "plugins", "base-theme", "tokens.resolved.json"), "utf8")) as { light: Record<string, string>; dark: Record<string, string> };
+  const LIGHT = resolved.light;
+  const DARK = resolved.dark;
+
+  test("found in the plugin's own folder by its moss-editor.json; none there, or one naming files out of the folder, is no build", async () => {
+    expect(bundledBase("office", "editors/gridcraft-web")).toBe("/_p/office/editors/gridcraft-web/");
+    const asked: string[] = [];
+    const answer = (body: unknown, ok = true) => (async (u: string) => { asked.push(u); return { ok, json: async () => body } as Response; }) as unknown as typeof fetch;
+    const good = { editor: "gridcraft", version: "0.20.0", glue: "gridcraft-web-abc.js", wasm: "gridcraft-web-abc_bg.wasm", boot: "moss-boot.js" };
+    const b = await findBundled(sheets, "office", { fetch: answer(good) });
+    expect(asked).toEqual(["/_p/office/editors/gridcraft-web/moss-editor.json"]);
+    expect(b).toMatchObject({ base: "/_p/office/editors/gridcraft-web/", files: { glue: "gridcraft-web-abc.js", wasm: "gridcraft-web-abc_bg.wasm" }, version: "0.20.0" });
+    expect(await findBundled(sheets, "office", { fetch: answer(good, false) })).toBeUndefined();
+    expect(await findBundled(sheets, "office", { fetch: answer({ ...good, glue: "../x.js" }) })).toBeUndefined();
+    expect(await findBundled(sheets, "office", { fetch: answer({ ...good, editor: "wordcraft" }) })).toBeUndefined();
+    expect(await findBundled(slides, "office", { fetch: answer(good) })).toBeUndefined();
+  });
+
+  test("it starts from its folder with its own files, nothing downloaded and no Get the editor; without it the panel says this MOSS lacks it", async () => {
+    let fetched = 0;
+    const w = world({ fetch: async () => { fetched++; return { base: "/_x/" }; } });
+    const editor = new FakeEditor(sheets);
+    const c = new PanelController({ api: w.api, app: sheets, editor, bundle: async () => BUNDLED });
+    await c.init();
+    expect(editor.started).toEqual(["/_p/office/editors/gridcraft-web/"]);
+    expect(editor.files).toEqual([BUNDLED.files]);
+    expect(c.view.fetched).toBe("ready");
+    expect(fetched).toBe(0);
+    c.dispose();
+
+    const runtime = runtimeWith({ api: () => w.api });
+    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={new FakeEditor(sheets)} bundle={async () => undefined} /></TestLayer>);
+    await act(() => settle());
+    expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+    expect(container.querySelector("[data-office-unbundled]")?.textContent).toContain("this copy of MOSS doesn't have it");
+    expect(container.querySelector("[data-office-unbundled]")?.textContent).toContain("Based on GridCraft by the ArtCraft team (MIT or Apache-2.0), built by MOSS");
+  });
+
+  test("MOSS's look reaches the editor, and a light↔dark switch reaches it live", async () => {
+    const w = world();
+    const editor = new FakeEditor(sheets);
+    const runtime = { ...runtimeWith({ api: () => w.api }), tokens: () => LIGHT };
+    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={async () => BUNDLED} /></TestLayer>);
+    await act(() => settle());
+    expect(editor.themes.at(-1)?.appearance).toBe("light");
+    expect(editor.themes.at(-1)?.theme.light["surface.background"]).toBe("#F5F5F5");
+    await act(async () => { emitLayerMessage({ type: "tokens", tokens: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`test-root-${i}`, DARK])) }); await settle(); });
+    expect(editor.themes.at(-1)?.appearance).toBe("dark");
+    expect(editor.themes.at(-1)?.theme.dark["surface.background"]).toBe("#202020");
+    expect(editor.chrome).toEqual(["none"]);
+  });
+
+  test("by default MOSS's toolbar: the editor starts with its own chrome off, the toolbar is the panel's one row (the file's name first, its actions in it), each button runs GridCraft's command by id, and Bold shows the cell's format", async () => {
+    const w = world();
+    const editor = new FakeEditor(sheets);
+    render(<TestLayer runtime={runtimeWith({ api: () => w.api })} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={async () => BUNDLED} /></TestLayer>);
+    await act(() => settle());
+    expect(editor.chrome).toEqual(["none"]);
+    expect((screen.getByRole("button", { name: "Bold" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { editor.becomeReady(); await settle(); });
+    const bar = screen.getByRole("toolbar", { name: "Sheet" });
+    expect(document.querySelectorAll("header").length).toBe(1);
+    expect(bar.firstElementChild?.querySelector(".office__name")).not.toBeNull();
+    for (const label of ["Open…", "Save", "Save as…", "More"]) expect(bar.contains(screen.getByRole("button", { name: label }))).toBe(true);
+    expect(screen.queryByRole("button", { name: "About" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Bold" }).getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { editor.sayFormat({ bold: true, align: "center" }); await settle(); });
+    expect(screen.getByRole("button", { name: "Bold" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Center" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Italic" }).getAttribute("aria-pressed")).toBe("false");
+    for (const [label, id] of [["Bold", "home.bold"], ["Italic", "home.italic"], ["Center", "home.alignCenter"], ["Percent style", "home.percent"], ["Insert row", "home.insertRows"], ["Insert column", "home.insertColumns"], ["Undo", "edit.undo"], ["Redo", "edit.redo"]] as const) {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: label })); await settle(); });
+      expect(editor.calls.at(-1)).toEqual({ method: "execute", args: [id, {}] });
+    }
+  });
+
+  test("the setting at GridCraft's ribbon keeps it (no MOSS toolbar), and About says where it comes from", async () => {
+    const w = world();
+    (w.api as unknown as { settings: { get: (k: string) => Promise<unknown> } }).settings.get = async (k: string) => (k === "sheetsLook" ? "themed" : undefined);
+    const editor = new FakeEditor(sheets);
+    render(<TestLayer runtime={runtimeWith({ api: () => w.api })} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={async () => BUNDLED} /></TestLayer>);
+    await act(() => settle());
+    await act(async () => { editor.becomeReady(); await settle(); });
+    expect(screen.queryByRole("toolbar", { name: "Sheet" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "About" })); await settle(); });
+    expect(document.querySelector("[data-office-about]")?.textContent).toContain("Based on GridCraft by the ArtCraft team (MIT or Apache-2.0)");
+    expect(document.querySelector("[data-office-about]")?.textContent).toContain("LICENSE-MIT, LICENSE-APACHE, NOTICE");
   });
 });
 
@@ -390,7 +495,7 @@ describe("saves from the panel", () => {
     const size = 40 * 1024 * 1024;
     editor.saveSize = size;
     await c.openBytes("Big.xlsx", zip(17 * 1024 * 1024), { kind: "path", path: "home/S/Big.xlsx" });
-    expect(c.view.note?.text).toBe("Opened Big.xlsx.");
+    expect(c.view.note).toBeUndefined();
     expect(await c.save(true)).toEqual({ saved: true, name: "Big.xlsx", to: "home/S/Big.xlsx" });
     expect(await c.saveAs()).toEqual({ saved: true, name: "Big.xlsx", to: "Big.xlsx" });
     console.log(`panel writes: ${JSON.stringify(w.writes.map((x) => x.size))}`);
@@ -507,7 +612,7 @@ describe("a save the host half refuses (content the editor can't keep)", () => {
     const w = world({ refuse: "comments", status: { state: "ready", size: sheets.size, base: "/_x/office/gridcraft/" } });
     const editor = new FakeEditor(sheets);
     const runtime = runtimeWith({ api: () => w.api });
-    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} /></TestLayer>);
+    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={async () => BUNDLED} /></TestLayer>);
     await act(() => settle());
     await act(async () => { editor.becomeReady(); await settle(); });
     await until("the channel", () => w.hostChannels.length === 1);
@@ -548,7 +653,7 @@ describe("the editor's round trip of an opened document", () => {
     expect(editor.copies).toEqual([{ format: "docx", name: "Report (check).docx" }]);
     expect(editor.confirms).toEqual([true]);
     expect(w.checks).toEqual([{ path: PATH, result: { passed: true } }]);
-    expect(c.view.note).toEqual({ text: "Opened Report.docx." });
+    expect(c.view.note).toBeUndefined();
     editor.copyBytes = await makePackage({ format: "docx", parts: [] });
     expect(await c.save(true)).toMatchObject({ saved: true });
     c.dispose();

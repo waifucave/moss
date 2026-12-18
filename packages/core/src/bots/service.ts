@@ -50,7 +50,7 @@ import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { visualAnswersOn, withVisualAnswers } from "./visual-answers";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
-import { DEFAULT_SHELL_MODE, shellModeOf, type ShellMode } from "../tree/route";
+import { newSessionShellMode, type ShellMode } from "../tree/route";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -220,7 +220,7 @@ export interface BotServiceOptions {
    *  `MountManager.canMount`): the memory block then says where. */
   canMount?: () => boolean;
   /** The person's `computers.mode` as stored, read live (`settings.ts` `computersModeFrom`): a session that starts now records
-   *  the mode it names (an unknown or missing value: the product's default, `DEFAULT_SHELL_MODE`). A session already
+   *  the mode it names (not set: the product's default, `DEFAULT_SHELL_MODE`; a value this version doesn't know: `by-folder`). A session already
    *  recorded keeps its own whatever this says. */
   shellMode?: () => string | undefined;
   registry: PluginRegistry;
@@ -1507,8 +1507,7 @@ export class BotService {
 
   /** The mode a session made now records: the person's setting (an unknown value reads as by-folder), else the default. */
   #newShellMode(): ShellMode {
-    const stored = this.#o.shellMode?.();
-    return stored === undefined ? DEFAULT_SHELL_MODE : shellModeOf(stored);
+    return newSessionShellMode(this.#o.shellMode?.());
   }
 
   #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {

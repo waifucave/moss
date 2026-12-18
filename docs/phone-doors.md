@@ -184,12 +184,11 @@ the group reaches it, which is when it is next online, and until then that compu
 anything: what the phone started, made, sent or relayed stays, and the person is told what that device held;
 keys it already holds cannot be taken back.
 
-A removal started at the computer's own screen. In the desktop app's Settings it raises the card above and the person answers it in the
-app's window. From the user's own terminal (the caller `cli`) the engine revokes with no card at all (`inTerminal`, `devices/rpc.ts`: the
-person's own act at that machine, never a bot's, plugin's or phone's). **The terminal path is a gap in this repository, not a feature:**
-the engine has the call, but `packages/cli` speaks the older protocol to the older server and has no client for the one `device.revoke`
-is on, and no `moss devices` command, so a person cannot type it today. No terminal command exists yet. It is noted here and not invented
-(no new way for a command to reach the engine as the user was added).
+In Settings, confirm removal on the card in the app. In your own terminal, run `moss device list` and then
+`moss device revoke <name>`. The CLI asks for confirmation and calls `device.revoke` as the user over v1.
+The engine needs no second card for that terminal request. A bot, plugin or phone cannot use that path.
+Use `moss device rename <name> <new-name>` to change a name. Check this computer's relay with `moss device relay get`
+or choose one with `moss device relay set n0`, `moss device relay set off` or `moss device relay set custom <https-url>`.
 
 Other cards that name a device's standing, checked: a rename raises no card (it applies at once); a main-computer change names a
 computer, and a phone is never one; a computer's level raise is refused to every caller but the terminal and a lowering does not cut a
