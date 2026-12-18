@@ -92,17 +92,24 @@ export interface CatchUpDeps {
   check(): Promise<UpdateOutcome>;
   /** Installs the downloaded update now and relaunches (`Updater.install(true)`); false when it couldn't start. */
   install(): boolean;
+  /** Asked just before the install quits the app: false (the person kept the app open, because a panel holds work not yet saved) waits
+   *  `askAgainMs` and goes round again, so the question is never put twice in a row. Absent: always yes. */
+  mayInstall?(): Promise<boolean>;
   notice(n: ReleaseNotice | undefined): void;
   /** Runs `fn` after `ms`. */
   after(ms: number, fn: () => void): void;
   /** How long before the next check when the last found nothing, was offline, or failed. */
   retryMs?: number;
+  /** The wait after the person said no to the unsaved-work question (`CATCH_UP_ASK_AGAIN_MS` by default). */
+  askAgainMs?: number;
   /** The command that takes the home's engine out so this app installs its own (`moss-core engine reset`): the way out the notice names. */
   resetCommand?(): string | undefined;
   log(line: string): void;
 }
 
 export const CATCH_UP_RETRY_MS = 30_000;
+/** After a no to "update now, losing unsaved work", the wait before the update asks again. */
+export const CATCH_UP_ASK_AGAIN_MS = 300_000;
 
 /** The app that is behind: updates itself before it connects. */
 export class ReleaseCatchUp {
@@ -132,6 +139,14 @@ export class ReleaseCatchUp {
       let r: UpdateOutcome;
       try { r = await this.d.check(); } catch (err) { r = { kind: "failed", why: err instanceof Error ? err.message : String(err) }; }
       if (r.kind === "ready") {
+        const go = this.d.mayInstall === undefined ? true : await this.d.mayInstall().catch(() => false);
+        if (!go) {
+          // The person kept the app open: the update waits, with the notice still saying it is behind, and asks again later.
+          this.d.log("release: the update waits: a panel holds work that isn't saved and the person kept the app open");
+          this.d.notice({ kind: "updating", phase: "checking", needs });
+          await new Promise<void>((resolve) => this.d.after(this.d.askAgainMs ?? CATCH_UP_ASK_AGAIN_MS, resolve));
+          continue;
+        }
         this.d.notice({ kind: "updating", phase: "installing", needs });
         if (this.d.install()) return; // the app quits and the new one starts; this notice stays until then
         this.d.log("release: the update downloaded but did not start installing; checking again later");
@@ -263,6 +278,8 @@ export interface ReleaseDeps {
    *  server's outcome and the wait between looks. Undefined in a release build. */
   stand?: { outcome?: string | undefined; retryMs?: string | undefined };
   updater(): { checkNow(): Promise<UpdateOutcome>; install(now: boolean): boolean } | undefined;
+  /** Whether the install that quits the app may go on (asks the person when a panel holds unsaved work); absent: yes. */
+  mayInstall?(): Promise<boolean>;
   /** The command that takes the home's engine out so this app installs its own (`moss-core engine reset`). */
   resetCommand?(): string | undefined;
   /** Starts the engine through the OS (a switch whose new engine hasn't answered). */
@@ -292,6 +309,7 @@ export function createRelease(d: ReleaseDeps): { catchUp: ReleaseCatchUp; bringW
       if (stand !== undefined) { d.log("release: a test build's stand-in update installs here (nothing is installed)"); return true; }
       return d.updater()?.install(true) ?? false;
     },
+    ...(d.mayInstall ? { mayInstall: d.mayInstall } : {}),
     notice,
     after: (ms, fn) => { setTimeout(fn, retry > 0 ? retry : ms); },
     ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}),

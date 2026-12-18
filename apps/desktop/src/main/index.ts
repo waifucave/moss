@@ -64,6 +64,7 @@ import { Notifications } from "./notify";
 import { gateAnswer } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { UnsavedReporter, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
 import { AppTray } from "./tray";
@@ -297,9 +298,22 @@ let updater: Updater | undefined;
 const ownRelease = appRelease(app.getVersion(), (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_RELEASE : undefined);
 // A test build may name the bundle its record carries (the acceptance run's stand-in app folder); a release build never reads it.
 const ownBundle = ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? process.env.MOSS_TEST_APP_BUNDLE : undefined) ?? bundlePathOf(app.getPath("exe"), process.platform, process.env);
+/** Tells the engine how many panels hold unsaved work (a count only; the names stay here) so no planned restart cuts them (`unsaved-report.ts`). */
+const unsavedReport = new UnsavedReporter({
+  count: () => runtime?.heldTitles().length ?? 0,
+  after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  log: (line) => log(line),
+});
 const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (unsavedAllowed), and on the yes the engine is told nothing is held.
+  mayInstall: async () => {
+    if (unsavedPanels().length === 0) return true;
+    if (!(await unsavedAllowed("update"))) return false;
+    await unsavedReport.release();
+    return true;
+  },
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
   resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000),
@@ -320,7 +334,9 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
 const installs = new InstallGate({
   status: async () => {
     const r = await pair?.client?.request<{ idle?: unknown; busy?: unknown }>("update.status", {}, 5_000);
-    return typeof r?.idle === "boolean" ? { idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] } : undefined;
+    if (typeof r?.idle !== "boolean") return undefined;
+    // The idle install never asks: a panel holding unsaved work is busy (`withLocalUnsaved`).
+    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, unsavedPanels().length);
   },
   apply: async () => {
     const r = await pair?.client?.request<{ at?: unknown }>("update.apply", {}, 15_000);
@@ -491,6 +507,7 @@ async function ready(): Promise<void> {
   runtime = new UiRuntime({
     os, platform: process.platform, safeMode, log,
     sealed,
+    onHoldChange: () => unsavedReport.changed(),
     windowChanged: (windowId, closed, document) => replacer.lost(windowId, closed, document === undefined ? undefined : `p:${document.processId}:${document.routingId}`),
     onGone: (mount) => {
       views.drop(mount);
@@ -1700,6 +1717,8 @@ function makePair(): Pair {
     onConnected: (client, hello) => {
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
+      // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
+      unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
@@ -2280,7 +2299,7 @@ function stateChanged(s: PairState): void {
   // Through a release switch the engine goes away and the new one comes up: watched (release.ts `BringWatch.connection`).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
-  if (s.kind !== "connected") layerLinks.closeAll();
+  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
     emptyAnswers = 0;
@@ -2394,6 +2413,7 @@ function exitApp(): void {
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  unsavedReport.stop();
   installs.stop();
   updater?.stop();
   try {

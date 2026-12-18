@@ -12,6 +12,12 @@ import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, T
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { WindowProgram } from "./surfaces";
 
+/** The hello feature the engine announces when it serves `app.unsavedHold`: the app calls only when it sees it, so an older
+ *  engine is never sent the call. */
+export const UNSAVED_HOLD_FEATURE = "unsaved-hold";
+/** The most panels one app can report (more is the same answer: some work is unsaved). */
+export const UNSAVED_HOLD_MAX = 10_000;
+
 /** What stops if this computer quits now (§3.1). */
 export const PairStatus = z.object({
   bots: z.array(BotId),
@@ -466,6 +472,16 @@ export const APP_METHODS = {
       busy: z.array(utf16(64)).max(32),
     }),
     doc: "The app's and the daemon's version, the update waiting, if any, and whether the daemon is idle enough to install it (no turn in flight, no live runner, no pending approval).",
+  }),
+  appUnsavedHold: defineMethod({
+    /** From the app's MAIN process only (never a window's page: `windowOnly` keeps the background host out), on every change
+     *  of the count, at once on every (re)connect, and again every `renewEveryMs` with the same value. Only the COUNT is on
+     *  the wire: the app keeps the names of the files and draws its one question itself, so a name is in no engine log, no
+     *  crash report and on no other computer. The hold belongs to the connection that sent it. */
+    name: "app.unsavedHold", owner: "M", roles: ["app"], windowOnly: true,
+    params: z.strictObject({ held: z.number().int().min(0).max(UNSAVED_HOLD_MAX) }),
+    result: z.object({ renewEveryMs: z.number().int().min(1000).max(600_000) }),
+    doc: "The app says how many of its panels hold unsaved work (0: none) and is told how often to say it again. While it is more than 0 the update gate counts one more busy reason (`unsaved`), so no planned restart (an update, the engine's own update, a settings or plugin restart) cuts the work. The hold ends when the connection closes, and lapses after three renewals missed; time asleep doesn't count.",
   }),
   updateApply: defineMethod({
     name: "update.apply", owner: "M", roles: ["app", "cli"], userOnly: true,
