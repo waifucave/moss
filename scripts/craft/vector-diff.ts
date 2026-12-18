@@ -106,7 +106,19 @@ edit("crates/engine/src/cmd/help.rs", [
   ["the ArtCraft community Discord", "the community"],
 ]);
 
+edit("crates/ui-egui/src/menus/model.rs", [
+  [`pub(crate) fn home_showing(app: &VectorcraftApp) -> bool {
+    app.ui.home.is_some() || (app.session.active().is_none() && app.session.prefs.show_home_screen)`,
+   `pub(crate) fn home_showing(app: &VectorcraftApp) -> bool {
+    if crate::moss::embedded() {
+        return false;
+    }
+    app.ui.home.is_some() || (app.session.active().is_none() && app.session.prefs.show_home_screen)`],
+]);
+
 edit("crates/ui-egui/src/community.rs", [
+  ['Button::new(tl!("Discord")).icon(icon).tooltip(tl!("Join the ArtCraft community on Discord (discord.gg/artcraft)")).show(ui)',
+   'Button::new(tl!("Community")).icon(icon).tooltip(tl!("Join our community")).show(ui)'],
   ['tl!("ArtCraft website")', 'tl!("Website")'],
   ['tl!("VectorCraft on getartcraft.com")', 'tl!("Web page")'],
 ]);
