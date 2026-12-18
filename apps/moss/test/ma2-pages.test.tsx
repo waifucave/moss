@@ -358,8 +358,10 @@ describe("Settings", () => {
   test("Notifications: the notifier's own four switches (moss/notifications), read from the engine; a flip keeps it in that field", async () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "notifications" }));
-    await until(() => r.container.querySelectorAll("[role=switch]").length === 4);
+    // The tab is listed once the engine has answered for the notifier.
+    await until(() => r.container.querySelector("[data-section=notifications]") !== null);
     expect(callsOf(e, "plugin.settings.get").some((p) => p.id === "moss/notifications")).toBe(true);
+    expect(r.container.querySelectorAll("[role=switch]")).toHaveLength(4);
     const needsYou = r.container.querySelector('[role=switch][aria-label="When a bot needs you"]')!;
     expect(needsYou.getAttribute("aria-checked")).toBe("true");
     await act(async () => { fireEvent.click(needsYou); });
@@ -1077,7 +1079,7 @@ const { BotPanel } = await import("../src/window/bots/BotPanel");
 
 describe("a bot's own settings panel", () => {
   test("every old link into Settings still lands on its tab, with its row", () => {
-    const rows: [string | undefined, unknown][] = [
+    const rows: [string | undefined, ReturnType<typeof settingsPlace>][] = [
       [undefined, { section: "account" }],
       ["general", { section: "account" }],
       ["setup", { section: "account" }],

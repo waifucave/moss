@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { whenIdle, world } from "../gallery/world";
 
-const call = (method: string, params?: unknown) => (world().core() as unknown as { call: (m: string, p?: unknown) => Promise<unknown> }).call(method, params);
+const call = (method: string, params?: unknown) => (world().core?.("moss/settings") as unknown as { call: (m: string, p?: unknown) => Promise<unknown> }).call(method, params);
 
 describe("the gallery world", () => {
   test("the sign-ins: two connected, the rest signed out; a call with no params is answered, not thrown", async () => {

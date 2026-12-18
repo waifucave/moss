@@ -1089,14 +1089,12 @@ function wireBridge(): void {
   // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
   engine.onElsewhere((card) => {
     const who = card.botName ?? "A bot";
-    void needsYouShown(() => engine.notifications()).then((on) => {
-      if (on) needsYou(card.id, who);
-      else log(`card: ${card.id} is drawn nowhere now; no notification (needs-you notifications are off)`);
-    });
+    // The person's needsYou switch off: no notification (said in the log as the other reasons are).
+    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on); });
   });
-  const needsYou = (id: string, who: string): void => {
+  const needsYou = (id: string, who: string, on: boolean): void => {
     const card = { id };
-    if (headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${headless ? "headless" : "no notifications"})`); return; }
+    if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
       const n = new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true });
