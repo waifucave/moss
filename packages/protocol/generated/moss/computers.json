@@ -2,6 +2,561 @@
   "area": "computers",
   "owner": "J",
   "methods": {
+    "settings.list": {
+      "doc": "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computers": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "device": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{16,64}$"
+                },
+                "self": {
+                  "type": "boolean"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "older": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "asOf": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "entries": {
+                  "maxItems": 512,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "section": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "help": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "apps": {
+                        "minItems": 1,
+                        "maxItems": 2,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "moss",
+                            "moss-code"
+                          ]
+                        }
+                      },
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      },
+                      "choices": {
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "confirm": {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "title"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "choicesFrom": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "min": {
+                        "type": "number"
+                      },
+                      "max": {
+                        "type": "number"
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 8192
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "set": {
+                        "type": "boolean"
+                      },
+                      "belongs": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "computer",
+                              "person"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "bot": {
+                                "type": "string",
+                                "maxLength": 81,
+                                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                              }
+                            },
+                            "required": [
+                              "bot"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "hereLine": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "change": {
+                        "type": "string",
+                        "enum": [
+                          "yes",
+                          "confirm",
+                          "here",
+                          "no"
+                        ]
+                      },
+                      "asOf": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "section",
+                      "title",
+                      "apps",
+                      "kind",
+                      "belongs",
+                      "change",
+                      "asOf"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "computer",
+                "device",
+                "self",
+                "online",
+                "entries"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "computers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings.choices": {
+      "doc": "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "list": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "computer",
+          "list"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "choices": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "confirm": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "value",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "choices"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings.set": {
+      "doc": "Changes one setting on the environment that owns it, through the handler that owns the value. Refused at once when that environment is off or its MOSS is older, for an entry this caller may not change, and for a choice marked `confirm` without `confirmed: true` (but from the terminal on that environment).",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "computer",
+          "id",
+          "value"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "const": true
+          },
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "section": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "help": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "apps": {
+                "minItems": 1,
+                "maxItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "moss",
+                    "moss-code"
+                  ]
+                }
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "choices": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "confirm": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "choicesFrom": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 8192
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "set": {
+                "type": "boolean"
+              },
+              "belongs": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "computer",
+                      "person"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "bot": {
+                        "type": "string",
+                        "maxLength": 81,
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                      }
+                    },
+                    "required": [
+                      "bot"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "hereLine": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "change": {
+                "type": "string",
+                "enum": [
+                  "yes",
+                  "confirm",
+                  "here",
+                  "no"
+                ]
+              },
+              "asOf": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "section",
+              "title",
+              "apps",
+              "kind",
+              "belongs",
+              "change",
+              "asOf"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "applied",
+          "entry"
+        ],
+        "additionalProperties": false
+      }
+    },
     "computer.list": {
       "doc": "Every computer: its folders' owner, OS, display, agents, level and state (§9.1).",
       "owner": "J",
@@ -15553,6 +16108,52 @@
     }
   },
   "events": {
+    "settings_changed": {
+      "doc": "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "settings_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "ids": {
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "computer",
+          "ids"
+        ]
+      }
+    },
     "computers_mount_changed": {
       "doc": "This computer's live-folder mount changed state (its Settings row follows it; nothing polls).",
       "owner": "J",

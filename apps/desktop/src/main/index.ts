@@ -716,6 +716,17 @@ async function ready(): Promise<void> {
     },
     // Settings' "Open the setup guide" (`app.openSetup`): the same page the app menu's item opens.
     openGuide: async () => { await openPage("welcome"); },
+    // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list): main's own question, a
+    // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
+    // run has no one to ask: no.
+    confirmFullyAutomatic: async (windowId, q) => {
+      if (headless || preview) return false;
+      const where = q.self ? "this environment" : q.environment;
+      const parent = BrowserWindow.fromId(windowId);
+      const options = { type: "question" as const, message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.`, buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
+      const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+      return r.response === 1;
+    },
     terminalInput: (windowId, frameId, pluginId, terminalId, input) => terminalInput(windowId, frameId, pluginId, terminalId, input),
     // The sealed path (E-M3): the frame's own channel; the click's are the frame's own gates (IOv2, the trusted press,
     // the hour it stood visible), and here the app signs with the answer key over the card's id and hash and takes the
