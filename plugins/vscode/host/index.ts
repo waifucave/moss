@@ -7,12 +7,12 @@
 //   start(api) / stop()    the idle count, from the moment the host half starts
 //   ui                     what the panel calls: open (answers the page to frame), beat (it is still open: it serves the editor
 //                          again, with the page to frame, when the server isn't running), release (it closed), dirty (whether the editor holds unsaved work)
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, posix, win32 } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
 import { nativeFolder, pageUrl, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
-import { MACHINE_SETTINGS } from "../shared/look";
+import { MACHINE_SETTINGS, machineSettings, parseSettings, USER_SETTINGS } from "../shared/look";
 import { readDirty, type DirtyAnswer } from "./dirty";
 import { IdleStop, realIdleClock, type IdleClock } from "./idle";
 
@@ -45,6 +45,12 @@ export class EditorHost {
   readonly #world: EditorWorld;
   readonly #entry: ServerEntry | undefined;
   readonly #idle: IdleStop;
+  /** MOSS's look as the panel last gave it, the person's own settings as last read whole, and the watch on their folder. */
+  #look: Record<string, unknown> | undefined;
+  #own: Record<string, unknown> = {};
+  #ownBad = false;
+  #watcher: FSWatcher | undefined;
+  #pending: unknown;
 
   constructor(api: EditorHostApi, world: EditorWorld = realEditorWorld()) {
     this.#api = api;
@@ -68,22 +74,66 @@ export class EditorHost {
   }
 
   /** The editor's look (`shared/look.ts`, from the panel's live tokens), kept as the server's machine settings in the plugin's data
-   *  folder, where the person's own settings still win. Written only when it changed; the running workbench reads it live. */
+   *  folder, less every look key the person set in their own settings (`machineSettings`): their value wins. Written only when it
+   *  changed; the running workbench reads it live. The person's settings file is read, never written, and watched, so a value they
+   *  set while the editor is open is theirs at once. */
   look(args: unknown): { written: boolean } {
     const settings = (args as { settings?: unknown } | null)?.settings;
-    const data = this.#api.storage.dataFolder;
-    if (data === undefined || typeof settings !== "object" || settings === null || Array.isArray(settings)) return { written: false };
+    if (this.#api.storage.dataFolder === undefined || typeof settings !== "object" || settings === null || Array.isArray(settings)) return { written: false };
+    this.#look = settings as Record<string, unknown>;
+    return this.#write();
+  }
+
+  #file(parts: readonly string[]): string {
     const join = this.#world.platform === "win32" ? win32.join : posix.join;
-    const file = join(data, "server", ...MACHINE_SETTINGS);
-    const text = `${JSON.stringify(settings, null, 2)}\n`;
-    try {
-      if (readFileSync(file, "utf8") === text) return { written: false };
-    } catch { /* none yet */ }
+    return join(this.#api.storage.dataFolder!, "server", ...parts);
+  }
+
+  #write(): { written: boolean } {
+    if (this.#look === undefined || this.#api.storage.dataFolder === undefined) return { written: false };
+    const userFile = this.#file(USER_SETTINGS);
+    let ownText: string | undefined;
+    try { ownText = readFileSync(userFile, "utf8"); } catch { /* none: the person set nothing */ }
+    const own = ownText === undefined ? {} : parseSettings(ownText);
+    if (own === undefined) {
+      // Mid-edit or broken: the last whole read stands (the editor itself keeps what it last read too).
+      if (!this.#ownBad) console.warn("MOSS Editor: the editor's User/settings.json does not parse; MOSS's look keeps the person's settings as last read");
+      this.#ownBad = true;
+    } else {
+      this.#own = own;
+      this.#ownBad = false;
+    }
+    const file = this.#file(MACHINE_SETTINGS);
+    let existingText: string | undefined;
+    try { existingText = readFileSync(file, "utf8"); } catch { /* none yet */ }
+    const existing = existingText === undefined ? {} : (parseSettings(existingText) ?? {});
+    const text = `${JSON.stringify(machineSettings(this.#look, this.#own, existing), null, 2)}\n`;
+    this.#watch(dirname(userFile));
+    if (existingText === text) return { written: false };
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, text);
     renameSync(tmp, file);
     return { written: true };
+  }
+
+  /** Watches the person's settings folder (the editor saves the file by replacing it): a change writes the machine settings again,
+   *  shortly after, only when the result differs. */
+  #watch(folder: string): void {
+    if (this.#watcher !== undefined) return;
+    try {
+      mkdirSync(folder, { recursive: true });
+      const w = watch(folder, (_event, name) => {
+        if (name !== null && name !== "settings.json") return;
+        if (this.#pending !== undefined) this.#world.clock.clearTimeout(this.#pending);
+        this.#pending = this.#world.clock.setTimeout(() => {
+          this.#pending = undefined;
+          try { this.#write(); } catch { /* the next beat writes it */ }
+        }, 100);
+      });
+      w.on("error", () => { w.close(); if (this.#watcher === w) this.#watcher = undefined; });
+      this.#watcher = w;
+    } catch { /* no watch: each beat (30 s) writes it again */ }
   }
 
   /** A panel opens: the page to frame, or why there is none. */
@@ -129,6 +179,10 @@ export class EditorHost {
 
   close(): void {
     this.#idle.close();
+    this.#watcher?.close();
+    this.#watcher = undefined;
+    if (this.#pending !== undefined) this.#world.clock.clearTimeout(this.#pending);
+    this.#pending = undefined;
   }
 }
 

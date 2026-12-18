@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COLOR_KEYS, lookOf, schemeOf, type Tokens } from "../shared/look";
+import { COLOR_KEYS, LOOK_KEYS, lookOf, machineSettings, parseSettings, schemeOf, type Tokens } from "../shared/look";
 
 const light: Tokens = { appearance: "light", "state.hover.background": "#EFEFEF", "state.selected.background": "#DFDFDF", "focus.ring.color": "#0A0A0A", "color.canvas": "#F5F5F5", "color.surface": "#FFFFFF", "color.text": "#1F1F1F", "color.focus": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.accent.contrast": "#FFFFFF", "font.mono": "ui-monospace, Menlo, monospace" };
 const dark: Tokens = { ...light, appearance: "dark", "state.hover.background": "#2A2A2A", "focus.ring.color": "#F2F2F2", "color.canvas": "#161616", "color.surface": "#1E1E1E", "color.text": "#EDEDED", "color.focus": "#EDEDED" };
@@ -96,5 +96,59 @@ describe("the editor's look", () => {
 
   test("the editor's second side bar starts hidden and its chat is off", () => {
     expect(lookOf(light).settings).toMatchObject({ "workbench.secondarySideBar.defaultVisibility": "hidden", "chat.disableAIFeatures": true });
+  });
+
+  test("every key the look writes, with every token, is a look key the host half owns", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      expect(Object.keys(lookOf({ ...resolved[scheme], appearance: scheme, "font.mono": "Menlo" }).settings).filter((k) => !LOOK_KEYS.includes(k))).toEqual([]);
+    }
+  });
+});
+
+describe("MOSS's look is a default: the person's own settings win", () => {
+  const look = lookOf({ ...resolved.light, appearance: "light", "font.mono": "Menlo" }).settings;
+  const colors = look["workbench.colorCustomizations"] as Record<string, string>;
+
+  test("with nothing set by the person, the machine settings hold the whole look, its colours scoped to MOSS's theme", () => {
+    const m = machineSettings(look, {});
+    expect(m["editor.minimap.enabled"]).toBe(false);
+    expect(m["workbench.colorTheme"]).toBe("Default Light Modern");
+    expect(m["editor.fontFamily"]).toBe("Menlo");
+    expect(m["workbench.colorCustomizations"]).toEqual({ "[Default Light Modern]": colors });
+    expect(Object.keys(m).sort()).toEqual(Object.keys(look).sort());
+  });
+
+  test("a key the person set is left out, so their value wins; a key they didn't set keeps MOSS's value", () => {
+    const m = machineSettings(look, { "editor.minimap.enabled": true, "workbench.colorTheme": "Solarized Dark" });
+    expect(Object.hasOwn(m, "editor.minimap.enabled")).toBe(false);
+    expect(Object.hasOwn(m, "workbench.colorTheme")).toBe(false);
+    expect(m["workbench.startupEditor"]).toBe("none");
+    expect(m["editor.fontFamily"]).toBe("Menlo");
+    // MOSS's colours stay scoped to MOSS's theme: the person's own theme is drawn in its own colours.
+    expect(Object.keys(m["workbench.colorCustomizations"] as object)).toEqual(["[Default Light Modern]"]);
+  });
+
+  test("a colour the person customized, for every theme or for MOSS's, is theirs; MOSS's other colours stay", () => {
+    const m = machineSettings(look, { "workbench.colorCustomizations": { "editor.background": "#123456", "[Default Light Modern]": { "sideBar.background": "#654321" } } });
+    const scoped = (m["workbench.colorCustomizations"] as Record<string, Record<string, string>>)["[Default Light Modern]"]!;
+    expect(scoped["editor.background"]).toBeUndefined();
+    expect(scoped["sideBar.background"]).toBeUndefined();
+    expect(scoped["focusBorder"]).toBe(colors["focusBorder"]!);
+  });
+
+  test("the machine settings' old look keys are replaced and every other key there is kept", () => {
+    const m = machineSettings(look, { "editor.minimap.enabled": true }, { "editor.minimap.enabled": false, "workbench.colorCustomizations": { "editor.background": "#000000" }, "remote.someMachineSetting": 3 });
+    expect(Object.hasOwn(m, "editor.minimap.enabled")).toBe(false);
+    expect(m["remote.someMachineSetting"]).toBe(3);
+    expect(m["workbench.colorCustomizations"]).toEqual({ "[Default Light Modern]": colors });
+  });
+
+  test("the person's settings file reads as the editor reads it: comments, trailing commas, an empty file; a broken one is no answer", () => {
+    expect(parseSettings(`// mine\n{\n  "editor.minimap.enabled": true, // on\n  /* the theme */ "workbench.colorTheme": "a // not a comment",\n  "x": [1, 2,],\n}\n`)).toEqual({ "editor.minimap.enabled": true, "workbench.colorTheme": "a // not a comment", x: [1, 2] });
+    expect(parseSettings('{ "a": "quote \\" , }" }')).toEqual({ a: 'quote " , }' });
+    expect(parseSettings("")).toEqual({});
+    expect(parseSettings('{ "editor.minimap.enabled": tru')).toBeUndefined();
+    expect(parseSettings("[1]")).toBeUndefined();
+    expect(parseSettings('{ "a": 1 /* open')).toBeUndefined();
   });
 });
