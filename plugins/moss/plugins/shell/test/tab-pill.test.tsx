@@ -53,3 +53,39 @@ describe("a tab's floating copy and its close mark", () => {
     expect(floating()).toBe(true);
   });
 });
+
+describe("a tab's name", () => {
+  test("a long file name is cut in the middle: its start fades, its ending stays, the whole name on hover and for a screen reader", () => {
+    render(<TabPill row="panel" title="Quarterly budget forecast 2026.xlsx" others={[]} selected={false} closeLabel="Close" onSelect={() => {}} />);
+    const main = document.querySelector<HTMLElement>(".cl-tab__main")!;
+    expect(document.querySelector(".cl-tab__stem")?.textContent).toBe("Quarterly budget forecast ");
+    expect(document.querySelector(".cl-tab__tail")?.textContent).toBe("2026.xlsx");
+    expect(main.getAttribute("title")).toBe("Quarterly budget forecast 2026.xlsx");
+    expect(main.getAttribute("aria-label")).toBe("Quarterly budget forecast 2026.xlsx");
+    expect(main.textContent).not.toContain("…");
+  });
+
+  test("two tabs of one editor with different files are told apart by their names", () => {
+    const titles = ["Budget.xlsx", "Payroll.xlsx"];
+    render(
+      <div role="tablist">
+        {titles.map((t) => <TabPill key={t} row="panel" title={t} others={titles} selected={false} closeLabel={`Close ${t}`} onSelect={() => {}} />)}
+      </div>,
+    );
+    const names = [...document.querySelectorAll<HTMLElement>("[role=tab]")].map((el) => el.getAttribute("aria-label"));
+    expect(names).toEqual(["Budget.xlsx", "Payroll.xlsx"]);
+  });
+
+  test("a title with markup in it is shown as plain text", () => {
+    const title = '<img src=x onerror="alert(1)"><b>Report</b>.pdf';
+    render(<TabPill row="panel" title={title} others={[]} selected={false} closeLabel="Close" onSelect={() => {}} />);
+    const main = document.querySelector<HTMLElement>(".cl-tab__main")!;
+    expect(main.querySelector("img, b")).toBeNull();
+    expect(main.textContent).toBe(title);
+  });
+
+  test("a session tab's status dot keeps its own label: the name is read from the text", () => {
+    render(<TabPill row="session" title="Fix the build" others={[]} selected={false} closeLabel="Close" onSelect={() => {}} lead={<span role="img" aria-label="Working" />} />);
+    expect(document.querySelector(".cl-tab__main")!.hasAttribute("aria-label")).toBe(false);
+  });
+});

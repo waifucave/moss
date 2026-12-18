@@ -1,0 +1,40 @@
+// A long name is cut in the middle so its ending stays readable: the start fades, the file's ending is kept.
+import { describe, expect, test } from "bun:test";
+import { ENDING_LETTERS, nameEnding } from "../client/name-cut";
+
+describe("a long name keeps its ending", () => {
+  test("a document's name keeps its last word and its extension", () => {
+    expect(nameEnding("Quarterly budget forecast 2026.xlsx")).toEqual({ stem: "Quarterly budget forecast ", tail: "2026.xlsx" });
+  });
+
+  test("words joined by - or _ count as words", () => {
+    expect(nameEnding("team-offsite-plan_final.docx")).toEqual({ stem: "team-offsite-plan_", tail: "final.docx" });
+  });
+
+  test("a last word too long to keep whole keeps its last letters before the extension", () => {
+    const r = nameEnding("averyveryverylongfilenamewithoutspaces.pdf")!;
+    expect(r.tail).toBe(`${"spaces".slice(-ENDING_LETTERS)}.pdf`);
+    expect(r.stem + r.tail).toBe("averyveryverylongfilenamewithoutspaces.pdf");
+  });
+
+  test("the two parts always make the whole name", () => {
+    for (const name of ["Budget.xlsx", "Board deck (v3).pptx", "a b c d e f g.key", "photo 0042.HEIC", "notes .md", "x-.pdf"]) {
+      const r = nameEnding(name);
+      if (r !== undefined) expect(r.stem + r.tail).toBe(name);
+    }
+  });
+
+  test("a short name is drawn whole: there is no start left to fade", () => {
+    expect(nameEnding("Budget.xlsx")).toBeUndefined();
+    expect(nameEnding("a.md")).toBeUndefined();
+  });
+
+  test("a name with no file ending fades at its end as before", () => {
+    expect(nameEnding("GitHub · Where software is built")).toBeUndefined();
+    expect(nameEnding("~/Projects/moss")).toBeUndefined();
+    expect(nameEnding("Terminal 2")).toBeUndefined();
+    // A version number or a dotted host is not an extension.
+    expect(nameEnding("Release notes 1.22")).toBeUndefined();
+    expect(nameEnding(".gitignore")).toBeUndefined();
+  });
+});

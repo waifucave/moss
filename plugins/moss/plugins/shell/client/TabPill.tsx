@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconTabClose } from "./icons";
+import { nameEnding } from "./name-cut";
 
 /** A hovered pill's copy shows after the pointer rests this long (a press that only passes over a tab never meets it). */
 export const TAB_FLOAT_DELAY_MS = 350;
@@ -53,9 +54,10 @@ function useCut(el: { current: HTMLElement | null }, deps: readonly unknown[]): 
   return cut;
 }
 
-/** A name as a tab draws it: whole, or its shared start (which fades) and the part that tells it apart (kept). */
+/** A name as a tab draws it: whole, or its shared start (which fades) and the part that tells it apart (kept); a long name with a file's
+ *  ending is cut in the middle the same way, its start fading and its ending ("2026.xlsx") kept (`nameEnding`). */
 function Name({ title, others, className, onCut }: { title: string; others: readonly string[]; className: string; onCut?: (cut: boolean) => void }) {
-  const split = splitName(title, others);
+  const split = splitName(title, others) ?? nameEnding(title);
   const whole = useRef<HTMLSpanElement>(null);
   const stem = useRef<HTMLSpanElement>(null);
   const tail = useRef<HTMLSpanElement>(null);
@@ -164,7 +166,7 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
       onPointerDown={() => { pressed.current = true; stop(); }}
       onPointerLeave={(e) => hide(e.relatedTarget)}
     >
-      <button type="button" role="tab" className={cls("cl-tab__main", "cl-panel-tabs__select")} aria-selected={selected} aria-label={compact ? title : undefined} tabIndex={tabIndex} title={title} onClick={onSelect} onKeyDown={onKeyDown}>
+      <button type="button" role="tab" className={cls("cl-tab__main", "cl-panel-tabs__select")} aria-selected={selected} aria-label={compact || lead === undefined ? title : undefined} tabIndex={tabIndex} title={title} onClick={onSelect} onKeyDown={onKeyDown}>
         {lead}
         {icon}
         {titled && <Name title={title} others={others} className={cls("cl-tab__title", "cl-panel-tabs__title")} onCut={setCut} />}
