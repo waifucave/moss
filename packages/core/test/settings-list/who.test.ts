@@ -11,25 +11,25 @@ const peer: SettingsCaller = { kind: "peer", device: DEV };
 
 describe("settingsCallerOf", () => {
   test("the app, the person's terminal and a paired phone are callers", () => {
-    expect(settingsCallerOf("app", { kind: "user", client: "app" })).toEqual({ kind: "app" });
-    expect(settingsCallerOf("cli", { kind: "user", client: "cli" })).toEqual({ kind: "cli" });
-    expect(settingsCallerOf("remote", { kind: "user", client: "ios", device: DEV })).toEqual({ kind: "phone", device: DEV });
-    expect(settingsCallerOf("remote", { kind: "user", client: "android", device: DEV })).toEqual({ kind: "phone", device: DEV });
+    expect(settingsCallerOf({ kind: "user", client: "app" })).toEqual({ kind: "app" });
+    expect(settingsCallerOf({ kind: "user", client: "cli" })).toEqual({ kind: "cli" });
+    expect(settingsCallerOf({ kind: "user", client: "ios", device: DEV })).toEqual({ kind: "phone", device: DEV });
+    expect(settingsCallerOf({ kind: "user", client: "android", device: DEV })).toEqual({ kind: "phone", device: DEV });
   });
 
   test("a bot's session, a plugin, the core and the web companion are refused", () => {
-    const refused: [Parameters<typeof settingsCallerOf>[0], Caller][] = [
-      ["cli", { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "alpha" }],
-      ["bridge", { kind: "session", sessionId: "s1", sessionKind: "agent" }],
-      ["layer", { kind: "plugin", pluginId: "moss/settings" }],
-      ["plugin-host", { kind: "plugin", pluginId: "moss" }],
-      ["app", { kind: "core" }],
-      ["web", { kind: "user", client: "web", device: DEV }],
-      ["peer", { kind: "peer", device: DEV, asKind: "user" }],
-      // A phone's client on another role is not a phone.
-      ["cli", { kind: "user", client: "ios", device: DEV }],
+    const refused: Caller[] = [
+      { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "alpha" },
+      { kind: "session", sessionId: "s1", sessionKind: "agent" },
+      { kind: "plugin", pluginId: "moss/settings" },
+      { kind: "plugin", pluginId: "moss" },
+      { kind: "core" },
+      { kind: "user", client: "web", device: DEV },
+      { kind: "peer", device: DEV, asKind: "user" },
+      // A phone with no device the link proved is no phone.
+      { kind: "user", client: "ios" },
     ];
-    for (const [role, caller] of refused) expect(settingsCallerOf(role, caller)).toBeNull();
+    for (const caller of refused) expect(settingsCallerOf(caller)).toBeNull();
   });
 });
 

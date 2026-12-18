@@ -1,0 +1,309 @@
+// The one settings list's engine side (G1): this environment's own list, the other environments' last records, and the
+// one change call.
+//
+// * Read (`list`): this environment's list built now, and every other environment's from its last record on the stream
+//   (`settings-list:`, one record per environment, its id the device id). Each entry's `change` is worked out here for
+//   the caller (who.ts), from the owner's rule in the record.
+// * Change (`set`): on this environment, the entry's rule for the caller (who.ts), the value against its kind, then the
+//   setter, which calls the handler that owns the value. On another environment, one live call over the link
+//   (`settings.set`, served only by a MOSS that names `settings-1`): refused at once when it is off, and with the
+//   older-MOSS line when its MOSS doesn't name the feature. A phone's change for an environment it isn't paired with goes
+//   through here the same way.
+// * Publish: after a change here, a heard change of a handler's value (`heard`) or a periodic look, the list is built
+//   again; when it differs from the last one published, its record is told to the stream and `settings_changed` goes out.
+//   A record that arrives for another environment is told the same way.
+// * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
+//   `secret` carries only `set`.
+import { LINK_FEATURE_SETTINGS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice } from "@waifucave/moss-protocol";
+import { z } from "zod";
+import { ContractError } from "../contracts/common";
+import type { RecordFrom, RecordSource } from "../sync/record-stream";
+import { buildOwnSettings, checkValue, type OwnSetting, type SettingsSources } from "./entries";
+import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
+
+/** One environment as the list knows it: from the device list and the environments' registry. */
+export interface SettingsComputer {
+  name: string;
+  device: string;
+  self: boolean;
+  online: boolean;
+}
+
+export interface SettingsListOptions {
+  sources: SettingsSources;
+  /** Every environment of the person's, this one included. */
+  computers(): SettingsComputer[];
+  /** The link features a live link to this device named, or undefined with no live link. */
+  peerFeatures(device: string): readonly string[] | undefined;
+  /** One request over the link to another environment. */
+  request(device: string, method: string, params: unknown): Promise<unknown>;
+  /** When each environment's record was last written (the stream's own time), when the stream runs. */
+  recordTime?(device: string): number | undefined;
+  /** The other environments' last records, kept across restarts (the values; the stream keeps only their versions). */
+  store: SettingsRecordStore;
+  /** Tells the stream this environment's record changed. */
+  published?(device: string): void;
+  emit(event: { type: "settings_changed"; ts: number; computer: string; ids: string[] }): void;
+  now(): number;
+  log?(line: string): void;
+}
+
+/** Where the records' texts are kept: one per environment, by device id. */
+export interface SettingsRecordStore {
+  read(): Record<string, string>;
+  write(all: Record<string, string>): void;
+}
+
+/** The most bytes a record's text may have (the stream's own cap is 64 KiB). */
+export const SETTINGS_RECORD_MAX_BYTES = 60 * 1024;
+
+const RecordText = z.array(z.unknown()).max(512);
+const toRule = (r: string): EntryClass => ((SETTING_RULES as readonly string[]).includes(r) ? (r as EntryClass) : "no");
+const bytes = (s: string) => new TextEncoder().encode(s).length;
+
+/** A record's entries, each that parses; one that doesn't (a newer MOSS's) is skipped, never the whole record. */
+export function recordEntries(text: string): SettingsRecordEntry[] {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return []; }
+  const list = RecordText.safeParse(raw);
+  if (!list.success) return [];
+  const out: SettingsRecordEntry[] = [];
+  for (const e of list.data) {
+    const p = SettingsRecordEntry.safeParse(e);
+    if (p.success) out.push(p.data);
+  }
+  return out;
+}
+
+/** The entry as this caller reads it. */
+export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: number): SettingsEntry {
+  const { rule, ...rest } = e;
+  const change: SettingChange = changeFor(toRule(rule), caller);
+  return { ...rest, change, asOf };
+}
+
+const PeerSetParams = z.object({ id: z.string().min(1).max(300), value: z.union([z.boolean(), z.number().finite(), z.string().max(8192), z.null()]), confirmed: z.boolean().optional() });
+const PeerChoicesParams = z.object({ list: z.string().min(1).max(64) });
+
+export class SettingsList {
+  readonly #o: SettingsListOptions;
+  #own: OwnSetting[] | undefined;
+  #ownText: string | undefined;
+  #publishedAt = 0;
+  #building: Promise<OwnSetting[]> | undefined;
+  #again = false;
+
+  constructor(o: SettingsListOptions) {
+    this.#o = o;
+  }
+
+  #self(): SettingsComputer {
+    const self = this.#o.computers().find((c) => c.self);
+    if (self === undefined) throw new ContractError("not_found", "this environment isn't known yet");
+    return self;
+  }
+
+  /** Builds this environment's list again and publishes it when it changed. One build at a time; a call during one
+   *  builds once more after it. */
+  refresh(): Promise<OwnSetting[]> {
+    if (this.#building) {
+      this.#again = true;
+      return this.#building;
+    }
+    this.#building = (async () => {
+      try {
+        let own: OwnSetting[];
+        do {
+          this.#again = false;
+          own = await buildOwnSettings(this.#o.sources);
+          this.#take(own);
+        } while (this.#again);
+        return own;
+      } finally {
+        this.#building = undefined;
+      }
+    })();
+    return this.#building;
+  }
+
+  /** A handler's value may have changed (one of its events): build again, without waiting. */
+  heard(): void {
+    void this.refresh().catch((e: unknown) => this.#o.log?.(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  #take(own: OwnSetting[]): void {
+    // What goes in the record: the entries in order, within the cap (the last ones are left out, and said once).
+    const entries: SettingsRecordEntry[] = [];
+    let size = 2;
+    for (const o of own) {
+      const t = JSON.stringify(o.entry);
+      if (size + bytes(t) + 1 > SETTINGS_RECORD_MAX_BYTES) {
+        this.#o.log?.(`[settings list] ${own.length - entries.length} entries don't fit this environment's record`);
+        break;
+      }
+      size += bytes(t) + 1;
+      entries.push(o.entry);
+    }
+    const text = JSON.stringify(entries);
+    const before = this.#ownText === undefined ? [] : recordEntries(this.#ownText);
+    this.#own = own;
+    if (text === this.#ownText) return;
+    this.#ownText = text;
+    this.#publishedAt = this.#o.now();
+    const self = this.#self();
+    this.#o.published?.(self.device);
+    const was = new Map(before.map((e) => [e.id, JSON.stringify(e)]));
+    // Both sides as the record reads back, so a field's place in the object never counts as a change.
+    const now = recordEntries(text);
+    const ids = now.filter((e) => was.get(e.id) !== JSON.stringify(e)).map((e) => e.id);
+    for (const id of was.keys()) if (!now.some((e) => e.id === id)) ids.push(id);
+    this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: self.name, ids: ids.slice(0, 512) });
+  }
+
+  async #ownList(): Promise<OwnSetting[]> {
+    return this.#own ?? (await this.refresh());
+  }
+
+  /** Every environment's list (or one's), for this caller. */
+  async list(caller: SettingsCaller, computer?: string): Promise<SettingsComputerList[]> {
+    const want = computer === undefined ? undefined : this.#find(computer);
+    const records = this.#o.store.read();
+    const out: SettingsComputerList[] = [];
+    for (const c of this.#o.computers()) {
+      if (want !== undefined && c.device !== want.device) continue;
+      if (c.self) {
+        const own = await this.refresh();
+        const asOf = this.#o.recordTime?.(c.device) ?? this.#publishedAt;
+        const shown = this.#ownText === undefined ? own.map((o) => o.entry) : recordEntries(this.#ownText);
+        out.push({ computer: c.name, device: c.device, self: true, online: true, asOf, entries: shown.map((e) => entryFor(e, caller, asOf)) });
+        continue;
+      }
+      const text = records[c.device];
+      const asOf = this.#o.recordTime?.(c.device);
+      // An environment that is off can't be changed; one that is on but older takes no change from here either.
+      const features = this.#o.peerFeatures(c.device);
+      const older = c.online && features !== undefined && !features.includes(LINK_FEATURE_SETTINGS);
+      const blocked = !c.online || older;
+      // A change for another environment reaches it over the link, from whichever of the person's places it was made, so
+      // that environment judges it as another environment's (`peer`): the terminal's exemption is its own environment's
+      // only. An environment it can't reach takes none.
+      const entries = text === undefined ? [] : recordEntries(text).map((e) => {
+        const r = entryFor(e, { kind: "peer", device: c.device }, asOf ?? 0);
+        return blocked ? { ...r, change: "no" as const } : r;
+      });
+      out.push({ computer: c.name, device: c.device, self: false, online: c.online, ...(older ? { older: true as const } : {}), ...(asOf !== undefined ? { asOf } : {}), entries });
+    }
+    return out;
+  }
+
+  #find(name: string): SettingsComputer {
+    const want = name.toLowerCase();
+    const c = this.#o.computers().find((x) => x.name.toLowerCase() === want);
+    if (c === undefined) throw new ContractError("not_found", `There is no environment named ${name}`);
+    return c;
+  }
+
+  /** The other environment, ready for a live call, or the plain refusal. */
+  #reachable(c: SettingsComputer): void {
+    if (!c.online || this.#o.peerFeatures(c.device) === undefined) throw new ContractError("computer_offline", `${c.name} is offline`);
+    if (!this.#o.peerFeatures(c.device)!.includes(LINK_FEATURE_SETTINGS)) {
+      throw new ContractError("refused", `${c.name}'s MOSS is older: update it to change its settings from here`);
+    }
+  }
+
+  /** One change, for this caller, on the environment that owns the setting. */
+  async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+    const c = this.#find(p.computer);
+    if (c.self) return this.setHere(caller, p);
+    this.#reachable(c);
+    const r = (await this.#o.request(c.device, "settings.set", { id: p.id, value: p.value, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
+    const entry = SettingsEntry.safeParse(r?.entry);
+    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
+    return { applied: true, entry: entry.data };
+  }
+
+  /** One change on this environment. The who-may-change rule (who.ts), the value, then the owning handler. */
+  async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+    const own = await this.#ownList();
+    const found = own.find((o) => o.entry.id === p.id) ?? (await this.refresh()).find((o) => o.entry.id === p.id);
+    if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
+    const e = found.entry;
+    const chosen = e.choices?.find((x) => x.value === p.value);
+    const toConfirm = chosen?.confirm === true && e.value !== p.value;
+    const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
+    if (why !== null) throw new ContractError("refused", why);
+    if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
+    checkValue(e, p.value);
+    await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
+    const after = (await this.refresh()).find((o) => o.entry.id === p.id)?.entry ?? e;
+    return { applied: true, entry: entryFor(after, caller, this.#publishedAt) };
+  }
+
+  /** A long choice list, from the environment that owns it. */
+  async choices(p: { computer: string; list: string }): Promise<SettingChoice[]> {
+    const c = this.#find(p.computer);
+    if (c.self) return this.choicesHere(p.list);
+    this.#reachable(c);
+    const r = (await this.#o.request(c.device, "settings.choices", { list: p.list })) as { choices?: unknown };
+    const parsed = z.array(z.unknown()).max(10_000).safeParse(r?.choices);
+    return parsed.success ? (parsed.data as SettingChoice[]) : [];
+  }
+
+  /** A long choice list of this environment's. */
+  async choicesHere(list: string): Promise<SettingChoice[]> {
+    if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
+    const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; model?: unknown; label?: unknown; name?: unknown }[] };
+    const out: SettingChoice[] = [];
+    for (const m of r?.models ?? []) {
+      const value = typeof m.id === "string" ? m.id : typeof m.model === "string" ? m.model : undefined;
+      if (value === undefined || value.length > 256) continue;
+      const title = typeof m.label === "string" ? m.label : typeof m.name === "string" ? m.name : value;
+      out.push({ value, title: title.slice(0, 200) || value });
+      if (out.length >= 10_000) break;
+    }
+    return out;
+  }
+
+  /** `settings.set` over the link, from another of the person's environments (its engine already checked its own caller:
+   *  the person's press there, from its app, its terminal or a phone paired with it). Judged here as that environment. */
+  peerSet(raw: unknown, from: string): Promise<{ applied: true; entry: SettingsEntry }> {
+    const p = PeerSetParams.safeParse(raw);
+    if (!p.success) throw new ContractError("invalid", "settings.set takes an id and a value");
+    return this.setHere({ kind: "peer", device: from }, p.data);
+  }
+
+  async peerChoices(raw: unknown): Promise<{ choices: SettingChoice[] }> {
+    const p = PeerChoicesParams.safeParse(raw);
+    if (!p.success) throw new ContractError("invalid", "settings.choices takes a list");
+    return { choices: await this.choicesHere(p.data.list) };
+  }
+
+  /** The stream's source: this environment's record (its list now) and the others' last records. */
+  recordSource(): RecordSource<string> {
+    const self = () => this.#self().device;
+    return {
+      list: () => [self()],
+      read: (id) => {
+        if (id === self()) {
+          // Before the first build there is nothing to say: never "removed".
+          if (this.#ownText === undefined) throw new ContractError("failed", "this environment's list isn't built yet");
+          return this.#ownText;
+        }
+        return this.#o.store.read()[id];
+      },
+      apply: (id, value, from: RecordFrom) => {
+        // Only an environment writes its own record; this one's is built here, never taken from elsewhere.
+        if (id === self() || from.writer !== id) return;
+        const all = this.#o.store.read();
+        if (value === undefined) delete all[id];
+        else all[id] = value;
+        this.#o.store.write(all);
+        const c = this.#o.computers().find((x) => x.device === id);
+        if (c !== undefined) this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: c.name, ids: value === undefined ? [] : recordEntries(value).map((e) => e.id).slice(0, 512) });
+      },
+      encode: (value) => value,
+      decode: (text) => (bytes(text) <= 64 * 1024 && RecordText.safeParse((() => { try { return JSON.parse(text); } catch { return undefined; } })()).success ? text : undefined),
+      accepts: (id) => /^[a-z0-9]{16,64}$/.test(id),
+    };
+  }
+}

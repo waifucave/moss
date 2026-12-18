@@ -15,7 +15,7 @@
 //          confirmation on the device where they pressed (`confirmed: true`), except from the person's terminal on that
 //          environment; every other choice, lowering included, needs nothing;
 //   no     shown, never changed through the list.
-import type { Caller, MossRole } from "@waifucave/moss-protocol";
+import type { Caller } from "@waifucave/moss-protocol";
 
 export type EntryClass = "open" | "here" | "level" | "no";
 /** What an entry says to one caller: change it at once, after one confirmation, only on its own environment, or never. */
@@ -32,12 +32,14 @@ export type SettingsCaller =
   | { kind: "peer"; device: string };
 
 /** The settings caller a connection's resolved caller is, or null when it may never read or change the list. The caller
- *  check (auth/moss-caller.ts) has already decided `user` against `session`: a `cli` inside a bot's sandbox is a session. */
-export function settingsCallerOf(role: MossRole, caller: Caller): SettingsCaller | null {
+ *  check (auth/moss-caller.ts) has already decided `user` against `session` (a `cli` inside a bot's sandbox is a session)
+ *  and set the client from the role: `app` for the app, `cli` for the person's terminal, `ios` or `android` for a paired
+ *  phone (from the device registry, never from what the phone says). */
+export function settingsCallerOf(caller: Caller): SettingsCaller | null {
   if (caller.kind !== "user") return null;
-  if (role === "app" && caller.client === "app") return { kind: "app" };
-  if (role === "cli" && caller.client === "cli") return { kind: "cli" };
-  if (role === "remote" && (caller.client === "ios" || caller.client === "android") && caller.device !== undefined) return { kind: "phone", device: caller.device };
+  if (caller.client === "app") return { kind: "app" };
+  if (caller.client === "cli") return { kind: "cli" };
+  if ((caller.client === "ios" || caller.client === "android") && caller.device !== undefined) return { kind: "phone", device: caller.device };
   return null;
 }
 
