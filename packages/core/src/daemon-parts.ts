@@ -717,7 +717,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // The person's `computers.mode`, and the device a delegating bot is attached to now: a MOSS coding session made now
             // records the mode, and begins on that computer.
             ...(b.shellMode === undefined ? {} : { shellMode: b.shellMode }),
-            attachedOf: (session: string) => { const name = attachments.get(session); return name === undefined ? undefined : n.registry.get(name)?.device; },
+            // The book keeps the device (a name only where no device was known).
+            attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
               routing: routingFactory,

@@ -43,7 +43,7 @@ const ON = process.env["MOSS_BRIDGE_PROOF"] === "1";
 const proof = ON ? describe : describe.skip;
 const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-const INSTRUCTION_MARK = "Work meant for the attached computer goes through the MOSS tools";
+const INSTRUCTION_MARK = "Work meant for the attached environment goes through the MOSS tools";
 const OUT = process.env["BRIDGE_PROOF_OUT"];
 const tmp = realpathSync(tmpdir());
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -102,7 +102,7 @@ interface Step { label: string; tool: string; ours: boolean; args: Record<string
 function steps(f: { studio: TestComputer; beta: TestComputer; exec: boolean; ownCall: (marker: string) => Record<string, unknown> }): Step[] {
   const marker = join(f.studio.home, "proj", "local-marker");
   return [
-    { label: "attach", tool: "attach_computer", ours: true, args: { computer: "Beta" } },
+    { label: "attach", tool: "attach_environment", ours: true, args: { environment_id: "Beta" } },
     ...(f.exec ? [{ label: "patch", tool: "apply_patch", ours: true, args: { input: "*** Begin Patch\n*** Add File: proj/patched.txt\n+patched on Beta\n*** End Patch\n" } } as Step] : []),
     ...(f.exec ? [{ label: "read-back", tool: "exec_command", ours: true, args: { cmd: "cat proj/patched.txt && cat proj/who" } } as Step] : []),
     // A command that waits for a line: the answer comes through write_stdin, to the computer it started on (session ID 2: the read-back was 1).
@@ -349,11 +349,11 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
   }
   // (b) every call shown with the right computer
   const mine = (tool: string) => f.calls.find((c) => named(c, tool) && /moss_|mcp[_.]/.test(c.title));
-  for (const tool of ["attach_computer", "transfer_files", "view_image", ...(f.exec ? ["apply_patch", "exec_command"] : [])]) {
+  for (const tool of ["attach_environment", "transfer_files", "view_image", ...(f.exec ? ["apply_patch", "exec_command"] : [])]) {
     const c = mine(tool);
     if (c === undefined) { problems.push(`(b) no call of ${tool} was recorded`); continue; }
     if (c.display === undefined) { problems.push(`(b) ${tool} shows no computer beside it (title ${JSON.stringify(c.title)}, status ${c.status})`); continue; }
-    const wants = tool === "attach_computer" ? c.display.value : c.display.label;
+    const wants = tool === "attach_environment" ? c.display.value : c.display.label;
     if (wants !== "Beta") problems.push(`(b) ${tool} names ${JSON.stringify(wants)}, not Beta`);
   }
   const own = f.calls.filter((c) => c.kind === "execute" && !/moss_|mcp[_.]/.test(c.title));

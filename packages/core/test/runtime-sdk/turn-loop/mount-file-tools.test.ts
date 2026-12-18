@@ -145,14 +145,14 @@ test("a file tool on the path of a computer that is off fails at once with compu
   ] as [string, Record<string, unknown>][])) {
     const r = denied(await pre(t.h, tool, input));
     expect(r?.permissionDecision).toBe("deny");
-    expect(r?.permissionDecisionReason).toBe("computer offline: Beta is offline");
+    expect(r?.permissionDecisionReason).toBe("environment offline: Beta is offline");
   }
   expect(Date.now() - t0).toBeLessThan(500);
   expect(t.calls).toEqual([]);
   // The tree path form says the same through the hand-off, as before.
   const treePath = { file_path: "home/Beta/project/notes.md" };
   await pre(t.h, "Read", treePath, "tp");
-  expect((await hand(t.h, "Read", treePath, "tp")).hookSpecificOutput.toolResult?.content).toContain("computer offline");
+  expect((await hand(t.h, "Read", treePath, "tp")).hookSpecificOutput.toolResult?.content).toContain("environment offline");
   await t.d.stop();
 });
 

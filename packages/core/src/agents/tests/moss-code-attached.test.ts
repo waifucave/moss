@@ -1,6 +1,6 @@
 // MOSS's coding agent attached to a computer (`agents/moss-code/routing.ts`): a coding session recorded as attached gets the
 // same door a bot's calls go through: a call that goes to another computer runs there and is ANSWERED by the last
-// PreToolUse hook (the runtime's own tool never runs), the session's own tools (`list_computers`, `attach_computer`,
+// PreToolUse hook (the runtime's own tool never runs), the session's own tools (`list_environments`, `attach_environment`,
 // `transfer_files`) are served beside the runtime's, and a session that is by-folder (every one made before) is what it was.
 // Three computers on the fake link in one process; the runtime is a scripted query that only keeps the options it was opened with.
 import { afterAll, afterEach, expect, test } from "bun:test";
@@ -103,7 +103,7 @@ test("a coding session recorded as attached: its calls go to the attached comput
   const recorded: string[] = [];
   const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { recorded });
   try {
-    expect(await served(options)).toEqual(["list_computers", "attach_computer", "transfer_files"]);
+    expect(await served(options)).toEqual(["list_environments", "attach_environment", "transfer_files"]);
     // Attached to Beta (recorded): a command runs there and the answer is the hook's, never the runtime's own Bash.
     const out = await preTool(options, "Bash", { command: "cat proj/who" }, "t1");
     expect(toolResult(out)?.content).toBe("Beta");
@@ -120,10 +120,10 @@ test("a coding session recorded as attached: its calls go to the attached comput
     const canUse = (options as unknown as { canUseTool: (n: string, i: Record<string, unknown>, o: { signal: AbortSignal; toolUseID: string }) => Promise<{ behavior: string }> }).canUseTool;
     const sig = new AbortController().signal;
     expect((await canUse("Bash", { command: "cat proj/who" }, { signal: sig, toolUseID: "t1" })).behavior).toBe("allow");
-    expect((await canUse("list_computers", {}, { signal: sig, toolUseID: "t6" })).behavior).toBe("allow");
+    expect((await canUse("list_environments", {}, { signal: sig, toolUseID: "t6" })).behavior).toBe("allow");
     // The session's own tools: attach moves it, and records the device.
     const server = (options.mcpServers as Record<string, { instance: { callTool(n: string, a: unknown, e?: unknown): Promise<{ content: { text: string }[]; isError?: boolean }> } }>).moss_core!.instance;
-    const attach = await server.callTool("attach_computer", { computer: "Gamma" });
+    const attach = await server.callTool("attach_environment", { environment_id: "Gamma" });
     expect(attach.isError).toBeFalsy();
     expect(recorded).toEqual([gamma.node.registry.self().device]);
     expect(toolResult(await preTool(options, "Bash", { command: "cat proj/who" }, "t7"))?.content).toBe("Gamma");
@@ -167,11 +167,11 @@ test("a recorded computer that is paired but off fails the call and stays; one t
   const sig = { signal: new AbortController().signal } as never;
   for (const m of off.hooks.route) for (const h of m.hooks) await h(raw as never, "o1", sig);
   const failed = (await off.hooks.handOff[0]!.hooks[0]!(raw as never, "o1", sig)) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
-  expect(failed.hookSpecificOutput.toolResult).toEqual({ content: "Error: computer offline: Beta is offline", isError: true });
+  expect(failed.hookSpecificOutput.toolResult).toEqual({ content: "Error: environment offline: Beta is offline", isError: true });
   expect(ran).toEqual([]);
-  expect(off.instructions).not.toContain("no longer one of the user's paired computers");
+  expect(off.instructions).not.toContain("no longer one of the user's");
   const lost = session("dev_not_paired_0000");
-  expect(lost.instructions).toContain("The computer you were attached to is no longer one of the user's paired computers, so you are attached to Alpha, the computer you run on.");
-  expect(lost.instructions).toContain("attach_computer");
+  expect(lost.instructions).toContain("The environment you were attached to is no longer one of the user's, so you are attached to Alpha, where this session runs.");
+  expect(lost.instructions).toContain("attach_environment");
   expect(lost.door.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(alpha.node.registry.self().device);
 }, 60_000);

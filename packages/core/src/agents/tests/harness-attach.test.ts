@@ -24,7 +24,7 @@ const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const bundled = (folder: string): AgentQuirks => quirksWithCommand(readQuirksFile(join(PLUGINS, folder), "quirks.json").quirks, { program: "agent", acpArgs: ["acp"] });
 
 const SERVER = "moss_0123456789abcdef";
-const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the computers the person owns. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act on the attached computer. Your built-in tools (shell, file reading and editing, search, images) always act on the computer you run on. Work meant for the attached computer goes through the MOSS tools; use your built-in tools for work meant for the computer you run on.`;
+const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act in the attached environment. Your built-in tools (shell, file reading and editing, search, images) always act where you run. Work meant for the attached environment goes through the MOSS tools; use your built-in tools for work meant for where you run.`;
 
 describe("the instruction, written once with the names the group really exposes", () => {
   test("exec_command and apply_patch; Bash, Edit and Write; none when the group has no shell or edit tool", () => {
@@ -111,31 +111,34 @@ describe("the attach and detach results, for a harness", () => {
 
   test("a harness's attach and detach results are their own text: this server's tools act on the attached computer, ALL its built-in tools (file tools too) stay on this one; a bot's and MOSS Code's results say nothing of the kind", async () => {
     const t = tools(true);
-    expect(ATTACH_BUILTINS_CLAUSE).toBe("All your own built-in tools (shell, file reading and editing, search, images) still act on the computer you run on; this server's tools act on the attached one, until you attach another.");
+    expect(ATTACH_BUILTINS_CLAUSE).toBe("All your own built-in tools (shell, file reading and editing, search, images) still act where you run; this server's tools act in the attached environment, until you call attach_environment again.");
     expect(DETACH_BUILTINS_CLAUSE).toBe("Your own built-in tools act here too.");
-    const attach = await t("attach_computer").run({ computer: "Beta" });
-    expect(attach.text).toBe(
-      "Attached to Beta (macOS). exec_command, apply_patch and view_image act on Beta now, starting in home/Beta (its home folder).\n"
+    const persists = "The attach lasts across turns until attach_environment is called again, also to come back to this one.";
+    const attach = await t("attach_environment").run({ environment_id: "Beta" });
+    expect(attach.text).toContain(
+      `Attached to Beta (macOS). exec_command, apply_patch and view_image act on Beta now, starting in home/Beta (its home folder). ${persists}\n`
       + `A path you give them (/…, ~, C:\\… or a relative one) is Beta's, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
-      + 'To run exec_command, apply_patch or view_image on Alpha for one call, pass computer: "Alpha"; transfer_files moves files between the two.',
+      + 'To run exec_command, apply_patch or view_image on Alpha for one call, pass environment_id: "Alpha"; transfer_files moves files between the two.',
     );
-    // The file tools of Claude Code have these names and act on the computer it runs on: the result never says they act on Beta.
+    // The file tools of Claude Code have these names and act where it runs: the result never says they act on Beta.
     for (const name of ["Read, Write, Edit, Glob, Grep", "file tools act there", "your file tools"]) expect(attach.text).not.toContain(name);
-    const back = await t("attach_computer").run({ computer: "Alpha" });
-    expect(back.text).toBe(
-      "Attached to Alpha (this computer, macOS). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this computer's.\n"
-      + `Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${DETACH_BUILTINS_CLAUSE}`,
+    const back = await t("attach_environment").run({ environment_id: "Alpha" });
+    expect(back.text).toContain(
+      "Attached to Alpha (where this session runs, macOS). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's."
+      + ` Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${DETACH_BUILTINS_CLAUSE} ${persists}`,
     );
     expect(back.text).not.toContain("file tools");
-    // A bot's and MOSS Code's own agent's results (no built-ins): byte for byte what they were.
+    // A bot's and MOSS Code's own agent's results (no built-ins): their own text, never the harness's clauses.
     const plain = tools(false);
-    expect((await plain("attach_computer").run({ computer: "Beta" })).text).toBe(
-      "Attached to Beta (macOS). Your shell commands run there, starting in home/Beta (its home folder), and your file tools act there.\n"
-      + "A path you give (/…, ~, C:\\… or a relative one) is Beta's; this computer's own files are home/Alpha/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here. "
-      + "Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between computers.",
+    const plainAttach = (await plain("attach_environment").run({ environment_id: "Beta" })).text;
+    expect(plainAttach).toContain(
+      `Attached to Beta (macOS). Your shell commands run there, starting in home/Beta (its home folder), and your file tools act there. ${persists}\n`
+      + "A path you give (/…, ~, C:\\… or a relative one) is Beta's; the files of Alpha, where this session runs, are home/Alpha/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. "
+      + "Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.",
     );
-    expect((await plain("attach_computer").run({ computer: "Alpha" })).text).toBe(
-      "Attached to Alpha (this computer, macOS). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this computer's.\nBeta's files are home/Beta/…, and a path you give is no longer Beta's.",
+    expect(plainAttach).not.toContain(ATTACH_BUILTINS_CLAUSE);
+    expect((await plain("attach_environment").run({ environment_id: "Alpha" })).text).toContain(
+      `Attached to Alpha (where this session runs, macOS). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's. Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${persists}`,
     );
   });
 });
@@ -204,19 +207,19 @@ describe("through the manager", () => {
     const a = await personStart(world);
     const viewA = await world.manager.bridgeHandlers().tools(a.sessionId);
     const exec = viewA.tools.find((t) => t.name === "exec_command")!;
-    expect(exec.description).toContain("You are running inside MOSS. This session can be attached to another of the computers the person owns. The MOSS tools");
+    expect(exec.description).toContain("You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools");
     expect(exec.description).toContain("(exec_command, apply_patch of the");
     expect(viewA.tools.find((t) => t.name === "SendMessage")!.description).not.toContain("You are running inside MOSS");
     expect(viewA.instructions).toContain("You are running inside MOSS.");
     const wireA = await wireOf(world, a.transcript);
-    expect(wireA).not.toContain("Work meant for the attached computer goes through the MOSS tools");
+    expect(wireA).not.toContain("Work meant for the attached environment goes through the MOSS tools");
     await world.close();
     // The system-prompt door.
     world = new World({ pluginTools: GROUP, quirks: withChannel("_meta.systemPrompt"), script: [[{ say: "ready" }]] });
     const b = await personStart(world);
     const viewB = await world.manager.bridgeHandlers().tools(b.sessionId);
     expect(viewB.tools.find((t) => t.name === "exec_command")!.description).toBe("Runs a command.");
-    expect(await wireOf(world, b.transcript, "Work meant for the attached computer goes through the MOSS tools")).toContain("Work meant for the attached computer goes through the MOSS tools");
+    expect(await wireOf(world, b.transcript, "Work meant for the attached environment goes through the MOSS tools")).toContain("Work meant for the attached environment goes through the MOSS tools");
   }, 60_000);
 
   test("a group with no shell or edit tool (today's): nothing is said, whatever the door", async () => {
@@ -224,7 +227,7 @@ describe("through the manager", () => {
     const r = await personStart(world);
     const view = await world.manager.bridgeHandlers().tools(r.sessionId);
     expect(view.instructions).not.toContain("attached");
-    expect(await wireOf(world, r.transcript)).not.toContain("Work meant for the attached computer goes through the MOSS tools");
+    expect(await wireOf(world, r.transcript)).not.toContain("Work meant for the attached environment goes through the MOSS tools");
   }, 60_000);
 
   test("a harness's own execute call while the session is attached elsewhere shows `ran on this computer`; the same call when not attached shows nothing; a call of our server never shows it", async () => {
