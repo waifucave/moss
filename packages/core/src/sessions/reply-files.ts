@@ -327,7 +327,7 @@ export type Checked =
 
 async function checkOne(n: number, c: ReplyCheck, deps: ReplyFilesDeps, wantPreview: boolean): Promise<Checked> {
   const name = nameOf(c.written, c.place);
-  const kind = c.picture && c.attach !== true && isPictureName(name) ? "picture" : "file";
+  const kind: ReplyFile["kind"] = c.picture && c.attach !== true && isPictureName(name) ? "picture" : "file";
   const base = { n, written: c.written.slice(0, 1024), name: name === "" ? "file" : name, kind };
   try {
     if (c.place === undefined) return { drop: REASONS.unnamed };
@@ -395,7 +395,7 @@ async function checkGroup(checks: ReplyCheck[], deps: ReplyFilesDeps): Promise<C
     // each unfinished place still becomes an unchecked entry, so the person sees the file was named.
     return checks.map((c, i) => {
       const name = nameOf(c.written, c.place);
-      const kind = c.picture && c.attach !== true && isPictureName(name) ? "picture" : "file";
+      const kind: ReplyFile["kind"] = c.picture && c.attach !== true && isPictureName(name) ? "picture" : "file";
       return { entry: { n: i + 1, written: c.written.slice(0, 1024), name: name === "" ? "file" : name, kind, state: "unchecked", reason: REASONS.unchecked } } satisfies Checked;
     });
   }

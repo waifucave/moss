@@ -5830,7 +5830,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         deviceLine: (ctx, input) => deviceLineTold?.lineFor(ctx.sessionId, input),
         // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
         replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
-          { tree: node.tree, fence, mossHome, userHome, self: node.tree.directory.self(), personReads },
+          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads },
           ctx.caller, ctx.botId,
         ),
         recordReplyFiles: (id, files, caption) => side()?.host.recordReplyFiles(id, files, caption) ?? false,

@@ -164,15 +164,16 @@ export const REPLY_PREVIEWS_MAX = 8;
  *    `refused` are never carried: a file that isn't there, or that session may not read, gets no entry at all (the
  *    reply's text stands as written; the `send_file` answer says so to the model); the two values stay for a door's
  *    own answer about a file since gone or since refused.
- *  `written` is the path as it was given: text only, never used to open anything. `treePath` is the folder-tree path
- *  the engine resolved it to (`home/<Computer>/…`); a phone's view carries neither. `preview` is base64 JPEG (`REPLY_PREVIEW_MAX_BYTES`
+ *  `written` is the path as it was given: text only, never used to open anything; a phone's view leaves it out
+ *  (it carries neither path). `treePath` is the folder-tree path the engine resolved it to (`home/<Computer>/…`).
+ *  `preview` is base64 JPEG (`REPLY_PREVIEW_MAX_BYTES`
  *  bytes at most), for a picture shown inline; absent for a card, a non-picture, or a picture past the preview cap.
  *  `kind` is the rendering the entry asks for: `picture` draws inline, `file` draws as a card (a picture sent with
  *  `display: "attach"` is a `file`). */
 export const REPLY_FILE_SEND_MAX = 64 * 1024 * 1024;
 export const ReplyFile = z.object({
   n: z.number().int().min(1).max(REPLY_FILES_MAX),
-  written: utf16(1024, 1),
+  written: utf16(1024, 1).optional(),
   treePath: utf16(1024, 1).optional(),
   name: utf16(255, 1),
   size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),

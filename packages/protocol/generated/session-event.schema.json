@@ -883,7 +883,6 @@
             },
             "required": [
               "n",
-              "written",
               "name",
               "kind",
               "state"
@@ -993,7 +992,6 @@
             },
             "required": [
               "n",
-              "written",
               "name",
               "kind",
               "state"
