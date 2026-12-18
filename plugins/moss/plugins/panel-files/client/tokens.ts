@@ -7,8 +7,8 @@
 export const CATALOG_TOKENS = [
   "color.attention",
   "color.attention.text",
-  "color.focus",
   "color.hairline",
+  "color.hairline.raised",
   "color.hover",
   "color.raised",
   "color.selected",

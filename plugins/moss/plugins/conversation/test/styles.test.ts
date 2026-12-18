@@ -155,11 +155,13 @@ describe("the window's title bar over the view", () => {
   });
   test("the stack is as tall as its cards up to the room under the bar; past that each card shrinks to its share and only its words scroll (the title, the buttons, the border and the corners stay)", () => {
     expect(decl(".cl-conv__viewport", "container-type")).toBe("size");
-    expect(decl(".cl-conv__stack", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s))");
+    expect(decl(".cl-conv__stack", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - 120px)");
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 1 auto");
-    // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room.
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("0");
+        // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
+    // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 117px)");
+    expect(decl(".cl-conv__stack > .cl-conv__unit[data-keeps]", "flex-shrink")).toBe("1");
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 10 auto");
     expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
     expect(decl(".cl-conv-approval__card", "box-sizing")).toBe("border-box");
     expect(decl(".cl-conv-approval__body", "min-height")).toBe("0");
@@ -169,6 +171,25 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "overflow-y")).toBe("");
     // A hairline between one card and the next.
     expect(decl(".cl-conv__stack > .cl-conv__unit + .cl-conv__unit", "border-top")).toBe("1px solid var(--moss-color-hairline)");
+  });
+  test("when the room cannot hold every card at its floor the later ones fold to their title and buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
+    const rules = parseCss(css);
+    // Whole cards need 842px (two), 1189, 1536, 1883 in a wide column (922, 1292, 1662, 2032 in a narrow one): the room for each, the bar and the conversation's 120px floor.
+    for (const [count, wide, narrow] of [[2, 841, 921], [3, 1188, 1291], [4, 1535, 1661], [5, 1882, 2031]] as const) {
+      const ctx = rules.filter((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container"))).map((r) => r.context.join(" "));
+      expect(ctx.some((c) => c.includes(`(min-width: 801px) and (max-height: ${wide}px)`))).toBe(true);
+      expect(ctx.some((c) => c.includes(`(max-width: 800px) and (max-height: ${narrow}px)`))).toBe(true);
+    }
+    // When even a folded card and the keeper's floor do not fit, every card but the keeper is one line: its title and the press that opens it.
+    const oneLine = rules.filter((r) => r.prelude.includes('.cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open)'));
+    expect(oneLine.some((r) => r.context.join(" ").includes("(max-width: 800px) and (max-height: 676px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
+    const body = rules.find((r) => r.prelude.includes('.cl-conv__stack:not([data-count="1"]') && r.prelude.includes(".cl-conv-approval__body"));
+    expect(body?.declarations.find((d) => d.property === "display")?.value).toBe("none");
+    // Six or more fold at any size; the press that opens one is drawn only while it is folded.
+    expect(decl(".cl-conv-approval__buttons .cl-conv-approval__open", "display")).toBe("none");
+    expect(rules.some((r) => r.prelude.includes(".cl-conv-approval__open") && r.prelude.includes(":not([data-keeps])") && r.declarations.some((d) => d.property === "display" && d.value === "inline-flex"))).toBe(true);
+    // The press is the button's own, never a card's frame: the stack reads it by `data-open-card`.
+    expect(readFileSync(join(import.meta.dir, "../client/messages/ApprovalMessage.tsx"), "utf8")).toContain("data-open-card");
   });
   test("the stack's edge below it is a shadow in the surface token (a band under the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
     expect(decl(".cl-conv__stack", "box-shadow")).toBe("0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)");

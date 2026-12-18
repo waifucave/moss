@@ -9,7 +9,7 @@
 .ma2-lede { margin: 0; padding: 12px 14px; border-radius: var(--radius); background: var(--notice-bg); font-size: 13px; line-height: 1.5; }
 .ma2-note { margin: -2px 0 10px !important; }
 .ma2-field { padding: 6px 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--bg); min-width: 0; outline: none; }
-.ma2-field:focus { border-color: var(--text); box-shadow: 0 0 0 3px var(--ring); }
+.ma2-field:focus { border-color: var(--faint); }
 .ma2-field[aria-invalid="true"] { border-color: var(--danger); }
 .ma2-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ma2-inline .ma2-field { flex: 1; min-width: 140px; }

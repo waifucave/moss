@@ -67,6 +67,10 @@ export interface FakeEngineOptions {
   pairCard?: boolean;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** A third card waiting (Cobalt's): the strip scene with three cards. */
+  thirdCard?: boolean;
+  /** Juniper's short card and one long card: the strip scene with a card too tall for the strip's room. */
+  longCard?: boolean;
   /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
   names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
@@ -114,6 +118,8 @@ export interface FakeEngine {
   setActing(acting: boolean): void;
   /** A card the engine raises now: pending, routed, and told to every connection that follows the approvals. */
   raise(card: Card): void;
+  /** Makes the waiting cards the set a render scene names (the default two; with Cobalt's third; Juniper's with one long card): cards no longer in it are resolved, new ones raised. */
+  setCardSet(set: "default" | "three" | "long"): void;
   /** Runs before the next `card.list` is answered (a card raised between a connection's subscribe and its list). */
   beforeCardList(fn: () => void): void;
   /** Asks every app connection a request of the engine's own (`app.ping`, `app.quit`). */
@@ -245,8 +251,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pub.frame(o.picturePng);
     pictureId = pub.id;
   }
-  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now)).map((c) => [c.id, c]));
+  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now, o.thirdCard === true, o.longCard === true)).map((c) => [c.id, c]));
   const routedOf = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.kind === "change" && c.origin === "user" ? { own: true as const } : {}) });
+  const cardNow = new Map([...cards.keys()].map((id) => [id, id] as const));
+  const cardSeen = new Set(cards.keys());
+  let cardGen = 0;
   for (const c of cards.values()) router.pending(routedOf(c));
   const raiseCard = (card: Card): void => {
     cards.set(card.id, card);
@@ -734,6 +743,28 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     answered: () => [...answered],
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
+    setCardSet: (set) => {
+      const want = new Map(cardsAt(now, set === "three", set === "long").map((c) => [c.id, c]));
+      // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
+      for (const [base, id] of [...cardNow]) {
+        if (want.has(base)) continue;
+        cards.delete(id);
+        router.resolved(id);
+        event("approvals", { type: "card_resolved", id, outcome: "denied", option: "deny" });
+        cardNow.delete(base);
+      }
+      for (const [base, c] of want) {
+        if (cardNow.has(base)) continue;
+        const id = cardSeen.has(base) ? `${base}_${++cardGen}` : base;
+        const { hash: _hash, ...rest } = c;
+        const card = id === base ? c : sealedCard({ ...rest, id } as Omit<Card, "hash">);
+        cardNow.set(base, id);
+        cardSeen.add(base);
+        cards.set(id, card);
+        router.pending(routedOf(card));
+        event("approvals", { type: "card_requested", card });
+      }
+    },
     raise: raiseCard,
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),

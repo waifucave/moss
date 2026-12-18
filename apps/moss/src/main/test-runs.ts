@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -117,6 +117,8 @@ export interface Scene {
   clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
   account?: "signed-out";
+  /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
+  cards?: "three" | "long";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
   /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
@@ -160,7 +162,7 @@ const README_APPROVAL = `(async () => {
 })()`;
 
 /** The strip's layer rules, read off the drawn window (it throws, and the render fails, when one breaks): its height is its cards'
- *  up to 60% of the column and never covers the conversation under it; each card's frame can be brought wholly inside the strip's
+ *  up to the column above the composer and never covers the composer; each card's frame can be brought wholly inside the strip's
  *  visible box (so its buttons are reachable: a strip that scrolls inside itself shows the frame's foot at its end); and its
  *  bottom edge is a rule in the line token with a short fade under it. */
 const STRIP_CHECK = `(async () => {
@@ -169,7 +171,8 @@ const STRIP_CHECK = `(async () => {
   if (!strip) throw new Error("no strip");
   const col = strip.parentElement.getBoundingClientRect();
   const box = strip.getBoundingClientRect();
-  if (box.height > col.height * 0.6 + 1) throw new Error("the strip is " + box.height + " px of a " + col.height + " px column (at most 60%)");
+  const composer = document.querySelector("[data-composer]");
+  if (composer && box.bottom > composer.getBoundingClientRect().top + 1) throw new Error("the strip (" + box.bottom + ") covers the composer (" + composer.getBoundingClientRect().top + ")");
   const frames = [...strip.querySelectorAll("iframe[data-card-frame]")];
   if (frames.length === 0) throw new Error("the strip holds no card frame");
   strip.scrollTop = 0;
@@ -221,6 +224,128 @@ export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; 
   return n === 0 ? [0, 0, 0] : [c0 / n, c1 / n, c2 / n];
 }
 
+/** The strip's fold rules, read off the drawn window (it throws, and the render fails, when one breaks): every card drawn whole has its buttons in view
+ *  with the strip not scrolling; a folded card is its line (who needs you, Open and the press) with no frame in the page at all; pressing a folded
+ *  card gives it its frame whole and folds the other; and when the window is too short for every card (the strip's room), only one is whole. */
+/** The conversation kept in view above waiting cards (the same number as CONVERSATION_FLOOR in window/cards/CardFrame.tsx and `.messages` in window.css; layers.test.ts holds the three together). */
+export const CONVERSATION_FLOOR_PX = 120;
+const CONVERSATION_FLOOR = CONVERSATION_FLOOR_PX;
+const expectStrip = (n: number, press = true) => `window.__expectStrip = ${n}; window.__stripPress = ${press};`;
+const STRIP_FOLD_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const items = () => [...strip.querySelectorAll(".strip__item")];
+  const n = items().length;
+  if (window.__expectStrip !== undefined && n !== window.__expectStrip) throw new Error("the strip holds " + n + " cards, the scene expects " + window.__expectStrip);
+  const folded = () => items().filter((e) => e.hasAttribute("data-folded"));
+  // The strip and the composer never overlap, however tall the composer is; and with no card opened by the person the conversation keeps its floor (120 px).
+  const composer = document.querySelector("[data-composer]");
+  const box0 = strip.getBoundingClientRect();
+  if (composer && box0.bottom > composer.getBoundingClientRect().top + 1) throw new Error("the strip (bottom " + box0.bottom + ") overlaps the composer (top " + composer.getBoundingClientRect().top + ", " + composer.getBoundingClientRect().height + " px tall)");
+  if (!strip.hasAttribute("data-opened")) {
+    const list0 = document.querySelector(".messages");
+    if (list0 && list0.getBoundingClientRect().height < ${CONVERSATION_FLOOR} - 1) throw new Error("the waiting cards take the conversation: it shows " + list0.getBoundingClientRect().height + " px, under its floor of ${CONVERSATION_FLOOR}");
+  }
+  // At the real rest position (the conversation scrolled to its end, as the app leaves it) its last line stands whole in the room under the strip.
+  const restLine = async () => {
+  const list1 = document.querySelector(".messages");
+  if (list1) {
+    list1.scrollTop = list1.scrollHeight;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const lb = list1.getBoundingClientRect();
+    if (lb.top < strip.getBoundingClientRect().bottom - 1) throw new Error("the conversation (top " + lb.top + ") starts under the strip (bottom " + strip.getBoundingClientRect().bottom + ")");
+    let last = null;
+    const walker = document.createTreeWalker(list1, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.textContent || t.textContent.trim() === "") continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) if (r.height > 0 && (last === null || r.bottom >= last.bottom)) last = r;
+    }
+    if (!last) throw new Error("no line of the conversation is drawn at its end");
+    if (last.top < lb.top - 0.5 || last.bottom > lb.bottom + 0.5) throw new Error("the conversation's last line (" + last.top + "-" + last.bottom + ") is not whole in the room under the strip (" + lb.top + "-" + lb.bottom + ")");
+  }
+  };
+  await restLine();
+  for (const e of items()) {
+    if (e.hasAttribute("data-folded")) {
+      if (e.querySelector("iframe")) throw new Error("a folded card still has its frame in the page");
+      if (!e.querySelector(".strip__who strong") || ![...e.querySelectorAll("button")].some((b) => b.textContent === "Open")) throw new Error("a folded card lacks who needs you and Open");
+      const press = e.querySelector("[data-open-card]");
+      if (!press || press.textContent !== "Show what it asks") throw new Error("a folded card lacks its press");
+      // The press sits on the who line right after Open, on its baseline.
+      const openBtn = [...e.querySelectorAll("button")].find((b) => b.textContent === "Open").getBoundingClientRect();
+      const pressBox = press.getBoundingClientRect();
+      if (pressBox.left - openBtn.right > 16 || pressBox.left < openBtn.right) throw new Error("a folded card's press starts " + (pressBox.left - openBtn.right) + " px after Open's right edge (at most 16)");
+      if (Math.abs((pressBox.top + pressBox.bottom) / 2 - (openBtn.top + openBtn.bottom) / 2) > 2) throw new Error("a folded card's press is not on Open's line");
+          } else {
+      const f = e.querySelector("iframe[data-card-frame]");
+      if (!f) throw new Error("a card that is not folded draws no frame");
+      const r = f.getBoundingClientRect();
+      const s = strip.getBoundingClientRect();
+      // Whole or folded, never cut: a drawn card's frame is inside the strip, its buttons in view.
+      if (r.bottom > s.bottom + 1 || r.top < s.top - 1) throw new Error("a whole card's frame (" + r.top + "-" + r.bottom + ") is not inside the strip (" + s.top + "-" + s.bottom + "): its buttons are out of view [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
+    }
+  }
+  if (strip.scrollHeight > strip.clientHeight + 1 && n > 1) throw new Error("the strip scrolls (" + strip.scrollHeight + " in " + strip.clientHeight + ") [room " + strip.dataset.room + "]");
+  const press = strip.querySelector("[data-open-card]");
+  if (press && window.__stripPress !== false) {
+    const target = press.closest(".strip__item");
+    const keeper = items().find((e) => !e.hasAttribute("data-folded"));
+    const wholeBefore = items().length - folded().length;
+    press.click();
+    await new Promise((r) => setTimeout(r, 1200));
+    if (target.hasAttribute("data-folded") || !target.querySelector("iframe")) throw new Error("pressing a folded card did not give it its frame");
+    // The same room holds as many whole cards as before (the cards are about as tall as each other): the opened one took a place, so another gave way, or all still fit.
+    if (items().length - folded().length !== wholeBefore) throw new Error("pressing a folded card changed how many cards are whole (" + wholeBefore + " before, " + (items().length - folded().length) + " after) [room " + strip.dataset.room + ", sizes " + items().map((x) => x.dataset.size).join("/") + "]");
+    if (strip.scrollHeight > strip.clientHeight + 1) throw new Error("pressing a folded card left the strip scrolling [room " + strip.dataset.room + "]");
+    const back = keeper.querySelector("[data-open-card]");
+    if (back) back.click();
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  await restLine();
+})()`;
+
+/** A composer of about six lines (the textarea is stretched and holds six lines of words), as a long message typed while cards wait would make it. */
+const COMPOSER_SIX = `(() => {
+  const t = document.querySelector("[data-composer] textarea");
+  if (!t) throw new Error("no composer");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(t, Array.from({ length: 6 }, (_, i) => "Line " + (i + 1) + " of a long message the person is still writing").join("\\n"));
+  t.dispatchEvent(new Event("input", { bubbles: true }));
+  t.style.height = "132px";
+})();`;
+
+/** The long card pressed open (the scene `long-strip-open`): it is the keeper, its frame whole inside the strip with its buttons in view, the strip grown as
+ *  far as the column above the composer allows before it scrolls; only a card taller than the whole column leaves the strip scrolling (said in the page's
+ *  `data-strip-tall`, the card's height). */
+const LONG_OPEN_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const press = strip.querySelector("[data-open-card]");
+  if (!press) {
+    // A long card's own page shortens it (its words box scrolls, "Show everything" opens the rest), so it is no taller than a short one and fits beside Juniper's: it is whole, its buttons in view.
+    const whole = strip.querySelector("[data-card=card_cobalt_long] iframe[data-card-frame], [data-card^=card_cobalt_long] iframe[data-card-frame]");
+    if (!whole) throw new Error("the long card is neither folded nor drawn");
+    if (whole.getBoundingClientRect().bottom > strip.getBoundingClientRect().bottom + 1) throw new Error("the long card is drawn whole but its buttons are out of the strip's view");
+    document.body.dataset.stripTall = "fits";
+    return;
+  }
+  press.click();
+  await new Promise((r) => setTimeout(r, 1500));
+  const f = strip.querySelector("iframe[data-card-frame]");
+  if (!f) throw new Error("the opened card draws no frame");
+  const r = f.getBoundingClientRect();
+  const s = strip.getBoundingClientRect();
+  const composer = document.querySelector("[data-composer]");
+  const limit = composer ? composer.getBoundingClientRect().top - s.top : s.height;
+  if (r.bottom > s.bottom + 1) {
+    if (s.height < limit - 4) throw new Error("the opened card's buttons are out of view (" + r.bottom + " past " + s.bottom + ") though the strip (" + s.height + " px) could grow to " + limit);
+    document.body.dataset.stripTall = String(Math.round(r.height));
+  }
+})()`;
 /** The owner's points 3, 7 and 8, read off the drawn window (they throw, and the render fails, when one breaks). */
 // 3: every dividing line (a 1 px border on one to three sides, drawn in a colour that is not the ground's) is the line token.
 const POLISH_LINES = `(async () => {
@@ -297,7 +422,16 @@ export const SCENES: readonly Scene[] = [
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
-  { name: "strip-two", go: { bot: "maple", panel: false }, run: STRIP_CHECK },
+  { name: "strip-two", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
+  // Three cards waiting (the render adds Cobalt's when this scene is asked for by its name: MOSS_RENDER_SCENES=three-strip).
+  { name: "strip-composer", go: { bot: "maple", panel: false }, run: COMPOSER_SIX + expectStrip(2) + STRIP_FOLD_CHECK },
+  { name: "three-strip-closed", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3, false) + STRIP_FOLD_CHECK },
+  // The same, then the second folded card pressed and the first pressed back (a press and its undo; the strip may use the column once a card is opened).
+  { name: "three-strip-opened", cards: "three", go: { bot: "maple", panel: false }, run: expectStrip(3) + STRIP_FOLD_CHECK },
+  // One short card and one long one (the render adds Cobalt's long card when this scene is asked for by its name: MOSS_RENDER_SCENES=long-strip): the long one is folded, never cut.
+  { name: "long-strip", cards: "long", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
+  // The same strip with the long card pressed open: it is the keeper now, whole with its buttons in view; the strip takes the room it needs (up to the column above the composer) before anything scrolls.
+  { name: "long-strip-open", cards: "long", go: { bot: "maple", panel: false }, run: LONG_OPEN_CHECK },
   // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.
   { name: "bar-backing", go: { bot: "maple", panel: false, strip: false }, barProbe: true },
   { name: "bar-backing-page", go: { page: "settings", strip: false }, barProbe: true },
@@ -390,7 +524,7 @@ export function sceneFile(scene: string, theme: string, size: string): string {
   return `${scene.startsWith("ma2-") ? "" : "moss-"}${scene}-${theme}-${size}.png`;
 }
 
-export const SIZES = [{ name: "usual", width: 1280, height: 820 }, { name: "narrow", width: 760, height: 820 }] as const;
+export const SIZES = [{ name: "usual", width: 1280, height: 820 }, { name: "narrow", width: 760, height: 820 }, { name: "wide", width: 1440, height: 900 }] as const;
 /** The widths the layout measure covers: usual and narrow, just above the narrow breakpoint, and the window's minimum. */
 const MEASURE_SIZES = [...SIZES, { name: "w1000", width: 1000, height: 820 }, { name: "w901", width: 901, height: 820 }, { name: "w640", width: 640, height: 480 }] as const;
 
@@ -439,6 +573,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   let scriptFailed = false;
   if (ready) {
     win.webContents.setFrameRate(30);
+    let cardSetNow: string = "default";
+    rmSync(join(o.dir, CARD_SET_FILE), { force: true });
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
@@ -466,6 +602,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             win.webContents.reload();
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+          }
+          const wantCards = scene.cards ?? "default";
+          if (wantCards !== cardSetNow) {
+            writeFileSync(join(o.dir, CARD_SET_FILE), wantCards);
+            cardSetNow = wantCards;
+            await sleep(1_500);
           }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.

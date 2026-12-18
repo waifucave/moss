@@ -14,7 +14,7 @@
   --moss-color-control: var(--field);
   --moss-color-hover: var(--hover);
   --moss-color-selected: var(--selected);
-  --moss-color-focus: var(--ring);
+  --moss-color-focus: var(--focus-ring);
   --moss-color-accent: var(--primary);
   --moss-color-accent-fill: var(--primary);
   --moss-color-accent-contrast: var(--on-primary);

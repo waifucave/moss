@@ -80,6 +80,16 @@ export const stories: Story[] = [
     title: "A draft over several lines",
     render: () => <Demo initial={"Can you look at the island tab?\nThe badge overlaps the notch on the 14-inch screen,\nand the Usage tab still shows yesterday."} />,
   },
+  {
+    id: "composer/focused",
+    title: "The field focused",
+    notes: "A text field shows its caret and no rectangle; the box around it makes its own 1 px edge a little stronger.",
+    render: () => (
+      <div style={{ display: "contents" }} data-act={JSON.stringify({ kind: "focus", target: ".cl-composer__field" })}>
+        <Demo initial="Can you look at the island tab?" />
+      </div>
+    ),
+  },
   { id: "composer/attachments", title: "Images and a file attached", render: () => <Demo initial="Which of these reads better?" attachments={ATTACHMENTS} /> },
   { id: "composer/too-many", title: "Too many attachments", render: () => <Demo attachments={many} /> },
   { id: "composer/running", title: "While the bot works, nothing typed", notes: "The round button stops the turn.", render: () => <Demo running /> },
