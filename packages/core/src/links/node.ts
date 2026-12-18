@@ -278,7 +278,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     if (directory) return withKnown(id, await directory.target(id).catch(() => undefined)) ?? fallback(id);
     return fallback(id);
   };
-  const peers: PeerDirectory = o.directory ?? { target };
+  // The addresses kept for a peer and nothing else: what a redial's knock inside its fast window dials (no directory, no relay).
+  const knownTarget = (id: string): DialTarget | undefined => (known.list(id).length > 0 ? fallback(id) : undefined);
+  const peers: PeerDirectory = { ...(o.directory ?? { target }), knownTarget };
   const planner = new DialPolicy({
     selfMapping: () => mapping,
     peerMapping: (peer) => (accountDirectory?.covers(peer) ? accountDirectory.mapping(peer) : (directory?.mapping(peer) ?? "unknown")),
