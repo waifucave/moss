@@ -23,7 +23,8 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
   const tokens = useTokens();
   const pluginId = useEntry()?.pluginId ?? "creative";
   useEffect(() => {
-    ed.setTheme?.(editorTheme(tokens));
+    // PdfCraft's craft-theme (its newer craft-libs rev) has no surface.control token: the pin is left out there.
+    ed.setTheme?.(editorTheme(tokens, app.id === "pdfcraft" ? { controlPin: null } : {}));
   }, [app, ed, tokens]);
   const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
   useEffect(() => ctl.setSession(session), [ctl, session]);

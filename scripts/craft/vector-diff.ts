@@ -106,6 +106,55 @@ edit("crates/engine/src/cmd/help.rs", [
   ["the ArtCraft community Discord", "the community"],
 ]);
 
+edit("apps/vectorcraft-web/src/web.rs", [
+  [`    let Some(canvas) = element(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
+        log::error!("missing <canvas id=\\"{CANVAS_ID}\\">");
+        return;
+    };`,
+   `    let Some(canvas) = element(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
+        log::error!("missing <canvas id=\\"{CANVAS_ID}\\">");
+        return;
+    };
+    if canvas.get_attribute("data-host").as_deref() == Some("page")
+        && canvas.get_attribute("data-chrome").as_deref() == Some("none")
+    {
+        let key = match canvas.get_attribute("data-command-key").as_deref() {
+            Some("Cmd") => "Cmd",
+            _ => "Ctrl",
+        };
+        vectorcraft_ui_egui::moss::embed(key);
+    }`],
+  ["                *host.ctx.borrow_mut() = Some(ctx.clone());",
+   `                *host.ctx.borrow_mut() = Some(ctx.clone());
+                watch_theme(&page, ctx);`],
+  ["fn fresh_canvas(old: &web_sys::HtmlCanvasElement)",
+   `/// Hear the host page's theme (vectorcraft:theme events on the canvas: the theme as JSON text and its
+/// appearance), and repaint once it is taken.
+fn watch_theme(canvas: &web_sys::HtmlCanvasElement, ctx: &egui::Context) {
+    let ctx = ctx.clone();
+    let on_theme = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::CustomEvent)>::new(move |event: web_sys::CustomEvent| {
+        let detail = event.detail();
+        let get = |k: &str| js_sys::Reflect::get(&detail, &wasm_bindgen::JsValue::from_str(k)).ok()?.as_string();
+        let (Some(theme), Some(appearance)) = (get("theme"), get("appearance")) else { return };
+        let dark = match appearance.as_str() {
+            "dark" => true,
+            "light" => false,
+            _ => return,
+        };
+        if vectorcraft_ui_egui::moss::receive(&theme, dark).is_some() {
+            ctx.request_repaint();
+        }
+    });
+    if let Err(e) = canvas.add_event_listener_with_callback("vectorcraft:theme", on_theme.as_ref().unchecked_ref()) {
+        log::error!("couldn't watch for the host theme: {e:?}");
+    }
+    on_theme.forget();
+}
+
+fn fresh_canvas(old: &web_sys::HtmlCanvasElement)`],
+  ['"VectorCraft failed to start:', '"Vector failed to start:'],
+]);
+
 edit("crates/ui-egui/src/menus/model.rs", [
   [`pub(crate) fn home_showing(app: &VectorcraftApp) -> bool {
     app.ui.home.is_some() || (app.session.active().is_none() && app.session.prefs.show_home_screen)`,

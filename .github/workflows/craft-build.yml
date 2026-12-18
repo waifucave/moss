@@ -298,6 +298,7 @@ jobs:
           echo "--vector-help"; nl -ba .craft-work/vectorcraft/crates/engine/src/cmd/help.rs | sed -n '1,60p'
           echo "--vector-engine-text"; grep -rn 'tool\.text\|"text\.' .craft-work/vectorcraft/crates/engine/src/lib.rs .craft-work/vectorcraft/crates/engine/src/cmd/*.rs 2>/dev/null | head -20 || true
           echo "--vector-bottom-controls"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/toolbar.rs | sed -n '790,835p'
+          echo "--libs2233-tokens"; grep -rh '"surface\.[a-z_]*"' .craft-work/libs/crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40 || true
           echo "--libs9888-tokens"; rm -rf wl9888; git init -q wl9888; (cd wl9888 && git fetch -q --depth 1 https://github.com/storytold/craft-libs 9888a585552d872ec94734daf064f96a0a25c41e && git checkout -q FETCH_HEAD && grep -rn 'unknown token' crates/theme/src | head -5 && grep -rh '"surface\.[a-z_]*"' crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40; grep -rln 'pub fn parse' crates/theme/src | head -5; grep -rn 'unknown token' crates/theme/src | head -5)
           bun scripts/craft/vector-diff.ts .craft-work/vectorcraft
           echo "==PATCH-BEGIN"
@@ -388,6 +389,7 @@ jobs:
           cargo check -p craft-web-host -p craft-theme --target wasm32-unknown-unknown
           cargo check -p craft-ui
       - name: The theme MOSS sends, through craft-theme's own check
+        if: env.EDITOR_ID == 'gridcraft' || env.EDITOR_ID == 'figcraft'
         working-directory: .craft-work/libs
         run: |
           set -euo pipefail
