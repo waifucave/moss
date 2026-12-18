@@ -152,6 +152,8 @@ class Wire implements Pick<LinkTransport, "connect" | "watch"> {
     };
   }
   watch(fn: (v: LinkView) => void): () => void { this.watchers.add(fn); return () => this.watchers.delete(fn); }
+  /** The link to the phone is up while the phone is reachable (its app open and connected). */
+  links(): LinkView[] { return this.phone.offline ? [] : [{ peer: PHONE, up: true } as LinkView]; }
   /** The link to the phone goes down: its streams end, the transport tells its watchers, and nothing connects after. */
   down(peer: string): void {
     this.phone.offline = true;
@@ -389,6 +391,34 @@ describe("the person's phone as a place for the Browser tool", () => {
     // The app coming back never reopens the phone's tab on the app.
     await service.reconnect();
     expect(app.tabs.has(tab.id)).toBe(false);
+  });
+});
+
+describe("a tab follows the session's attach (the owner's ruling of 12-18)", () => {
+  test("opened while attached to the phone it is on the phone; attached back here, a call on it still goes to the phone and a new tab opens here", async () => {
+    const { call, openOn, phone, app } = setup();
+    const onPhone = await openOn(PLACE, alpha, { url: "https://example.com/" });
+    expect(onPhone.computer).toBe(PLACE);
+    expect(await call("browser.toolCaller", alpha)).toMatchObject({ attached: PLACE, phones: [PLACE] });
+    // The session attaches back to this computer: its next tab opens here, beside the phone's.
+    const here = await openOn("Studio", alpha, { url: "https://example.org/" });
+    expect(here.computer).toBe("Studio");
+    expect(app.tabs.has(here.id)).toBe(true);
+    expect(await call("browser.toolCaller", alpha)).not.toHaveProperty("attached");
+    // The phone's tab stays where it was opened: a call on it goes to the phone, never to this computer's app.
+    await call("browser.navigate", alpha, onPhone.id, "https://example.net/");
+    expect(phone.commands.at(-1)!.command).toEqual({ kind: "navigate", url: "https://example.net/" });
+    expect(app.tabs.has(onPhone.id)).toBe(false);
+    expect((await call("browser.tabs", alpha)).map((t: TabView) => `${t.id}@${t.computer}`).sort()).toEqual([`${onPhone.id}@${PLACE}`, `${here.id}@Studio`].sort());
+    // A call that names a place other than the attached one is refused in one line.
+    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/^the Browser tool opens a tab where the session is attached \(Studio\)[^\n]*$/);
+  });
+
+  test("a phone is an environment, online only while its link is up", () => {
+    const { service, wire } = setup();
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: true, alias: "Sam's iPhone" }]);
+    wire.down(PHONE);
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: false, alias: "Sam's iPhone" }]);
   });
 });
 
