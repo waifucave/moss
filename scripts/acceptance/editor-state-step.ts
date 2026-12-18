@@ -8,6 +8,7 @@
 //
 // Every fact is an evidence line, `editor <os> state_<fact>=<value>`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
 import { createServer, type Server } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fail, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
@@ -107,6 +108,8 @@ async function readyWorkbench(ctx: ExampleCtx, folder: string): Promise<string> 
     return undefined;
   }, async () => `${await workbenchFacts(ctx)}; the workbench any frame holds: ${(await workbench(ctx)) ?? "none"}`);
   await ctx.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, s).catch(() => undefined);
+  // Evidence: the workbench's width as it draws (the panel frame's), beside the side bar width the editor keeps.
+  out(`state_workbench_drawn folder=${folder} width=${await ctx.cdp.evaluate(s, "Math.round(window.innerWidth)").catch(() => "?")}`);
   await until("the workbench's status bar and the folder's Explorer rows", 60_000, async () => ((await facts(ctx, s).catch(() => undefined))?.ready === true ? true : undefined), async () => JSON.stringify(await facts(ctx, s).catch(() => "unreadable")));
   return s;
 }
@@ -509,6 +512,24 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
   }
 }
 
+/** The side bar width the editor keeps ('workbench.sideBar.size', profile scope: the server's global state database), read only.
+ *  Evidence: "none" when the key isn't there, the reason when the database can't be read. */
+function sideBarStored(ctx: ExampleCtx): string {
+  const file = join(userDir(ctx), "globalStorage", "state.vscdb");
+  if (!existsSync(file)) return "no database";
+  try {
+    const db = new Database(file, { readonly: true });
+    try {
+      const row = db.query("SELECT value FROM ItemTable WHERE key = 'workbench.sideBar.size'").get() as { value?: unknown } | null;
+      return row?.value === undefined ? "none" : String(row.value).slice(0, 20);
+    } finally {
+      db.close();
+    }
+  } catch (e) {
+    return `unreadable: ${String(e).slice(0, 80)}`;
+  }
+}
+
 /** A loopback listener on `port`, held by the row (exclusive); the reason as a string when it can't be had. */
 function holdPort(port: number): Promise<Server | string> {
   return new Promise((resolve) => {
@@ -521,6 +542,7 @@ function holdPort(port: number): Promise<Server | string> {
 export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   if (st.failed !== undefined || st.code === undefined || st.untrusted === undefined) fail(`needs the row before (${st.failed ?? "not run"})`);
   const restart = ctx.restartApp ?? fail("this run's app can't be quit and started again");
+  out(`state_sidebar_stored before_quit=${sideBarStored(ctx)} (left at ${st.width} px)`);
   let opened = { s: "", port: undefined as number | undefined };
   for (let round = 1; round <= 2; round++) {
     // Evidence only: whether MOSS's leave card shows while the app quits (the untitled file's work is unsaved).
@@ -534,6 +556,7 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
       // Round 1, a clean restart: the engine starts the server again on its last port when that port is free (831e665c41).
       opened = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
       out(`state_port_after round=1 port=${opened.port} before=${st.port} (a clean restart keeps a free port)`);
+      out(`state_sidebar_stored after_round1=${sideBarStored(ctx)}`);
       continue;
     }
     // Round 2: the port the server had is held by the row, as another program would hold it, from the restart until the editor's
@@ -549,6 +572,7 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
       await new Promise<void>((r) => (held as Server).close(() => r()));
     }
     out(`state_port_after round=2 port=${opened.port} before=${old} (held)`);
+    out(`state_sidebar_stored after_restart=${sideBarStored(ctx)}`);
     if (opened.port === undefined || opened.port === old) fail(`the editor's server didn't start on another port though port ${old} was held: ${opened.port}`);
   }
   const s = opened.s;
