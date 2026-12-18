@@ -64,7 +64,7 @@ final class ThinkingTests: XCTestCase {
         let m = ConversationModel(source: .session(session), client: c)
         await m.load()
         let before = m.messages.count
-        let reads = c.historyCalls.count
+        let reads = await c.historyCalls.count
         m.apply(.message(subject: "c1", row(ThinkingBlock(blockId: "b", live: true), at: 100)))
         m.apply(.message(subject: "c1", ChatMessage(id: "c1#9", role: .agent, text: "Done.", at: 150)))
         // Its later events arrive with other times (a live event is stamped when it is sent): still the same row, in place.
@@ -74,7 +74,8 @@ final class ThinkingTests: XCTestCase {
         XCTAssertEqual(m.messages[before].thinking, ThinkingBlock(blockId: "b", live: false, title: "Reading the files", text: "Read them all.", durationMs: 5_000))
         XCTAssertEqual(m.messages[before + 1].text, "Done.")
         XCTAssertNil(m.rereadTask, "a row's update reads nothing again")
-        XCTAssertEqual(c.historyCalls.count, reads)
+        let readsAfter = await c.historyCalls.count
+        XCTAssertEqual(readsAfter, reads)
     }
 
     func testAnOlderEngineSendsNoBlocksAndThereAreNoRows() async {
