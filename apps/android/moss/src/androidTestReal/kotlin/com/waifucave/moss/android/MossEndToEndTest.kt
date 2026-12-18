@@ -83,6 +83,9 @@ class MossEndToEndTest {
     fun pairsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+            // With a bot listed, MOSS asks for the notification permission once (Android 13+, for keeping bots current); the test
+            // grants it up front so no system dialog stands over the screen it drives (as MOSS Code's test does).
+            runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.moss, RelayChoice.Disabled, callTimeoutMs = CALL_TIMEOUT_MS)
             client.unpair()
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the

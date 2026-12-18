@@ -92,6 +92,7 @@ export type ComputerView = {
   device: string;
   os: "macos" | "windows" | "linux";
   hasDisplay: boolean;
+  kind?: string;
   agents: string[];
   level: "read-only" | "ask" | "ask-risky" | "accept-edits" | "automatic";
   state: "online" | "offline" | "asleep";

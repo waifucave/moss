@@ -33,6 +33,10 @@ export interface TreeComputer {
   os?: Os;
   /** Where the bots it runs keep their folders (`<MOSS home>/bots`). */
   botsRoot?: string;
+  /** Its paired device's id (`deviceIdFor`): what stays the same across a rename. Absent in a directory that knows none. */
+  device?: string;
+  /** What kind of environment it is for agents, as it said in its hello (`computers/environment-kind.ts`); absent: unknown. */
+  kind?: "desktop" | "headless";
 }
 
 export interface TreeDirectory {
@@ -40,6 +44,8 @@ export interface TreeDirectory {
   self(): string;
   /** By name or an old name. */
   get(nameOrAlias: string): TreeComputer | undefined;
+  /** By its device id (`TreeComputer.device`), whatever it is called now. */
+  byDevice?(device: string): TreeComputer | undefined;
 }
 
 export interface CoreTreeOptions {
@@ -107,7 +113,7 @@ export class CoreTree implements Tree {
     if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
     if (parts.area === "disk") {
       const c = this.#o.directory.get(parts.name);
-      if (!c) throw new ContractError("not_found", `no computer ${parts.name}`);
+      if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
       const real = diskReal(c.os, parts.rest);
       if (real === undefined) throw new ContractError("invalid", `${path} isn't a path on ${c.name}'s disk (disk/${c.name}/… then, on Windows, the drive letter first)`);
       return { computer: c.name, path: real, area: "disk" };
@@ -115,14 +121,14 @@ export class CoreTree implements Tree {
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
       const c = this.#o.directory.get(this.#o.directory.self());
-      if (bot === undefined || !c?.home) throw new ContractError("not_found", `no computer ${MEMORY_FOLDER}`);
+      if (bot === undefined || !c?.home) throw new ContractError("not_found", `no environment ${MEMORY_FOLDER}`);
       const root = c.botsRoot ?? joinReal(c.os, c.home, ".moss/bots");
       const inside = `${pluginIdToSegment(bot)}/${MEMORY_FOLDER}${parts.rest === "" ? "" : `/${parts.rest}`}`;
       return { computer: c.name, path: joinReal(c.os, root, inside), area: "bot", bot };
     }
     if (parts.area === "home") {
       const c = this.#o.directory.get(parts.name);
-      if (!c) throw new ContractError("not_found", `no computer ${parts.name}`);
+      if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
       if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
       // `home/<Computer>/.moss/` is that computer's MOSS home, wherever it is on its disk.
       const [first, ...below] = parts.rest.split("/");
@@ -135,7 +141,7 @@ export class CoreTree implements Tree {
     const bot = pluginIdFromSegment(parts.name);
     const name = this.#o.botComputer(bot);
     const c = name === undefined ? undefined : this.#o.directory.get(name);
-    if (!c) throw new ContractError("not_found", `no computer runs ${bot}`);
+    if (!c) throw new ContractError("not_found", `no environment runs ${bot}`);
     if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
     const root = c.botsRoot ?? joinReal(c.os, c.home, ".moss/bots");
     return { computer: c.name, path: joinReal(c.os, root, parts.rest === "" ? pluginIdToSegment(bot) : `${pluginIdToSegment(bot)}/${parts.rest}`), area: "bot", bot };
@@ -228,7 +234,7 @@ export class CoreTree implements Tree {
     if (this.#isMemory(from) && dst !== src) {
       throw new ContractError("invalid", `${from} is in this bot's memory, which only its own sessions reach: read it and write it to ${to} instead`);
     }
-    if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between computers");
+    if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between environments");
     const r = await this.#o.transfer({ from, to, move, source: src, destination: dst, call });
     if (r.stopped !== undefined) {
       throw new ContractError("refused", `${to} has the files, but ${r.stopped}`, { kept: r.kept });

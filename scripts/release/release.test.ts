@@ -17,7 +17,7 @@ import { checkoutCommit, dirtyEntries, pluginBunArtifacts, pluginsArtifacts, wri
   writeCoreAssets, writeServedCopies, authenticodeCommand, authenticodeProblems, buildCommitFile, parseEntitlementKeys, SIGN_ONLY_LABEL, signOnlyCommitProblem, testBuildCommitProblem, writeBuildCommit,
 } from "./lib";
 import { asarFiles, TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
-import { pluginsFeedFile, pluginsTarballFile, parsePluginsFeed, unpackTarball, pluginBunBinaryFile, pluginBunFeedFile, coreBinaryFile, coreFeedFile, formatCoreFeed, generateFeedKey, parseCoreFeed, publicKeyOf, verifyFeed } from "../../packages/update-feed/src/index";
+import { pluginsFeedFile, pluginsTarballFile, parsePluginsFeed, tarballFiles, pluginBunBinaryFile, pluginBunFeedFile, coreBinaryFile, coreFeedFile, formatCoreFeed, generateFeedKey, parseCoreFeed, publicKeyOf, verifyFeed } from "../../packages/update-feed/src/index";
 import { FEED_KEY_ITEM, generate, signingKey, withPublicKey, type KeyStore } from "./feed-key";
 import { APP_KEYS, appFeedFile, installersOf } from "./artifacts";
 import { draftReleaseArgs, parsePublishArgs, planRelease, promotedName, promotedSignature, RELEASE_OSES, signFeeds, proveShippedMacCore, sealProofCommand, sealProofProblem, type ShippedOpeners } from "./publish";
@@ -99,7 +99,7 @@ describe("the feed and the channels", () => {
     expect(dirtyEntries(" M a.ts\n?? b.ts\n")).toEqual([" M a.ts", "?? b.ts"]);
   });
 
-  test("the bundled plugins' release files: the app's resources/plugins packed, and an update file naming it", () => {
+  test("the bundled plugins' release files: the app's resources/plugins packed, and an update file naming it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-plugins-assets-"));
     const plugins = join(dir, "resources", "plugins");
     mkdirSync(join(plugins, "moss", "bin"), { recursive: true });
@@ -109,7 +109,7 @@ describe("the feed and the channels", () => {
     mkdirSync(out);
     expect(writePluginsAssets(out, "1.2.3", "linux-x64", "latest", plugins)).toEqual(["moss-plugins-1.2.3-linux-x64.tar.gz", "latest-plugins-linux-x64.yml", "beta-plugins-linux-x64.yml"]);
     const tarball = new Uint8Array(readFileSync(join(out, "moss-plugins-1.2.3-linux-x64.tar.gz")));
-    const files = unpackTarball(tarball);
+    const files = await tarballFiles(tarball);
     expect(files.map((f) => [f.path, f.executable])).toEqual([["moss/bin/run.sh", process.platform !== "win32"], ["moss/moss.json", false]]);
     const feed = parsePluginsFeed(readFileSync(join(out, "beta-plugins-linux-x64.yml"), "utf8"));
     expect(feed).toEqual({ version: "1.2.3", file: "moss-plugins-1.2.3-linux-x64.tar.gz", sha512: sha512Base64(tarball), size: tarball.length });
@@ -1389,9 +1389,9 @@ test("check-plugins-tarball says the tarball's size in one plain line: packed, u
   const { sizeLine, tarballManifestSha256 } = await import("./check-plugins-tarball");
   const { packTarball } = await import("../../packages/update-feed/src/index");
   const gz = packTarball([{ path: "a/moss.json", bytes: new Uint8Array(3000), executable: false }, { path: "b/x", bytes: new Uint8Array(1000), executable: true }]);
-  const t = tarballManifestSha256(gz);
+  const t = await tarballManifestSha256(gz);
   expect([t.files, t.unpacked]).toEqual([2, 4000]);
   expect(sizeLine(2 * 1024 * 1024, 300 * 1024 * 1024, 4844)).toBe(
-    "check-plugins-tarball: size: packed 2.0 MiB (2097152 bytes), unpacked 300.0 MiB (314572800 bytes) in 4844 files; 724.0 MiB left under the 1024.0 MiB bound",
+    "check-plugins-tarball: size: packed 2.0 MiB (2097152 bytes), unpacked 300.0 MiB (314572800 bytes) in 4844 files; 7892.0 MiB left under the 8192.0 MiB bound",
   );
 });

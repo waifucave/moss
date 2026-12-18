@@ -231,7 +231,7 @@ export class FakeComputerRegistry implements ComputerRegistry {
 
   async #checkRaise(name: string, level: Level, proof: LevelRaiseProof | undefined): Promise<string | null> {
     if (!proof) return "no proof";
-    if (proof.via === "terminal") return null;
+    if (proof.via === "terminal" || proof.via === "confirmed") return null;
     const { method, params } = levelRaiseCall(name, level);
     if (proof.via === "signed") {
       if (!this.#devices) return "no device registry to check a signed answer";

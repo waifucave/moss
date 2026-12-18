@@ -52,6 +52,7 @@ import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
+import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
@@ -146,6 +147,9 @@ let mountSaid = false;
 let hostStateNow: HostState | undefined;
 /** lane HS: the engine stopped trying to start the host (`host_changed`'s `gaveUp`), and whether the notice was shown. */
 let hostGaveUp = false;
+/** Nothing draws the island: the engine gave up on the host, or this is the dev copy (two engines would each draw one at the
+ *  same notch); the window then shows the cards (its fallback card), as the engine's router places them. */
+const islandGone = (): boolean => hostGaveUp || devCopy !== undefined;
 let hostDownNoticed = false;
 // lane HS: end
 const args = parseLaunchArgs(process.argv, process.env);
@@ -220,6 +224,8 @@ if (typeof __MOSS_PREVIEW_BUILD__ === "string") {
 const here = dirname(fileURLToPath(import.meta.url));
 const dirs = { core: join(here, "..", "renderer", "core"), layer: join(here, "..", "renderer", "layer") };
 const devIcon = devAppIcon({ profile: identity.profile, packaged: app.isPackaged, platform: process.platform });
+/** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title, and no island. */
+const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile: identity.profile });
 const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
 
 // Before anything else: no Dock icon until a window is shown, and none at all in a headless run.
@@ -710,6 +716,17 @@ async function ready(): Promise<void> {
     },
     // Settings' "Open the setup guide" (`app.openSetup`): the same page the app menu's item opens.
     openGuide: async () => { await openPage("welcome"); },
+    // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list): main's own question, a
+    // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
+    // run has no one to ask: no.
+    confirmFullyAutomatic: async (windowId, q) => {
+      if (headless || preview) return false;
+      const where = q.self ? "this environment" : q.environment;
+      const parent = BrowserWindow.fromId(windowId);
+      const options = { type: "question" as const, message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.`, buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
+      const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+      return r.response === 1;
+    },
     terminalInput: (windowId, frameId, pluginId, terminalId, input) => terminalInput(windowId, frameId, pluginId, terminalId, input),
     // The sealed path (E-M3): the frame's own channel; the click's are the frame's own gates (IOv2, the trusted press,
     // the hour it stood visible), and here the app signs with the answer key over the card's id and hash and takes the
@@ -749,7 +766,7 @@ async function ready(): Promise<void> {
         : sealed.elementOf(token) === OWN_ELEMENT ? "fallback" : "window";
       const placed = cardOfPress === undefined ? undefined : enginePlaces.get(cardOfPress);
       // lane HS (B1): the app's own card takes a press only in the program the placement names.
-      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()) }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, hostGaveUp)))) {
+      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()) }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, islandGone())))) {
         const refusal = pressRefusal(source, placed);
         log(refusal.log);
         return { accepted: false, reason: refusal.reason };
@@ -2052,7 +2069,7 @@ function fallbackHere(cardId: string): boolean {
   // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
   // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
   if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
-  return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, hostGaveUp));
+  return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
 }
 
 /** lane HV: the host leaves by itself once its engine is gone for good (host-runtime.ts `EngineWatch`): armed from the host's
@@ -2151,7 +2168,7 @@ function hostStatusHeard(params: unknown): void {
 /** Applies the mount plan now: the screen's surfaces, the background parts, the pages, and whose menu-bar icon. */
 function applyMount(): void {
   // The preview is one window whatever the engine's hello and a host's state say: no island, no pill, no background part, no pages, no menu-bar icon.
-  const next = preview ? PREVIEW_PLAN : mountPlan(program, helloMount, hostStateNow, hostGaveUp);
+  const next = preview ? PREVIEW_PLAN : mountPlan(program, helloMount, hostStateNow, islandGone());
   const was = mountNow;
   mountNow = next;
   // Said on the first mount the engine's hello brings, and on every change after.
@@ -2661,7 +2678,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   const plan = mainWindowPlan({
     platform: process.platform,
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
-    title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : identity.productName,
+    title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
     solid: dark ? "#202020" : "#F5F5F5",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
@@ -2709,6 +2726,12 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     win.webContents.on("did-finish-load", () => {
       void win.webContents.executeJavaScript(`(() => { if (document.getElementById("moss-preview-line")) return; const e = document.createElement("div"); e.id = "moss-preview-line"; e.textContent = ${JSON.stringify(line)}; const s = e.style; s.position = "fixed"; s.right = "10px"; s.bottom = "6px"; s.zIndex = "2147483647"; s.font = "11px -apple-system, system-ui, sans-serif"; s.color = "rgba(128,128,128,0.95)"; s.pointerEvents = "none"; s.userSelect = "none"; document.body.appendChild(e); })()`).catch(() => undefined);
     });
+  }
+  // The dev copy says which commit it runs the same way (the title bar draws no title on macOS).
+  if (devCopy?.mark !== undefined) {
+    win.on("page-title-updated", (event) => event.preventDefault());
+    const line = devCopyTitle(identity.productName, devCopy);
+    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
   }
   await win.loadURL("moss-core://app/");
   return win;
@@ -3658,7 +3681,7 @@ function startBrowser(): void {
     assets: { preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) },
     // lane HS: a tab's pictures to the engine (host.tab.frame, one in flight, the newest waiting), for its windows' views.
     // A tab chord pressed in a browser page (its keys don't reach the window's own handler): the panel's row it is.
-    tabChord: (chord) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) tabKey(mainWindow, chord, "panel"); },
+    tabChord: (chord) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) { if (chord === "escape") runtime.command(mainWindow.id, "panel-escape", {}); else tabKey(mainWindow, chord, "panel"); } },
     streamData: tabStreamData(tabFrames, (params) => pair?.client?.request("browser.stream.data", params, 10_000) ?? Promise.resolve()),
     streamAssets: { preload: join(here, "..", "..", BROWSER_ASSETS.streamPreload.out), html: join(here, "..", "..", BROWSER_ASSETS.streamHtml.out) },
   });

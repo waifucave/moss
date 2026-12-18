@@ -164,7 +164,7 @@ describe("SessionStore", () => {
     store.close();
     // Corrupt the index db into a directory so re-open's ALTER hits a real (non-duplicate) error.
     const { rmSync, mkdirSync } = require("node:fs");
-    rmSync(join(dir, "sessions", "index.db"), { force: true });
+    for (const f of ["index.db", "index.db-wal", "index.db-shm"]) rmSync(join(dir, "sessions", f), { force: true });
     mkdirSync(join(dir, "sessions", "index.db")); // a directory where sqlite expects a file
     expect(() => new SessionStore(dir)).toThrow(); // must surface, not silently swallow
   });

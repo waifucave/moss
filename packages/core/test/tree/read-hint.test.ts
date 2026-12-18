@@ -44,14 +44,14 @@ test("a read that misses on Beta but exists on this computer: told where; one th
   writeFileSync(join(home, "proj", "only-here.txt"), "kept on Alpha");
   const hit = await door.dispatchRoutedCall({ name: "Read", input: { file_path: join(home, "proj", "only-here.txt") }, callId: "r1" }, sig);
   expect(hit.kind === "answered" && hit.isError).toBe(true);
-  expect((hit as { text: string }).text).toContain(`${join(home, "proj", "only-here.txt")} is not on Beta; on this computer it is home/Alpha/proj/only-here.txt.`);
+  expect((hit as { text: string }).text).toContain(`${join(home, "proj", "only-here.txt")} is not on Beta; where this session runs it is home/Alpha/proj/only-here.txt.`);
   // The read went to Beta, as the tree path Beta's home gives it.
   expect(asked[0]).toEqual({ tool: "Read", input: { file_path: "home/Beta/proj/only-here.txt" } });
   const nowhere = await door.dispatchRoutedCall({ name: "Read", input: { file_path: join(home, "proj", "nowhere.txt") }, callId: "r2" }, sig);
-  expect((nowhere as { text: string }).text).not.toContain("on this computer it is");
+  expect((nowhere as { text: string }).text).not.toContain("where this session runs it is");
   // A search that misses says it too (its path), and a call that failed some other way says nothing.
   const search = await door.dispatchRoutedCall({ name: "Grep", input: { pattern: "x", path: join(home, "proj") }, callId: "r3" }, sig);
-  expect((search as { text: string }).text).toContain("is not on Beta; on this computer it is home/Alpha/proj.");
+  expect((search as { text: string }).text).toContain("is not on Beta; where this session runs it is home/Alpha/proj.");
 });
 
 test("a write to a missing path is never redirected: no hint, nothing written on this computer, the call goes to Beta as asked", async () => {

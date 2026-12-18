@@ -62,7 +62,7 @@ export interface ServerWorld {
 }
 
 export const realServerWorld: ServerWorld = {
-  spawn: (argv, o) => spawnChild(argv, { ...o, stdin: "ignore" }),
+  spawn: (argv, o) => spawnChild(argv, { ...o, stdin: "ignore", group: true }),
   freePort: () => new Promise((resolve, reject) => {
     const srv = createServer();
     srv.unref();
@@ -358,20 +358,27 @@ export class PluginServers {
     for (const s of [...this.#servers.values()]) if (s.pluginId === pluginId || s.pluginId.startsWith(`${pluginId}/`)) this.stop(s.pluginId, s.name, why);
   }
 
-  /** The engine is stopping: every server is stopped, and none starts again. */
-  close(): void {
+  /** The engine is stopping: every server is stopped, and none starts again. Settles once each server and what it started have
+   *  ended (within the stop's grace), so nothing of a server outlives the engine. */
+  async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
     this.#off();
     for (const s of [...this.#servers.values()]) this.stop(s.pluginId, s.name, "MOSS is stopping");
+    await Promise.all([...this.#ending]);
   }
 
   #serversOf(pluginId: string): Server[] {
     return [...this.#servers.values()].filter((s) => s.pluginId === pluginId);
   }
 
+  /** Stops still being ended (`close` waits for them). */
+  readonly #ending = new Set<Promise<void>>();
+
   #end(child: ServerChild): void {
-    endChild(child, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
+    const done = endChild(child, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
+    this.#ending.add(done);
+    void done.finally(() => this.#ending.delete(done));
   }
 
   #start(s: Server): Promise<ServeAnswer> {

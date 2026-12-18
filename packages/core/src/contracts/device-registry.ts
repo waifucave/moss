@@ -92,6 +92,9 @@ export interface DeviceRegistry {
    *  may answer no card (`mayAnswerCards`). */
   verifyAnswer(id: string, data: Uint8Array, signature: Uint8Array): Promise<boolean>;
   watch(fn: (change: DeviceChange) => void): Unsubscribe;
+  /** Where the computers' old names come from, so a computer paired or renamed onto one takes a suffix (a registry that
+   *  makes no tree names needs none). */
+  setOldNames?(fn: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined): void;
 }
 
 /** The key a device signs card answers with: a phone's or a desktop's answer key, never its link key (no fallback),

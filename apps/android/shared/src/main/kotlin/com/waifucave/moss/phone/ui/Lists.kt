@@ -13,7 +13,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -36,21 +44,36 @@ import kotlinx.coroutines.launch
 
 private val SIDE = 20.dp
 
-/** The soft fade below a first screen's fixed top (as below a bot's top); the list's first row starts below it at rest. */
-private val LIST_TOP_FADE = 24.dp
+/** How far a list's content fades out at an edge it scrolls past (Android's own fading edge, as a View's `requiresFadingEdge`). */
+internal val FADING_EDGE = 20.dp
 
 /**
- * A first screen's fixed top: the top row, and the search field while searching, on an opaque band in the page colour, then
- * [list] below it, which scrolls under a soft fade as a bot's conversation does under its top. Read first by TalkBack.
+ * Android's fading edge for a lazy list: its content fades out over [top] at the top and [bottom] at the bottom (0 dp: none), only
+ * while there is more to scroll that way. Nothing is drawn over the list: its own pixels are faded, so whatever sits under a bar of
+ * that height softens there and nowhere else.
+ */
+internal fun Modifier.fadingEdges(state: LazyListState, top: Dp = FADING_EDGE, bottom: Dp = FADING_EDGE): Modifier =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        val h = size.height
+        if (h <= 0f) return@drawWithContent
+        val t = (top.toPx() / h).coerceIn(0f, 0.5f)
+        val b = (bottom.toPx() / h).coerceIn(0f, 0.5f)
+        if (t > 0f && state.canScrollBackward) drawRect(Brush.verticalGradient(0f to Color.Transparent, t to Color.Black, 1f to Color.Black), blendMode = BlendMode.DstIn)
+        if (b > 0f && state.canScrollForward) drawRect(Brush.verticalGradient(0f to Color.Black, 1f - b to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
+
+/**
+ * A first screen's fixed top: the top row, and the search field while searching, then [list] below it. The list's rows fade out at
+ * its top edge as they scroll past it (Android's fading edge); nothing of ours is drawn over them. Read first by TalkBack.
  */
 @Composable
-private fun ListWithTop(top: @Composable ColumnScope.() -> Unit, list: @Composable (PaddingValues) -> Unit) {
-    val c = MossTheme.colors
+private fun ListWithTop(top: @Composable ColumnScope.() -> Unit, list: @Composable (PaddingValues, LazyListState) -> Unit) {
+    val state = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().background(c.background).testTag("list-top").semantics { isTraversalGroup = true }, content = top)
+        Column(Modifier.fillMaxWidth().testTag("list-top").semantics { isTraversalGroup = true }, content = top)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            list(PaddingValues(top = LIST_TOP_FADE, bottom = 24.dp))
-            Box(Modifier.fillMaxWidth().height(LIST_TOP_FADE).background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0f)))))
+            list(PaddingValues(top = 4.dp, bottom = 24.dp), state)
         }
     }
 }
@@ -80,17 +103,19 @@ fun BotsScreen(
     val q = query.trim().lowercase()
     val found = model.rows.filter { q.isEmpty() || it.bot.name.lowercase().contains(q) || (it.summary?.last?.text?.lowercase()?.contains(q) ?: false) }
     val since = (model.connection as? ConnectionState.Unreachable)?.since
+    val reconnecting = LocalReconnecting.current
 
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         // The top row stays in place while the list scrolls under it (and the search field with it while searching).
         ListWithTop(top = {
             TopBar(cards.waitingCount, "New bot", onSettings, onBell, { searching = true }, onNew)
             if (searching) SearchField(query, { query = it }, "Search bots and what was said") { searching = false; query = "" }
-        }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().testTag("bots-list"), contentPadding = padding) {
+        }) { padding, state ->
+        LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) item("unreachable") {
-                UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp))
+            if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
             }
             if (!searching && model.pinned.isNotEmpty()) item("pinned") {
                 val perRow = if (large) 1 else 3
@@ -220,17 +245,19 @@ fun SessionsScreen(
         if (hit.isEmpty()) null else SessionGroup(g.project, hit)
     }
     val since = (model.connection as? ConnectionState.Unreachable)?.since
+    val reconnecting = LocalReconnecting.current
 
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         // The top row stays in place while the list scrolls under it (and the search field with it while searching).
         ListWithTop(top = {
             TopBar(cards.waitingCount, "New session", onSettings, onBell, { searching = true }, onNew)
             if (searching) SearchField(query, { query = it }, "Search sessions") { searching = false; query = "" }
-        }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().testTag("sessions-list"), contentPadding = padding) {
+        }) { padding, state ->
+        LazyColumn(Modifier.fillMaxSize().testTag("sessions-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) item("unreachable") {
-                UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp))
+            if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
             }
             for (g in groups) {
                 item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
@@ -299,3 +326,15 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
     }
 }
 
+
+/**
+ * Whether the link is coming back now (the root's [com.waifucave.moss.phone.vm.LinkKeeper]): the lists keep what they showed with
+ * a quiet line in place of the "Can't reach" notice.
+ */
+val LocalReconnecting = compositionLocalOf { false }
+
+/** The quiet line a list shows while the link comes back: the status line's own style, no new chrome. */
+@Composable
+fun ReconnectingLine() {
+    StatusLine(com.waifucave.moss.phone.vm.RECONNECTING_TEXT, Modifier.padding(horizontal = SIDE + 4.dp, vertical = 10.dp))
+}

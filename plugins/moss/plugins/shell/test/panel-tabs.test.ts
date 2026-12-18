@@ -1,6 +1,6 @@
 // The side panel's tab model: opening, fronting, closing, reordering and what a kept value may be.
 import { describe, expect, test } from "bun:test";
-import { EMPTY_TABS, adoptPages, clearAsk, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
+import { EMPTY_TABS, adoptPages, clearAsk, closeOptions, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, setFull, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
 
 const ids = (s: PanelTabs) => s.tabs.map((t) => t.id);
 
@@ -260,5 +260,45 @@ describe("what a kept value may be", () => {
     expect(s.front).toBe("files");
     expect(s.shown).toBe(true);
     expect(fromKinds(["session"])).toEqual(EMPTY_TABS);
+  });
+});
+
+describe("the panel filling the area", () => {
+  const shown = openTab(EMPTY_TABS, "files");
+
+  test("a shown panel takes the whole area and gives it back, the tabs untouched", () => {
+    const full = setFull(shown);
+    expect(full.full).toBe(true);
+    expect(ids(full)).toEqual(ids(shown));
+    expect(full.front).toBe(shown.front);
+    expect(setFull(full).full).toBeUndefined();
+    expect(setFull(full, false)).toEqual(shown);
+    expect(setFull(shown, true)).toEqual(full);
+  });
+
+  test("a hidden panel has none to fill", () => {
+    expect(setFull(EMPTY_TABS)).toEqual(EMPTY_TABS);
+    expect(setFull(setShown(shown, false), true).full).toBeUndefined();
+  });
+
+  test("hiding the panel ends it, and showing the panel again brings the split", () => {
+    const hidden = setShown(setFull(shown), false);
+    expect(hidden.shown).toBe(false);
+    expect(hidden.full).toBeUndefined();
+    expect(setShown(hidden, true).full).toBeUndefined();
+  });
+
+  test("closing the options page of an empty panel hides it and ends it", () => {
+    const options = setFull(showOptions(EMPTY_TABS));
+    expect(options.full).toBe(true);
+    expect(closeOptions(options).full).toBeUndefined();
+    expect(closeOptions(options).shown).toBe(false);
+  });
+
+  test("it is kept with the tab's other panel state, and a kept one only counts while the panel shows", () => {
+    const full = setFull(openTab(openTab(EMPTY_TABS, "files"), "terminal"));
+    expect(sanitize(JSON.parse(JSON.stringify(full)))).toEqual(full);
+    expect(sanitize({ ...JSON.parse(JSON.stringify(full)), shown: false }).full).toBeUndefined();
+    expect(sanitize({ ...JSON.parse(JSON.stringify(full)), full: "yes" }).full).toBeUndefined();
   });
 });

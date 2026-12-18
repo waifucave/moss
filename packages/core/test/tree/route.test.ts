@@ -92,7 +92,7 @@ describe("tree routes: this computer's part of the tree", () => {
     const { a } = await two();
     const r = routerOn(a).route("Write", { file_path: "home/Studoi/x.md", content: "x" });
     expect(r.kind).toBe("refused");
-    expect((r as { reason: string }).reason).toContain("no computer is called Studoi");
+    expect((r as { reason: string }).reason).toContain("no environment is called Studoi");
     expect((r as { reason: string }).reason).toContain("Alpha");
     expect((r as { reason: string }).reason).toContain("Beta");
   });

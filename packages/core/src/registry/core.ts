@@ -106,6 +106,17 @@ export const PUT_STEPS = {
   tell: "registry: put: tell the listeners",
 } as const;
 
+/** Where a listener was added: its caller's file under src and line ("daemon.ts:4840"), or "a listener". */
+function addedAt(): string {
+  // [0] the message, [1] addedAt, [2] #named, [3] watch / watchTrees / watchRecords, [4] its caller.
+  const frame = new Error().stack?.split("\n")[4] ?? "";
+  const m = /\(?([^()\s]+?):(\d+):\d+\)?\s*$/.exec(frame.trim());
+  if (m === null) return "a listener";
+  const path = m[1]!.replace(/\\/g, "/");
+  const at = path.lastIndexOf("/src/");
+  return `${at >= 0 ? path.slice(at + 5) : path.slice(path.lastIndexOf("/") + 1)}:${m[2]}`;
+}
+
 const stableHash = (m: Manifest) => `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify(m)).digest("hex")}`;
 
 export class RegistryCore implements PluginRegistry {
@@ -164,6 +175,7 @@ export class RegistryCore implements PluginRegistry {
       if (enabled && state === "found") return { applied: false, card: await this.#raiseOk(parentOf(id) ?? id) };
       held.appParts = enabled;
       this.#update();
+      await this.recorded();
       return { applied: true };
     }
     if (id === BUNDLED_ROOT_PLUGIN && held.input.source === "bundled" && !enabled) throw new ContractError("refused", "MOSS's own plugin holds Settings; it stays on");
@@ -176,6 +188,7 @@ export class RegistryCore implements PluginRegistry {
     if (enabled && state === "found") return { applied: false, card: await this.#raiseOk(parentOf(id) ?? id) };
     held.enabled = enabled;
     this.#update();
+    await this.recorded();
     return { applied: true };
   }
 
@@ -214,6 +227,14 @@ export class RegistryCore implements PluginRegistry {
   }
 
   async approve(id: string, treeHash: string, selection: Readonly<Record<string, boolean>> = {}): Promise<ApproveResult> {
+    const result = this.#approve(id, treeHash, selection);
+    // The person's OK is on disk (its record and its snapshot) before it answers: a stop or a crash after the answer keeps it.
+    if (result === "approved") await this.recorded();
+    return result;
+  }
+
+  /** The OK's state, written now; its records queued (`approve` waits for them, a carried OK doesn't). */
+  #approve(id: string, treeHash: string, selection: Readonly<Record<string, boolean>>): ApproveResult {
     const held = this.#mustGet(id);
     if (held.hash !== treeHash) return "changed";
     held.approved = true;
@@ -265,22 +286,43 @@ export class RegistryCore implements PluginRegistry {
     this.#mustGet(id).refused = true;
     this.#okCards.delete(id);
     this.#update();
+    await this.recorded();
+  }
+
+  /** Resolves once the records a person's action wrote (the installed records, the OK snapshots, the age confirmation)
+   *  are on disk. A write that failed is the action's answer: MOSS keeps the change, serves it and tries again. */
+  async recorded(): Promise<void> {
+    try {
+      await this.#o.store.written?.();
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : typeof err);
+      throw new ContractError("failed", `the plugin records couldn't be saved on this computer (${code}); MOSS keeps the change and tries again`);
+    }
   }
 
   watch(fn: (change: RegistryChange) => void): Unsubscribe {
-    return this.#listeners.add(fn);
+    return this.#listeners.add(this.#named(fn));
   }
+
+  /** A put's "tell" step names each listener's call by where it was added (its caller's file and line), so the loop watch
+   *  says which listener held the loop. Outside a put's tell it runs as it is. */
+  #named<T>(fn: (value: T) => void): (value: T) => void {
+    const name = `${PUT_STEPS.tell}: ${addedAt()}`;
+    return (value) => (this.#telling ? blocking(name, () => fn(value)) : fn(value));
+  }
+
+  #telling = false;
 
   /** A plugin's tree changed under its id (its tree hash or version: an update applied, a folder edited) while nothing
    *  `watch` reports changed with it (its state, reason or what it waits for). */
   watchTrees(fn: (changed: { id: string }) => void): Unsubscribe {
-    return this.#treeListeners.add(fn);
+    return this.#treeListeners.add(this.#named(fn));
   }
 
   /** Any recompute of the records (a switch, a scope override, an order or a folder): the synced plugin list
    *  (`synced-list.ts`) reads its records again and sends what changed. */
   watchRecords(fn: () => void): Unsubscribe {
-    return this.#recordListeners.add(() => fn());
+    return this.#recordListeners.add(this.#named(() => fn()));
   }
 
   /** A plugin's OK card was raised (it waits, found, for the user's answer): its id and the card's. */
@@ -415,10 +457,12 @@ export class RegistryCore implements PluginRegistry {
     const withdraw = new AbortController();
     const raised = this.#cards.raise({ id, treeHash, children }, (a) => {
       if (this.#okCards.get(id)?.card !== card) return;
-      if (!a.approved) return void this.refuse(id);
+      // The card's answer has no caller to answer: a record that couldn't be saved is kept and tried again (the file
+      // queue's log line names it).
+      if (!a.approved) return void this.refuse(id).catch(() => undefined);
       // An answer that carries no list ticked none: never the engine's own defaults, which the person may not have seen drawn.
       const picked = new Set(a.children ?? []);
-      void this.approve(id, treeHash, Object.fromEntries(children.map((c) => [c.id, picked.has(c.id)])));
+      void this.approve(id, treeHash, Object.fromEntries(children.map((c) => [c.id, picked.has(c.id)]))).catch(() => undefined);
     }, { signal: withdraw.signal });
     card = await raised;
     // Its tree moved on while the card was being raised: this one is no longer the question.
@@ -566,6 +610,19 @@ export class RegistryCore implements PluginRegistry {
       this.#snap = computeRegistry(plugins, { catalog: this.#o.catalog, adultConfirmed: this.#adult, labels: contributionLabels, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}) });
     });
     part("tell", () => {
+      // A put that runs inside a listener (an unnamed one) tells unnamed, and the outer put's naming comes back after it.
+      const was = this.#telling;
+      this.#telling = steps !== undefined;
+      try {
+        this.#tell(before);
+      } finally {
+        this.#telling = was;
+      }
+    });
+  }
+
+  #tell(before: RegistrySnapshot): void {
+    {
       const changes = registryChanges(before, this.#snap);
       for (const change of changes) this.#listeners.emit(change);
       // A plugin whose tree changed under the same id (an update applied, a folder edited) and is still there, when the
@@ -576,7 +633,7 @@ export class RegistryCore implements PluginRegistry {
         if (was !== undefined && !named.has(id) && (was.treeHash !== rec.treeHash || was.version !== rec.version)) this.#treeListeners.emit({ id });
       }
       this.#recordListeners.emit({ at: 0 });
-    });
+    }
   }
 
   #persist(ids: readonly string[]): void {

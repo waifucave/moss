@@ -14,7 +14,8 @@ import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarg
 import { openLinkFor } from "./open-link";
 import { isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
-import { SEALED_PRESS_WORDS } from "../sealed-pages";
+import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
+import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
@@ -100,6 +101,8 @@ export interface UiSessionOptions {
 /** The most one file of the user's own model may be (the core's import refuses more). */
 
 export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core: string; layer: string }, log: (line: string) => void, options: UiSessionOptions = {}): void {
+  // MOSS's thin scroll bars on every OS but macOS (scroll-bars.ts): the sealed pages carry them as the layer documents do.
+  SEALED_BARS.on = thinBarsOn(process.platform);
   ses.protocol.handle(CORE_SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.host !== "app") return notFound();
@@ -158,7 +161,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       const headers = layerHeaders("text/html; charset=utf-8", [], doc.layers, doc.layer !== "moss", microphone, runtime.layerServesPages(doc.layer));
       // The DNS probe's positive control (the UI test, unpackaged runs only): the same document without its allowlist.
       if (options.unguardedLayers?.has(doc.layer) === true) delete headers["Connection-Allowlist"];
-      return new Response(layerDocument({ css: doc.assets.css, title: doc.pluginId }), { headers });
+      return new Response(layerDocument({ css: doc.assets.css, title: doc.pluginId, bars: thinBarsOn(process.platform) }), { headers });
     }
     if (url.pathname.startsWith("/_icon/")) {
       // The Plugins page's lists: a plugin's icon, even one off or waiting for its OK, as a small still raster picture
@@ -501,6 +504,8 @@ export interface IpcHooks {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide again (`app.openSetup`, the person's press in Settings). */
   openGuide?(): Promise<void>;
+  /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
+  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
   /** A key press or paste in a terminal part's element, to write what the main process derives from its own input;
    *  `frameId` names the focused frame (the review's S2: the record the main process keeps is per frame). */
   terminalInput(windowId: number, frameId: string, pluginId: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
@@ -636,7 +641,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
   // A frame holds itself awake: the sender is the frame, never an argument, so it can hold no other.
   on("moss:hold", (event, a) => {
-    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held);
+    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true);
   });
   on("moss:release", (event, a) => {
     if (!Array.isArray(a.mounts)) return;
@@ -855,6 +860,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
+      ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.

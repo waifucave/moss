@@ -13,6 +13,7 @@
 //   admitted for this OS and version, and `start` then writes the fenced set in the backend's own format into the
 //   session's setup folder. Every other agent, and one outside its tested versions, starts only after the user's OK
 //   (sandbox/oks.ts, asked by the manager).
+import { codexGroupConfig, mergeCodexConfig } from "./bridge/attached";
 import { spawn } from "node:child_process";
 import { noteSpawned } from "../auth/moss-caller";
 import { realpathSync } from "node:fs";
@@ -92,7 +93,7 @@ export interface AcpBackendOptions {
    *  place MOSS keeps them and `runtime` the Bun that runs one (MOSS's own, never the person's `node`). */
   adapter?: AdapterDecl;
   adapters?: AdapterStore;
-  runtime?: () => string;
+  runtime?: () => string | Promise<string>;
 }
 
 /** What checking the person's programs an adapter drives found: their paths for the adapter's variables, or why not. */
@@ -117,6 +118,9 @@ export interface AcpStartSpec extends AgentStartSpec {
   detected?: AgentDetection;
   /** The start's step timer: each step of `start` that ends is named here (the manager logs the line). */
   mark?: (step: string) => void;
+  /** The instruction for an attached session (`bridge/attached.ts`), for a harness whose door is its own session config (Codex's
+   *  `developer_instructions`): set by the manager only for such a harness, and only when the group has tools to name. */
+  attachedInstruction?: string;
   /** How the session picks its computer, as recorded for it (its meta's `shellMode` and `attachedComputer`), and where an
    *  attach is recorded: for a backend that serves the door to its session (MOSS's coding agent). */
   sessionRouting?: { computer: string; kind: "coding" | "agent"; shellMode?: string; attachedComputer?: string; attachedChanged?(device: string): void };
@@ -221,7 +225,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       let runtime: string | undefined;
       let why: string | undefined;
       try {
-        runtime = (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
       } catch (err) {
         why = `MOSS's own runtime can't start it: ${err instanceof Error ? err.message : String(err)}`;
       }
@@ -318,7 +322,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const store = this.#opts.adapters;
     if (a === undefined || store === undefined) return undefined;
     try {
-      (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+      await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
     } catch {
       return undefined; // `detect` says why it can't start
     }
@@ -435,7 +439,10 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
         placedMeta = this.#opts.place(parts, { dir }).meta;
       }
     }
-    const meta = setup.meta || placedMeta ? mergeObjects(setup.meta ?? {}, placedMeta ?? {}) : undefined;
+    // Codex's adapter starts MCP servers beside the session and doesn't wait for them unless asked: asked, the first request of the first
+    // turn already carries our group (measured: codex-acp 2.6.0, `_meta.mcpStartupAwaitTimeoutMs`).
+    const startupMeta = this.id === "codex" ? { mcpStartupAwaitTimeoutMs: 30_000 } : undefined;
+    const meta = setup.meta || placedMeta || startupMeta ? mergeObjects(mergeObjects(startupMeta ?? {}, setup.meta ?? {}), placedMeta ?? {}) : undefined;
     // Windows: every agent runs in its own job object (lane C's), or not at all.
     let job: AgentJobLike | undefined;
     if ((this.#opts.os ?? currentOs()) === "windows") {
@@ -448,7 +455,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     let usesEnv: Record<string, string> = {};
     if (provided) {
       try {
-        command = (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
       } catch (err) {
         throw new ContractError("refused", `${this.id} wasn't started: MOSS's own runtime can't start its adapter (${err instanceof Error ? err.message : String(err)})`);
       }
@@ -462,7 +469,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       command,
       args: [...prefix, ...cmd.acpArgs, ...(setup.args ?? [])],
       cwd: spec.root,
-      env: { ...this.#env(), ...usesEnv, ...(setup.env ?? {}) },
+      env: { ...this.#env(), ...usesEnv, ...harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) }) },
       ...(wire.stderr ? { onStderr: wire.stderr } : {}),
     }, { ...(this.#opts.table ? { table: this.#opts.table } : {}), ...(job ? { job } : {}) });
     if (!proc.contained) throw new ContractError("refused", `${this.id} wasn't started: it couldn't be put in its job object`);
@@ -475,7 +482,10 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       clock: this.#opts.clock,
       process: proc,
       cwd: spec.root,
-      mcpServers: [stdioServerOf(spec.bridge)],
+      // Codex takes our server from its config alone (`CODEX_CONFIG`, above): a server handed in at `session/new` cannot carry `omit_tools_from`,
+      // and one of the same name there takes the config's entry's place, which leaves our tools deferred behind `tool_search` (measured:
+      // codex-measure's every working row hands it in the config only, and the proof's first Codex run saw no tool of ours declared).
+      mcpServers: this.id === "codex" ? [] : [stdioServerOf(spec.bridge)],
       ...(spec.instructions === undefined ? {} : { instructions: spec.instructions }),
       ...(meta ? { meta } : {}),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
@@ -491,6 +501,15 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       ...(this.#opts.startTimeoutMs === undefined ? {} : { startTimeoutMs: this.#opts.startTimeoutMs }),
     });
   }
+}
+
+/** The environment a harness's session adds for our group, over what the sandbox writer already set (`setup`). Session settings
+ *  only, handed in the process's own environment: nothing is written to the person's files. Codex: its `CODEX_CONFIG` carries our
+ *  server's preload and approval settings and the instruction (`bridge/attached.ts`), merged with the writer's profile. Any
+ *  other harness: what the writer set. */
+export function harnessSessionEnv(backend: string, setup: Record<string, string>, base: Record<string, string>, group: { server: string; instruction?: string; bridge?: { command: string; args: readonly string[]; env: Readonly<Record<string, string>> } }): Record<string, string> {
+  if (backend !== "codex") return setup;
+  return { ...setup, CODEX_CONFIG: mergeCodexConfig(setup["CODEX_CONFIG"] ?? base["CODEX_CONFIG"], codexGroupConfig(group)) };
 }
 
 function mergeObjects(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {

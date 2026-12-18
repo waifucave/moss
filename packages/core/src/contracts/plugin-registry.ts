@@ -154,6 +154,9 @@ export interface PluginRegistry {
   approve(id: string, treeHash: string, selection?: Readonly<Record<string, boolean>>): Promise<ApproveResult>;
   /** The user refused it; it stays off until its folder changes. */
   refuse(id: string): Promise<void>;
+  /** Resolves once the records a person's action wrote are on disk; rejects `failed` when a write failed (the change is
+   *  kept and tried again). */
+  recorded?(): Promise<void>;
   watch(fn: (change: RegistryChange) => void): Unsubscribe;
   /** A plugin's tree changed under its id while its state stayed (an update applied that keeps running, a workshop
    *  plugin's edit in place): what `watch` doesn't report. The plugin host reloads its host half on it and its MCP

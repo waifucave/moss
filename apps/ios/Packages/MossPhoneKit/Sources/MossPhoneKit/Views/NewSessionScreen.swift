@@ -5,6 +5,8 @@ public struct NewSessionScreen: View {
     @Bindable var model: NewSessionModel
     let onStarted: (String) -> Void
     let onCancel: () -> Void
+    /// The form appears again when the Agent picker's page goes back; only its first appearance loads the screen afresh.
+    @State private var opened = false
 
     public init(model: NewSessionModel, onStarted: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.model = model; self.onStarted = onStarted; self.onCancel = onCancel
@@ -81,7 +83,11 @@ public struct NewSessionScreen: View {
                     Button("Start") { Task { if let id = await model.start() { onStarted(id) } } }.disabled(!model.canStart)
                 }
             }
-            .task { await model.load() }
+            .task {
+                guard !opened else { return }
+                opened = true
+                await model.open()
+            }
         }
     }
 }

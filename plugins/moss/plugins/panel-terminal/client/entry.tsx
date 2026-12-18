@@ -4,10 +4,11 @@
 // `input` as the trusted event itself: the app's runtime derives the bytes, brackets a paste and asks before one of
 // several lines runs. Its tabs sit in the panel's header row.
 import type { TerminalInputEvent } from "@waifucave/moss-plugin-sdk";
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { usePluginApi, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { TerminalPanel, TerminalTabs } from "./TerminalPanel";
+import { folderName, oscTitle } from "./title";
 import type { TerminalChunk, TerminalTab } from "./types";
 
 export interface TerminalEntryProps {
@@ -35,12 +36,16 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   const [chunks, setChunks] = useState<Record<string, TerminalChunk[]>>({});
   const stops = useRef(new Map<string, () => void>());
   const counter = useRef(0);
+  /** What each terminal shows, for the host's tab: the title its program set, else its folder's name. */
+  const [shows, setShows] = useState<Record<string, string>>({});
 
   const open = async () => {
     if (!term || !props.session || !api.sessions?.get) return;
     const session = await api.sessions.get(props.session);
     const { terminalId } = await term.open({ computer: session.computer, ...(session.root ? { cwd: session.root } : {}), session: props.session, cols: COLS, rows: ROWS });
     counter.current += 1;
+    const where = folderName(session.root) ?? session.computer;
+    setShows((w) => ({ ...w, [terminalId]: where }));
     setTabs((t) => [...t, { id: terminalId, title: `${session.computer} ${counter.current}` }]);
     setActive(terminalId);
     stops.current.set(
@@ -48,6 +53,8 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
       term.onData(terminalId, (data, exited, pipes) => {
         if (pipes) setTabs((t) => t.map((x) => (x.id === terminalId ? { ...x, pipes: true } : x)));
         if (data) setChunks((c) => ({ ...c, [terminalId]: [...(c[terminalId] ?? []), { text: data }] }));
+        const titled = data ? oscTitle(data) : undefined;
+        if (titled !== undefined) setShows((w) => ({ ...w, [terminalId]: titled.trim() !== "" ? titled : where }));
         if (exited) setTabs((t) => t.map((x) => (x.id === terminalId ? { ...x, exited: { code: exited.code ?? 0 } } : x)));
       }),
     );
@@ -89,6 +96,9 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
       return rest;
     });
   };
+
+  // As a host's tab, the tab is titled with what this terminal shows.
+  useTabTitle(props.single !== undefined && active !== undefined ? shows[active] : undefined);
 
   if (!active) return null;
   return (

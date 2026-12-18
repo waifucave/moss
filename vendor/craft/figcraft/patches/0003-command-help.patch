@@ -1,0 +1,431 @@
+diff --git a/crates/engine/src/cmd/view.rs b/crates/engine/src/cmd/view.rs
+--- a/crates/engine/src/cmd/view.rs
++++ b/crates/engine/src/cmd/view.rs
+@@ -638,7 +638,7 @@ pub fn specs() -> Vec<CommandSpec> {
+         spec!(
+             "pref.agents",
+             "Agent settings",
+-            "{controlPort?: 0-65535 (0: any free port), readRoot?: folder agents open files from (empty: the agent folder), writeRoot?: folder agents save to (empty: the agent folder), whenAppClosed?: launch|headless|error, allowedServers?: [ws://host:port/ or wss://host/path/ (no query or key; empty: agents reach no server)]} → the agent settings: what agents the ArtCraft Launcher's switch lets into the open window may do; only the person changes them, never a request confined to automation roots (an agent's)",
++            "{controlPort?: 0-65535 (0: any free port), readRoot?: folder agents open files from (empty: the agent folder), writeRoot?: folder agents save to (empty: the agent folder), whenAppClosed?: launch|headless|error, allowedServers?: [ws://host:port/ or wss://host/path/ (no query or key; empty: agents reach no server)]} → the agent settings: what agents allowed in the open window may do; only the person changes them, never a request confined to automation roots (an agent's)",
+             false,
+             pref_agents
+         ),
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -181,7 +181,55 @@ fn groups_for(app: &FigApp, board: bool) -> &'static [Group] {
+ /// read as one bar.
+ pub(crate) fn bar_width(app: &FigApp) -> f32 {
+     let board = app.session.doc().is_ok_and(figcraft_engine::board::is_board);
+-    main_width(groups_for(app, board), board)
++    fit(groups_for(app, board), board, room(app.canvas.rect)).width
++}
++
++/// The widest the main pill may be on `canvas`: [`pill_rect`] keeps it 8 pt in from each side.
++fn room(canvas: Rect) -> f32 {
++    (canvas.width() - 16.0).max(0.0)
++}
++
++/// What of the main pill fits in `room`, its width as laid out, and what goes into the More menu
++/// at its end. Like MOSS's own toolbars, a bar too wide for its room keeps its controls in order
++/// until the room is used and puts the rest in one More menu at the end: first the end (the mode
++/// switcher, or a board's Templates and Design panel), then Actions, then the tool groups from
++/// the last. Wide enough, the pill is as it was, with no More.
++struct Fit {
++    /// The tool groups shown, from the first.
++    groups: usize,
++    actions: bool,
++    /// The More button shows (something didn't fit), in place of the end.
++    more: bool,
++    width: f32,
++}
++
++/// One tool group's share of the pill: its button, its flyout caret, the gap after it.
++fn group_width(g: &Group) -> f32 {
++    TOOL_CELL + if g.has_flyout() { FLYOUT_GAP + FLYOUT_W } else { 0.0 } + GAP
++}
++
++/// [`Fit`] for `groups` (a board's when `board`) in `room`.
++fn fit(groups: &[Group], board: bool, room: f32) -> Fit {
++    let full = main_width(groups, board);
++    if full <= room {
++        return Fit { groups: groups.len(), actions: true, more: false, width: full };
++    }
++    // The tools, then Actions, then the divider and the More button.
++    let tail = DIVIDER + GAP + TOOL_CELL;
++    let mut width = PAD * 2.0 + tail;
++    let mut shown = 0;
++    for g in groups {
++        if width + group_width(g) > room {
++            break;
++        }
++        width += group_width(g);
++        shown += 1;
++    }
++    let actions = shown == groups.len() && width + TOOL_CELL + GAP <= room;
++    if actions {
++        width += TOOL_CELL + GAP;
++    }
++    Fit { groups: shown, actions, more: true, width }
+ }
+ 
+ /// The main toolbar pill's width: the tool groups with their flyout carets, Actions, the divider
+@@ -198,20 +246,25 @@ fn main_width(groups: &[Group], board: bool) -> f32 {
+ /// Draw · Design · Prototype · Animation · Inspect mode switcher (on a board, its two buttons).
+ fn main_toolbar(app: &mut FigApp, ui: &mut Ui, canvas: Rect, t: &Tokens, board: bool) {
+     let groups = groups_for(app, board);
+-    let width = main_width(groups, board);
++    let fits = fit(groups, board, room(canvas));
++    let width = fits.width;
+     let rect = pill(ui, &mut app.ui.nav, canvas, width, t);
+     let cy = rect.center().y;
+     let scroll = pill_scroll(ui, rect, width);
+     let outer_clip = ui.clip_rect();
+     ui.set_clip_rect(rect.intersect(outer_clip));
+     let mut x = rect.min.x + PAD - scroll;
+-    for g in groups {
++    for g in &groups[..fits.groups] {
+         x = group_cell(app, ui, g, pos2(x, cy), rect.min.y, t);
+     }
+-    x = actions_button(app, ui, x, cy, t);
++    if fits.actions {
++        x = actions_button(app, ui, x, cy, t);
++    }
+     divider(ui, t, x, cy);
+     x += DIVIDER + GAP;
+-    if board {
++    if fits.more {
++        more_button(app, ui, &groups[fits.groups..], !fits.actions, pos2(x, cy), rect.min.y, t);
++    } else if board {
+         // Boards have no prototypes or Dev Mode; the Design panel is hidden until asked for.
+         x = crate::board_picker::button(app, ui, pos2(x, cy), rect.min.y, t) + GAP;
+         let r = Rect::from_center_size(pos2(x + TOOL_CELL / 2.0, cy), vec2(TOOL_CELL, TOOL_CELL));
+@@ -320,24 +373,8 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) ->
+ 
+ /// The mode switcher from `x`: Draw · Design · Prototype · Animation · Inspect (code).
+ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
+-    let modes = [
+-        (Icon::Pencil, tr("Draw")),
+-        (Icon::Frame, tr("Design")),
+-        (Icon::Prototype, tr("Prototype")),
+-        (Icon::Timer, tr("Animation")),
+-        (Icon::Code, tr("Inspect")),
+-    ];
+-    // Animation opens the Motion timeline under the canvas; while it is open it is the mode shown.
+-    let active = if app.ui.motion_open {
+-        3
+-    } else {
+-        match app.ui.right_tab {
+-            crate::RightTab::Design if drawing(app) => 0,
+-            crate::RightTab::Design => 1,
+-            crate::RightTab::Prototype => 2,
+-            crate::RightTab::Inspect => 4,
+-        }
+-    };
++    let modes = modes();
++    let active = active_mode(app);
+     let seg = Rect::from_min_size(pos2(x, cy - TOOL_CELL / 2.0), vec2(modes.len() as f32 * TOOL_CELL, TOOL_CELL));
+     ui.painter().rect_filled(seg, CornerRadius::same(5), t.field);
+     for (i, (icon, tip)) in modes.iter().enumerate() {
+@@ -362,6 +399,114 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
+     }
+ }
+ 
++/// The mode switcher's modes: Draw · Design · Prototype · Animation · Inspect, each with its mark.
++fn modes() -> [(Icon, &'static str); 5] {
++    [
++        (Icon::Pencil, tr("Draw")),
++        (Icon::Frame, tr("Design")),
++        (Icon::Prototype, tr("Prototype")),
++        (Icon::Timer, tr("Animation")),
++        (Icon::Code, tr("Inspect")),
++    ]
++}
++
++/// The mode shown as current: Animation opens the Motion timeline under the canvas; while it is
++/// open it is the mode shown.
++fn active_mode(app: &FigApp) -> usize {
++    if app.ui.motion_open {
++        3
++    } else {
++        match app.ui.right_tab {
++            crate::RightTab::Design if drawing(app) => 0,
++            crate::RightTab::Design => 1,
++            crate::RightTab::Prototype => 2,
++            crate::RightTab::Inspect => 4,
++        }
++    }
++}
++
++/// The More button, the pill's last: a menu of what didn't fit, in the pill's order (the
++/// tool groups `hidden`, Actions when `actions`, then the modes or a board's Templates and Design
++/// panel), at `at` (its left edge, the pill's middle) in the pill whose top is `top`. It reads on
++/// while the tool in use is one of the menu's.
++fn more_button(app: &mut FigApp, ui: &mut Ui, hidden: &[Group], actions: bool, at: egui::Pos2, top: f32, t: &Tokens) {
++    let board = app.session.doc().is_ok_and(figcraft_engine::board::is_board);
++    let r = Rect::from_center_size(pos2(at.x + TOOL_CELL / 2.0, at.y), vec2(TOOL_CELL, TOOL_CELL));
++    let current = app.session.tool.tool;
++    let lit = hidden.iter().any(|g| g.tools.iter().any(|(tid, _)| *tid == current));
++    let resp = tool_cell(ui, t, r, "more", Icon::Dots, lit, tr("More"));
++    let mut tool = None;
++    let mut mode = None;
++    let mut palette = false;
++    let mut templates = false;
++    let mut panel = false;
++    crate::right::menu_popup(&resp).show(|ui| {
++        for (i, g) in hidden.iter().enumerate() {
++            if i > 0 {
++                ui.separator();
++            }
++            for (tid, icon) in g.tools {
++                if crate::right::menu_icon_item(ui, Some(*icon), Some(*tid == current), tr(tid.label()), tid.shortcut()) {
++                    tool = Some((g.key, *tid));
++                    ui.close();
++                }
++            }
++        }
++        if actions {
++            if !hidden.is_empty() {
++                ui.separator();
++            }
++            if crate::right::menu_icon_item(ui, Some(Icon::Actions), Some(app.ui.palette.is_some()), tr("Actions"), crate::shortcuts::shortcut("app.actions").unwrap_or("")) {
++                palette = true;
++                ui.close();
++            }
++        }
++        if !hidden.is_empty() || actions {
++            ui.separator();
++        }
++        if board {
++            if crate::right::menu_icon_item(ui, Some(Icon::Templates), Some(false), tr("Templates"), "") {
++                templates = true;
++                ui.close();
++            }
++            if crate::right::menu_icon_item(ui, Some(Icon::Panels), Some(app.ui.board_panel), tr("Design panel"), crate::shortcuts::shortcut("view.design").unwrap_or("")) {
++                panel = true;
++                ui.close();
++            }
++        } else {
++            let active = active_mode(app);
++            for (i, (icon, label)) in modes().iter().enumerate() {
++                if crate::right::menu_icon_item(ui, Some(*icon), Some(i == active), label, "") {
++                    mode = Some(i);
++                    ui.close();
++                }
++            }
++        }
++    });
++    if let Some((key, tid)) = tool {
++        if let Some(i) = ToolId::ALL.iter().position(|x| *x == tid) {
++            ui.data_mut(|d| d.insert_temp(egui::Id::unique(("tb_last", key)), i as u8));
++        }
++        choose(app, tid);
++    }
++    if let Some(i) = mode {
++        pick_mode(app, i);
++    }
++    if palette {
++        crate::menus::toggle_palette(&mut app.ui);
++    }
++    if panel {
++        app.run("view.design", json!({}));
++    }
++    if templates {
++        app.ui.tool_flyout = Some(crate::board_picker::KEY);
++    }
++    // The Templates picker opens from the More button when the board's own button didn't fit.
++    if app.ui.tool_flyout == Some(crate::board_picker::KEY) {
++        crate::board_picker::picker(app, ui, r, top - 8.0, t);
++    }
++}
++
+ /// Mode `i` of the switcher chosen.
+ fn pick_mode(app: &mut FigApp, i: usize) {
+     app.ui.draw_mode = i == 0;
+@@ -409,18 +554,7 @@ fn help_button(app: &mut FigApp, ui: &mut Ui, canvas: Rect, pill: Rect, t: &Toke
+     ui.painter().circle_filled(hr.center(), 16.0, t.panel);
+     ui.painter().text(hr.center(), Align2::CENTER_CENTER, "?", crate::theme::regular(15.0), t.text);
+     crate::right::menu_popup(&hresp).show(|ui| {
+-        // The Nightly has no update check: the Launcher keeps it on the version it installed.
+-        let checks = !crate::channel::is_nightly();
+-        for (l, c) in [
+-            (tr("Getting started"), "help.gettingStarted"),
+-            (tr("Keyboard shortcuts"), "help.shortcuts"),
+-            (tr("Help page"), "help.page"),
+-            (tr("Check for updates…"), "help.checkForUpdates"),
+-            (tr("About FigCraft"), "help.about"),
+-        ] {
+-            if c == "help.checkForUpdates" && !checks {
+-                continue;
+-            }
++        for (l, c) in [(tr("Keyboard shortcuts"), "help.shortcuts")] {
+             if crate::right::menu_item(ui, l, crate::shortcuts::shortcut(c).unwrap_or("")) {
+                 crate::menus::invoke(app, c);
+                 ui.close();
+diff --git a/crates/ui-egui/src/widgets/board_picker.rs b/crates/ui-egui/src/widgets/board_picker.rs
+--- a/crates/ui-egui/src/widgets/board_picker.rs
++++ b/crates/ui-egui/src/widgets/board_picker.rs
+@@ -16,7 +16,7 @@ use crate::theme::{Tokens, regular};
+ use crate::toolbar::tool_cell;
+ 
+ /// The picker's key while it is open (`app.ui.tool_flyout`).
+-const KEY: &str = "board_templates";
++pub(crate) const KEY: &str = "board_templates";
+ const CARD: egui::Vec2 = vec2(136.0, 104.0);
+ const PICTURE_H: f32 = 76.0;
+ const COLUMNS: usize = 3;
+@@ -67,7 +67,7 @@ struct Pictures(HashMap<&'static str, Option<egui::TextureHandle>>);
+ 
+ /// The picker: a card for each template and one for a table, its bottom at `bottom`, from the
+ /// button `anchor`'s right edge leftwards (inside the canvas).
+-fn picker(app: &mut FigApp, ui: &mut Ui, anchor: Rect, bottom: f32, t: &Tokens) {
++pub(crate) fn picker(app: &mut FigApp, ui: &mut Ui, anchor: Rect, bottom: f32, t: &Tokens) {
+     let ctx = ui.ctx().clone();
+     let mut pictures: Pictures = ctx.data(|d| d.get_temp(area_id())).unwrap_or_default();
+     for tpl in TEMPLATES {
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -165,6 +165,8 @@ mod docked_panel_tests;
+ #[cfg(test)]
+ mod draw_mode_toolbar_tests;
+ #[cfg(test)]
++mod moss_toolbar_fit_tests;
++#[cfg(test)]
+ mod drop_position_tests;
+ #[cfg(test)]
+ mod duplicate_paint_tests;
+diff --git a/crates/ui-egui/src/moss_toolbar_fit_tests.rs b/crates/ui-egui/src/moss_toolbar_fit_tests.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/ui-egui/src/moss_toolbar_fit_tests.rs
+@@ -0,0 +1,129 @@
++//! MOSS: the bottom tool bar fits its panel at every width. Too narrow for the whole pill, its
++//! controls stay in order until the room is used and the rest go into one More menu at its end
++//! (MOSS's own toolbars do the same); wide enough, the pill is as it was.
++
++use egui::accesskit::{Node, Role, Toggled};
++use egui::{Pos2, Rect, pos2, vec2};
++use figcraft_engine::Session;
++use figcraft_engine::tools::ToolId;
++
++use crate::RightTab;
++use crate::layers_drag_tests::Ui;
++
++const MODES: [&str; 5] = ["Draw", "Design", "Prototype", "Animation", "Inspect"];
++
++/// Every AccessKit node of one frame with a role in `roles`: its label, bounds and whether it
++/// reads on.
++fn nodes(u: &mut Ui, roles: &[Role]) -> Vec<(String, Rect, bool)> {
++    u.ctx.enable_accesskit();
++    u.frame(vec![]);
++    let out = u.frame_output(vec![]);
++    let nodes = out.platform_output.accesskit_update.expect("an AccessKit update").nodes;
++    let on = |n: &Node| n.toggled() == Some(Toggled::True);
++    nodes
++        .iter()
++        .map(|(_, n)| n)
++        .filter(|n| roles.contains(&n.role()))
++        .filter_map(|n| {
++            let b = n.bounds()?;
++            let r = Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32));
++            Some((n.label().unwrap_or_default().to_string(), r, on(n)))
++        })
++        .collect()
++}
++
++/// The tool bar's buttons: the pill sits 12 above the canvas's bottom edge and is 48 tall.
++fn bar(u: &mut Ui) -> Vec<(String, Rect, bool)> {
++    let top = u.app.canvas.rect.max.y - 70.0;
++    nodes(u, &[Role::Button]).into_iter().filter(|(_, r, _)| r.center().y > top).collect()
++}
++
++fn click_at(u: &mut Ui, p: Pos2) {
++    u.button(p, true);
++    u.button(p, false);
++    u.frame(vec![]);
++}
++
++/// The menu item whose label starts with `label` while a menu is open.
++fn menu_item(u: &mut Ui, label: &str) -> Option<(Rect, bool)> {
++    nodes(u, &[Role::MenuItem, Role::MenuItemCheckBox]).into_iter().find(|(l, _, _)| l.starts_with(label)).map(|(_, r, on)| (r, on))
++}
++
++/// A screen whose canvas is `canvas` wide: the side panels keep their widths, so the screen is the
++/// canvas plus what they take at the default 1440.
++fn at_canvas(canvas: f32) -> Ui {
++    let mut u = Ui::new(Session::new());
++    let panels = u.screen.x - u.app.canvas.rect.width();
++    u.screen = vec2(canvas + panels, 900.0);
++    for _ in 0..3 {
++        u.frame(vec![]);
++    }
++    assert!((u.app.canvas.rect.width() - canvas).abs() < 1.0, "asked a {canvas} canvas, got {}", u.app.canvas.rect.width());
++    u
++}
++
++/// The panel widths MOSS gives an editor: its column layout's 360 minimum, the 460 drawer, 700,
++/// and every 20 px up to 2000.
++fn widths() -> Vec<f32> {
++    let mut w = vec![360.0, 460.0, 700.0];
++    w.extend((360..=2000).step_by(20).map(|x| x as f32));
++    w
++}
++
++#[test]
++fn the_tool_bar_sits_inside_the_canvas_at_every_width() {
++    let (mut narrow, mut wide) = (0, 0);
++    for w in widths() {
++        let mut u = at_canvas(w);
++        let canvas = u.app.canvas.rect;
++        let buttons = bar(&mut u);
++        assert!(!buttons.is_empty(), "canvas {w}: no tool bar buttons");
++        for (l, r, _) in &buttons {
++            assert!(r.max.x <= canvas.max.x - 8.0 + 0.5, "canvas {w}: {l:?} ends at {} past the canvas's {} less 8", r.max.x, canvas.max.x);
++            assert!(r.min.x >= canvas.min.x + 8.0 - 0.5, "canvas {w}: {l:?} starts at {} before the canvas's {} plus 8", r.min.x, canvas.min.x);
++        }
++        let more = buttons.iter().any(|(l, _, _)| l == "More");
++        let modes = MODES.iter().filter(|m| buttons.iter().any(|(l, _, _)| l == *m)).count();
++        if more {
++            narrow += 1;
++            assert_eq!(modes, 0, "canvas {w}: the modes are in the More menu, not cut in the bar");
++        } else {
++            wide += 1;
++            assert_eq!(modes, 5, "canvas {w}: no More, so the bar shows all five modes");
++        }
++        if w <= 460.0 {
++            assert!(more, "canvas {w}: the whole pill can't fit, so the bar ends in More");
++        }
++    }
++    assert!(narrow > 0 && wide > 0, "the widths tried reach both the narrow bar ({narrow}) and the whole bar ({wide})");
++}
++
++#[test]
++fn the_more_menu_picks_a_mode_the_bar_had_no_room_for() {
++    for w in [360.0, 460.0] {
++        let mut u = at_canvas(w);
++        assert_eq!(u.app.ui.right_tab, RightTab::Design);
++        let (_, more, _) = bar(&mut u).into_iter().find(|(l, _, _)| l == "More").expect("More");
++        click_at(&mut u, more.center());
++        let (inspect, on) = menu_item(&mut u, "Inspect").expect("Inspect in the More menu");
++        assert!(!on, "canvas {w}: Inspect is not the current mode yet");
++        assert!(menu_item(&mut u, "Design").is_some_and(|(_, on)| on), "canvas {w}: Design reads as the current mode");
++        click_at(&mut u, inspect.center());
++        assert_eq!(u.app.ui.right_tab, RightTab::Inspect, "canvas {w}: Inspect chosen from the More menu");
++    }
++}
++
++#[test]
++fn a_tool_from_the_more_menu_is_chosen_and_lights_the_more_button() {
++    // At 360 (the bar's room is 344) the last tool groups, Text and Comment, go into the menu too.
++    let mut u = at_canvas(360.0);
++    let buttons = bar(&mut u);
++    assert!(!buttons.iter().any(|(l, _, _)| l.starts_with("Comment")), "canvas 360: Comment is in the More menu");
++    let (_, more, lit) = buttons.iter().find(|(l, _, _)| l == "More").cloned().expect("More at 360");
++    assert!(!lit, "the More button doesn't read on while the tool in use is in the bar");
++    click_at(&mut u, more.center());
++    let (comment, _) = menu_item(&mut u, "Comment").expect("Comment in the More menu");
++    click_at(&mut u, comment.center());
++    assert_eq!(u.app.session.tool.tool, ToolId::Comment);
++    assert!(bar(&mut u).iter().any(|(l, _, on)| l == "More" && *on), "the More button reads on while its tool is in use");
++}

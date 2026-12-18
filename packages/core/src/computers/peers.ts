@@ -17,6 +17,7 @@ import { offlineAs } from "../tree/remote";
 import type { DeviceRecord, DeviceRegistry } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { TreeComputer, TreeDirectory } from "../tree/tree";
+import { computerKindOf } from "./environment-kind";
 import type { CoreComputerRegistry } from "./registry";
 
 /** Where a computer's part of the tree lives. */
@@ -33,6 +34,10 @@ export const ComputerHello = z.object({
   name: ComputerName,
   os: Os,
   hasDisplay: z.boolean(),
+  /** What kind of environment the sender is (`environment-kind.ts`): `desktop` or `headless`. Optional and a plain string: an older
+   *  computer sends none and reads as unknown; a value this engine doesn't know (a later release's) is taken as none, never as a
+   *  hello that fails. */
+  kind: utf16(32, 1).optional(),
   agents: z.array(utf16(128)).max(64),
   level: Level,
   tree: TreeRoots,
@@ -177,7 +182,8 @@ export class ComputerPeers {
       const self = v.name === registry.self().name;
       const r = self ? this.#o.roots() : this.#roots.get(v.device);
       return {
-        name: v.name, aliases: v.aliases, online: v.state === "online", level: v.level,
+        name: v.name, aliases: v.aliases, online: v.state === "online", level: v.level, device: v.device,
+        ...(computerKindOf(v.kind) === undefined ? {} : { kind: computerKindOf(v.kind)! }),
         ...(r ? { home: r.home, os: r.os, ...(r.botsRoot === undefined ? {} : { botsRoot: r.botsRoot }) } : {}),
       };
     };
@@ -185,6 +191,10 @@ export class ComputerPeers {
       self: () => registry.self().name,
       get: (nameOrAlias) => {
         const v = registry.get(nameOrAlias);
+        return v ? toTree(v) : undefined;
+      },
+      byDevice: (device) => {
+        const v = registry.byDevice(device);
         return v ? toTree(v) : undefined;
       },
     };
@@ -214,7 +224,8 @@ export class ComputerPeers {
   #hello_(): ComputerHello {
     const self = this.#o.registry.self();
     const mcp = this.#o.mcpServers?.();
-    return { name: self.name, os: self.os, hasDisplay: self.hasDisplay, agents: self.agents, level: self.level, tree: this.#o.roots(), ...(mcp === undefined ? {} : { mcpServers: [...mcp].slice(0, 1024) }) };
+    const kind = computerKindOf(self.kind);
+    return { name: self.name, os: self.os, hasDisplay: self.hasDisplay, ...(kind === undefined ? {} : { kind }), agents: self.agents, level: self.level, tree: this.#o.roots(), ...(mcp === undefined ? {} : { mcpServers: [...mcp].slice(0, 1024) }) };
   }
 
   /** This computer's hello to `device`. Asks for that computer's own back while nothing of its hello is held here:
@@ -243,7 +254,8 @@ export class ComputerPeers {
     this.#roots.set(from, h.tree);
     this.#mcp.set(from, h.mcpServers ?? []);
     const up = this.#o.transport.links().find((v) => v.peer === from)?.up ?? true;
-    registry.update(c.name, { os: h.os, hasDisplay: h.hasDisplay, agents: h.agents, level: h.level });
+    // Its kind as it said it; none (an older computer, or a value this engine doesn't know) is unknown, never kept from before.
+    registry.update(c.name, { os: h.os, hasDisplay: h.hasDisplay, kind: computerKindOf(h.kind), agents: h.agents, level: h.level });
     registry.setOnline(registry.byDevice(from)!.name, up);
     // Asked for this computer's hello back (the sender restarted): one, which asks nothing in turn. A paired computer
     // only gets what every online computer is sent anyway.

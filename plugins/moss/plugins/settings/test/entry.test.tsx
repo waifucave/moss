@@ -35,6 +35,8 @@ let relaySetFails = false;
 /** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
 let sandboxNow: Record<string, unknown> | undefined;
 const sandboxCalls: string[] = [];
+let terminalNow: { available: boolean; on: boolean; say: string } | undefined;
+const terminalSets: boolean[] = [];
 /** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
 let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland" } | undefined;
 let screenAfterAsk: typeof screenNow;
@@ -43,7 +45,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -88,8 +90,17 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "screen.ask": () => { screenCalls.push("ask"); if (screenAfterAsk !== undefined) screenNow = screenAfterAsk; return screenNow; },
     "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
+    "cli.path.get": () => { if (terminalNow === undefined) throw new Error("not served"); return terminalNow; },
+    "cli.path.set": (p) => { const on = (p as { on: boolean }).on; terminalSets.push(on); terminalNow = { available: true, on, say: on ? "On. New terminal windows find moss; windows already open don't." : "New terminal windows see the change; windows already open don't." }; return terminalNow; },
+    ...(extra.tools !== undefined ? { "tool.permissions": () => extra.tools } : {}),
     "account.delete": () => ({ applied: false, card: "card-5" }),
     "home.erase": () => ({ applied: false, card: "card-6" }),
+    // A core that serves the sign-ins to Settings (`keys`); without it the method is not served, as for a plugin today.
+    ...(extra.keys ? {
+      "plugin.auth.list": async ({ id }: { id: string }) => { await extra.holdKeys; return { auth: id === "moss" ? [{ index: 0, method: "api-key", state: "signed-in" }, { index: 1, method: "api-key", state: "signed-out" }] : [] }; },
+      "plugin.auth.signIn": () => ({ state: "signed-in" }),
+      "ui.secret": () => ({ opened: true }),
+    } : {}),
   });
   const api = fakeApi({
     computers: { list: async () => extra.computers ?? [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
@@ -143,6 +154,34 @@ describe("settings on the runtime", () => {
     await mount({ section: "account" });
     expect(document.querySelector("[data-sandbox]")).toBeNull();
     sandboxCalls.length = 0;
+  });
+
+  test("the terminal row: the engine's state and line, a press sends the other state once; a row it can't set has no switch; nothing from an engine without it", async () => {
+    terminalNow = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
+    const { core } = await mount({ section: "account" });
+    await act(() => settle());
+    const row = document.querySelector("[data-terminal]") as HTMLElement;
+    expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Use moss in the terminal");
+    expect(row.querySelector("[data-terminal-say]")?.textContent).toBe("New terminal windows see the change; windows already open don't.");
+    const sw = row.querySelector("[data-terminal-switch]") as HTMLElement;
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    await act(() => settle());
+    expect(terminalSets).toEqual([true]);
+    expect((document.querySelector("[data-terminal-switch]") as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    expect(core.calls.filter((c) => c.method === "cli.path.set").map((c) => c.params)).toEqual([{ on: true }]);
+    cleanup();
+    terminalNow = { available: false, on: false, say: "Your shell (tcsh) isn't one MOSS adds a line for. Add /home/p/.moss/bin to its PATH yourself." };
+    await mount({ section: "account" });
+    await act(() => settle());
+    expect(document.querySelector("[data-terminal-say]")?.textContent).toContain("tcsh");
+    expect(document.querySelector("[data-terminal-switch]")).toBeNull();
+    cleanup();
+    terminalNow = undefined;
+    await mount({ section: "account" });
+    await act(() => settle());
+    expect(document.querySelector("[data-terminal]")).toBeNull();
+    terminalSets.length = 0;
   });
 
   test("the Screen row per OS: Windows, Linux X11 and Linux Wayland once allowed say one plain line each and have no grant button", async () => {
@@ -272,10 +311,11 @@ describe("settings on the runtime", () => {
 
   test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {
     const lv = await mount({ section: "levels" });
-    const group = screen.getAllByRole("radiogroup")[0]!;
-    expect(within(group).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
-    expect(within(group).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
-    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
+    // Said, not drawn as a choice that can't be pressed; the question mark says where a level is changed.
+    expect(screen.queryAllByRole("radiogroup")).toEqual([]);
+    expect(document.querySelector("[data-level]")?.textContent).toBe("Ask before risky actions");
+    fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
+    expect(screen.getByRole("tooltip").textContent).toContain("Change a level in MOSS, under Approval level.");
     cleanup();
     const dv = await mount({ section: "devices" });
     expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
@@ -570,7 +610,7 @@ describe("settings on the runtime", () => {
   test("Account, signed out: the sentence, Sign in with Discord and with Google (no email); a press asks the engine once and the line says to finish in the browser", async () => {
     const { core } = await mount({ section: "account" }, { account: { signedIn: false } });
     expect([...document.querySelectorAll("[data-account-sign-in]")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
-    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(document.body.textContent).toContain("Not signed in");
     expect(document.querySelector("[data-account-sign-in=email]")).toBeNull();
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
@@ -644,7 +684,7 @@ describe("settings on the runtime", () => {
     expect(document.querySelectorAll("[data-account-sign-in]")).toHaveLength(2);
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
-    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(document.body.textContent).toContain("Not signed in");
   });
 
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {
@@ -678,5 +718,52 @@ describe("the Wayland lines", () => {
       expect(line.length).toBeGreaterThan(0);
       expect(line.length).toBeLessThanOrEqual(200);
     }
+  });
+});
+
+describe("Keys and sign-ins on the runtime", () => {
+  test("listed from the first paint; where the core doesn't serve the sign-ins the page has no rows and no buttons; a key's press opens MOSS's own key dialog, and no field takes a key here", async () => {
+    const off = await mount({ section: "keys" });
+    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    expect(document.querySelectorAll("[data-key-row]").length).toBe(0);
+    expect(document.querySelector("[data-key-edit]")).toBeNull();
+    expect(off.core.calls.filter((c) => c.method === "ui.secret")).toEqual([]);
+    cleanup();
+    const on = await mount({ section: "keys" }, { keys: true });
+    await act(() => settle());
+    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    const listed = document.querySelectorAll("[data-key-row]");
+    expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
+    const row = document.querySelector('[data-key-row="moss#1"]') as HTMLElement;
+    await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
+    expect(row.querySelector("[data-key-field]")).toBeNull();
+    expect(on.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params)).toEqual([{ id: "moss", index: 1 }]);
+    expect(on.core.calls.filter((c) => c.method === "plugin.auth.signIn")).toEqual([]);
+    // The sign-ins are read once per opening (and again on a change), never in a loop.
+    const reads = on.core.calls.length;
+    await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
+    expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
+  });
+  test("Keys answering after Tools is chosen leaves Tools open with its controls; the section list never moves; a Mac's own tools draw", async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((r) => { answer = r; });
+    // Tools only a Mac has (computer use): preloaded, a kept card rule, one new and always allowed.
+    const tools = { plugins: [{ pluginId: "moss/computer-use", name: "Computer use", server: "computer-use", tools: [
+      { name: "computer", title: "Computer", permission: "ask", declared: "preload", availability: "always", cardRules: [{ bot: "alpha", computers: ["Studio"] }] },
+      { name: "screenshot", permission: "allow", declared: "on-demand", availability: "on-demand", isNew: true, cardRules: [] },
+    ] }] };
+    await mount({ section: "appearance" }, { keys: true, holdKeys: held, tools });
+    const listed = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent);
+    const first = listed();
+    expect(first).toContain("Keys and sign-ins");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Tools" })); await settle(); });
+    await act(async () => { answer(); await settle(); await settle(); });
+    expect(listed()).toEqual(first);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Tools");
+    expect(document.querySelector("[data-page-failed]")).toBeNull();
+    const group = document.querySelector('section[data-item="moss/computer-use"] [role=radiogroup][aria-label$="computer may do"]');
+    expect(group?.querySelector("button[data-value=allow]")).toBeTruthy();
+    expect(screen.getByText("screenshot")).toBeTruthy();
   });
 });

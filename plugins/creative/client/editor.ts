@@ -3,6 +3,7 @@
 // its canvas). A module starts once per document, so each editor and its canvas are kept for the document's life and moved
 // into whichever element shows them. Opens, saves and copies run one at a time; an open is known from the editor's own
 // report of its documents (identity.ts), never from the call that handed the file over.
+import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { nameKey, withExt, type CreativeApp } from "../shared/apps";
 import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
@@ -20,7 +21,8 @@ export interface EditorLike {
   /** The shown document's own unsaved report, as last read. */
   readonly dirty: boolean;
   readonly name?: string;
-  start(base: string, load?: GlueLoader): Promise<void>;
+  setTheme?(theme: EditorTheme): void;
+  start(base: string, load?: GlueLoader, files?: { glue: string; wasm: string }): Promise<void>;
   attach(el: HTMLElement): void;
   call(method: CallMethod, args: unknown[]): Promise<unknown>;
   /** Hands the editor a file and answers only once the editor's own report shows it as a new document it shows. Until then
@@ -184,7 +186,7 @@ export abstract class BaseEditor implements EditorLike {
   }
 
   // ---- what each editor supplies
-  abstract start(base: string, load?: GlueLoader): Promise<void>;
+  abstract start(base: string, load?: GlueLoader, files?: { glue: string; wasm: string }): Promise<void>;
   /** The editor's own report of its documents. `full`: the list too (an open reads it), else the shown one. */
   protected abstract read(ms: number, full: boolean): Promise<Snapshot>;
   protected abstract sendOpen(name: string, bytes: Uint8Array): Promise<void>;
@@ -790,6 +792,12 @@ export function figDocsOf(raw: unknown): DocRef[] {
 }
 
 export class FigEditor extends BaseEditor {
+  #theme?: EditorTheme;
+  setTheme(value: EditorTheme): void {
+    this.#theme = value;
+    if (this.status === "ready") sendTheme(this.canvas, this.app.id, value);
+  }
+
   #eventDirty = false;
   #readySeen = false;
   /** Our own file requests in flight: an editor event meanwhile is never the person's save. */
@@ -804,6 +812,8 @@ export class FigEditor extends BaseEditor {
     c.setAttribute("data-control", "");
     // A save of the document stays unsaved in the editor until the host answers `figcraft:saved` (the person's own Ctrl/Cmd+S).
     c.setAttribute("data-save", "managed");
+    c.setAttribute("data-chrome", "none");
+    c.setAttribute("data-command-key", commandKey());
     c.addEventListener(`${id}:ready`, () => {
       this.#readySeen = true;
     });
@@ -861,7 +871,7 @@ export class FigEditor extends BaseEditor {
     }
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
     this.set("loading");
     this.starting = (async () => {
@@ -875,12 +885,13 @@ export class FigEditor extends BaseEditor {
           u.searchParams.set("save", "managed");
           history.replaceState(history.state, "", `${u.pathname}${u.search}${u.hash}`);
         }
-        const mod = await load(this.app.glue);
-        await mod.default({ module_or_path: new URL(this.app.wasm, root).href });
+        const mod = await load(files.glue);
+        await mod.default({ module_or_path: new URL(files.wasm, root).href });
         const deadline = Date.now() + (this.o.startMs ?? FIG_START_MS);
         while (this.status === "loading" && !(this.#readySeen && this.#raw() !== undefined) && Date.now() < deadline) await sleep(100);
         if (this.status === "loading") {
           if (this.#readySeen && this.#raw() !== undefined) {
+            if (this.#theme) sendTheme(this.canvas, this.app.id, this.#theme);
             this.#notes?.[0]?.remove();
             this.set("ready");
           } else {

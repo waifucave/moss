@@ -6,6 +6,7 @@
 // shows at the next run's start.
 import { spawnSync } from "node:child_process";
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunEntries, HOME_PATH_FOLDERS, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
@@ -265,6 +266,26 @@ export function readGitConfigFile(path: string): string | undefined {
     return buf.toString("utf8", 0, n);
   } catch { return undefined; } finally {
     if (fd !== -1) { try { closeSync(fd); } catch { /* best effort */ } }
+  }
+}
+
+/** `readGitConfigFile` off the event loop (node:fs/promises): the same open flags, the same regular-file check on the
+ *  opened descriptor and the same cap, each step waiting on the disk without holding the loop. */
+export async function readGitConfigFileAsync(path: string): Promise<string | undefined> {
+  let fh: FileHandle | undefined;
+  try {
+    fh = await open(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOCTTY);
+    if (!(await fh.stat()).isFile()) return undefined;
+    const buf = Buffer.alloc(GIT_CONFIG_READ_CAP);
+    let n = 0;
+    while (n < buf.length) {
+      const { bytesRead } = await fh.read(buf, n, buf.length - n, null);
+      if (bytesRead === 0) break;
+      n += bytesRead;
+    }
+    return buf.toString("utf8", 0, n);
+  } catch { return undefined; } finally {
+    if (fh !== undefined) { try { await fh.close(); } catch { /* best effort */ } }
   }
 }
 

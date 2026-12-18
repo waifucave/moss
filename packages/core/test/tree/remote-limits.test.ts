@@ -32,7 +32,7 @@ describe("a Write to another computer past one link message", () => {
     const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Laptop1" };
     const r = await studio.node.tools.run("Write", { file_path: "home/Laptop1/big.txt", content: "a".repeat(REMOTE_WRITE_MAX + 1) }, ctx);
     expect(r.isError).toBe(true);
-    expect((r.output as { message: string }).message).toBe(`home/Laptop1/big.txt: a write carries at most ${REMOTE_WRITE_MAX} bytes to another computer (this one is ${REMOTE_WRITE_MAX + 1}). To carry a big file there, write it on this computer and use Bash: cp <that file> home/Laptop1/big.txt`);
+    expect((r.output as { message: string }).message).toBe(`home/Laptop1/big.txt: a write carries at most ${REMOTE_WRITE_MAX} bytes to another environment (this one is ${REMOTE_WRITE_MAX + 1}). To carry a big file there, write it in this environment and use Bash: cp <that file> home/Laptop1/big.txt`);
     expect(existsSync(join(laptop.home, "big.txt"))).toBe(false);
     // Multi-byte text counts in bytes.
     const wide = await studio.node.tools.run("Write", { file_path: "home/Laptop1/wide.txt", content: "é".repeat(REMOTE_WRITE_MAX / 2 + 1) }, { ...ctx, callId: "c2" });

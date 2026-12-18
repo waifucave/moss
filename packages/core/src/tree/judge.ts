@@ -94,7 +94,7 @@ export async function judgePeer(o: {
   // A read-only command runs with no reviewer and no card at every level, as a bot's does here (the bot check allows
   // it before any level's rule); it writes only its own temp folder.
   if (o.readOnly === true) return { by: "read-only", level };
-  if (d === "deny") throw new ContractError("refused", `${o.computer} doesn't let another computer do this at its level`);
+  if (d === "deny") throw new ContractError("refused", `${o.computer} doesn't let another environment do this at its level`);
   if (!o.answer) {
     if (d === "review" && o.reviewer) {
       const verdict = await o.reviewer({ computer: o.computer, method: o.method, params: o.params, as: o.as, effect: o.effect });

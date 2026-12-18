@@ -32,6 +32,8 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
   const address = typed ?? tab?.url ?? "";
   useEffect(() => setDraft(null), [tab?.id]);
   const addressInput = useRef<HTMLInputElement>(null);
+  // A tab with no page and none loading (or a page-less tab a host opened): the address line says where to type, and the words under the frame say no page is coming.
+  const empty = tab === undefined ? canOpen === true : !tab.loading && tab.url === "";
   useEffect(() => {
     if (focusAddress !== true) return;
     addressInput.current?.focus();
@@ -57,8 +59,8 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
         {!paused && !live && (
           <div className="cl-browser__placeholder">
             <IconGlobe />
-            <p className="cl-browser__placeholder-title">{tab ? S.placeholderTitle : S.noTab}</p>
-            {tab && <p className="cl-browser__placeholder-text">{S.placeholderText}</p>}
+            <p className="cl-browser__placeholder-title">{tab ? (empty ? S.emptyTabTitle : S.placeholderTitle) : S.noTab}</p>
+            {tab && <p className="cl-browser__placeholder-text">{empty ? S.emptyTabText : S.placeholderText}</p>}
           </div>
         )}
       </div>
@@ -87,6 +89,7 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
             autoCapitalize="off"
             autoCorrect="off"
             aria-label={S.address}
+            placeholder={empty ? S.addressHint : undefined}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
             value={address}

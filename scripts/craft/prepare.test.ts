@@ -4,8 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assetProblems, cargoPatchSection, gitBlobSha, orderedPatches, pinProblems, readPins, ROOT, type Pins } from "./prepare";
-import { assetNotice } from "./stage-web";
+import { assetProblems, cargoPatchSection, craftFontsProblems, gitBlobSha, manifestRows, orderedPatches, pinProblems, readPins, ROOT, webFaces, type Pins } from "./prepare";
+import { assetNotice, fontLicences, fontNotice } from "./stage-web";
 
 const tmp = mkdtempSync(join(tmpdir(), "craft-pins-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -28,6 +28,14 @@ describe("the pins", () => {
     expect(pins.editors.gridcraft?.libsRev).toBe(pins.libs.rev);
     expect(pins.twoRevs.rev).not.toBe(pins.libs.rev);
     expect(pins.editors.gridcraft?.commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  test("Design uses its own pinned library revision and rejects a swap to the Sheets revision", () => {
+    const pins = readPins();
+    const design = pins.editors.figcraft!;
+    expect(design.libsRev).toBe("d45308b704a4c60e3538c38294b911ba6fa514f0");
+    expect(design.eguiRev).toBe("6121fec2a54fbbb50246b27a59cfcb818e6921f9");
+    expect(pinProblems({ ...pins, editors: { ...pins.editors, figcraft: { ...design, libsRev: pins.libs.rev } } }).some((p) => p.startsWith("editors.figcraft.libsRev"))).toBe(true);
   });
 
   test("a patch changed by one byte is refused, naming it", () => {
@@ -85,5 +93,52 @@ describe("the Cargo lever", () => {
   test("one path per crate, sorted, with forward slashes on every system", () => {
     const text = cargoPatchSection([{ name: "craft-web-host", dir: "C:\\w\\libs\\crates\\web-host" }, { name: "craft-theme", dir: "/w/libs/crates/theme" }]);
     expect(text).toBe('[patch."https://github.com/storytold/craft-libs"]\ncraft-theme = { path = "/w/libs/crates/theme" }\ncraft-web-host = { path = "C:/w/libs/crates/web-host" }\n');
+  });
+});
+
+describe("craft-fonts, the text faces upstream's releases build with", () => {
+  const H = "a".repeat(64);
+  const manifest = [
+    "# family | style | file | scripts | licence | licence file | sha256 | source",
+    `Inter | Regular | fonts/inter/Inter-Regular.ttf | Latn | OFL-1.1 | fonts/inter/OFL.txt | ${H} | https://example.invalid/inter`,
+    `Inter | SemiBold | fonts/inter/Inter-SemiBold.ttf | Latn | OFL-1.1 | fonts/inter/OFL.txt | ${H} | https://example.invalid/inter`,
+    `Roboto | Regular | fonts/roboto/Roboto.ttf | Latn | OFL-1.1 | fonts/roboto/OFL.txt | ${H} | https://example.invalid/roboto`,
+    `Noto Sans CJK SC | Regular | fonts/noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf | Hans,Hant | OFL-1.1 | fonts/noto-sans-cjk-sc/OFL.txt | ${H} | x`,
+    `Noto Sans Georgian | Regular | fonts/noto-sans-georgian/NotoSansGeorgian.ttf | Geor | OFL-1.1 | fonts/noto-sans-georgian/OFL.txt | ${H} | x`,
+  ].join("\n");
+
+  test("Design is built with craft-fonts at upstream's pinned commit, both manifests pinned", () => {
+    const pins = readPins();
+    expect(pins.editors.figcraft?.craftFonts).toBe(true);
+    expect(pins.craftFonts?.repo).toBe("storytold/craft-fonts");
+    expect(pins.craftFonts?.commit).toBe("37827adc41fd165f9a9234ac40f94dbad353aa69");
+    expect(Object.keys(pins.craftFonts?.manifests ?? {}).sort()).toEqual(["fonts/latin-manifest.txt", "fonts/manifest.txt"]);
+    expect(craftFontsProblems(pins.craftFonts, pins.editors)).toEqual([]);
+  });
+
+  test("an editor that builds with craft-fonts and no pin for it is a problem; a bad pin is named", () => {
+    const editors = { figcraft: { craftFonts: true } } as unknown as Pins["editors"];
+    expect(craftFontsProblems(undefined, editors)).toEqual(["craftFonts is not pinned, but figcraft build with it"]);
+    expect(craftFontsProblems({ repo: "x", commit: "abc", manifests: { "../m.txt": "no" } }, editors)).toEqual([
+      "craftFonts.repo is not owner/name", "craftFonts.commit is not a full commit sha", "craftFonts.manifests: ../m.txt is not a manifest in fonts/", "craftFonts.manifests: ../m.txt's pin is not a SHA-256",
+    ]);
+  });
+
+  test("a manifest's faces, with their licence file and SHA-256; a line without a SHA-256 or leaving the checkout is refused", () => {
+    const rows = manifestRows(manifest);
+    expect(rows.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Roboto Regular", "Noto Sans CJK SC Regular", "Noto Sans Georgian Regular"]);
+    expect(rows[0]).toMatchObject({ file: "fonts/inter/Inter-Regular.ttf", licence: "OFL-1.1", licenceFile: "fonts/inter/OFL.txt", sha256: H });
+    expect(() => manifestRows("Inter | Regular | fonts/inter/Inter-Regular.ttf | Latn | OFL-1.1 | fonts/inter/OFL.txt | nohash | x")).toThrow("without a SHA-256");
+    expect(() => manifestRows(`Inter | Regular | ../Inter.ttf | Latn | OFL-1.1 | fonts/inter/OFL.txt | ${H} | x`)).toThrow("outside the checkout");
+  });
+
+  test("a web build embeds Inter, Georgian and Arabic only (no Roboto, no CJK), and ships their OFL texts with a notice", () => {
+    const web = webFaces(manifestRows(manifest));
+    expect(web.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular"]);
+    const licences = fontLicences(web);
+    expect(licences).toEqual({ "OFL-inter.txt": "fonts/inter/OFL.txt", "OFL-noto-sans-georgian.txt": "fonts/noto-sans-georgian/OFL.txt" });
+    expect(fontNotice({ repo: "storytold/craft-fonts", commit: "c".repeat(40), manifests: {} }, web, licences)).toBe(
+      `The text faces Inter Regular, Inter SemiBold, Noto Sans Georgian Regular are embedded from github.com/storytold/craft-fonts (${"c".repeat(40)}) under the SIL Open Font License 1.1 (OFL-inter.txt, OFL-noto-sans-georgian.txt).\n`,
+    );
   });
 });

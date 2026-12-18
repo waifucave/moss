@@ -16,6 +16,14 @@ const LEAVES: string[] = [
 const POSITIONED: string[] = [];
 
 describe("the panel-files stylesheet", () => {
+  test("the header's title never draws outside its row: it is capped at the row's width and clips, and the folder's name keeps at least 40px", () => {
+    const rules = parseCss(css);
+    const decl = (selector: string, property: string) => rules.find((r) => r.prelude.trim() === selector)?.declarations.find((d) => d.property === property)?.value.trim();
+    expect(decl(".cl-files-title", "max-width")).toBe("100%");
+    expect(decl(".cl-files-title", "overflow")).toBe("hidden");
+    expect(decl(".cl-files-title__name", "min-width")).toBe("40px");
+  });
+
   test("uses exactly the tokens tokens.ts names", () => {
     const used = new Set([...css.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]));
     const listed = new Set(TOKENS.map(cssVariable));

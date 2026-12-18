@@ -19,7 +19,8 @@ import type { HostModule } from "../../../src/contracts/sdk-types";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { modelPluginApiHandlers, secretStoreCredentials } from "../../../src/runtime-sdk/model-plugins/plugin-api";
 import { serveApiHandlers } from "./api-handlers-host";
-import { DESCRIBED_FILE, ModelPlugins, describedKey } from "../../../src/runtime-sdk/model-plugins/service";
+import { closeFileWritesUnder, fileWritesSettled, openFileWritesUnder } from "../../../src/file-writes";
+import { DESCRIBED_FILE, ModelPlugins, ModelPluginsStopped, describedKey } from "../../../src/runtime-sdk/model-plugins/service";
 import { startModelPlugins } from "../../../src/runtime-sdk/model-plugins/start";
 import { installedModelPlugins } from "../../../src/runtime-sdk/model-plugins/index";
 import { fenceLayout } from "../../../src/fence/layout";
@@ -527,6 +528,8 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     await advanceAndSettle(w.clock, 1_000, 500);
     expect((await done).served.has(GOOGLE)).toBe(true);
     w.plugins.stop();
+    // The answers are remembered off the main thread: on disk once the queue has settled.
+    await fileWritesSettled();
   }
 
   test("a first start: the catalog is published at once with the slow adapter on this build's own, and again when it answers", async () => {
@@ -551,6 +554,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       expect(w.changed()).toBe(2);
       // The slow describe keeps its log line.
       expect(w.log.some((l) => /moss\/model-google described its adapter in \d+ ms/.test(l))).toBe(true);
+      await fileWritesSettled();
       expect(JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN].description.id).toBe(GOOGLE);
     } finally {
       w.plugins.stop();
@@ -600,6 +604,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       expect(w.plugins.providerAdapterFor("google", { caller: { kind: "core" } })).toBeUndefined();
       const now = w.plugins.sessionOption({ caller: { kind: "core" } })!;
       expect(now.hostAdapters!.map((a) => a.id)).toEqual(["winter.codex-oauth"]);
+      await fileWritesSettled();
       expect(JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN]).toBeUndefined();
       // A call on it through what the sessions are given now is refused, typed.
       expect(await now.serve!(HOST_MODEL_ADAPTER_SUBTYPES.open, { adapterId: GOOGLE, method: "streamTurn", connection: { providerId: "google" }, stallTimeoutMs: 1000, req: { model: "gemini-2.5-flash", messages: [] } }, { signal: new AbortController().signal })).toMatchObject({ ok: false, error: { code: "not_served" } });
@@ -640,6 +645,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       await advanceAndSettle(w.clock, 80_000, 1_000);
       expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
       // What was remembered stays for the next start.
+      await fileWritesSettled();
       expect(JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN].description.id).toBe(GOOGLE);
     } finally {
       w.plugins.stop();
@@ -676,6 +682,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     const inside = (dir: string) => { const rel = relative(dir, describedPath(home)); return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel); };
     expect(fenceLayout(home, os)["run-folder"].some(inside)).toBe(true);
     // A record whose key isn't this tree's (forged, or copied from another computer) is never served.
+    await fileWritesSettled();
     const file = JSON.parse(readFileSync(describedPath(home), "utf8"));
     file.adapters[GOOGLE_PLUGIN].key = "0".repeat(64);
     writeFileSync(describedPath(home), JSON.stringify(file));
@@ -688,6 +695,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     }
     // The right key with another adapter's id in it isn't served either (the identity check applies to what is read).
     await remembered(home);
+    await fileWritesSettled();
     const file2 = JSON.parse(readFileSync(describedPath(home), "utf8"));
     file2.adapters[GOOGLE_PLUGIN].description.id = "acme.someone-else";
     writeFileSync(describedPath(home), JSON.stringify(file2));
@@ -702,6 +710,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     await remembered(home);
     const planted = join(home, "plugin-data", GOOGLE_PLUGIN);
     mkdirSync(planted, { recursive: true });
+    await fileWritesSettled();
     writeFileSync(join(planted, DESCRIBED_FILE), readFileSync(describedPath(home)));
     rmSync(describedPath(home));
     w = await googleWorld({ home, startMs: 25_000 });
@@ -753,8 +762,65 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       await letThrough(w, 1);
       const snap = await settled;
       expect(snap.served.has(GOOGLE)).toBe(true);
+      await fileWritesSettled();
       expect(remembering(home)?.key).toBe(keyNow(w));
       expect(remembering(home)?.key).not.toBe(keyBefore);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("stopped during a build (a describe still pending): after the stop nothing under the home is made or changed, and the home removed stays gone", async () => {
+    const home = tempDir("moss-stop-mid-build-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      settled.catch(() => undefined);
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      // The engine's stop: the service's, then its home's writes closed (after their one try).
+      w.plugins.stop();
+      await fileWritesSettled();
+      await closeFileWritesUnder(home);
+      const listing = (): string[] => {
+        const out: string[] = [];
+        const walk = (d: string): void => {
+          for (const e of readdirSync(d, { withFileTypes: true })) {
+            const p = join(d, e.name);
+            if (e.isDirectory()) walk(p);
+            else out.push(`${relative(home, p)} ${readFileSync(p).length} ${createHash("sha256").update(readFileSync(p)).digest("hex")}`);
+          }
+        };
+        walk(home);
+        return out.sort();
+      };
+      const before = listing();
+      // The slow describe answers after the stop, and the 2 s after it pass.
+      await letThrough(w, 0);
+      await new Promise<void>((resolve) => { setTimeout(resolve, 2_000); });
+      expect(listing()).toEqual(before);
+      await expect(settled).rejects.toBeDefined();
+      rmSync(home, { recursive: true, force: true });
+      await new Promise<void>((resolve) => { setTimeout(resolve, 300); });
+      expect(existsSync(home)).toBe(false);
+    } finally {
+      w.plugins.stop();
+      openFileWritesUnder(home);
+    }
+  }, 15_000);
+
+  test("stopped with a describe that never answers: the start's promise settles at the stop, not when the describe does", async () => {
+    const home = tempDir("moss-stop-never-answers-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      let outcome: string | undefined;
+      settled.then(() => { outcome = "resolved"; }, (e: unknown) => { outcome = e instanceof ModelPluginsStopped ? "stopped" : String(e); });
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      w.plugins.stop();
+      await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+      expect(outcome).toBe("stopped");
     } finally {
       w.plugins.stop();
     }
@@ -777,6 +843,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       expect(snap.served.has(GOOGLE)).toBe(true);
       const files = catalogFiles(home);
       expect(files).toContain(`catalog-${snap.catalogSha256}.json`);
+      await fileWritesSettled();
       const memory = readFileSync(describedPath(home), "utf8");
       await letThrough(w, 0);
       w.gates[1]!.fail();
@@ -785,6 +852,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       expect(catalogFiles(home)).toEqual(files);
       expect(existsSync(snap.catalogPath)).toBe(true);
       expect(w.plugins.snapshot).toBe(snap);
+      await fileWritesSettled();
       expect(readFileSync(describedPath(home), "utf8")).toBe(memory);
       expect(w.log.some((l) => /left out/.test(l))).toBe(false);
     } finally {
@@ -807,6 +875,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       await letThrough(w, 0);
       await letThrough(w, 1);
       expect((await settled).served.has(GOOGLE)).toBe(true);
+      await fileWritesSettled();
       expect(remembering(home)?.key).toBe(keyNow(w));
     } finally {
       w.plugins.stop();
@@ -860,6 +929,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       await letThrough(w, 1);
       await flush();
       expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+      await fileWritesSettled();
       expect(remembering(home)?.key).toBe(keyNow(w));
     } finally {
       w.plugins.stop();
@@ -935,20 +1005,21 @@ describe("the kept catalog build and the service's stop", () => {
     const { plugins, home } = keeping();
     const built = plugins.refresh(); // publishes at once; the keep waits for a later turn
     plugins.stop();
-    await built;
+    // Its answers come after the stop: given up (nothing more of a stopped service's build is made or written).
+    await expect(built).rejects.toBeInstanceOf(ModelPluginsStopped);
     await plugins.keptWritten(); // settles; the catalog file itself is the publish's, only the kept build is under test
     await pastKeepTimer();
     expect(plugins.buildStats.keptWrites).toBe(0);
     expect(existsSync(join(keptDir(home), "kept-catalog.json"))).toBe(false);
   });
 
-  test("a build that is published after the stop is not kept either", async () => {
+  test("a build asked for after the stop is not made: nothing is written under run/models", async () => {
     const { plugins, home } = keeping();
     plugins.stop();
-    await plugins.refresh();
+    await expect(plugins.refresh()).rejects.toBeInstanceOf(ModelPluginsStopped);
     await plugins.keptWritten();
     await pastKeepTimer();
     expect(plugins.buildStats.keptWrites).toBe(0);
-    expect(existsSync(join(keptDir(home), "kept-catalog.json"))).toBe(false);
+    expect(existsSync(keptDir(home))).toBe(false);
   });
 });

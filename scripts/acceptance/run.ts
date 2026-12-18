@@ -136,8 +136,10 @@ import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-s
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
-import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
+import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
+import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
+import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
 import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
@@ -178,7 +180,7 @@ import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SI
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -684,8 +686,19 @@ interface TableProcess { pid: number; ppid: number; name: string; started?: numb
 /** The processes of this machine as (pid, parent pid, name), read from the system's own process table (no name or pattern
  *  is matched here: the callers walk it from a pid this run started). On Windows each comes with its start: the parent pid
  *  Windows records is never updated when that parent ends, and pids are given out again, so a process older than the one
- *  its parent pid names now isn't that one's child. */
+ *  its parent pid names now isn't that one's child. A machine's table is never empty (this run is in it), so an empty read is
+ *  a query that failed or ran past its time (Windows' process query can on a busy runner): it is read again, up to three
+ *  times; empty after that, the caller is handed the empty list and says the table couldn't be read. */
 async function processTable(): Promise<TableProcess[]> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const out = await processTableOnce();
+    if (out.length > 0) return out;
+    console.error(`acceptance: the process table read came back empty (attempt ${attempt} of 3)`);
+  }
+  return [];
+}
+
+async function processTableOnce(): Promise<TableProcess[]> {
   const out: TableProcess[] = [];
   if (process.platform === "win32") {
     const ps = "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; \"$($_.ProcessId) $($_.ParentProcessId) $t $($_.Name)\" }";
@@ -703,8 +716,9 @@ async function processTable(): Promise<TableProcess[]> {
  *  account of every such process on the machine (each one's start and its parent's) for a row that finds other than one.
  *  A process that started before the one its recorded parent pid names now is not walked through (that pid was given out
  *  again after its own parent ended); such a link process is printed, not counted. */
-async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string }> {
+async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: number[]; account: string; read: boolean }> {
   const table = await processTable();
+  if (table.length === 0) return { pids: [], account: "the system's process table came back empty three times (the query failed or ran past its time)", read: false };
   const byPid = new Map(table.map((p) => [p.pid, p]));
   const childOf = (p: TableProcess): boolean => {
     const parent = byPid.get(p.ppid);
@@ -727,7 +741,7 @@ async function linkSidecarsUnder(root: number, binary: string): Promise<{ pids: 
   const stale = links.filter((p) => !below.has(p.pid) && below.has(p.ppid));
   if (stale.length > 0) console.error(`acceptance: ${basename(binary)} not counted under the engine pid ${root} (its recorded parent started after it): ${stale.map(one).join(", ")}`);
   const account = `the engine pid ${root}: ${engine === undefined ? "not in the table" : at(engine.started)}; every ${basename(binary)} on this machine: ${links.map(one).join(", ") || "none"}`;
-  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account };
+  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account, read: true };
 }
 
 /** Ends a child: SIGTERM, then SIGKILL after `graceMs`. True when it exited by itself before the kill. */
@@ -4314,7 +4328,8 @@ async function setupRun(app: { exe: string; args: string[] }): Promise<void> {
     // The `app` role, as from source: on a packaged core through its test seam when it has one (the card row asks the
     // router for a card's place, card.placement, which the cli role may not), else the CLI as the packaged chain does.
     driver: async () => (harnessIsApp() ? await helloApp("moss-acceptance", {}) : await appDriver()).client,
-    startCodeApp: (port, appearance) => startChild("setup-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+    // Drawn offscreen (`--moss-capture`, as the unit app's): a hidden headless window is "not drawn" and has no picture (the scroll bars row's).
+    startCodeApp: (port, appearance) => startChild("setup-code-app", app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "setup-code-capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], {
       ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }),
     }),
     startMossApp: (port) => {
@@ -4323,7 +4338,7 @@ async function setupRun(app: { exe: string; args: string[] }): Promise<void> {
         ...baseEnv(), MOSS_USER_DATA: join(root, "setup-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "setup-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
       });
     },
-    freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
+    freePort, endChild: (p) => endChild(p), alive, readLog, until, fail, appCli: (words) => appCli(words),
     record: (name, status, detail) => record(stepNumber(FULL_STEPS, name), status, detail),
     statusOf, why,
   });
@@ -5997,32 +6012,48 @@ async function computersRun(): Promise<void> {
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
       const alphaFrom = readLog(alpha.log).length;
-      betaProc.kill("SIGTERM");
-      await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
-      await until("Beta offline on Alpha", 60_000, async () => {
-        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-        return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
-      });
-      const from = fake!.requests.length;
-      const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
-      // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
-      // long sandbox note can push a hook's line past them) and the hook's context beside it.
-      const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
-      if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
-      const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
-      const mountedOff = hostLiveMounts();
-      if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
-      betaProc = await startBeta();
-      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
-      opened.push(betaApp);
-      tb = await terminal(betaHome);
-      await until("Beta online on Alpha again", 120_000, async () => {
-        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
-      const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
-      if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
-      return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)})`;
+      // A measurement beside the engines: a small process of its own writing and flushing its own file, so a stall of
+      // Alpha's while Beta stops and starts is set beside one of the machine's (the same seconds: the machine's).
+      const diskWatch = startDiskWatch();
+      let diskDone = false;
+      const diskSaid = async (): Promise<string> => {
+        diskDone = true;
+        const d = await diskWatch.stop();
+        const line = `the disk watch beside the engines: ${d.writes} writes, ${d.stalls.length === 0 ? "none over 500 ms" : `over 500 ms: ${d.stalls.slice(0, 20).join("; ")}`}`;
+        console.log(`acceptance: ${line}`);
+        return line;
+      };
+      try {
+        betaProc.kill("SIGTERM");
+        await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+        await until("Beta offline on Alpha", 60_000, async () => {
+          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+          return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
+        });
+        const from = fake!.requests.length;
+        const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
+        // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
+        // long sandbox note can push a hook's line past them) and the hook's context beside it.
+        const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
+        if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
+        const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
+        const mountedOff = hostLiveMounts();
+        if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
+        betaProc = await startBeta();
+        betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+        opened.push(betaApp);
+        tb = await terminal(betaHome);
+        await until("Beta online on Alpha again", 120_000, async () => {
+          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+          return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+        }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
+        if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
+        return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;
+      } finally {
+        // On a failure too: its lines are printed beside the engines'.
+        if (!diskDone) await diskSaid().catch(() => undefined);
+      }
     });
     // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
     // home/Beta while the session has it, gone once the session ends (the bot archived, then restored for the rows after).
@@ -6230,7 +6261,8 @@ async function computersRun(): Promise<void> {
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
       const sidecar = async (who: string, root: number | undefined): Promise<number> => {
         if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
-        const seen = root === undefined ? { pids: [], account: "no engine pid" } : await linkSidecarsUnder(root, bin!);
+        const seen = root === undefined ? { pids: [], account: "no engine pid", read: true } : await linkSidecarsUnder(root, bin!);
+        if (!seen.read) fail(`${who}'s link process couldn't be looked for: ${seen.account}`);
         const found = seen.pids;
         if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one (${seen.account})`);
         return found[0]!;
@@ -6995,6 +7027,10 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
     [EDITOR_FOLDER_STEP, () => editorFolderStep(ctx)],
     [PANEL_CLOSE_HANG_STEP, () => panelCloseHangStep(ctx)],
+    [EDITOR_LOOK_STEP, () => editorLookStep(ctx)],
+    [EDITOR_STATE_SET_STEP, () => editorStateSetStep(ctx)],
+    [EDITOR_STATE_BACK_STEP, () => editorStateBackStep(ctx)],
+    [EDITOR_STATE_BACKUP_STEP, () => editorStateBackupStep(ctx)],
     [CREATIVE_LIBRARY_ADD_STEP, () => creativeLibraryAddStep(ctx)],
     [CREATIVE_LIBRARY_CLOSE_STEP, () => creativeLibraryCloseStep(ctx)],
     [CREATIVE_LIBRARY_EXPORT_STEP, () => creativeLibraryExportStep(ctx)],

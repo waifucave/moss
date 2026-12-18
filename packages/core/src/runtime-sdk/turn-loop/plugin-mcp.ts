@@ -47,7 +47,7 @@ import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
 import { LEVEL_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
-import { blocking } from "../../loop-watch";
+import { blocking, point } from "../../loop-watch";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -493,19 +493,32 @@ export class PluginMcp {
   /** The manifest's instructions file, read inside the plugin's folder, capped. */
   #instructions(c: Contribution): string | undefined {
     const path = (c.value as HostServerEntry).instructions;
-    const folder = this.#o.registry.get(c.pluginId)?.folder;
+    const record = this.#o.registry.get(c.pluginId);
+    const folder = record?.folder;
     if (path === undefined || folder === undefined) return undefined;
+    // Read once per installed tree (a slow folder held the listing on it): the tree hash names the files, so an update
+    // reads again. A development folder (no tree hash) is read every time.
+    const key = record?.treeHash !== undefined ? `${c.pluginId}\0${record.treeHash}\0${folder}\0${path}` : undefined;
+    if (key !== undefined && this.#instructionsRead.has(key)) return this.#instructionsRead.get(key);
+    let out: string | undefined;
     try {
       const root = realpathSync(folder);
       const file = realpathSync(join(root, path));
       const rel = relative(root, file);
-      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
-      const text = readFileSync(file, "utf8").trim();
-      return text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) out = undefined;
+      else {
+        const text = readFileSync(file, "utf8").trim();
+        out = text === "" ? undefined : text.slice(0, INSTRUCTIONS_MAX_CHARS);
+      }
     } catch {
-      return undefined;
+      out = undefined;
     }
+    if (key !== undefined) this.#instructionsRead.set(key, out);
+    return out;
   }
+
+  /** Each server's instructions as read, by its plugin's tree (`#instructions`). */
+  readonly #instructionsRead = new Map<string, string | undefined>();
 
   /** The key each active `host` server is served under, and the ones refused (with why). */
   #keys(): { served: { key: string; c: Contribution }[]; refused: { c: Contribution; why: string }[] } {
@@ -586,11 +599,13 @@ export class PluginMcp {
     });
     try {
       const r = await Promise.race([client.request("tools/list", {}, { timeoutMs }), timeout]);
+      point("plugin MCP: a server answered its listing");
       // A tool offered only while its plugin holds a capability (its server's `needs`, any plugin's): one that could only
       // refuse without it isn't listed (the web plugin's WebFetch reads any public page through `network:public`).
       const needs = (c.value as { needs?: Readonly<Record<string, string>> }).needs;
       const granted = needs === undefined ? [] : (this.#o.registry.get(c.pluginId)?.granted ?? []);
-      const tools = (isObject(r) && Array.isArray(r.tools) ? r.tools : []).filter((t): t is Record<string, unknown> => isObject(t) && typeof t.name === "string").filter((t) => {
+      // The listing's tools read (the loop watch names each step of a listing, so a block in one says which).
+      const tools = blocking("plugin MCP: a listing's tools read", () => (isObject(r) && Array.isArray(r.tools) ? r.tools : []).filter((t): t is Record<string, unknown> => isObject(t) && typeof t.name === "string").filter((t) => {
         const need = needs?.[t.name as string];
         return need === undefined || granted.includes(need);
       }).map((t) => {
@@ -612,8 +627,8 @@ export class PluginMcp {
           ...(ui === undefined ? {} : { ui }),
           ...(byLevel.texts === undefined ? {} : { descriptionByLevel: byLevel.texts }),
         };
-      });
-      const instructions = this.#instructions(c);
+      }));
+      const instructions = blocking("plugin MCP: a server's instructions read", () => this.#instructions(c));
       const record = this.#o.registry.get(c.pluginId);
       return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(instructions === undefined ? {} : { instructions }) };
     } finally {
@@ -640,7 +655,7 @@ export class PluginMcp {
     this.#want = want;
     let dropped = false;
     for (const key of [...this.#listed.keys()]) if (!want.has(key)) { this.#listed.delete(key); dropped = true; }
-    if (dropped) this.#listingWatchers.emit();
+    if (dropped) this.#emitListing();
     for (const [key, c] of this.#clients) {
       if (!want.has(key)) {
         c.client.close();
@@ -849,9 +864,9 @@ export class PluginMcp {
           }
           this.#listed.set(key, listed);
           this.#failed.delete(key);
-          this.#listingWatchers.emit();
-          this.#sayClashes();
-          try { this.#o.onListed?.(); } catch { /* a listener never fails a listing */ }
+          this.#emitListing();
+          blocking("plugin MCP: tool clashes checked", () => this.#sayClashes());
+          try { blocking("plugin MCP: onListed", () => this.#o.onListed?.()); } catch { /* a listener never fails a listing */ }
         } catch (err) {
           if (this.#closed) return;
           // Its plugin went while the listing was on (removed, switched off; the host closes its channels then): the server
@@ -875,10 +890,10 @@ export class PluginMcp {
           const before = this.#listed.get(key);
           if ((err as { code?: unknown } | null)?.code === "plugin_stopped" && before !== undefined) {
             this.#listed.set(key, { ...before, stopped: err instanceof Error ? err.message : "plugin stopped" });
-            this.#listingWatchers.emit();
+            this.#emitListing();
           } else {
             this.#listed.delete(key);
-            this.#listingWatchers.emit();
+            this.#emitListing();
             this.#clients.get(key)?.client.close();
             this.#clients.delete(key);
           }
@@ -887,6 +902,11 @@ export class PluginMcp {
     })().finally(() => { this.#inflight.delete(key); });
     this.#inflight.set(key, task);
     return task;
+  }
+
+  /** Tells the listing's watchers (each running session's tool list follows it), as a named step. */
+  #emitListing(): void {
+    blocking("plugin MCP: listing watchers told", () => this.#listingWatchers.emit());
   }
 
   /** Forgets a server's retries: its timer stopped and its count back to none. */

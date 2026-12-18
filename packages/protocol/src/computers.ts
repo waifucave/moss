@@ -12,6 +12,7 @@ import {
 } from "./common";
 import { Card, SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { SETTINGS_LIST_EVENTS, SETTINGS_LIST_METHODS } from "./settings-list";
 
 export const ComputerState = z.enum(["online", "offline", "asleep"]);
 
@@ -22,6 +23,10 @@ export const ComputerView = z.object({
   device: DeviceId,
   os: Os,
   hasDisplay: z.boolean(),
+  /** What kind of environment it is for agents: `desktop` (a MOSS or MOSS Code app is installed there, or one connected this run)
+   *  or `headless` (an engine alone: a server, a VM). Said by the computer itself in its hello; absent from an older one, which reads
+   *  as unknown. A string so that a later value never fails an older reader. */
+  kind: utf16(32, 1).optional(),
   /** Installed ACP agents, by `agentBackends` id (§9.1, §9.3). */
   agents: z.array(utf16(128)).max(64),
   level: Level,
@@ -186,6 +191,8 @@ export type MountStatusKind = z.infer<typeof MountStatusKind>;
 export const MountStatusView = z.object({ status: MountStatusKind, detail: utf16(500) });
 export type MountStatusView = z.infer<typeof MountStatusView>;
 export const COMPUTERS_METHODS = {
+  // The one settings list (G1, settings-list.ts): read, its long choices, and one change on the environment that owns it.
+  ...SETTINGS_LIST_METHODS,
   computerList: defineMethod({
     name: "computer.list", owner: "J", roles: ["app", "cli", "remote", "layer"], capability: "computers.read",
     params: Empty, result: z.object({ computers: z.array(ComputerView) }),
@@ -576,6 +583,7 @@ export const ComputerHelloEvent = coreEvent("computer_hello", {
 export const TerminalOutputEvent = coreEvent("terminal_output", { terminalId: TerminalId, data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional(), pipes: z.literal(true).optional() });
 
 export const COMPUTERS_EVENTS = {
+  ...SETTINGS_LIST_EVENTS,
   mountStatusChanged: defineEvent({
     type: "computers_mount_changed", owner: "J", roles: ["app", "cli", "remote"], capability: "computers.read", schema: MountStatusChangedEvent,
     fixture: { type: "computers_mount_changed", ts: 1781270000000, status: "waiting-for-approval", detail: "Windows is asking for your OK to add the file system the live folders use." },

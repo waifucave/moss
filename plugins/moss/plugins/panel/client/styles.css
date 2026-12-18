@@ -3,11 +3,6 @@
    (`--moss-plugin-moss-*`). Sizes follow the reference app's (as measured for lane G's base theme): session
    cards with 32 px headings and 34 px rows. (The panel host and its toggles are the shell's.) */
 
-.cl-session :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 /* The session column: cards on the surface, each a 32 px heading and 34 px rows, 10 px apart. */
 .cl-session {
   display: flex;

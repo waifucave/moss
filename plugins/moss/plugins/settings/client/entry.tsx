@@ -11,14 +11,14 @@
 import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
 import { S } from "./strings";
-import type { ExtraSection, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
+import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
 
 /** `tool.permissions`' answer. */
 /** A bot's id as a name when nothing better is known: `alpha` -> `Alpha`, `crew/luna` -> `Luna`. */
@@ -186,6 +186,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     setBusy(new Set(busyRef.current));
     if (!ok) setFailed((f) => new Set(f).add(path));
   };
+  // The sandbox row's door to the core, kept the same between draws.
+  const sandboxCall = useMemo(() => (core ? (m: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, {}) : undefined), [core]);
+  const terminalCall = useMemo(() => (core ? (m: string, p: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined), [core]);
   const [themePick, setThemePick] = useState<"light" | "dark" | "system" | undefined>(undefined);
   const [computers, setComputers] = useState<Awaited<ReturnType<NonNullable<NonNullable<typeof api.computers>["list"]>>>>([]);
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
@@ -212,6 +215,42 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   }, [section, core, oneRev, revision]);
   const toolsCall = (m: string, p: unknown): void => {
     void (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p).then(() => setToolsRev((r) => r + 1), () => setFailure(S.choiceFailed(S.section.tools)));
+  };
+  // Keys and sign-ins: every enabled plugin's (`plugin.auth.list`), read when the section is open and after each change.
+  const [keys, setKeys] = useState<KeyRow[] | undefined>(undefined);
+  const [keysRev, setKeysRev] = useState(0);
+  useEffect(() => {
+    if (section !== "keys" || core === undefined || loaded === undefined) return;
+    let live = true;
+    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string }[] }>;
+    void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
+      const connected = a.state === "signed-in";
+      return { id: `${p.id}#${a.index}`, name: plain(p.name), method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
+    }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
+    return () => { live = false; };
+  }, [section, core, loaded, keysRev]);
+  // Whether this host lets Settings reach the sign-ins: the tab is listed from the first paint (the list never moves under a
+  // press), and its buttons come once one read has answered, so a host whose core keeps `plugin.auth.*` to the app's own
+  // window shows no button that could only fail.
+  const [keysReachable, setKeysReachable] = useState(false);
+  useEffect(() => {
+    if (core === undefined || loaded === undefined || keysReachable) return;
+    const first = loaded.plugins.find((p) => p.enabled);
+    if (first === undefined) return;
+    let live = true;
+    void (core.call as (m: string, p: unknown) => Promise<unknown>)("plugin.auth.list", { id: first.id }).then(() => { if (live) setKeysReachable(true); }, () => undefined);
+    return () => { live = false; };
+  }, [core, loaded, keysReachable]);
+  // MOSS's own key dialog is a window of its own: the rows are read again when this page has the focus back.
+  useEffect(() => {
+    if (section !== "keys") return;
+    const again = () => setKeysRev((n) => n + 1);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [section]);
+  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
+    const at = id.lastIndexOf("#");
+    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
   };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
@@ -484,6 +523,22 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           }
         : {})}
       {...(pairing ? { pairing } : {})}
+      {...(sandboxCall ? { sandboxCall } : {})}
+      {...(terminalCall ? { terminalCall } : {})}
+      keys={keys}
+      keysListed={core !== undefined}
+      {...(core && keysReachable
+        ? {
+            // A key is never typed into this page here: MOSS's own key dialog takes it (`ui.secret`, the app's door), and
+            // the row is read again when the dialog's change arrives.
+            onKeyDialog: (id: string) => {
+              const at = id.lastIndexOf("#");
+              return (core.call as (m: string, p: unknown) => Promise<unknown>)("ui.secret", { id: id.slice(0, at), index: Number(id.slice(at + 1)) }).then(() => { setKeysRev((n) => n + 1); return undefined; });
+            },
+            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
+            onKeyRemove: (id: string) => keyCall(id, "plugin.auth.signOut").then(() => { setKeysRev((n) => n + 1); return S.keysCardNote; }),
+          }
+        : {})}
       {...(relay ? { relay } : {})}
       {...(core ? { screenCall: (method: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, {}) } : {})}
       relayPlugins={(loaded?.plugins ?? []).filter((p) => p.id !== "moss" && p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}

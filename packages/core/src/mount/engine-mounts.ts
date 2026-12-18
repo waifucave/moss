@@ -14,6 +14,7 @@ import type { MountInvalidators } from "./invalidators";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { realHome as realHomeOf } from "../real-home";
 import { spawnSync } from "node:child_process";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { homedir } from "node:os";
@@ -420,7 +421,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     return o.registry.list().filter((c) => c.name !== self).map((c) => ({ name: c.name, online: c.state === "online" }));
   };
   let realHome = o.mossHome;
-  try { realHome = realpathSync(o.mossHome); } catch { /* as given */ }
+  try { realHome = realHomeOf(o.mossHome); } catch { /* as given */ }
   let toldTooMany = false;
   // The type of the volume the home is on (macOS), read once: `f_fstypename` from the table, without waiting.
   const homeVolume = o.os === "macos" ? (o.homeVolume ?? (() => volumeOf(realHome)?.fstype))() : undefined;

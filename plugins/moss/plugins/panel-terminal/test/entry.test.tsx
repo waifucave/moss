@@ -121,3 +121,40 @@ describe("the terminal entry", () => {
     header.remove();
   });
 });
+
+describe("a terminal's tab title", () => {
+  test("is what it shows: its folder's name, then the title the program running in it sets", async () => {
+    const { Spot } = await import("@waifucave/moss-plugin-sdk/ui");
+    const { catalogSpot } = await import("@waifucave/moss-plugin-sdk/ui/testing");
+    const feeds = new Map<string, (data: string) => void>();
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      terminal: { open: async () => ({ terminalId: "t1" }), input: async () => undefined, onData: (id, fn) => { feeds.set(id, fn as (d: string) => void); return () => feeds.delete(id); }, resize: async () => undefined, close: async () => undefined },
+    });
+    const titles: (string | null)[] = [];
+    const control: { current: { close(): void } | null } = { current: null };
+    const runtime = runtimeWith({
+      api: () => api,
+      spot: catalogSpot,
+      entries: [{ pluginId: "moss/panel-terminal", id: "panel", spot: "panel", key: "terminal", component: "TerminalEntry", fields: { title: "Terminal" } }],
+      component: (_p, name) => (name === "TerminalEntry" ? (TerminalEntry as never) : undefined),
+    });
+    render(
+      <TestLayer runtime={runtime} spot="app.root">
+        <Spot name="panel" spotKey="terminal" props={{ app: "terminal", session: "code-1", single: { control }, setTitle: (t: string | null) => titles.push(t) }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    expect(titles.at(-1)).toBe("tarot");
+    act(() => feeds.get("t1")!("\u001b]0;bun test\u0007$ "));
+    await act(() => settle());
+    expect(titles.at(-1)).toBe("bun test");
+  });
+
+  test("the title escapes a program sends, and a folder's own name", async () => {
+    const { oscTitle, folderName } = await import("../client/title");
+    expect(oscTitle("a\u001b]2;vim notes.md\u001b\\b\u001b]0;~/code\u0007")).toBe("~/code");
+    expect(oscTitle("plain output")).toBeUndefined();
+    expect([folderName("home/Laptop/code/tarot"), folderName("C:\\Users\\me\\repo\\"), folderName("/"), folderName(undefined)]).toEqual(["tarot", "repo", "/", undefined]);
+  });
+});

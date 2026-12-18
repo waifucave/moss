@@ -6,6 +6,7 @@ import type { SettingsPairing, SettingsSection, ToolsView } from "../client/type
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import { PairCardFrame } from "./pair-card";
 import type { Story } from "./story";
+import { keysStories } from "./keys-stories";
 
 const noop = () => undefined;
 
@@ -15,6 +16,10 @@ const TOOLS: ToolsView = {
       { name: "Export", permission: "ask", availability: "on-demand", declared: "on-demand", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
       { name: "Trim", permission: "allow", availability: "always", declared: "on-demand", isNew: true, cardRules: [] },
       { name: "Cut", permission: "deny", availability: "off", declared: "preload", cardRules: [] },
+    ] },
+    // A tool only a Mac has (computer use): preloaded, with a titled name and a kept card rule.
+    { pluginId: "moss/computer-use", name: "Computer use", server: "computer-use", tools: [
+      { name: "computer", title: "Computer", permission: "ask", availability: "always", declared: "preload", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
     ] },
   ],
 };
@@ -57,7 +62,9 @@ export const settingsStories: Story[] = [
   { id: "settings/plugins", title: "Settings: Plugins", notes: "Each plugin with its state, the OKs it runs with, its logs and its switch (spec §5.8).", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" /> },
   { id: "settings/plugin-logs", title: "Settings: a plugin's logs", notes: "A plugin's log in place of the list, with Back (spec §5.8). Story mode stopped after an error.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" logs /> },
   { id: "settings/bots", title: "Settings: Bots", notes: "Each bot, opening in the bot editor.", width: 1060, height: 820, render: () => <SettingsDemo start="bots" /> },
-  { id: "settings/levels", title: "Settings: Levels", notes: "Each computer's level as this window draws it: the choice is greyed, and one line says where a level is changed today.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" fixedLevels /> },
+  { id: "settings/levels", title: "Settings: Levels", notes: "Each computer's level as a choice, one option a line (MOSS's window: a pick raises a card).", width: 1060, height: 820, render: () => <SettingsDemo start="levels" /> },
+  { id: "settings/levels-1440", title: "Settings: Levels at 1440", notes: "The same choice in a wide window: still one option a line.", width: 1440, height: 900, render: () => <SettingsDemo start="levels" /> },
+  { id: "settings/levels-fixed", title: "Settings: Levels (MOSS Code)", notes: "Where a level can't be changed: each computer's level said, not drawn as a choice; the question mark says where it is changed.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" fixedLevels /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },
@@ -74,4 +81,5 @@ export const settingsStories: Story[] = [
     height: 580,
     render: () => <LanguageChooser languages={LANGUAGES} current="en-US" onPick={noop} onClose={noop} />,
   },
+  ...keysStories,
 ];

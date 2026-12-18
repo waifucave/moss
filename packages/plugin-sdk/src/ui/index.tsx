@@ -29,6 +29,8 @@ import { agentMark, type AgentMarkProps, type BotFaceProps } from "./marks";
 import { FaceCanvas, makeBot } from "./faces";
 
 export * from "./bridge";
+// The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
+export { HelpMark, type HelpMarkProps } from "./HelpMark";
 // A channel to this plugin's host half (`openChannel`): messages and requests of any size, in order (src/channel/).
 export * from "../channel/index";
 export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
@@ -227,6 +229,8 @@ interface Part {
 }
 
 const PartContext = createContext<Part | null>(null);
+/** The props the part's component was given (inline as they are, in a frame decoded): what a hook reads a host's callback from (`useTabTitle`). */
+const PartPropsContext = createContext<Readonly<Record<string, unknown>> | undefined>(undefined);
 
 /** The document's strings, as the core last sent them. */
 const StringsContext = createContext<StringTable>(EMPTY_STRINGS);
@@ -280,9 +284,11 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   }, [pluginId, mount]);
   return (
     <PartContext.Provider value={part}>
-      <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
-        <C props={(props ?? {}) as Record<string, unknown>} tokens={part.tokens} entry={part.entry} />
-      </PartBoundary>
+      <PartPropsContext.Provider value={(props ?? undefined) as Record<string, unknown> | undefined}>
+        <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
+          <C props={(props ?? {}) as Record<string, unknown>} tokens={part.tokens} entry={part.entry} />
+        </PartBoundary>
+      </PartPropsContext.Provider>
     </PartContext.Provider>
   );
 }
@@ -1954,23 +1960,68 @@ export function onDragRegion(target: EventTarget | null, style: (el: Element) =>
   return false;
 }
 
-/** How many parts of this document hold unsaved work now: the frame holds (`bridge.holdAwake`) from the first to the last. */
+/** The title of the panel tab this part fills: what it shows, such as the document's name ("Budget.xlsx"), its working
+ *  name while it is new and unsaved, or the folder a terminal is in. Call it again when that changes (a rename, a Save As,
+ *  another file opened). `undefined` or a blank title, or the part gone, gives the tab back its manifest `title`.
+ *  It is text only: MOSS folds control characters to spaces, keeps at most 256 characters and draws it as plain text,
+ *  never as markup. The tab's icon stays the entry's own (`icon` in the manifest). Only a `panel` entry's part has a tab:
+ *  anywhere else it does nothing. It calls the `setTitle` the shell hands each panel part in its props, which a part may
+ *  also call itself (`null` gives the manifest's title back). */
+export function useTabTitle(title: string | undefined): void {
+  const props = useContext(PartPropsContext);
+  const set = typeof props?.setTitle === "function" ? (props.setTitle as (title: string | null) => void) : undefined;
+  const latest = useRef(set);
+  latest.current = set;
+  const told = title !== undefined && title.trim() !== "" ? title : null;
+  useEffect(() => {
+    latest.current?.(told);
+  }, [told]);
+  useEffect(() => () => latest.current?.(null), []);
+}
+
+/** How many parts of this document hold unsaved work now, and how many of those are to be asked about (no `survivesQuit`):
+ *  the frame holds (`bridge.holdAwake`) from the first to the last, as one that asks while any part asks. */
 let holding = 0;
+let holdingAsks = 0;
+/** What the frame last told: none, a hold that asks, or only holds that survive a quit. */
+let holdTold: "none" | "asks" | "survives" = "none";
+
+function tellHold(): void {
+  const now = holding === 0 ? "none" : holdingAsks > 0 ? "asks" : "survives";
+  if (now === holdTold) return;
+  holdTold = now;
+  const bridge = rt().bridge;
+  if (now === "none") bridge.holdAwake?.(false);
+  else if (now === "asks") bridge.holdAwake?.(true);
+  else bridge.holdAwake?.(true, { survivesQuit: true });
+}
+
+export interface HoldAwakeOptions {
+  /** True when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. The frame is still kept awake, but MOSS asks nothing before a quit, a restart or closing the panel.
+   *  Leave it out (false) for work held only in the page's memory. */
+  survivesQuit?: true;
+}
 
 /** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
  *  sleep for being away from the screen (scrolled away, in a hidden tab, in a minimized or hidden window) meanwhile, so
  *  its document isn't dropped and built again without what the page kept only in memory. False, or the part gone, lets
  *  the usual timer apply again. It keeps a part that is still shown awake; it does not keep a closed part (that still
- *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together. */
-export function useHoldAwake(held: boolean): void {
+ *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together.
+ *  While it holds, MOSS asks before the panel closes, the tab is left or the app quits or restarts, unless
+ *  `survivesQuit` says the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. */
+export function useHoldAwake(held: boolean, opts?: HoldAwakeOptions): void {
+  const survives = opts?.survivesQuit === true;
   useEffect(() => {
     if (!held) return;
-    const bridge = rt().bridge;
-    if (holding++ === 0) bridge.holdAwake?.(true);
+    holding++;
+    if (!survives) holdingAsks++;
+    tellHold();
     return () => {
-      if (--holding === 0) bridge.holdAwake?.(false);
+      holding--;
+      if (!survives) holdingAsks--;
+      tellHold();
     };
-  }, [held]);
+  }, [held, survives]);
 }
 
 /** The shell's window moves by its title areas (`-webkit-app-region: drag` in its CSS): Chromium honors the CSS only in

@@ -10,6 +10,8 @@
 // Run from the repo root: bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts
 //   MOSS_LINK_BIN   the built sidecar (default native/link/target/release/moss-link)
 //   --link-port N   the sidecar's fixed port (default 47123); --control-port N the control port (default 8790)
+//   --relay default n0's public relays for the sidecar (default: none). With a sidecar that has no IP transport (the workflow's
+//                   wrapper sets MOSS_LINK_TEST_NO_IP=1, the link's own switch for tests), every connection goes through a relay.
 //
 // Control (GET, plain JSON answers; the QR goes only to the emulator that asked, never to a log):
 //   /pair                        begin a pairing; answers {pairingId, qr}. In the background the engine's person confirms
@@ -21,6 +23,8 @@
 //   /card?bot=ID | ?session=ID   raise a card for that bot or session: {cardId}
 //   /decision?card=ID            the card's outcome once answered: {decision}
 //   /restart                     stop the engine and start it again on the same home
+//   /halt, /resume               stop the engine (the phone loses its link and dials with backoff), and start it again on the same
+//                                home (answers once it is up): the keep-alive timing (KeepAliveTimingTest)
 //   /phones                      the phones the engine has paired: [{id, app}]
 //   /late?what=card|bot&ms=N     the next card answer or bot made is done at once and answered N ms late
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
@@ -49,6 +53,7 @@ const BIN = process.env.MOSS_LINK_BIN ?? join(repo, "native/link/target/release/
 const LINK_PORT = Number(opt("--link-port") ?? 47123);
 const CONTROL_PORT = Number(opt("--control-port") ?? 8790);
 const ADVERTISE = "10.0.2.2";
+const RELAY = opt("--relay") ?? "disabled";
 // A late answer (`/late`): the next card answer or bot made is done at once, then answered only after `ms`, so the call
 // times out on the phone though the computer took it, and the phone must read the computer back before it tries again.
 // The link stays live meanwhile: only that one call's answer waits. Armed once; a restart drops it.
@@ -143,7 +148,7 @@ async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
     links: {
-      binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${LINK_PORT}` }, handshake: null, publicTime: null,
+      binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: `127.0.0.1:${LINK_PORT}` }, handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
     },
     parts: {
@@ -264,11 +269,20 @@ async function raiseCard(target: { bot?: string; session?: string }): Promise<st
   return cardId;
 }
 
-async function restart(): Promise<void> {
-  log("restarting the engine");
+let halted = false;
+async function halt(): Promise<void> {
+  if (halted) return;
+  log("halting the engine");
   app.close();
   await daemon.stop();
+  halted = true;
+}
+
+async function restart(): Promise<void> {
+  log("restarting the engine");
+  await halt();
   await boot();
+  halted = false;
   // The coding session's driver was this process's: open it again under its id, so it answers after the restart too.
   if (testCoding) {
     const side = daemon.mossParts.bots()!;
@@ -323,6 +337,14 @@ Bun.serve({
           return json({ decision: await Promise.race([d, Bun.sleep(60_000).then(() => "timeout")]) });
         }
         case "/restart": await restart(); return json({ ok: true });
+        case "/halt": await halt(); return json({ ok: true });
+        case "/resume": {
+          if (!halted) return json({ ok: true });
+          await restart();
+          // Over a relay the engine's endpoint takes a moment to reach its relay after it starts: the timing begins after that.
+          if (RELAY !== "disabled") await Bun.sleep(3_000);
+          return json({ ok: true });
+        }
         case "/late": {
           // The next card answer (`what=card`) or bot made (`what=bot`) is answered `ms` late.
           armLate();

@@ -16,6 +16,7 @@
   --hover: rgba(0, 0, 0, 0.04);
   --selected: rgba(0, 0, 0, 0.075);
   --ring: rgba(0, 0, 0, 0.14);
+  --focus-ring: #7A7A7A;
   --primary: #0A0A0A;
   --on-primary: #FFFFFF;
   --user-bg: #0A0A0A;
@@ -42,6 +43,11 @@
   --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
   --shadow: none;
   --panel-shadow: -8px 0 30px rgba(0, 0, 0, 0.14);
+  /* A dialog over the window (Settings, a bot's panel, a bot's menu): its plane, its shadow and the scrim under it (MOSS Code's
+     base theme's `color.float` and `shadow.float`). */
+  --float: #FFFFFF;
+  --float-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08);
+  --scrim: rgba(0, 0, 0, 0.18);
   --radius: 14px;
   /* The glass (the owner, 2026-11-22): the list and the top bars look as MOSS Code's sidebar and bar do. The tint and the
      blur are the same numbers as MOSS Code's (the SDK catalog's `sidebar.tint`, `titlebar.tint`, `titlebar.blur`; a test
@@ -76,6 +82,7 @@
     --hover: rgba(255, 255, 255, 0.05);
     --selected: rgba(255, 255, 255, 0.1);
     --ring: rgba(255, 255, 255, 0.2);
+    --focus-ring: #8C8C8C;
     --primary: #F2F2F2;
     --on-primary: #111111;
     --user-bg: #F2F2F2;
@@ -98,6 +105,9 @@
     --knob-shadow: none;
     --seg-shadow: none;
     --panel-shadow: -8px 0 30px rgba(0, 0, 0, 0.5);
+    --float: #1E1E1E;
+    --float-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --scrim: rgba(0, 0, 0, 0.45);
     --glass-tint: #20202059;
     --bar-tint: #121212FC;
     --glass-ring: rgba(32, 32, 32, 0.9);
@@ -109,9 +119,11 @@
 html, body, #moss { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
 /* Native controls (radio, checkbox, range, select) and the keyboard focus ring take the plain neutral, never the system's blue. An
-   open select's list is the OS's own menu: its highlight is not ours to style. */
+   open select's list is the OS's own menu: its highlight is not ours to style. The ring is thin, soft grey, just inside the control's
+   edge (the base theme's); a text field draws none, its caret shows. */
 :root { accent-color: var(--primary); }
-:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+:focus-visible { outline: 1.5px solid var(--focus-ring); outline-offset: -2px; }
+:where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible { outline: none; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2em; }
@@ -146,7 +158,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .cl-divider:hover .cl-divider__knob, .cl-divider[data-active] .cl-divider__knob { display: inline-flex; }
 .cl-divider__chevron { flex: none; margin: 0 -2px; }
 .cl-divider:focus-visible { outline: none; }
-.cl-divider:focus-visible::before { background: var(--primary); }
+.cl-divider:focus-visible::before { background: var(--focus-ring); }
 
 /* A name or a line cut by its box fades at its end, never "…" (the owner's point 7): the fade shows only while the text is cut,
    as the shell's does (a scroll-driven mask: no scroll room, no fade). */
@@ -265,14 +277,19 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
 .card iframe { display: block; width: 100%; border: 0; border-radius: var(--radius); background: transparent; color-scheme: normal; }
 .card__wait { color: var(--muted); font-size: 13px; }
-.strip { display: grid; gap: 8px; padding: 10px 18px 12px; border-bottom: 1px solid var(--line); background: var(--notice-bg); flex: none; max-height: 60%; overflow-y: auto; overscroll-behavior: contain;
-  /* Its height is its cards' (the first one whole, buttons included, while they fit), up to 60% of the column; past that it scrolls
+.strip { display: grid; gap: 8px; padding: 10px 18px 12px; border-bottom: 1px solid var(--line); background: var(--notice-bg); flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  /* Its height is its cards' (the first one whole, buttons included, while they fit), up to the whole column above the composer (the conversation gives way, never a card's buttons); only a card taller than that scrolls
      inside itself. Its bottom edge is a rule and a short fade onto the conversation under it (a shadow of its own box, outside
      the frames), so a line of the transcript is never cut by a bare edge. */
   box-shadow: 0 8px 8px -8px var(--ring); }
 .strip__who { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; }
 .strip__who .text-button { padding: 2px 9px; font-size: 12px; }
+/* A folded card's press: the quiet text button, the rest of the line's weight, on the who line right after Open (never off at the strip's far edge). */
+.strip__who .strip__open { padding: 2px 4px; border-color: transparent; background: none; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .strip .card { margin: 0; }
+/* Waiting cards never take the whole conversation by themselves: while no card is opened by the person (data-opened), this much of the conversation stays in view and the strip gives way
+   (it scrolls inside itself). CONVERSATION_FLOOR in CardFrame.tsx says the same number. */
+.conversation:has(.strip:not([data-opened])) .messages { min-height: 120px; }
 
 .composer { padding: 8px 18px 16px; flex: none; }
 .composer__files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
@@ -374,3 +391,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 @media (prefers-reduced-motion: reduce) { .status-line__text { animation: none; background: none; color: var(--muted); -webkit-background-clip: border-box; background-clip: border-box; } }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [data-pair-checking] { overflow-wrap: break-word; }
+
+/* MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; macOS keeps its own overlay bars): the one rule of
+   packages/plugin-sdk/src/scroll-bars.ts, thinBarsCss(THIN_BAR_INKS.moss), on when the root carries data-moss-bars="thin". A test holds
+   this block to that function: change it there. */
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"])::-webkit-scrollbar-corner, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-corner { background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-button, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 10px; background-clip: padding-box; background-color: color-mix(in srgb, var(--text, CanvasText) 26%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:hover, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text, CanvasText) 42%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:active, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--text, CanvasText) 54%, transparent); }

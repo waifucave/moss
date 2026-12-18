@@ -23,6 +23,12 @@ describe("the contract mirrors", () => {
     expect([...appContract.CDP_DENIED_METHODS]).toEqual([...CORE_DENIED_METHODS]);
     for (const m of CORE_DENIED_METHODS) expect(appContract.isCdpCallAllowed(m)).toBe(false);
     expect(appContract.isCdpCallAllowed("Page.reload")).toBe(true);
+    // A tab's site icon: the same rule, or the core refuses the app's whole report.
+    expect(appContract.TAB_ICON_MAX).toBe(coreContract.TAB_ICON_MAX);
+    expect([...appContract.TAB_ICON_TYPES]).toEqual([...coreContract.TAB_ICON_TYPES]);
+    for (const icon of ["data:image/png;base64,iVBORw0K", "data:image/svg+xml;base64,PHN2Zy8+", "data:image/vnd.microsoft.icon;base64,AAABAA==", "data:image/png;base64,", "data:text/html;base64,PGI+", "data:image/svg+xml,<svg/>", "https://a.b/i.png", `data:image/png;base64,${"A".repeat(16 * 1024)}`, 3]) {
+      expect(appContract.isTabIcon(icon)).toBe(coreContract.isTabIcon(icon));
+    }
     for (const owner of [{ kind: "user" }, { kind: "bot", bot: "alpha" }, { kind: "bot", bot: "pack/luna" }, { kind: "session", session: "sess_1" }, { kind: "session", session: "a:b.c-d" }, { kind: "plugin", plugin: "acme/tool" }] as const) {
       expect(appContract.partitionFor(owner)).toBe(corePartitionFor(owner));
     }

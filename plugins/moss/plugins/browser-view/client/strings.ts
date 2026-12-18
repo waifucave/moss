@@ -22,6 +22,10 @@ export const S = {
   view: (title: string) => `Page: ${title}`,
   placeholderTitle: "The live page shows here",
   placeholderText: "The page opens here as soon as the browser has it.",
+  /** A tab with no page yet (not loading): where to type, and the words under the frame say so (no page is coming until one is asked for). */
+  addressHint: "Type an address",
+  emptyTabTitle: "No page yet",
+  emptyTabText: "Type an address above to open one.",
   /** A tab the user holds in the view: the bot's commands on it wait. */
   held: "You are using this tab. The bot can see this page, and is paused from clicking and typing in it until you let go.",
   /** The explicit release of a held tab: the bot is told in its conversation and goes on. */

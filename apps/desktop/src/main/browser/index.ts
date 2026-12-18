@@ -61,8 +61,9 @@ export interface BrowserHostOptions {
   report(events: AppTabEvent[]): void;
   /** To the daemon (`browser.hold`): the person took a tab in the view. */
   hold?(id: string, held: boolean): void;
-  /** A tab chord (new, close, next, previous tab) pressed in a shown page: the window's own, never the page's. */
-  tabChord?(chord: "new" | "close" | "next" | "prev"): void;
+  /** A tab chord (new, close, next, previous tab) pressed in a shown page: the window's own, never the page's. `escape` is the plain Escape key: the page gets it too,
+   *  and the window's shell may use it to put the split back while the panel fills the area. */
+  tabChord?(chord: "new" | "close" | "next" | "prev" | "escape"): void;
   assets: ViewportAssets;
   screenReader?: { override?: boolean; probes?: ScreenReaderProbe[]; pollMs?: number };
   /** The tab's menu while it's shown; by default a native menu at the point. */

@@ -9,7 +9,23 @@ import type { ReactNode } from "react";
 import type { AccountControls } from "./account";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
-export type SettingsSection = "account" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "levels";
+export type SettingsSection = "account" | "keys" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "levels";
+
+/** One of the keys and sign-ins a plugin asks for (a model's or a voice's provider): its state only, never a key. */
+export interface KeyRow {
+  /** The host's own id for it (`<plugin id>#<index>`). */
+  id: string;
+  /** The provider's name. */
+  name: string;
+  /** A key pasted here, a sign-in in the person's browser, or one MOSS's engine holds itself. */
+  method: "api-key" | "oauth-pkce" | "custom" | "core";
+  /** Signed in or holding a key: listed first, the rest only by a search or "Add a provider". */
+  connected: boolean;
+  /** Its state in a few words ("Key saved", the account it signed in as, "Expired"). */
+  status: string;
+  /** Lines the host adds under the row (which computer added it, which renews it), drawn as they are. */
+  lines?: ReactNode;
+}
 
 export type ToolPermission = "allow" | "ask" | "deny";
 /** Whether a model is offered a tool at all (spec §6.7): off, behind Glossary (or an agent's own tool search), or preloaded. */
@@ -89,6 +105,10 @@ export interface ExtraSection {
   id: string;
   title: string;
   render: () => ReactNode;
+  /** Its icon in the list; none: the plugin mark. */
+  icon?: ReactNode;
+  /** The words of its settings, for the search box. */
+  index?: string[];
 }
 
 /** A point that takes one filler at a time (spec §5.4 "One at a time"), as `point.active.list` gives it: Settings
@@ -120,7 +140,31 @@ export interface SettingsModalProps {
   values: SettingsValues;
   /** One door for every plain change: a dotted path into `values` (`appearance.theme`) and the new value. */
   onChange: (path: string, value: unknown) => void;
-  onOpenLanguage: () => void;
+  /** Opens the language chooser; none: no Language row. */
+  onOpenLanguage?: () => void;
+  /** Which of MOSS's own sections this app shows, in their order (an app that has no theme or plugin page leaves them out); none:
+   *  all of them, Keys and sign-ins when `keys` is given. An added section with a section's id draws that section's page. */
+  sections?: readonly SettingsSection[];
+  /** Keys and sign-ins is listed from the first paint (its page reads until the rows arrive), so the list never moves under a press. */
+  keysListed?: boolean;
+  /** Keys and sign-ins: every one a plugin asks for, connected or not, undefined while they are read. */
+  keys?: KeyRow[] | undefined;
+  /** A key pasted for a row (the field is emptied as it is sent and never drawn back), a browser sign-in started, or a key removed
+   *  or a sign-out asked (a sealed card first). Each answers a short line to show under the row, or nothing. */
+  onKeySave?: (id: string, key: string) => Promise<string | undefined>;
+  onKeySignIn?: (id: string) => Promise<string | undefined>;
+  /** Where the host keeps keys out of the page (MOSS Code: MOSS's own key dialog, `ui.secret`): an `api-key` row's
+   *  press opens that instead of a field here. */
+  onKeyDialog?: (id: string) => Promise<string | undefined>;
+  onKeyRemove?: (id: string) => Promise<string | undefined>;
+  /** Account rows this app has no setting for (MOSS keeps no name of yours and names no main computer): left out. */
+  hideRows?: readonly ("main" | "themePlugin" | "textSize")[];
+  /** Watch another computer's screen, from its row on Approval level (MOSS's side panel shows it); none: no button. */
+  onWatchScreen?: (computer: string) => void;
+  /** The core's call for the Windows sandbox row (`sandbox.state`, `sandbox.setup`); none: no row. */
+  sandboxCall?: (method: string) => Promise<unknown>;
+  /** The host's way to the engine for "Use moss in the terminal" (`cli.path.get` / `cli.path.set`); absent, the row is not drawn. */
+  terminalCall?: (method: string, params: unknown) => Promise<unknown>;
   /** Opens the setup guide again (Account's "Setup guide" row); none: no row. */
   onOpenSetup?: () => void;
   /** Opens an http or https address in the person's browser (the open-source software row's link). */
