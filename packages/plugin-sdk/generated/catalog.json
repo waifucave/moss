@@ -2388,10 +2388,10 @@
     {
       "name": "color.focus",
       "type": "color",
-      "default": "#0A0A0A",
-      "dark": "#F2F2F2",
+      "default": "#7A7A7A",
+      "dark": "#8C8C8C",
       "follows": "system",
-      "doc": "The keyboard focus ring."
+      "doc": "The keyboard focus ring: a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes."
     },
     {
       "name": "bubble.user.background",
@@ -2896,21 +2896,21 @@
     {
       "name": "focus.ring.color",
       "type": "color",
-      "default": "#0A0A0A",
-      "dark": "#F2F2F2",
-      "doc": "The focus ring's colour: the theme's ink (`color.focus`'s value)."
+      "default": "#7A7A7A",
+      "dark": "#8C8C8C",
+      "doc": "The focus ring's colour: a soft neutral grey (`color.focus`'s value)."
     },
     {
       "name": "focus.ring.width",
       "type": "dimension",
-      "default": "2px",
+      "default": "1.5px",
       "doc": "The focus ring's line."
     },
     {
       "name": "focus.ring.offset",
       "type": "dimension",
-      "default": "1px",
-      "doc": "The gap between a control and its focus ring (a panel's own ring sits inside it, at -2px)."
+      "default": "-2px",
+      "doc": "The gap between a control and its focus ring: negative, so the ring sits just inside the control's edge and follows its corner."
     },
     {
       "name": "line.width",

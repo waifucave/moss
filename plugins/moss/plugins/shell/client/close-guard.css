@@ -52,6 +52,6 @@
 }
 
 .cl-confirm__button:focus-visible {
-  outline: 2px solid var(--moss-color-text-secondary);
-  outline-offset: 1px;
+  outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, #7A7A7A);
+  outline-offset: var(--moss-focus-ring-offset, -2px);
 }

@@ -107,7 +107,7 @@ export function Specimen({ title }: { title: string }): ReactElement {
           <span style={{ color: v("color.success") }}>● Running</span>
           <span style={{ color: v("color.danger") }}>● Failed</span>
           <span style={{ padding: "3px 10px", borderRadius: v("radius.round"), background: v("color.accent.soft"), color: v("color.accent.text") }}>Chosen</span>
-          <span style={{ padding: "3px 10px", borderRadius: v("radius.small"), outline: `2px solid ${v("color.focus")}`, outlineOffset: 2 }}>Focused</span>
+          <span style={{ padding: "3px 10px", borderRadius: v("radius.small"), outline: `1.5px solid ${v("focus.ring.color")}`, outlineOffset: -2 }}>Focused</span>
         </div>
       </main>
     </div>

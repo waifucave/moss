@@ -24,6 +24,8 @@ export interface PanelTabs {
   front: string | null;
   /** Whether the panel shows at all. */
   shown: boolean;
+  /** The panel takes the whole area right of the sidebar, the conversation hidden but kept. Only while `shown`: hiding the panel ends it. */
+  full?: true;
   /** The next number for a tab of one of several. Only grows. */
   seq: number;
   /** While the options page is in front: the tab that was in front before it. A tab opened from the page goes right of it. */
@@ -47,6 +49,8 @@ const insertIndex = (s: PanelTabs): number => {
   return at < 0 ? s.tabs.length : at + 1;
 };
 const settled = (s: PanelTabs): PanelTabs => { const { anchor: _a, ...rest } = s; return rest; };
+/** The panel hidden: its full-area state ends with it. */
+const hidden = (s: PanelTabs): PanelTabs => { const { full: _f, ...rest } = s; return { ...rest, shown: false }; };
 /** Notes the tab in front as the last of its kind in front. */
 const noted = (s: PanelTabs): PanelTabs => {
   const t = s.tabs.find((x) => x.id === s.front);
@@ -119,13 +123,23 @@ export function showOptions(s: PanelTabs): PanelTabs {
 export function closeOptions(s: PanelTabs): PanelTabs {
   if (s.front !== null) return s;
   const back = s.anchor !== undefined && s.tabs.some((t) => t.id === s.anchor) ? s.anchor : s.tabs[s.tabs.length - 1]?.id;
-  return back !== undefined ? front(s, back) : { ...s, shown: false };
+  return back !== undefined ? front(s, back) : hidden(s);
 }
 
 /** Shows or hides the whole panel (`to`, else the other); the tabs stay. */
 export function setShown(s: PanelTabs, to?: boolean): PanelTabs {
   const shown = to ?? !s.shown;
-  return shown === s.shown ? s : { ...s, shown };
+  if (shown === s.shown) return s;
+  return shown ? { ...s, shown } : hidden(s);
+}
+
+/** Makes the shown panel take the whole area (`to`, else the other way round), or puts the split back; a hidden panel has none to fill. */
+export function setFull(s: PanelTabs, to?: boolean): PanelTabs {
+  const full = (to ?? s.full !== true) && s.shown;
+  if (full === (s.full === true)) return s;
+  if (full) return { ...s, full: true };
+  const { full: _f, ...rest } = s;
+  return rest;
 }
 
 /** Closes a tab. The front one hands the front to its right neighbour, else its left one, else the options page. */
@@ -233,5 +247,6 @@ export function sanitize(raw: unknown): PanelTabs {
   const lastRaw = typeof r.last === "object" && r.last !== null ? (r.last as Record<string, unknown>) : {};
   const last = Object.fromEntries(Object.entries(lastRaw).filter(([k, v]) => typeof v === "string" && tabs.some((t) => t.id === v && t.kind === k)));
   const seq = typeof r.seq === "number" && Number.isFinite(r.seq) && r.seq >= 0 ? Math.floor(r.seq) : 0;
-  return { tabs, front, shown: r.shown === true, ...(anchor !== undefined ? { anchor } : {}), ...(Object.keys(last).length > 0 ? { last: last as Record<string, string> } : {}), seq: Math.max(seq, ...tabs.map((t) => Number(/:(\d+)$/.exec(t.id)?.[1] ?? 0))) };
+  const shown = r.shown === true;
+  return { tabs, front, shown, ...(shown && r.full === true ? { full: true as const } : {}), ...(anchor !== undefined ? { anchor } : {}), ...(Object.keys(last).length > 0 ? { last: last as Record<string, string> } : {}), seq: Math.max(seq, ...tabs.map((t) => Number(/:(\d+)$/.exec(t.id)?.[1] ?? 0))) };
 }

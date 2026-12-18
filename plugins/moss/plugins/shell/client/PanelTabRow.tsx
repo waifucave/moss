@@ -15,7 +15,7 @@
 // tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { IconOtherPanels, IconPlus } from "./icons";
+import { IconCollapse, IconExpand, IconOtherPanels, IconPlus } from "./icons";
 import type { PanelTabs, PanelTab } from "./panel-tabs";
 import { S } from "./strings";
 import { TabPill } from "./TabPill";
@@ -27,6 +27,8 @@ export const TAB_ICON = 44;
 /** The row's gap after each tab (`.cl-panel-tabs` gap), the + with its gap, and the row's side padding. */
 export const TAB_GAP = 2;
 const NEW_SLOT = 36;
+/** The full-area button at the row's right end, with its gap. */
+export const FULL_SLOT = 36;
 const PAD = 16;
 /** The + menu opens after the pointer rests on + this long, and closes this long after it leaves both + and the menu. */
 export const MENU_OPEN_DELAY_MS = 180;
@@ -36,9 +38,9 @@ export const MENU_CLOSE_DELAY_MS = 220;
  *  six letters, the close mark) keep their names, which shrink and fade before any goes; only the rest are drawn as their icon (TAB_ICON).
  *  The tab in front keeps its name first, then the others from the left. `icons` lists the indexes drawn as an icon alone; `compact` is
  *  every tab an icon. Pure, so rows decide it. */
-export function layoutFor(room: number | undefined, tabs: number, front = -1): { compact: boolean; icons: number[] } {
+export function layoutFor(room: number | undefined, tabs: number, front = -1, extra = 0): { compact: boolean; icons: number[] } {
   if (room === undefined || tabs === 0) return { compact: false, icons: [] };
-  const avail = room - NEW_SLOT - PAD - tabs * TAB_GAP;
+  const avail = room - NEW_SLOT - extra - PAD - tabs * TAB_GAP;
   let named = tabs;
   while (named > 0 && named * TAB_READABLE + (tabs - named) * TAB_ICON > avail) named--;
   if (named === tabs) return { compact: false, icons: [] };
@@ -73,9 +75,14 @@ export interface PanelTabRowProps {
   /** The types the + menu lists (the picker's options), and a choice from it. */
   types?: readonly NewTabType[];
   onPick?: (id: string) => void;
+  /** The full-area button at the row's right end (drawn when `onFull` is given): whether the panel fills the area now, and a press. */
+  full?: boolean;
+  onFull?: () => void;
+  /** An approval or a question is waiting in the conversation: the button is off, since the conversation must stay in view. */
+  fullBlocked?: boolean;
 }
 
-export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick }: PanelTabRowProps) {
+export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, full = false, onFull, fullBlocked = false }: PanelTabRowProps) {
   const dragging = useRef<string | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<number | undefined>(undefined);
@@ -93,7 +100,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   // The picker's own tab is last and in front while it shows.
   const count = model.tabs.length + (picker ? 1 : 0);
   const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
-  const { icons } = layoutFor(room, count, frontAt);
+  const { icons } = layoutFor(room, count, frontAt, onFull !== undefined ? FULL_SLOT : 0);
   const iconAt = (i: number) => icons.includes(i);
   const onKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -154,6 +161,21 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
         />
       )}
       <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} active={picker} />
+      {onFull !== undefined && (
+        <button
+          type="button"
+          className="cl-panel-tabs__expand"
+          data-panel-expand=""
+          data-full={full || undefined}
+          aria-label={full ? S.panelSplit : fullBlocked ? S.panelFillBlocked : S.panelFill}
+          title={full ? S.panelSplit : fullBlocked ? S.panelFillBlocked : S.panelFill}
+          aria-pressed={full}
+          disabled={fullBlocked && !full}
+          onClick={onFull}
+        >
+          {full ? <IconCollapse /> : <IconExpand />}
+        </button>
+      )}
     </div>
   );
 }

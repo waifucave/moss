@@ -119,13 +119,19 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(113); // with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
+    expect(screenStories.length).toBe(123); // with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
     expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
-    for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
+    // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
+    const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden");
+    for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
+    for (const story of screenStories.filter((s) => hiddenSide(s.id))) {
+      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__sidebar, [data-story="${story.id}"] .cl-sidebar`) === null]).toEqual([story.id, true]);
+      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__bar ~ .cl-window__reveal, [data-story="${story.id}"] .cl-window__main > .cl-window__reveal`) !== null]).toEqual([story.id, true]);
+    }
     for (const story of tabScreens) {
       const frame = root!.querySelector(`[data-story="${story.id}"]`);
-      expect(frame?.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
+      if (!hiddenSide(story.id)) expect(frame?.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
       expect(frame?.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
@@ -165,7 +171,7 @@ describe("the gallery", () => {
     for (const story of screenStories) {
       const frame = root!.querySelector(`[data-story="${story.id}"]`)!;
       const kind = frame.querySelector(".cl-panel-toggles")?.getAttribute("data-kind");
-      expect([story.id, frame.querySelector(".cl-panel-toggles--own, [data-own-menu]")]).toEqual([story.id, null]);
+      expect([story.id, frame.querySelector(".cl-panel-toggles--own, [data-own-menu]") === null]).toEqual([story.id, true]);
       if (PAGES.includes(story.id)) {
         expect([story.id, kind]).toEqual([story.id, undefined]);
       } else if (kind === "agent") {
@@ -190,7 +196,7 @@ describe("the gallery", () => {
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 104]); // with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 114]); // with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -215,6 +221,14 @@ describe("the gallery", () => {
     const parts = [composerTokens, conversationTokens, diffTokens, filesTokens, terminalTokens, panelTokens, settingsTokens, shellTokens, sidebarTokens, pluginIndexTokens, archiveTokens];
     const missing = parts.flatMap((t) => t.TOKENS.map(t.cssVariable)).filter((v) => !theme.includes(`${v}:`));
     expect(missing).toEqual([]);
+  });
+
+  test("the gallery's stand-in for the theme engine carries the base theme's two focus rules, word for word", () => {
+    const gallery = readFileSync(join(import.meta.dir, "../gallery/theme.css"), "utf8");
+    const theme = readFileSync(join(import.meta.dir, "../../base-theme/theme.css"), "utf8");
+    const rules = (css: string) => [...css.matchAll(/^(:focus-visible|:where\(textarea[^\n]*:focus-visible) \{[^}]*\}/gm)].map((m) => m[0].replace(/\s+/g, " "));
+    expect(rules(theme)).toHaveLength(2);
+    expect(rules(gallery)).toEqual(rules(theme));
   });
 
   test("no part's source holds a raw hidden character (bidi controls, zero-width ones, tags, variation selectors): escapes only", () => {

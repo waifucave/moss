@@ -84,11 +84,6 @@
   box-shadow: 0 0 0 1px var(--moss-color-hairline, #E8E8E8);
 }
 
-.cl-usage__segments > button:focus-visible {
-  outline: 2px solid var(--moss-color-focus, #0A0A0A);
-  outline-offset: 1px;
-}
-
 .cl-usage__totals {
   display: flex;
   flex-wrap: wrap;

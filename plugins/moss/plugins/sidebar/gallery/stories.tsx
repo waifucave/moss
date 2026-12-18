@@ -61,14 +61,6 @@ export const stories: Story[] = [
     render: () => <Framed><SidebarDemo link={{ state: "takeover", main: "Studio", here: "Laptop" }} apps={APPS} /></Framed>,
   },
   {
-    id: "sidebar/collapsed",
-    title: "The rail",
-    notes: "Collapsed, every row keeps its accessible name; banners stay as marks; the projects stay. It stays 80 px wide, the room the window's controls take.",
-    width: 80,
-    height: TALL,
-    render: () => <Framed><SidebarDemo collapsed paused onResume={noop} link={{ state: "offline" }} /></Framed>,
-  },
-  {
     id: "sidebar/brand-mark",
     title: "MOSS's mark",
     notes: "The brand mark (docs/moss-brand.md) at the sidebar's 16 px and larger, on the sidebar's ground and on the card's: Night on the light theme, Paper on the dark one.",

@@ -35,11 +35,6 @@
   font: inherit;
 }
 
-.cl-window :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 1px;
-}
-
 .cl-window__sidebar {
   position: relative;
   display: flex;
@@ -757,8 +752,8 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-new-session__agent:has(:focus-visible) {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
+  outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
+  outline-offset: var(--moss-focus-ring-offset);
 }
 
 .cl-new-session__agent input {
@@ -992,12 +987,6 @@ button.cl-tab--start[data-selected] {
 .cl-panel-toggle[aria-pressed="true"] {
   background: var(--moss-color-control);
   color: var(--moss-color-text);
-}
-
-.cl-panel-toggle:focus-visible,
-.cl-panel :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
 }
 
 /* The host: one view, or two one above the other. */
@@ -1252,6 +1241,7 @@ button.cl-tab--start[data-selected] {
 .cl-window[data-skin~="accent"] .cl-chrome-panels {
   --moss-color-accent: var(--cl-skin-accent);
   --moss-color-focus: var(--cl-skin-accent);
+  --moss-focus-ring-color: var(--cl-skin-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1350,6 +1340,31 @@ button.cl-tab--start[data-selected] {
 .cl-window[data-panel-sized][data-panel-mode="drawer"] .cl-window__panel,
 .cl-window[data-panel-sized][data-panel-mode="float"] .cl-window__panel {
   width: var(--cl-panel-w);
+}
+
+/* The panel fills the area right of the sidebar (`data-panel-full`, the column mode only): the panel spans the conversation's track and its
+   own, and the conversation (the bar with it) stays where it is, laid out as before but not drawn and out of the Tab order
+   (`visibility`, not `display`, so its scroll place, its draft and its running turn are untouched). */
+.cl-window[data-panel-full] .cl-window__sidebar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.cl-window[data-panel-full] .cl-window__main {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* Everything in it, whatever a rule inside says (a tab's close mark sets `visible` for itself). */
+.cl-window[data-panel-full] .cl-window__main,
+.cl-window[data-panel-full] .cl-window__main * {
+  visibility: hidden !important;
+}
+
+.cl-window[data-panel-full] .cl-window__panel {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  z-index: 3;
 }
 
 /* The handle (docs/brand.md): every divider between two areas (sidebar | conversation, conversation | panel) is a 9 px area along
@@ -1456,8 +1471,79 @@ button.cl-tab--start[data-selected] {
   user-select: none;
 }
 
+/* The sidebar hidden (`data-sidebar="hidden"`): there is no sidebar element and no strip, so the grid has no sidebar track and the content
+   takes the whole width. The show button sits in the bar's first place, after the window's own controls (`--cl-safe-left`: the
+   macOS buttons' reach, 0 where there are none or in full screen), and the bar's content starts after it. */
+.cl-window[data-sidebar="hidden"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"] {
+  grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-sized][data-panel-mode="column"] {
+  grid-template-columns: minmax(360px, 1fr) var(--cl-panel-w);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel="open"]:not([data-panel-mode="column"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__main {
+  grid-column: 1;
+}
+
+.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel {
+  grid-column: 1 / -1;
+}
+
+.cl-window[data-sidebar="hidden"] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + 14px);
+}
+
+.cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 28px + var(--moss-space-xs));
+}
+
+.cl-window__reveal {
+  position: absolute;
+  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
+  left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s));
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.cl-window__reveal:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+/* Something waits that the sidebar would have shown: a small neutral dot in the text colour, never a hue. */
+.cl-window__reveal-mark {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--moss-color-text);
+  box-shadow: 0 0 0 2px var(--moss-color-surface);
+}
+
 /* The stock sidebar's width (the same on every tab): the kept one or the default (`SIDEBAR_DEFAULT`), set by the window. */
-.cl-window__sidebar .cl-sidebar:not([data-collapsed]) {
+.cl-window__sidebar .cl-sidebar {
   width: var(--cl-sidebar-w);
 }
 

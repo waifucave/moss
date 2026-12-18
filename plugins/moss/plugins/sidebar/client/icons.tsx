@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ChevronRight,
   CodeXml,
-  Folder,
   GitBranch,
   Globe,
   Grid2x2,
@@ -52,7 +51,6 @@ export const IconPause = icon(Pause, 16);
 export const IconLink = icon(Link, 16);
 export const IconArrow = icon(ArrowRight, 16);
 export const IconSidebar = icon(PanelLeft, 18);
-export const IconFolder = icon(Folder, 18);
 export const IconGlobe = icon(Globe, 18);
 export const IconArchive = icon(Archive, 18);
 export const IconChart = icon(ChartColumn, 18);
