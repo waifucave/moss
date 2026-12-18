@@ -38,6 +38,7 @@ export type SessionView = {
   routine?: string;
   shellMode?: string;
   attachedComputer?: string;
+  level?: string;
   definition?: string;
   needsYou?: {
     cards: number;
