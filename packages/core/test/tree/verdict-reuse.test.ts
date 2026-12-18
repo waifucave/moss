@@ -142,7 +142,7 @@ describe("a peer's run of writes and reads reuses the fence's verdict, and only 
 
   test("a create's verdict is kept for that path's first write and nothing else", async () => {
     const seen: HolderPhases[] = [];
-    const { h, home, change } = setup({ phases: (p) => seen.push(p) });
+    const { h, home, change, builds } = setup({ phases: (p) => seen.push(p) });
     const kept = async (): Promise<number> => { await new Promise((r) => setTimeout(r, 30)); return seen.filter((p) => p.op === "writeAt").at(-1)!.phases.find(([n]) => n === "kept")![1]; };
     const make = (p: string) => h.create(p, { ...change, exclusive: false });
     const NEW = "home/Studio/work/new.txt";
@@ -162,9 +162,10 @@ describe("a peer's run of writes and reads reuses the fence's verdict, and only 
     await make("home/Studio/work/swap.txt");
     writeFileSync(join(home, "work", "swap.new"), "zzzz");
     renameSync(join(home, "work", "swap.new"), join(home, "work", "swap.txt"));
-    await h.writeAt("home/Studio/work/swap.txt", 0, text("S"), change);
-    console.log(`verdict reuse: kept (1) or asked (0): the write after a create ${afterCreate}; a path with no create ${noCreate}; after a removal ${afterRemove}`);
+    const swapped = await builds(() => h.writeAt("home/Studio/work/swap.txt", 0, text("S"), change));
+    console.log(`verdict reuse: kept (1) or asked (0): the write after a create ${afterCreate}; a path with no create ${noCreate}; after a removal ${afterRemove}; a replaced file built the fenced set ${swapped} time(s)`);
     expect([afterCreate, noCreate, afterRemove]).toEqual([1, 0, 0]);
+    expect(swapped).toBe(1);
     expect(readFileSync(join(home, "work", "new.txt"), "utf8")).toBe("again");
     expect(readFileSync(join(home, "work", "swap.txt"), "utf8")).toBe("Szzz");
   });
