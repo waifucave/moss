@@ -387,11 +387,10 @@ const pressIn = (ctx: ExampleCtx) => (what: string, selector: string, text?: str
 /** The window's sidebar to a coding session: its row looked for again and again (a session just started reaches the list a moment
  *  later, and its project group may come folded: each look opens folded groups), pressed, and then the sidebar's current row. */
 /** Whether MOSS must ask before leaving a session while its editor holds unsaved work that hot exit already keeps ("Leave this tab?
- *  MOSS Editor has changes that aren't saved."). Today it is not held to anything: over the same steps it asked in run 50302388349
- *  and not in run 50305118496, and it also asked on leaving a session whose own editor held nothing unsaved (the vscode plugin's
- *  hold counts the whole server's backups). So today the card is logged and, shown, pressed "Leave anyway". The plugin's
- *  survivesQuit is to end the card for the editor; then this flips to false and both switches and the quit must meet no card. */
-export const LEAVE_CARD_EXPECTED: boolean | "evidence" = "evidence";
+ *  MOSS Editor has changes that aren't saved."). It must not: the vscode plugin holds with `useHoldAwake(dirty, { survivesQuit:
+ *  true })` (the work is on disk and comes back by itself), so no switch and no quit meets a card. Before that it showed now and
+ *  then (runs 50302388349, 50305118496), also on sessions whose own editor held nothing (the hold counted the whole server). */
+export const LEAVE_CARD_EXPECTED: boolean | "evidence" = false;
 
 /** MOSS's leave card in the window now (not pressed). */
 async function leaveCardShown(ctx: ExampleCtx): Promise<boolean> {
@@ -570,13 +569,14 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   out(`state_sidebar_stored before_quit=${sideBarStored(ctx)} (left at ${st.width} px)`);
   let opened = { s: "", port: undefined as number | undefined };
   for (let round = 1; round <= 2; round++) {
-    // Evidence only: whether MOSS's leave card shows while the app quits (the untitled file's work is unsaved).
+    // Whether MOSS's card shows while the app quits (the untitled file's work is unsaved): held to LEAVE_CARD_EXPECTED.
     let quitCard = false;
     let quitting = true;
     const watching = (async () => { while (quitting && !quitCard) { quitCard = await leaveCardShown(ctx).catch(() => false); await sleep(300); } })();
     await restart().finally(() => { quitting = false; });
     await watching;
     out(`state_app_restarted=true round=${round} leave_card_at_quit=${quitCard}`);
+    if (LEAVE_CARD_EXPECTED === false && quitCard) fail("MOSS asked before quitting though hot exit keeps the editor's unsaved work");
     if (round === 1) {
       // Round 1, a clean restart: the engine starts the server again on its last port when that port is free (831e665c41).
       opened = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
@@ -623,7 +623,7 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   out(`state_trust_page_after=${JSON.stringify(header)} says=${trustPageSays(header)}`);
   if (trustPageSays(header) !== "trusted") problems.push(`the editor's trust page says ${trustPageSays(header)}: ${header}`);
   // The folder no one trusted: still in Restricted Mode (no trust invented).
-  // The untitled file is back unsaved, so the editor holds again: the switch meets MOSS's leave card as before the restart.
+  // The untitled file is back unsaved, so the editor holds again: the switch is checked for MOSS's leave card (LEAVE_CARD_EXPECTED: none).
   const o = await editorOn(ctx, st.untrusted!, UNTRUSTED_FOLDER, "after_restart_to_untrusted");
   await declineStartupQuestion(ctx, o.s, "untrusted_folder_after_restart");
   // The badge shows a moment after the workbench draws, as on the first open: read until it shows, within a bound.
@@ -643,7 +643,7 @@ export async function editorStateBackupStep(ctx: ExampleCtx): Promise<string> {
   if (st.code === undefined || st.backup === undefined) fail(`needs the set row (${st.failed ?? "not run"})`);
   if (st.backup !== "") fail(`before the restart: ${st.backup}`);
   if (st.restarted !== true) fail("needs the back row's restart");
-  // Back from the untrusted folder's session (left last by the back row): MOSS's leave card, evidence only.
+  // Back from the untrusted folder's session (left last by the back row): checked for MOSS's leave card (LEAVE_CARD_EXPECTED: none).
   const { s, port } = await editorOn(ctx, st.code!, TRUSTED_FOLDER, "backup_row_to_trusted");
   // The untitled tab back, still unsaved; its text shown with the tab chosen, as a person looks at it.
   const tabBack = await until("the untitled tab back, marked unsaved", 30_000, async () => ((await facts(ctx, s)).dirty.some((t) => /untitled/i.test(t)) ? true : undefined), async () => JSON.stringify((await facts(ctx, s)).tabs)).then(() => true, () => false);
