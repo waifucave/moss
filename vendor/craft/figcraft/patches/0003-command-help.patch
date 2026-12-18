@@ -299,7 +299,7 @@ diff --git a/crates/ui-egui/src/moss_toolbar_fit_tests.rs b/crates/ui-egui/src/m
 new file mode 100644
 --- /dev/null
 +++ b/crates/ui-egui/src/moss_toolbar_fit_tests.rs
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,129 @@
 +//! MOSS: the bottom tool bar fits its panel at every width. Too narrow for the whole pill, its
 +//! controls stay in order until the room is used and the rest go into one More menu at its end
 +//! (MOSS's own toolbars do the same); wide enough, the pill is as it was.
@@ -351,84 +351,77 @@ new file mode 100644
 +    nodes(u, &[Role::MenuItem, Role::MenuItemCheckBox]).into_iter().find(|(l, _, _)| l.starts_with(label)).map(|(_, r, on)| (r, on))
 +}
 +
-+/// A screen `width` wide: the canvas's room after the side panels.
-+fn at_width(width: f32) -> Ui {
++/// A screen whose canvas is `canvas` wide: the side panels keep their widths, so the screen is the
++/// canvas plus what they take at the default 1440.
++fn at_canvas(canvas: f32) -> Ui {
 +    let mut u = Ui::new(Session::new());
-+    u.screen = vec2(width, 900.0);
++    let panels = u.screen.x - u.app.canvas.rect.width();
++    u.screen = vec2(canvas + panels, 900.0);
 +    for _ in 0..3 {
 +        u.frame(vec![]);
 +    }
++    assert!((u.app.canvas.rect.width() - canvas).abs() < 1.0, "asked a {canvas} canvas, got {}", u.app.canvas.rect.width());
 +    u
++}
++
++/// The panel widths MOSS gives an editor: its column layout's 360 minimum, the 460 drawer, 700,
++/// and every 20 px up to 2000.
++fn widths() -> Vec<f32> {
++    let mut w = vec![360.0, 460.0, 700.0];
++    w.extend((360..=2000).step_by(20).map(|x| x as f32));
++    w
 +}
 +
 +#[test]
 +fn the_tool_bar_sits_inside_the_canvas_at_every_width() {
 +    let (mut narrow, mut wide) = (0, 0);
-+    for w in (700..=2000).step_by(20) {
-+        let mut u = at_width(w as f32);
++    for w in widths() {
++        let mut u = at_canvas(w);
 +        let canvas = u.app.canvas.rect;
-+        if canvas.width() < 160.0 {
-+            continue;
-+        }
 +        let buttons = bar(&mut u);
-+        assert!(!buttons.is_empty(), "screen {w}: no tool bar buttons");
++        assert!(!buttons.is_empty(), "canvas {w}: no tool bar buttons");
 +        for (l, r, _) in &buttons {
-+            assert!(r.max.x <= canvas.max.x - 8.0 + 0.5, "screen {w}: {l:?} ends at {} past the canvas's {} less 8", r.max.x, canvas.max.x);
-+            assert!(r.min.x >= canvas.min.x + 8.0 - 0.5, "screen {w}: {l:?} starts at {} before the canvas's {} plus 8", r.min.x, canvas.min.x);
++            assert!(r.max.x <= canvas.max.x - 8.0 + 0.5, "canvas {w}: {l:?} ends at {} past the canvas's {} less 8", r.max.x, canvas.max.x);
++            assert!(r.min.x >= canvas.min.x + 8.0 - 0.5, "canvas {w}: {l:?} starts at {} before the canvas's {} plus 8", r.min.x, canvas.min.x);
 +        }
 +        let more = buttons.iter().any(|(l, _, _)| l == "More");
 +        let modes = MODES.iter().filter(|m| buttons.iter().any(|(l, _, _)| l == *m)).count();
 +        if more {
 +            narrow += 1;
-+            assert_eq!(modes, 0, "screen {w}: the modes are in the More menu, not cut in the bar");
++            assert_eq!(modes, 0, "canvas {w}: the modes are in the More menu, not cut in the bar");
 +        } else {
 +            wide += 1;
-+            assert_eq!(modes, 5, "screen {w}: no More, so the bar shows all five modes");
++            assert_eq!(modes, 5, "canvas {w}: no More, so the bar shows all five modes");
++        }
++        if w <= 460.0 {
++            assert!(more, "canvas {w}: the whole pill can't fit, so the bar ends in More");
 +        }
 +    }
 +    assert!(narrow > 0 && wide > 0, "the widths tried reach both the narrow bar ({narrow}) and the whole bar ({wide})");
 +}
 +
-+/// The narrowest screen whose canvas still shows a More button with the first tool groups beside it.
-+fn narrow_with_more() -> Ui {
-+    for w in (700..=2000).step_by(20) {
-+        let mut u = at_width(w as f32);
-+        if u.app.canvas.rect.width() < 300.0 {
-+            continue;
-+        }
-+        if bar(&mut u).iter().any(|(l, _, _)| l == "More") {
-+            return u;
-+        }
-+    }
-+    panic!("no screen width showed the More button")
-+}
-+
 +#[test]
 +fn the_more_menu_picks_a_mode_the_bar_had_no_room_for() {
-+    let mut u = narrow_with_more();
-+    assert_eq!(u.app.ui.right_tab, RightTab::Design);
-+    let (_, more, _) = bar(&mut u).into_iter().find(|(l, _, _)| l == "More").expect("More");
-+    click_at(&mut u, more.center());
-+    let (inspect, on) = menu_item(&mut u, "Inspect").expect("Inspect in the More menu");
-+    assert!(!on, "Inspect is not the current mode yet");
-+    assert!(menu_item(&mut u, "Design").is_some_and(|(_, on)| on), "Design reads as the current mode");
-+    click_at(&mut u, inspect.center());
-+    assert_eq!(u.app.ui.right_tab, RightTab::Inspect, "Inspect chosen from the More menu");
++    for w in [360.0, 460.0] {
++        let mut u = at_canvas(w);
++        assert_eq!(u.app.ui.right_tab, RightTab::Design);
++        let (_, more, _) = bar(&mut u).into_iter().find(|(l, _, _)| l == "More").expect("More");
++        click_at(&mut u, more.center());
++        let (inspect, on) = menu_item(&mut u, "Inspect").expect("Inspect in the More menu");
++        assert!(!on, "canvas {w}: Inspect is not the current mode yet");
++        assert!(menu_item(&mut u, "Design").is_some_and(|(_, on)| on), "canvas {w}: Design reads as the current mode");
++        click_at(&mut u, inspect.center());
++        assert_eq!(u.app.ui.right_tab, RightTab::Inspect, "canvas {w}: Inspect chosen from the More menu");
++    }
 +}
 +
 +#[test]
 +fn a_tool_from_the_more_menu_is_chosen_and_lights_the_more_button() {
-+    // Narrow enough that the last tool groups go into the menu too.
-+    let mut u = at_width(700.0);
-+    let mut w = 700.0;
-+    while bar(&mut u).iter().any(|(l, _, _)| l.starts_with("Comment")) && w > 300.0 {
-+        w -= 20.0;
-+        u = at_width(w);
-+    }
++    // At 360 (the bar's room is 344) the last tool groups, Text and Comment, go into the menu too.
++    let mut u = at_canvas(360.0);
 +    let buttons = bar(&mut u);
-+    let Some((_, more, lit)) = buttons.iter().find(|(l, _, _)| l == "More").cloned() else {
-+        panic!("screen {w}: no More button once Comment no longer fits")
-+    };
++    assert!(!buttons.iter().any(|(l, _, _)| l.starts_with("Comment")), "canvas 360: Comment is in the More menu");
++    let (_, more, lit) = buttons.iter().find(|(l, _, _)| l == "More").cloned().expect("More at 360");
 +    assert!(!lit, "the More button doesn't read on while the tool in use is in the bar");
 +    click_at(&mut u, more.center());
 +    let (comment, _) = menu_item(&mut u, "Comment").expect("Comment in the More menu");

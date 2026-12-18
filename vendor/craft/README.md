@@ -66,7 +66,7 @@ picker from the new button): too narrow for the whole pill (MOSS's 460 px drawer
 until the room is used and puts the rest in one More menu at its end, as MOSS's own toolbars do. The mode switcher goes
 first (or a board's Templates and Design panel), then Actions, then the tool groups from the last; a tool in use from
 the menu lights the More button. Wide enough, the pill is unchanged. Its tests (`crates/ui-egui/src/moss_toolbar_fit_tests.rs`,
-run by craft-build) put every tool bar button inside the canvas at screen widths from 700 to 2000 and pick a mode and a
+run by craft-build) put every tool bar button inside the canvas at canvas widths from 360 (the column minimum) through 460 (the drawer) to 2000 and pick a mode and a
 tool from the More menu.
 
 `figcraft/patches/0004-text-ink-tests.patch` adds tests only (`crates/engine/src/moss_text_ink_tests.rs`, run by
