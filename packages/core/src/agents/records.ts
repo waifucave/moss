@@ -24,6 +24,9 @@ export interface DaemonAgentRecord {
   root: string;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
+  /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the
+   *  session's view: this computer holds it so a restart keeps it. A session this computer keeps itself holds it in its own record. */
+  chosen?: Level;
   /** The agent's own session id, for `session/load` or `session/resume`. */
   agentSessionId?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
@@ -92,6 +95,7 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   if (r === null || typeof r !== "object") return { kind: "malformed" };
   if (r.v !== 1 || r.sessionId !== sessionId || typeof r.backend !== "string" || typeof r.root !== "string" || typeof r.computer !== "string") return { kind: "malformed" };
   if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return { kind: "malformed" };
+  if (r.chosen !== undefined && !(LEVELS as readonly string[]).includes(r.chosen)) delete r.chosen;
   // A name of any other shape is dropped, not trusted: the session then gets a new one.
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
   if (r.visual !== undefined && r.visual !== true) delete r.visual;
