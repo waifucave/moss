@@ -1489,7 +1489,9 @@ export class BotSessionDriver implements SessionDriver {
   #computerTools(): readonly CoreToolDef[] {
     if (this.#door === undefined) return [];
     const run = this.#runTool();
-    return run === undefined ? this.#door.computerTools() : [...this.#door.computerTools(), run];
+    // An attach answer says, in one line, how many tools that environment has that this one lacks.
+    const own = this.#door.computerTools({ otherToolsOn: (computer) => this.#otherTools().filter((t) => t.computers.includes(computer)).length });
+    return run === undefined ? own : [...own, run];
   }
 
   /** The tools only other environments have, for this attached session (`PluginMcp.remoteOnly`), read now. */

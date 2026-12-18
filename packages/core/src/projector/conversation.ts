@@ -154,7 +154,7 @@ export function toolCalls(
     // `run_tool` (`tree/run-tool.ts`): the row is the INNER tool's, with its own arguments, and says where it ran.
     const wrapped = name === RUN_TOOL_NAME ? innerOfRunTool(b.input) : undefined;
     if (wrapped !== undefined) {
-      const where = toolDisplayTitle(`${displayTitle?.(wrapped.tool) ?? wrapped.tool.replace(/^mcp__[^_]+(?:_[^_]+)*__/, "")} on ${wrapped.environment}`);
+      const where = toolDisplayTitle(`${displayTitle?.(wrapped.tool) ?? wrapped.tool.replace(/^mcp__[^_]+__/, "")} on ${wrapped.environment}`);
       out.push({ type: "tool_call", sessionId, threadId, callId, name: wrapped.tool, argsJson: JSON.stringify(wrapped.arguments), ...(where === undefined ? {} : { displayTitle: where }) });
       continue;
     }

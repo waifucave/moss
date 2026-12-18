@@ -20,6 +20,7 @@
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import { ATTACH_BUILTINS_CLAUSE, DETACH_BUILTINS_CLAUSE } from "../agents/bridge/attached";
 import { phoneOnlyLine, type PhoneEnvironment, type TreeRouter } from "./route";
+import { otherToolsLine } from "./run-tool";
 import type { TreeComputer, TreeDirectory } from "./tree";
 
 /** The attached computer of each session, in memory, BY ITS DEVICE ID (its name when the directory knows no device): a rename
@@ -204,6 +205,9 @@ export interface ComputerToolsDeps {
   builtIns?: true;
   /** Told once a session attached (the driver keeps the book for the sessions it starts, and records the device). */
   attached?(computer: string, folder?: string): void | Promise<void>;
+  /** How many tools `computer` has that this one doesn't (`tree/run-tool.ts`): the attach answer then says so in one line, and
+   *  that the tool search finds them. In memory. */
+  otherToolsOn?(computer: string): number;
 }
 
 const answer = (fields: Record<string, unknown>, isError: boolean, more?: string): CoreToolResult => ({
@@ -219,6 +223,13 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   const list = () => environmentsOf({ directory: d.directory, names: d.names, attachedTo: d.router.attachedTo, ...(d.phones === undefined ? {} : { phones: d.phones() }), ...(d.router.attachedPhone === undefined ? {} : { attachedPhone: d.router.attachedPhone.device }) });
   const still = () => `Nothing changed: you are still attached to ${d.router.attachedTo}.`;
   const notFound = (message: string) => answer({ status: "not_found", message }, true);
+  /** The one line an attach answer gains when that environment has tools this one lacks (appended; nothing earlier rewritten). */
+  const toolsLine = (computer: string): string => {
+    let n = 0;
+    try { n = d.otherToolsOn?.(computer) ?? 0; } catch { n = 0; }
+    const line = otherToolsLine(computer, n);
+    return line === undefined ? "" : ` ${line}`;
+  };
   const selfId = () => {
     const device = d.directory.get(self())?.device;
     return environmentIdOf({ name: self(), ...(device === undefined ? {} : { device }) });
@@ -322,11 +333,11 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           return answer(there, false,
             `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. exec_command, apply_patch and view_image act on ${c.name} now, starting in ${start}${folder === undefined ? " (its home folder)" : ""}. ${PERSISTS}\n`
             + `A path you give them (/…, ~, C:\\… or a relative one) is ${c.name}'s, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
-            + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.`);
+            + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.${toolsLine(c.name)}`);
         }
         return answer(there, false,
           `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there. ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}\n`
-          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; the files of ${self()}, where this session runs, are home/${self()}/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.`);
+          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; the files of ${self()}, where this session runs, are home/${self()}/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.${toolsLine(c.name)}`);
       },
     },
     {

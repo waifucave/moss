@@ -436,7 +436,7 @@ export class TreeDoor {
   }
 
   /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one. */
-  computerTools(o: { builtIns?: true } = {}): readonly CoreToolDef[] {
+  computerTools(o: { builtIns?: true; otherToolsOn?: (computer: string) => number } = {}): readonly CoreToolDef[] {
     const router = this.#router;
     const tree = this.#tree;
     if (router === undefined || tree === undefined || router.shell !== "attached") return [];
@@ -453,6 +453,7 @@ export class TreeDoor {
       },
       checkFolder: (folder) => this.#checkAttachFolder(folder),
       ...(o.builtIns === true ? { builtIns: true as const } : {}),
+      ...(o.otherToolsOn === undefined ? {} : { otherToolsOn: o.otherToolsOn }),
     });
   }
 
