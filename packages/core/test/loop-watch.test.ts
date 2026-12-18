@@ -61,7 +61,7 @@ describe("loop watch", () => {
     expect(said).toEqual(["[loop] step a held this engine's event loop for 6.0 s"]);
     k.c.t += 250;
     w.tick();
-    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s from 1970-01-01T00:16:40.500Z; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU)");
+    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s from 1970-01-01T00:16:40.500Z; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU); unnamed in it: 0.0 s");
   });
 
   test("a gap with no named step says so, and a short gap says nothing", () => {
@@ -220,6 +220,20 @@ describe("loop watch", () => {
     k.c.t += 250;
     w.tick();
     expect(said.find((l) => l.includes("the event loop was blocked"))).toContain("steps that ran in it: inner 0.3 s (0.3 s CPU); under way in it: outer 2.3 s (0.3 s CPU)");
+  });
+
+  test("a step inside another counts once in the block's unnamed figure (merged, never summed)", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    k.c.t += 1_100; // unnamed
+    w.blocking("outer", () => { k.c.t += 300; w.blocking("inner", () => { k.c.t += 1_000; }); });
+    k.c.t += 250;
+    w.tick();
+    const line = said.find((l) => l.includes("the event loop was blocked"))!;
+    expect(line).toContain("steps that ran in it: inner 1.0 s (0.0 s CPU), outer 1.3 s (0.0 s CPU)");
+    expect(line).toEndWith("; unnamed in it: 1.1 s"); // summed, the steps would leave 0.1 s
   });
 
   test("the start summary prints once, with the spans of 200 ms or more, or none", async () => {

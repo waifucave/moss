@@ -11,14 +11,21 @@ describe("a block line's unnamed part", () => {
     expect(heldByItsOwnWork([line])).toEqual([line]);
   });
 
-  test("the named steps' time is taken off; what they leave under 1 s is not counted", () => {
-    const line = `[loop] the event loop was blocked 1.6 s from ${at}; this process used 1.4 s of CPU in the time; steps that ran in it: parts: the main computer told to the plugin host 0.9 s (0.8 s CPU), plugin MCP: refresh 0.2 s (0.2 s CPU); under way in it: registry: open 0.9 s (1.3 s CPU); no sync call`;
-    expect(unnamedPartOf(line)).toBeCloseTo(0.5, 5);
+  test("the watch's own unnamed figure is what counts; under 1 s it passes", () => {
+    const line = `[loop] the event loop was blocked 1.6 s from ${at}; this process used 1.4 s of CPU in the time; steps that ran in it: parts: the main computer told to the plugin host 0.9 s (0.8 s CPU), plugin MCP: refresh 0.2 s (0.2 s CPU); under way in it: registry: open 0.9 s (1.3 s CPU); no sync call; unnamed in it: 0.5 s`;
+    expect(unnamedPartOf(line)!).toBeLessThan(1);
   });
 
-  test("named steps that leave 1 s or more still count", () => {
+  test("an outer step and the step inside it: their sum would pass, the merged time fails", () => {
+    // 2.4 s blocked; the outer step 1.3 s holds the inner 1.0 s: summed 2.3 s (0.1 s left), merged 1.3 s (1.1 s unnamed).
+    const line = `[loop] the event loop was blocked 2.4 s from ${at}; this process used 2.0 s of CPU in the time; steps that ran in it: parts: the computer node made 1.3 s (1.2 s CPU), file flush to disk 1.0 s (0.1 s CPU); no sync call; unnamed in it: 1.1 s`;
+    expect(unnamedPartOf(line)).toBeCloseTo(1.1, 5);
+    expect(unnamedPartOf(line)!).toBeGreaterThanOrEqual(1); // the gate's measure fails it
+  });
+
+  test("a line that lists steps without the watch's figure counts whole", () => {
     const line = `[loop] the event loop was blocked 2.4 s from ${at}; this process used 2.0 s of CPU in the time; steps that ran in it: plugin MCP: refresh 0.3 s (0.3 s CPU); no sync call`;
-    expect(unnamedPartOf(line)).toBeCloseTo(2.1, 5);
+    expect(unnamedPartOf(line)).toBeCloseTo(2.4, 5);
   });
 
   test("a line that is not a block line says nothing", () => {
