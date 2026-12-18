@@ -279,7 +279,7 @@ jobs:
           git -C .craft-work/pdfcraft add -A
           git -C .craft-work/pdfcraft diff --cached
           echo "==PATCH-END"
-          cargo check --manifest-path .craft-work/pdfcraft/Cargo.toml -p pdfcraft-web --target wasm32-unknown-unknown 2>&1 | tail -40
+          (cd .craft-work/pdfcraft && cargo check -p pdfcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
 
   prepare:
     if: inputs.targets != 'b2-inputs'
