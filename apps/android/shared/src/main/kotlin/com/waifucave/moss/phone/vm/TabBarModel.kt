@@ -15,8 +15,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
 
-// MOSS Code's tab bar: icons for the sessions the person moves between. Until he first edits it, it shows the running sessions
-// (newest first, four); from his first edit on it is his own list, kept on this phone per computer.
+// MOSS Code's tab bar: icons for at most four sessions the person moves between. Until he first edits it, it shows the four
+// sessions with the latest activity; from his first edit on it is his own list, kept on this phone per computer, of which the
+// first four are drawn (a longer list kept from before stays as it is; the rest are in the sessions list).
 
 /** Where the person's own bar is kept: session ids in order, per paired computer; `null` until he first edits it. */
 interface BarStore {
@@ -59,11 +60,12 @@ class TabBarModel(
     private val scope: CoroutineScope,
 ) {
     companion object {
-        /** The bar holds at most as many as the phone follows live (the follow set keeps room for the sessions off the bar). */
-        const val MAX_ITEMS = 16
+        /** The bar holds four sessions, as the iPhone's system tab bar does: it does not scroll. */
+        const val MAX_ITEMS = 4
         /** Four slots share the width; more scroll. */
         const val VISIBLE_SLOTS = 4
         const val ICON_FAILED = "The icon wasn't changed."
+        const val FULL_LINE = "The bar holds 4 sessions. Remove one to add another."
 
         /** The width of one item: a quarter of the bar, and past four a 4.5th, so the fifth peeks and the bar scrolls. */
         fun slotWidth(count: Int, width: Float): Float = if (count > VISIBLE_SLOTS) width / (VISIBLE_SLOTS + 0.5f) else width / VISIBLE_SLOTS
@@ -126,8 +128,7 @@ class TabBarModel(
                 val byID = eligible.associateBy { it.id }
                 return storedIDs.mapNotNull { byID[it] }.take(MAX_ITEMS)
             }
-            return eligible.filter { it.motion == SessionMotion.running }
-                .sortedWith(compareByDescending<SessionRow> { it.startedAt }.thenByDescending { it.id }).take(VISIBLE_SLOTS)
+            return eligible.sortedWith(compareByDescending<SessionRow> { it.updatedAt }.thenByDescending { it.id }).take(MAX_ITEMS)
         }
 
     fun shownIcon(row: SessionRow): String {

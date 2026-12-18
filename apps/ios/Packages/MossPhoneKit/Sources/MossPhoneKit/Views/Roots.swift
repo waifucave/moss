@@ -54,6 +54,7 @@ public struct AppLaunch {
         l.confirmUnpair = args.contains("-confirmUnpair")
         l.scrollTop = args.contains("-scrollTop")
         l.sidebar = args.contains("-sidebar")
+        l.cycleTabs = args.contains("-cycleTabs")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
@@ -67,7 +68,7 @@ public struct AppLaunch {
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-sidebar", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-sidebar", "-cycleTabs", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -84,6 +85,8 @@ public struct AppLaunch {
     public var scrollTop = false
     /// MOSS Code: open with the sessions list slid out (pictures and tests).
     public var sidebar = false
+    /// MOSS Code, for the recording of the tab bar's glass: selects each session tab in turn, a moment apart.
+    public var cycleTabs = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
     /// For pictures and tests: then the content moves up by this many points (negative: down).
@@ -260,8 +263,10 @@ public struct MossCodeRoot: View {
     @State private var path: [SessionRow] = []
     /// The sessions list, slid in from the left.
     @State private var sidebarOpen: Bool
-    /// The sessions opened lately, kept alive under the one on screen (at most four), so each keeps its scroll place and draft.
-    @State private var kept: [SessionRow] = []
+    /// The selected tab: a session's id or the search tab.
+    @State private var tab: String = MossCodeRoot.searchTab
+    /// The session pushed in the search tab (one not on the bar).
+    @State private var searchPath: [SessionRow] = []
     @State private var openedFirst = false
     @AppStorage("moss.code.lastSession") private var lastSession = ""
     @State private var showCards = false
@@ -313,64 +318,99 @@ public struct MossCodeRoot: View {
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
             _path = State(initialValue: [s])
-            _kept = State(initialValue: [s])
+            _tab = State(initialValue: s.id)
             _openedFirst = State(initialValue: true)
             _iconRow = State(initialValue: launch.screen == .barIcons ? s : nil)
             tabBar.show(s.id)
         }
     }
 
-    /// The paired app: the session on screen (or New session) with the sessions list sliding in from the left over it, and under
-    /// both the tab bar.
+    /// The search tab's value (no session id has this shape).
+    static let searchTab = "moss.search"
+
+    /// The paired app: the system's tab bar with at most four session tabs and the search tab (the sessions list, a picked
+    /// session pushed in it), and the sessions list sliding in from the left over all of it.
     private func pairedBody(_ paired: PairedComputer) -> some View {
-        VStack(spacing: 0) {
-            SideDrawer(open: $sidebarOpen) {
-                SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, bar: bar, current: path.last?.id,
-                                onPick: { row in path = [row]; sidebarOpen = false },
-                                onSettings: { showSettings = true }, onBell: { showCards = true },
-                                onNew: { path = []; sidebarOpen = false }, onNotices: { showNotices = true })
-            } content: {
-                ZStack {
-                    ForEach(kept) { s in
-                        let on = s.id == path.last?.id
-                        if let model = on ? bar.conversation(for: s, autoSend: launch.sendsOnOpen) : bar.keptConversation(s.id) {
-                            NavigationStack {
-                                SessionConversationView(model: model, cards: cards, session: s)
-                                    .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
-                            }
-                            .opacity(on ? 1 : 0)
-                            .allowsHitTesting(on)
-                            .accessibilityHidden(!on)
-                        }
+        SideDrawer(open: $sidebarOpen) {
+            sessionsList(paired, inSearchTab: false)
+        } content: {
+            TabView(selection: $tab) {
+                ForEach(bar.items) { item in
+                    Tab(value: item.id) {
+                        NavigationStack { conversation(item.row) }
+                    } label: {
+                        Label { Text(item.row.title ?? "Untitled") } icon: { BarTabImage.image(icon: item.icon, needsYou: item.needsYou) }
+                            .labelStyle(.iconOnly)
+                            .accessibilityLabel(item.label)
+                            .accessibilityIdentifier("bar-item-\(item.id)")
                     }
-                    if path.isEmpty {
-                        NewSessionScreen(model: newSession, onStarted: { id in
-                            Task { await sessions.load(); if let row = sessions.sessions.first(where: { $0.id == id }) { path = [row] } }
-                        }, onCancel: { sidebarOpen = true })
+                }
+                Tab("Search", systemImage: "magnifyingglass", value: Self.searchTab, role: .search) {
+                    NavigationStack(path: $searchPath) {
+                        sessionsList(paired, inSearchTab: true)
+                            .navigationDestination(for: SessionRow.self) { conversation($0) }
                     }
                 }
             }
-            if !keyboardUp { tabBar }
+            .tint(Color.primary)
+            .accessibilityIdentifier("tab-bar")
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        // The session on screen is the selected tab's, or the one pushed in the search tab.
         .onChange(of: path) { _, p in
-            guard let s = p.last else { return }
-            kept = Array((kept.filter { $0.id != s.id } + [s]).suffix(4))
-            if real { lastSession = s.id }
+            if real, let s = p.last { lastSession = s.id }
+            place(p.last)
         }
-        // The app opens on the last session shown (or the latest, the first time); with none at all, on New session.
+        // The bar read or changed: the session on screen finds its tab again (or the search tab when it is not on the bar).
+        .onChange(of: bar.items.map(\.id), initial: true) { _, _ in place(path.last) }
+        .onChange(of: tab) { _, t in
+            let shown = t == Self.searchTab ? searchPath.last : bar.items.first { $0.id == t }?.row
+            if path.last?.id != shown?.id { path = shown.map { [$0] } ?? [] }
+        }
+        .onChange(of: searchPath) { _, sp in
+            if tab == Self.searchTab, path.last?.id != sp.last?.id { path = sp.last.map { [$0] } ?? [] }
+        }
+        // For the recording only (`-cycleTabs`, Debug): the selection moves from tab to tab, as a tap would move it.
+        .task {
+            guard launch.cycleTabs else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.6))
+                let ids = bar.items.map(\.id)
+                guard !ids.isEmpty else { continue }
+                let next = ids.firstIndex(of: tab).map { ids[($0 + 1) % ids.count] } ?? ids[0]
+                withAnimation { tab = next }
+            }
+        }
+        // The app opens on the last session shown (or the latest, the first time); with none at all, on the sessions list.
         .onChange(of: sessions.loaded, initial: true) { _, loaded in
             guard loaded, !openedFirst else { return }
             openedFirst = true
             let all = sessions.sessions
             if let row = all.first(where: { $0.id == lastSession && real }) ?? all.max(by: { $0.updatedAt < $1.updatedAt }) { path = [row] }
+            else { tab = Self.searchTab }
         }
     }
 
-    private var tabBar: some View {
-        TabBarView(model: bar, selected: path.last?.id,
-                   onSelect: { row in if path.last?.id != row.id { path = [row] } },
-                   onChangeIcon: { iconRow = $0 }, onEdit: { showEditor = true })
+    /// Shows a session in its tab, or pushed in the search tab when it is not on the bar.
+    private func place(_ s: SessionRow?) {
+        guard let s else { return }
+        if bar.isOnBar(s.id) { if tab != s.id { tab = s.id } }
+        else { if tab != Self.searchTab { tab = Self.searchTab }; if searchPath.last?.id != s.id { searchPath = [s] } }
+    }
+
+    private func sessionsList(_ paired: PairedComputer, inSearchTab: Bool) -> some View {
+        SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, bar: bar, current: path.last?.id,
+                        onPick: { row in path = [row]; sidebarOpen = false },
+                        onSettings: { showSettings = true }, onBell: { showCards = true },
+                        onNew: { sidebarOpen = false; showNew = true }, onNotices: { showNotices = true },
+                        onChangeIcon: { iconRow = $0 }, onEditBar: { showEditor = true }, inSearchTab: inSearchTab)
+    }
+
+    /// A session's conversation, kept by the bar's model (a bar session's stays alive with its scroll place and draft).
+    @ViewBuilder private func conversation(_ s: SessionRow) -> some View {
+        let model = s.id == path.last?.id ? bar.conversation(for: s, autoSend: launch.sendsOnOpen) : (bar.keptConversation(s.id) ?? bar.conversation(for: s))
+        SessionConversationView(model: model, cards: cards, session: s)
+            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.

@@ -15,6 +15,11 @@ struct SessionsSidebar: View {
     let onBell: () -> Void
     let onNew: () -> Void
     let onNotices: () -> Void
+    /// The bar's actions on a row (the system tab bar has no menu of its own on a tab).
+    var onChangeIcon: ((SessionRow) -> Void)? = nil
+    var onEditBar: (() -> Void)? = nil
+    /// The list as the search tab's own page: the tab's stack holds it and the tab bar holds the search field.
+    var inSearchTab = false
     @Environment(\.nowMs) private var nowOverride
     @State private var query = ""
 
@@ -34,9 +39,22 @@ struct SessionsSidebar: View {
     }
 
     var body: some View {
+        if inSearchTab {
+            list.searchable(text: $query, prompt: "Search sessions")
+        } else {
+            NavigationStack {
+                list
+                    // Search sits at the bottom: Apple's search button, which grows into the field when tapped.
+                    .searchable(text: $query, prompt: "Search sessions")
+                    .searchToolbarBehavior(.minimize)
+                    .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+            }
+        }
+    }
+
+    private var list: some View {
         let waiting = waiting
-        NavigationStack {
-            List {
+        return List {
                 if let notices, !notices.notices.isEmpty, query.isEmpty { NoticesRow(model: notices, onOpen: onNotices).listRow() }
                 if model.loadFailed || model.connection != .connected {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
@@ -58,12 +76,17 @@ struct SessionsSidebar: View {
                             .listRowBackground(Color.clear)
                             .contextMenu {
                                 if let bar {
+                                    if let onChangeIcon { Button { onChangeIcon(s) } label: { Label("Change icon", systemImage: "square.grid.2x2") } }
                                     if bar.isOnBar(s.id) {
+                                        if bar.canMove(s.id, by: -1) { Button { bar.move(s.id, by: -1) } label: { Label("Move left", systemImage: "arrow.left") } }
+                                        if bar.canMove(s.id, by: 1) { Button { bar.move(s.id, by: 1) } label: { Label("Move right", systemImage: "arrow.right") } }
                                         Button(role: .destructive) { bar.remove(s.id) } label: { Label("Remove from bar", systemImage: "minus.circle") }
+                                    } else if bar.isFull {
+                                        Text(TabBarModel.fullLine)
                                     } else {
                                         Button { bar.add(s.id) } label: { Label("Add to bar", systemImage: "plus.circle") }
-                                            .disabled(bar.isFull)
                                     }
+                                    if let onEditBar { Divider(); Button(action: onEditBar) { Label("Edit bar…", systemImage: "slider.horizontal.3") } }
                                 }
                             }
                         }
@@ -89,11 +112,6 @@ struct SessionsSidebar: View {
             .listTop {
                 TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: nil, onPlus: onNew)
             }
-            // Search sits at the bottom: Apple's search button, which grows into the field when tapped.
-            .searchable(text: $query, prompt: "Search sessions")
-            .searchToolbarBehavior(.minimize)
-            .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
-        }
-        .task { model.start() }
+            .task { model.start() }
     }
 }

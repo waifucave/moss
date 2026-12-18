@@ -2,6 +2,7 @@ package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
@@ -82,11 +83,13 @@ class TabBarUiTest {
         compose.onNodeWithTag("bar-item-c1").assertExists()
     }
 
-    @Test fun aBarOfSevenHoldsAllSevenForTheScrollToReach() {
+    @Test fun aStoredListOfSevenDrawsItsFirstFour() {
         val bar = model(Scenario.tabBarMany, listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2"))
-        compose.setContent { MossTheme(false) { TabBar(bar, "m2", {}, {}, {}) } }
-        for (id in listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2")) compose.onNodeWithTag("bar-item-$id").assertExists()
-        compose.onNodeWithTag("bar-item-m2").assertIsSelected()
+        compose.setContent { MossTheme(false) { TabBar(bar, "c2", {}, {}, {}) } }
+        for (id in listOf("c1", "c2", "c3", "c4")) compose.onNodeWithTag("bar-item-$id").assertExists()
+        for (id in listOf("c5", "m1", "m2")) compose.onNodeWithTag("bar-item-$id").assertDoesNotExist()
+        assertEquals(4, compose.onAllNodes(SemanticsMatcher("a bar item") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("bar-item-") == true }).fetchSemanticsNodes().size)
+        compose.onNodeWithTag("bar-item-c2").assertIsSelected()
     }
 
     @Test fun anEmptyBarDrawsNothing() {

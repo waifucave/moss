@@ -1,117 +1,19 @@
 import SwiftUI
 
-/// MOSS Code's tab bar: icons only, at the very bottom, four slots across; past four it scrolls (the fifth peeks).
-/// The selected item sits on Apple's glass (neutral, untinted), which slides from item to item as the selection moves (one glass
-/// shape carried by `glassEffectID`, as the system tab bar's). A tap switches to the session; a long press opens a menu. An empty
-/// bar shows one quiet add control, which opens the bar's editor.
-struct TabBarView: View {
-    @Bindable var model: TabBarModel
-    /// The session on screen, if any (the list shows none).
-    let selected: String?
-    let onSelect: (SessionRow) -> Void
-    let onChangeIcon: (SessionRow) -> Void
-    let onEdit: () -> Void
-    @Namespace private var glass
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let items = model.items
-        if items.isEmpty {
-            Button(action: onEdit) {
-                Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.subtle)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .accessibilityLabel("Add sessions to the bar")
-            .accessibilityIdentifier("bar-add")
-        } else {
-            VStack(spacing: 0) {
-                if let line = model.errorLine {
-                    Text(line).font(.footnote).foregroundStyle(Theme.subtle)
-                        .padding(.vertical, 6).frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("bar-error")
-                        .task(id: line) { try? await Task.sleep(for: .seconds(4)); model.dismissError(line) }
-                }
-                GeometryReader { geo in
-                    let slot = TabBarModel.slotWidth(count: items.count, width: geo.size.width)
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            GlassEffectContainer(spacing: 0) {
-                                HStack(spacing: 0) {
-                                    ForEach(items) { item in
-                                        BarItemButton(item: item, selected: item.id == selected, model: model, glass: glass,
-                                                      onSelect: onSelect, onChangeIcon: onChangeIcon, onEdit: onEdit)
-                                            .frame(width: slot)
-                                            .id(item.id)
-                                    }
-                                }
-                                // Fewer than four sit together in the middle.
-                                .frame(minWidth: geo.size.width)
-                            }
-                            .animation(reduceMotion ? .none : .smooth(duration: 0.32), value: selected)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .onAppear { reveal(proxy, items) }
-                        .onChange(of: selected) { _, _ in withAnimation { reveal(proxy, items) } }
-                    }
-                }
-                .frame(height: 56)
-            }
-            .background(Color(uiColor: .systemBackground))
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("tab-bar")
+/// MOSS Code's tab bar is the system's own (`TabView`, in `MossCodeRoot`): at most four session tabs and the search tab, its
+/// selection Apple's glass lens. A tab's label is an image only, so a session's drawn icon is rendered once into a template
+/// image (the tab bar tints it, neutral); a session that needs the person carries one small dot in the same image.
+enum BarTabImage {
+    @MainActor static func image(icon: String, needsYou: Bool) -> Image {
+        let content = ZStack(alignment: .topTrailing) {
+            SessionIconView(id: icon, size: 24).foregroundStyle(Color.black).frame(width: 30, height: 30)
+            if needsYou { Circle().fill(Color.black).frame(width: 8, height: 8).offset(x: 1, y: -1) }
         }
-    }
-
-    private func reveal(_ proxy: ScrollViewProxy, _ items: [BarItem]) {
-        if let s = selected, items.contains(where: { $0.id == s }) { proxy.scrollTo(s, anchor: .center) }
-    }
-}
-
-private struct BarItemButton: View {
-    let item: BarItem
-    let selected: Bool
-    let model: TabBarModel
-    let glass: Namespace.ID
-    let onSelect: (SessionRow) -> Void
-    let onChangeIcon: (SessionRow) -> Void
-    let onEdit: () -> Void
-
-    var body: some View {
-        Button { onSelect(item.row) } label: {
-            ZStack {
-                if selected {
-                    // One glass shape for the whole bar: its id moves with the selection, so the glass slides and reshapes between items.
-                    Color.clear.frame(width: 68, height: 44)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .glassEffectID("bar-selection", in: glass)
-                }
-                SessionIconView(id: item.icon, size: 26)
-                    .foregroundStyle(selected ? Color.primary : Theme.subtle)
-                if item.needsYou {
-                    // The session needs the person: one small neutral dot, nothing else.
-                    Circle().fill(Color.primary).frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
-                        .offset(x: 17, y: -14)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.label)
-        .accessibilityValue(item.needsYou ? "Needs you" : "")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("bar-item-\(item.id)")
-        .contextMenu {
-            Button { onChangeIcon(item.row) } label: { Label("Change icon", systemImage: "square.grid.2x2") }
-            if model.canMove(item.id, by: -1) { Button { model.move(item.id, by: -1) } label: { Label("Move left", systemImage: "arrow.left") } }
-            if model.canMove(item.id, by: 1) { Button { model.move(item.id, by: 1) } label: { Label("Move right", systemImage: "arrow.right") } }
-            Button(role: .destructive) { model.remove(item.id) } label: { Label("Remove from bar", systemImage: "minus.circle") }
-            Divider()
-            Button(action: onEdit) { Label("Edit bar…", systemImage: "slider.horizontal.3") }
-        }
+        .frame(width: 30, height: 30)
+        let r = ImageRenderer(content: content)
+        r.scale = 3
+        guard let ui = r.uiImage else { return Image(systemName: "terminal") }
+        return Image(uiImage: ui.withRenderingMode(.alwaysTemplate))
     }
 }
 
@@ -200,7 +102,7 @@ struct BarEditorSheet: View {
                     .onMove { model.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { model.remove(atOffsets: $0) }
                 } header: { FormHeader("On the bar") } footer: {
-                    if model.isFull { Text("The bar holds \(TabBarModel.maxItems) sessions.").font(.footnote).foregroundStyle(Theme.subtle) }
+                    if model.isFull { Text(TabBarModel.fullLine).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("bar-full") }
                 }
                 }
                 if sections.isEmpty {

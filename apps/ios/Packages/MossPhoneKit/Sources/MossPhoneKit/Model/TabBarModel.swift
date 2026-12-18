@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-// MOSS Code's tab bar: icons for the sessions the person moves between. Until he first edits it, it shows the running
-// sessions (newest first, four); from his first edit on it is his own list, kept on this phone per computer.
+// MOSS Code's tab bar: icons for at most four sessions the person moves between, on the system's own tab bar. Until he first
+// edits it, it shows the four sessions with the latest activity; from his first edit on it is his own list, kept on this phone
+// per computer, of which the first four are drawn (a longer list kept from before stays as it is; the rest are in the sidebar).
 
 /// Where the person's own bar is kept: session ids in order, per paired computer; `nil` until he first edits it.
 public protocol BarStore: AnyObject {
@@ -46,16 +47,10 @@ public struct BarPickerSection: Identifiable, Equatable, Sendable {
 
 @MainActor @Observable
 public final class TabBarModel {
-    /// The bar holds at most as many as the phone follows live.
-    public static let maxItems = 16
-    /// Four slots share the width; more scroll.
-    public static let visibleSlots = 4
+    /// The bar holds four sessions: the system tab bar does not scroll.
+    public static let maxItems = 4
     public static let iconFailed = "The icon wasn't changed."
-
-    /// The width of one item: a quarter of the bar, and past four a 4.5th, so the fifth peeks and the bar scrolls.
-    public static func slotWidth(count: Int, width: CGFloat) -> CGFloat {
-        count > visibleSlots ? width / (CGFloat(visibleSlots) + 0.5) : width / CGFloat(visibleSlots)
-    }
+    public static let fullLine = "The bar holds 4 sessions. Remove one to add another."
 
     /// The paired computer the bar is kept for.
     @ObservationIgnored public var computer: String { didSet { if computer != oldValue { reloadStored() } } }
@@ -99,7 +94,7 @@ public final class TabBarModel {
             let byID = Dictionary(eligible.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             return Array(storedIDs.compactMap { byID[$0] }.prefix(Self.maxItems))
         }
-        return Array(eligible.filter { $0.motion == .running }.sorted { ($0.startedAt, $1.id) > ($1.startedAt, $0.id) }.prefix(Self.visibleSlots))
+        return Array(eligible.sorted { ($0.updatedAt, $1.id) > ($1.updatedAt, $0.id) }.prefix(Self.maxItems))
     }
 
     public func shownIcon(_ row: SessionRow) -> String {

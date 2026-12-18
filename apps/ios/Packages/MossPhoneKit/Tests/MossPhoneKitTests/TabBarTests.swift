@@ -26,20 +26,15 @@ func makeBar(_ scenario: FakeEngineClient.Scenario = .tabBar, store: BarStore = 
 final class TabBarTests: XCTestCase {
     // MARK: What is on the bar
 
-    func testUntilTheFirstEditTheBarFollowsTheRunningSessions() async {
+    func testUntilTheFirstEditTheBarShowsTheFourWithTheLatestActivity() async {
         let (c, list, bar) = await makeBar()
-        XCTAssertEqual(bar.items.map(\.id), ["c1", "c2", "c3", "c4"], "the running ones, newest first")
+        XCTAssertEqual(bar.items.map(\.id), ["c1", "c2", "c3", "c4"], "the latest activity first")
         XCTAssertFalse(bar.edited)
-        // A fifth starts running and is the newest: it takes the first place, the oldest leaves.
+        // c5 is the one with the latest activity now: it takes the first place, the oldest leaves.
         var c5 = list.sessions.first { $0.id == "c5" }!
-        c5.status = .prompting; c5.startedAt = SampleData.now
+        c5.updatedAt = SampleData.now
         await c.changeSession(c5)
-        await barEventually("the bar follows the new running session") { bar.items.map(\.id) == ["c5", "c1", "c2", "c3"] }
-        // One finishes: it leaves the bar while the bar is still following.
-        var c1 = list.sessions.first { $0.id == "c1" }!
-        c1.status = .idle
-        await c.changeSession(c1)
-        await barEventually("a finished session leaves") { bar.items.map(\.id) == ["c5", "c2", "c3", "c4"] }
+        await barEventually("the bar follows the latest activity") { bar.items.map(\.id) == ["c5", "c1", "c2", "c3"] }
     }
 
     func testFromTheFirstEditOnItIsTheirOwnListKeptPerComputer() async {
@@ -139,31 +134,28 @@ final class TabBarTests: XCTestCase {
         XCTAssertTrue(bar.hasConversation("c2"), "a bar session keeps its conversation while another is shown")
     }
 
-    func testALongPressAddsASessionAndTheBarGoesFromFourToFive() async {
+    func testTheBarNeverHoldsMoreThanFourSessions() async {
+        // Unedited, with 66 sessions: four.
+        let (_, _, many) = await makeBar(.tabBarMany)
+        XCTAssertEqual(many.items.count, 4)
+        // A fifth is refused, with the plain line in the editor.
         let (_, _, bar) = await makeBar()
-        XCTAssertEqual(bar.items.count, 4)
-        XCTAssertFalse(bar.isOnBar("c5"))
-        bar.add("c5")
-        XCTAssertEqual(bar.items.count, 5)
-        XCTAssertEqual(bar.items.map(\.id), ["c1", "c2", "c3", "c4", "c5"], "added at the end, the first four where they were")
-        XCTAssertTrue(bar.isOnBar("c5"))
-        bar.add("c5")
-        XCTAssertEqual(bar.items.count, 5, "a session is on the bar once")
-        await barEventually("the added session is followed") { bar.hasConversation("c5") }
-    }
-
-    func testTheFifthItemScrollsIntoReachAndTheBarHoldsSixteen() async {
-        let width: CGFloat = 400
-        XCTAssertEqual(TabBarModel.slotWidth(count: 1, width: width), 100)
-        XCTAssertEqual(TabBarModel.slotWidth(count: 4, width: width), 100, "four slots share the width evenly")
-        let slot = TabBarModel.slotWidth(count: 5, width: width)
-        XCTAssertEqual(slot, 400 / 4.5, accuracy: 0.001)
-        XCTAssertLessThan(4 * slot, width, "the fifth starts inside the bar: it peeks")
-        XCTAssertGreaterThan(5 * slot, width, "and the five together are wider than the bar: it scrolls")
-        let (_, _, bar) = await makeBar(.tabBarMany)
-        for i in 1...20 { bar.add("m\(i)") }
-        XCTAssertEqual(bar.items.count, TabBarModel.maxItems)
         XCTAssertTrue(bar.isFull)
+        bar.add("c5")
+        XCTAssertEqual(bar.items.map(\.id), ["c1", "c2", "c3", "c4"], "a fifth is refused")
+        XCTAssertFalse(bar.isOnBar("c5"))
+        XCTAssertEqual(TabBarModel.fullLine, "The bar holds 4 sessions. Remove one to add another.")
+        // Room again: it is added at the end.
+        bar.remove("c2")
+        bar.add("c5")
+        XCTAssertEqual(bar.items.map(\.id), ["c1", "c3", "c4", "c5"])
+        await barEventually("the added session is followed") { bar.hasConversation("c5") }
+        // A longer list kept from before shows its first four and is not rewritten.
+        let store = MemoryBarStore(["Studio": ["c6", "c5", "c4", "c3", "c2", "c1"]])
+        let (_, _, kept) = await makeBar(store: store)
+        XCTAssertEqual(kept.items.map(\.id), ["c6", "c5", "c4", "c3"])
+        XCTAssertEqual(store.ids(computer: "Studio"), ["c6", "c5", "c4", "c3", "c2", "c1"], "the stored list stays as it is")
+        XCTAssertEqual(TabBarModel.maxItems, 4)
     }
 
     func testLettingGoOfAnItemFreesItsConversationButNotTheOneShown() async {

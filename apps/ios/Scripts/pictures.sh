@@ -52,6 +52,20 @@ shoot() { # appearance, prefix, bundle, name, args...
   [ "$cur" = "$prev" ] || echo "@@UNSETTLED $pre-$name-$ap"
 }
 
+record() { # appearance, name, seconds, args...: a screen recording (no -stillMotion: the motion is what it shows)
+  local ap="$1" name="$2" secs="$3"; shift 3
+  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "code-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
+  xcrun simctl terminate "$SIM" "$CODE" 2>/dev/null || true
+  if ! xcrun simctl launch "$SIM" "$CODE" "$@" >/dev/null; then echo "@@FAIL launch code-$name"; return; fi
+  sleep 8
+  local f="$OUT/code-$name-$ap.mp4"
+  xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$f" >/dev/null 2>&1 &
+  local pid=$!
+  sleep "$secs"
+  kill -INT "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  [ -s "$f" ] || echo "@@FAIL record code-$name-$ap"
+}
+
 for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP"
   # MOSS
@@ -132,24 +146,25 @@ for AP in light dark; do
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
-  # MOSS Code's tab bar (icons only, at the very bottom, under the composer): four sessions running; the list with it; seven
-  # on the bar, shown scrolled to the last; the icon picker; and Edit bar with a search over sixty more sessions on three computers.
+  # MOSS Code's tab bar (the system's own: at most four session tabs and the search tab): four sessions; the list with it; a
+  # session not on the bar (shown in the search tab); the icon picker; and Edit bar with a search over sixty more sessions.
   shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
   shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
   shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
-  # The glass selection and the sessions sidebar: the selection on each of four items in turn (the glass moves between them); the
-  # app opened plainly (it opens on the latest session); the sidebar slid out over a session (search at its bottom); and no
-  # session at all (New session, the bar's one quiet add control).
+  # The system's glass selection and the sessions sidebar: the selection on each of the tabs in turn; a session not on the bar
+  # (in the search tab); the app opened plainly (on the latest session); the sidebar slid out over a session; no session at
+  # all (the search tab's list); and a recording of the selection moving from tab to tab.
   shoot $AP code $CODE gate-bar-c1 -screen session -open c1 -scenario tabBar
   shoot $AP code $CODE gate-bar-c3 -screen session -open c3 -scenario tabBar
   shoot $AP code $CODE gate-bar-c4 -screen session -open c4 -scenario tabBar
-  shoot $AP code $CODE gate-bar-m2-scrolled -screen session -open m2 -scenario tabBarMany
+  shoot $AP code $CODE gate-off-bar-m2 -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE gate-opens-latest -scenario tabBar
   shoot $AP code $CODE gate-sidebar -screen session -open c2 -scenario tabBar -sidebar
   shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE gate-empty -scenario empty
+  record $AP gate-recording 10 -screen session -open c1 -scenario tabBar -cycleTabs
   # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
@@ -166,7 +181,7 @@ done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.
 N=0
-for F in "$OUT"/*.png; do
+for F in "$OUT"/*.png "$OUT"/*.mp4; do
   [ -f "$F" ] || continue
   NAME="$(basename "$F")"
   echo "@@BEGIN $LABEL $NAME $(stat -f%z "$F") $(shasum -a 256 "$F" | cut -d' ' -f1)"
