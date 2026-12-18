@@ -958,6 +958,8 @@ export class DurableSessionHost implements SessionHost {
   readonly depths = new ExchangeDepths();
   /** The engine's titles of code sessions, when a titler is given. */
   readonly titles: EngineSessionTitles | undefined;
+  /** A session's reply-file checks, when wired (`sessions/reply-files.ts`). */
+  readonly #replyFiles: DurableSessionHostOptions["replyFiles"];
 
   constructor(opts: DurableSessionHostOptions) {
     this.#home = opts.home;
@@ -971,6 +973,7 @@ export class DurableSessionHost implements SessionHost {
     this.#forwardStop = opts.forwardStop;
     this.#botLetGoOf = opts.botLetGo;
     this.#warn = opts.warn ?? (() => {});
+    this.#replyFiles = opts.replyFiles;
     // Its record of links between sessions beside the transcripts, so a restart keeps it (§9.5).
     const linksFile = join(transcriptsDir(this.#home), SESSION_LINKS_FILE);
     this.graph = new EngineSessionGraph(() => this.#clock.now(), {
@@ -3049,7 +3052,7 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     const text = finalReplyText(event);
-    const deps = text === undefined || !hasLocalFileTargets(text) ? undefined : this.#o.replyFiles?.(s.meta);
+    const deps = text === undefined || !hasLocalFileTargets(text) ? undefined : this.#replyFiles?.(s.meta);
     if (deps === undefined || text === undefined) {
       this.#recordDriverNow(s, running, event);
       return;

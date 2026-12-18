@@ -27,7 +27,7 @@ import { closeFileWritesUnder, fileWritesSettled, openFileWritesUnder } from "./
 import { SERVER_STOP_GRACE_MS } from "./plugin-host/api/outside-process";
 import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stageEvidence, placedViewOf, stagedBotChoice, stagedBundledDir, stagedManifest, type StageResult } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
-<import { DeviceLineTold } from "./sessions/device-line";
+import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";

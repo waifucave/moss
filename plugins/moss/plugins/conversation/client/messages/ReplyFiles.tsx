@@ -45,7 +45,7 @@ export function ReplyFiles({ files, ctx, caption }: { files: readonly ReplyFileV
     if (action === "open") onOpenFile?.(f.path ?? f.name);
   };
 
-  const secondary = async (f: ReplyFileView) => (e: MouseEvent) => {
+  const secondary = (f: ReplyFileView) => async (e: MouseEvent) => {
     e.preventDefault();
     if (f.state === "missing" || f.state === "refused" || gone.has(f.n)) return;
     let pick: string | null = null;
