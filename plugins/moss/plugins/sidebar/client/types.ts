@@ -53,6 +53,8 @@ export interface SidebarApp {
 /** This device's link to the computer running the bots (spec §6.4). */
 export type LinkState =
   | { state: "connected" }
+  /** Another computer runs the bots and can be reached: one quiet line says who. */
+  | { state: "running"; main: string }
   /** The main computer is alive but can't be reached: the app says so instead of taking over. */
   | { state: "unreachable"; main: string }
   /** The main is offline and this computer runs the bots until it is back. */

@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, LEASE_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -117,6 +117,9 @@ export interface Scene {
   clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
   account?: "signed-out";
+  /** Who runs the bots for this scene (the fake engine's `main.get` reads the marker file in the render folder):
+   *  `running`: another computer runs them; `paused`: it can't be reached. With the question mark open in `paused`. */
+  lease?: "running" | "paused";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
   cards?: "three" | "long";
   /** A refusal line under this card, as main sends one when a press is refused. */
@@ -483,6 +486,9 @@ export const SCENES: readonly Scene[] = [
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
+  // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).
+  { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
   // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
@@ -565,7 +571,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   // A scene that opened a form or said a refusal leaves the window as it was found for the next one.
   const reset = async (scene: Scene): Promise<void> => {
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
-    if (scene.run === undefined && scene.said === undefined && scene.account === undefined) return;
+    if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
+    if (scene.run === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined) return;
     win.webContents.reload();
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
@@ -599,6 +606,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.account !== undefined) {
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
+            win.webContents.reload();
+            await sleep(500);
+            await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+          }
+          if (scene.lease !== undefined) {
+            // The engine's `main.get` answers this lease from the next read: the window reads it afresh.
+            writeFileSync(join(o.dir, LEASE_FILE), scene.lease);
             win.webContents.reload();
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);

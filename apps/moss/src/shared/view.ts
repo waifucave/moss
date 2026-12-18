@@ -85,6 +85,16 @@ export interface MossView {
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
   notices?: { unseen: number; items: NoticeRow[] };
+  /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when it isn't this computer: another
+   *  computer runs them, or this one can't reach that computer and they are paused. Absent while this computer runs
+   *  them (or while the lease hasn't been read). `name` is that computer's name when this computer knows it. */
+  botsRun?: BotsRunRow;
+}
+
+/** One quiet line in the bots list: who runs the bots, when it isn't this computer. */
+export interface BotsRunRow {
+  state: "running" | "paused";
+  name?: string;
 }
 
 /** The relay this computer's device links use (`device.relay.get`): n0's public relays by default, none, or the person's own server. */

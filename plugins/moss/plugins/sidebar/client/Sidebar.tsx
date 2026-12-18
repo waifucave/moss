@@ -5,7 +5,7 @@
 // accessible name. It paints no background of its own: the window frame puts the sidebar's material
 // (or its solid colour) behind it.
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
   MossMark,
   IconArchive,
@@ -171,6 +171,8 @@ interface Banner {
   key: string;
   icon: ReactNode;
   text: string;
+  /** Behind a question mark beside the text: what is useful but not needed here. */
+  help?: string;
   action?: { label: string; onClick: () => void };
   tone: "attention" | "info";
 }
@@ -197,8 +199,12 @@ function banners(props: SidebarProps): Banner[] {
   }
   const link = props.link;
   if (link && link.state !== "connected") {
-    const text = link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
-    out.push({ key: "link", icon: <IconLink />, text, tone: link.state === "takeover" ? "info" : "attention" });
+    const text = link.state === "running" ? S.running(link.main) : link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
+    out.push({
+      key: "link", icon: <IconLink />, text,
+      ...(link.state === "unreachable" ? { help: S.unreachableHelp(link.main) } : {}),
+      tone: link.state === "takeover" || link.state === "running" ? "info" : "attention",
+    });
   }
   return out;
 }
@@ -316,6 +322,7 @@ export function Sidebar(props: SidebarProps) {
             <div key={b.key} className="cl-sidebar__banner" data-tone={b.tone} role="status">
               {b.icon}
               <span className="cl-sidebar__banner-text">{b.text}</span>
+              {b.help !== undefined ? <HelpMark text={b.help} /> : null}
               {b.action && (
                 <button type="button" className="cl-sidebar__banner-action" onClick={b.action.onClick}>
                   {b.action.label}

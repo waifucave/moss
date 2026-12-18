@@ -308,8 +308,8 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
   });
 
   test("the main computer can't be reached: the real sidebar says so and names it; the other screens show no such banner", () => {
-    expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Can't reach your main computer, Studio");
-    expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Can't reach your main computer");
+    expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Paused: can't reach Studio");
+    expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Paused: can't reach");
   });
 
   test("a refused send: the real composer shows the engine's own sentence under the message and keeps the words; the other screens show no such notice", async () => {

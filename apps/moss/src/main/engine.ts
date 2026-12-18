@@ -23,7 +23,7 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -34,6 +34,32 @@ export const SETUP_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_0
 
 export interface EngineClient {
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T>;
+}
+
+/** The lease's shape as MOSS reads it (`main.get`'s and `lease_changed`'s `lease`): who holds it, as this computer
+ *  knows them (`heldBy`), and whether the handshake service could be reached (`state`). */
+export interface LeaseNow {
+  holder?: string | null;
+  heldBy?: { kind: "self" } | { kind: "computer"; computer: string } | { kind: "unknown" } | null;
+  state?: string;
+}
+
+/** Who runs the bots, for the list's quiet line: nothing while this computer runs them; the other computer when it
+ *  runs them and can be reached; paused when it can't. A holder this computer doesn't know still counts, unnamed. */
+export function botsRunOf(lease: LeaseNow | undefined): BotsRunRow | undefined {
+  if (lease === undefined || lease.heldBy?.kind === "self") return undefined;
+  const name = lease.heldBy?.kind === "computer" ? lease.heldBy.computer : undefined;
+  if (lease.state === "unreachable") return { state: "paused", ...(name !== undefined ? { name } : {}) };
+  if (lease.heldBy?.kind === "computer") return { state: "running", name: name! };
+  if (lease.heldBy?.kind === "unknown" && typeof lease.holder === "string" && lease.holder !== "") return { state: "running" };
+  return undefined;
+}
+
+/** A lease event's lease, read defensively (an older engine's shape never breaks the list). */
+export function leaseOf(raw: unknown): LeaseNow | undefined {
+  const l = (raw ?? {}) as LeaseNow;
+  if (typeof l.state !== "string" && l.heldBy === undefined && typeof l.holder !== "string") return undefined;
+  return l;
 }
 
 /** The areas whose events MOSS follows. */
@@ -380,6 +406,8 @@ export class MossEngine {
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
+  /** The lease as the engine last said it (`main.get`, then `lease_changed`): who runs the bots, as this computer knows them. */
+  private leaseNow: LeaseNow | undefined;
   private authReadTimer: ReturnType<typeof setTimeout> | undefined;
   /** The engine's notices for the person (`notices.list`, then `notice_changed`), by id. */
   private notices = new Map<string, NoticeRow>();
@@ -395,6 +423,7 @@ export class MossEngine {
    *  them never overwrites them. A talk or setup read that is not the latest asked is dropped (`seq`). */
   private noticeEvents = new Set<string>();
   private hostEvent = false;
+  private leaseEvent = false;
   private seq = { talk: 0, setup: 0 };
   /** What the events set on this connection: a snapshot answer that comes later never overwrites these, and never brings
    *  back a bot `removedBots` names. */
@@ -440,7 +469,8 @@ export class MossEngine {
     const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    const botsRun = botsRunOf(this.leaseNow);
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -653,6 +683,7 @@ export class MossEngine {
     this.failingSaid.clear();
     this.noticeEvents.clear();
     this.hostEvent = false;
+    this.leaseEvent = false;
     this.heardBots.clear();
     this.heardSummaries.clear();
     this.heardActivity.clear();
@@ -668,6 +699,7 @@ export class MossEngine {
       await client.request("session.attach", { id: reopen.session, ...(reopen.since !== undefined ? { since: reopen.since } : {}) }, 10_000).catch(() => undefined);
     }
     await Promise.all(LIST_KEYS.map((k) => this.load(k)));
+    await this.loadLease();
     this.rereadUnlisted(client);
     this.changed();
   }
@@ -782,6 +814,14 @@ export class MossEngine {
     const ok = points !== undefined && commands !== undefined;
     if (ok) this.listed.talk = true;
     return ok;
+  }
+
+  /** Who runs the bots at connect (`main.get`); a `lease_changed` before the subscription would be missed, so an
+   *  event heard on this connection is newer than this answer. None from an older engine. */
+  private async loadLease(): Promise<void> {
+    const r = await this.ask<{ lease?: unknown }>("main.get");
+    const lease = leaseOf(r?.lease);
+    if (lease !== undefined && this.leaseEvent !== true) this.leaseNow = lease;
   }
 
   /** The host's state at connect (a `host_changed` before the subscription would be missed); none from an older engine. */
@@ -923,6 +963,12 @@ export class MossEngine {
       case "device_removed":
         this.devicesRev++;
         break;
+      case "lease_changed": {
+        // Who runs the bots moved (a takeover, a hand-over, the service out of reach): the list's quiet line follows.
+        const lease = leaseOf(e.lease);
+        if (lease !== undefined) { this.leaseNow = lease; this.leaseEvent = true; }
+        break;
+      }
       case "account_changed":
         // The account signed in or out (here, or by its sign-in page finishing): Settings reads it again, as for a device.
         this.devicesRev++;

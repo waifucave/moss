@@ -30,7 +30,7 @@ const until = async (what: () => boolean, ms = 2_000): Promise<void> => {
   }
 };
 
-async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>; models?: readonly unknown[] } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
+async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>; models?: readonly unknown[]; lease?: Record<string, unknown> } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
   const h = mkdtempSync(join(tmpdir(), "ma-"));
   homes.push(h);
   const e = await startFakeEngine({ home: h, drop, ...(still ?? {}), ...more });
@@ -61,6 +61,28 @@ describe("the bots, from the engine", () => {
     // Newest activity first.
     expect(v.bots[0]?.id).toBe("juniper");
     expect(v.pieces).toMatchObject({ bots: "ready", summaries: "ready", activity: "ready" });
+  });
+
+  test("who runs the bots: here says nothing, another computer is named, unreachable is paused, and a lease moving is followed", async () => {
+    const laptop = { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy: { kind: "computer", computer: "Laptop" }, epoch: 2, expiresAt: null, refresher: "devlaptop000000001", state: "held" };
+    const { e, engine } = await setup([], undefined, { lease: laptop });
+    // Read at connect (`main.get`): another computer runs the bots.
+    expect(engine.view().botsRun).toEqual({ state: "running", name: "Laptop" });
+    let last = engine.view();
+    engine.onView((v) => { last = v; });
+    // That computer can't be reached any more: paused, under its name.
+    e.setLease({ ...laptop, state: "unreachable" });
+    await until(() => last.botsRun?.state === "paused");
+    expect(last.botsRun).toEqual({ state: "paused", name: "Laptop" });
+    // The bots moved here: the line goes.
+    e.setLease({ main: "devstudio0000000001", holder: "devstudio0000000001", heldBy: { kind: "self" }, epoch: 3, expiresAt: null, refresher: "devstudio0000000001", state: "held" });
+    await until(() => last.botsRun === undefined);
+    expect(last.botsRun).toBeUndefined();
+  });
+
+  test("who runs the bots: held here at connect says nothing", async () => {
+    const { engine } = await setup();
+    expect(engine.view().botsRun).toBeUndefined();
   });
 
   test("a piece the engine doesn't serve yet is waiting, and nothing is made up for it", async () => {

@@ -82,11 +82,12 @@ export function agentStatus(s: SessionView): AgentStatus {
 }
 
 /** The link banner from the computers list: the chosen main's mark (`isMain`, the computer that runs the bots: the lease's
- *  holder while it holds, else the chosen main) on a computer that is not this one and is not online means the main can't be
- *  confirmed now. This computer, or an online main, or no main mark (a single computer): no banner. */
+ *  holder while it holds, else the chosen main) on a computer that is not this one: offline or asleep, the bots are paused
+ *  for want of it; online, one quiet line says they run there. This computer (or no main mark, a single computer): no banner. */
 export function linkOf(computers: readonly { name: string; isMain: boolean; state: string; link?: string }[]): LinkState | undefined {
   const main = computers.find((c) => c.isMain && c.link !== "self");
-  return main !== undefined && main.state !== "online" ? { state: "unreachable", main: main.name } : undefined;
+  if (main === undefined) return undefined;
+  return main.state !== "online" ? { state: "unreachable", main: main.name } : { state: "running", main: main.name };
 }
 
 /** A session that has been archived leaves the sidebar's lists (the Archive page is where it lives). One that has stopped or
@@ -200,7 +201,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
-  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => x.id !== shownId && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && link.state !== "connected" ? 1 : 0);
+  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => x.id !== shownId && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && (link.state === "unreachable" || link.state === "offline") ? 1 : 0);
   const told = props.onNotice;
   useEffect(() => { told?.(notice); }, [notice, told]);
 

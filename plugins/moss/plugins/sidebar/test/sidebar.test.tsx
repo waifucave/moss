@@ -91,11 +91,21 @@ describe("banners and the rail", () => {
     const onOpenPluginManager = mock(() => undefined);
     setup({ safeMode: true, paused: true, onResume, onOpenPluginManager, link: { state: "unreachable", main: "Studio" } });
     expect(screen.getByText("Safe mode: only MOSS's own plugins are running.")).toBeTruthy();
-    expect(screen.getByText("Can't reach your main computer, Studio. Your bots wait for it.")).toBeTruthy();
+    expect(screen.getByText("Paused: can't reach Studio.")).toBeTruthy();
+    // Behind the question mark: the bots carry on when it is back, and how to run them here instead.
+    fireEvent.click(screen.getByRole("button", { name: "More about this" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("carry on here as soon as Studio is back");
+    expect(screen.getByRole("tooltip").textContent).toContain("make this computer the main one in Settings, under Devices");
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     fireEvent.click(screen.getByRole("button", { name: "Open the plugin manager" }));
     expect(onResume).toHaveBeenCalledTimes(1);
     expect(onOpenPluginManager).toHaveBeenCalledTimes(1);
+  });
+
+  test("another computer online running the bots is one quiet line, with no question mark", () => {
+    setup({ link: { state: "running", main: "Studio" } });
+    expect(screen.getByText("Running on Studio")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "More about this" })).toBeNull();
   });
 
   test("it has one form: the whole list, with a button that asks the window to hide it, and no rail", () => {

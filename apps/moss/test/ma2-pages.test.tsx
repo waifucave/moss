@@ -1087,6 +1087,30 @@ describe("making a bot", () => {
   });
 });
 
+describe("who runs the bots, in the list", () => {
+  test("here says nothing; another computer one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
+    const { engine } = await setup();
+    const base = engine.view();
+    const here = render(h(BotList, { view: base, page: { page: "plugins" }, onPage: () => {} }));
+    expect(here.container.querySelector("[data-bots-run]")).toBeNull();
+    here.unmount();
+    const running = render(h(BotList, { view: { ...base, botsRun: { state: "running" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    expect(running.container.querySelector("[data-bots-run='running']")?.textContent).toContain("Running on Laptop");
+    expect(running.container.querySelector("[data-bots-run] [data-help-mark]")).toBeNull();
+    running.unmount();
+    const paused = render(h(BotList, { view: { ...base, botsRun: { state: "paused" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    const line = paused.container.querySelector("[data-bots-run='paused']")!;
+    expect(line.textContent).toContain("Paused: can't reach Laptop");
+    const mark = line.querySelector("[data-help-mark] button") as HTMLElement;
+    expect(mark).toBeTruthy();
+    await act(async () => { fireEvent.click(mark); });
+    const tip = paused.container.querySelector("[data-help-text]")?.textContent ?? "";
+    expect(tip).toContain("carry on here as soon as Laptop is back");
+    expect(tip).toContain("moss device main set");
+    paused.unmount();
+  });
+});
+
 // ---- A bot's settings are its own panel, not a Settings section (the owner, 2026-12-16) ----
 
 const { settingsPlace } = await import("../src/window/settings/SettingsPage");
