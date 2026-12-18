@@ -20,7 +20,7 @@
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import { ATTACH_BUILTINS_CLAUSE, DETACH_BUILTINS_CLAUSE } from "../agents/bridge/attached";
 import { phoneOnlyLine, type PhoneEnvironment, type TreeRouter } from "./route";
-import { otherToolsLine } from "./run-tool";
+import { otherToolsLine } from "./run-tool-call";
 import type { TreeComputer, TreeDirectory } from "./tree";
 
 /** The attached computer of each session, in memory, BY ITS DEVICE ID (its name when the directory knows no device): a rename

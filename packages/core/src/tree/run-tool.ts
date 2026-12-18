@@ -19,12 +19,8 @@ import type { TreeDirectory } from "./tree";
 import type { PhoneEnvironment } from "./route";
 import { environmentsOf, matchEnvironment } from "./computer-tools";
 
-export const RUN_TOOL_NAME = "run_tool";
-
-/** Whether a call's name is `run_tool`: its plain name, as the model sees it, or its full one on the core tools' server. */
-export function isRunTool(name: string): boolean {
-  return name === RUN_TOOL_NAME || name === `mcp__moss_core__${RUN_TOOL_NAME}`;
-}
+export { RUN_TOOL_NAME, innerOfRunTool, isRunTool, otherToolsLine, withInnerArguments } from "./run-tool-call";
+import { RUN_TOOL_NAME } from "./run-tool-call";
 
 /** Its schema: the same for every session, whatever it is attached to. */
 export const RUN_TOOL_SCHEMA = {
@@ -108,27 +104,6 @@ export function otherToolItems(tools: readonly OtherTool[], visited: readonly st
   return out;
 }
 
-/** The one line an attach answer gains when the environment has tools this one lacks (no list of them). */
-export function otherToolsLine(environment: string, count: number): string | undefined {
-  if (count <= 0) return undefined;
-  return `${environment} has ${count} tool${count === 1 ? "" : "s"} this environment doesn't: the tool search finds ${count === 1 ? "it" : "them"} (with ${count === 1 ? "its" : "their"} input schema), and run_tool runs ${count === 1 ? "it" : "them"} there.`;
-}
-
-/** The tool and its arguments a `run_tool` call names, when it has the shape; undefined otherwise. The ONE reading of the
- *  inner tool, for every place that must see it instead of `run_tool`. */
-export function innerOfRunTool(input: unknown): { tool: string; environment: string; arguments: Record<string, unknown> } | undefined {
-  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
-  const i = input as Record<string, unknown>;
-  if (typeof i.tool !== "string" || i.tool === "" || typeof i.environment !== "string" || i.environment === "") return undefined;
-  const args = i.arguments;
-  if (args === null || typeof args !== "object" || Array.isArray(args)) return undefined;
-  return { tool: i.tool, environment: i.environment, arguments: args as Record<string, unknown> };
-}
-
-/** A `run_tool` input with the inner tool's arguments replaced (a hook's or a check's rewrite of them). */
-export function withInnerArguments(input: unknown, args: Record<string, unknown>): Record<string, unknown> {
-  return { ...(input as Record<string, unknown>), arguments: args };
-}
 
 // ---- the arguments against the tool's schema ----
 
@@ -147,8 +122,8 @@ const MAX_DEPTH = 32;
  *  names the field (`arguments.options.depth`); undefined when it fits. Words it doesn't know are not checked: the tool's own
  *  check, on its environment, has the last word. */
 export function schemaError(schema: unknown, value: unknown, path = "arguments", depth = 0): string | undefined {
-  if (depth > MAX_DEPTH || schema === true || schema === undefined || schema === null || typeof schema !== "object") return undefined;
   if (schema === false) return `${path} isn't allowed`;
+  if (depth > MAX_DEPTH || schema === true || schema === undefined || schema === null || typeof schema !== "object") return undefined;
   const s = schema as Record<string, unknown>;
   const types = typeof s.type === "string" ? [s.type] : Array.isArray(s.type) ? s.type.filter((t): t is string => typeof t === "string") : [];
   if (types.length > 0 && !types.some((t) => typeFits(t, value))) return `${path} must be ${types.map((t) => (/^[aeiou]/.test(t) ? `an ${t}` : `a ${t}`)).join(" or ")}, not ${typeName(value)}`;

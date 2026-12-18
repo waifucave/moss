@@ -221,6 +221,7 @@ import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
+import { shellModeOf } from "./tree/route";
 import { homedir, hostname, tmpdir } from "node:os";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
@@ -5703,7 +5704,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...(node === undefined ? {} : {
             environments: {
               of: (sessionId: string) => {
-                if (!attachments.isAttached(sessionId)) return undefined;
+                // Attached by its record (`shellMode`) from its start, or by the book once its routing was made.
+                if (!attachments.isAttached(sessionId) && shellModeOf(side()?.host.get(sessionId)?.shellMode) !== "attached") return undefined;
                 const self = node.registry.self().name;
                 const nameOf = (at: string): { name: string; phone?: true } | undefined => {
                   const phone = phones?.().find((p) => p.device === at || p.name === at);

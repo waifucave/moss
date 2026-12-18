@@ -2,7 +2,7 @@ import { takeFileDiff } from "../runtime-sdk/diff-attach";
 import { siteIconsForResult } from "../runtime-sdk/site-icons";
 import type { ToolApp, ToolDisplay } from "@waifucave/moss-protocol";
 import type { ProjectedEvent, ProtocolSdkMessage } from "./types";
-import { innerOfRunTool, isRunTool } from "../tree/run-tool";
+import { innerOfRunTool, isRunTool } from "../tree/run-tool-call";
 import { toolDisplayTitle } from "../runtime-sdk/tool-display";
 
 /**
