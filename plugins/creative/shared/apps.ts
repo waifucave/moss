@@ -1,6 +1,6 @@
-// The editors the Creative panels run, one per panel: Vector (VectorCraft), PDF (PdfCraft) and Design (FigCraft), each an
-// web build either bundled by MOSS (Design) or fetched on request (Vector and PDF). The
-// panels' titles are plain words; the editors' own names appear only in the credit line.
+// The editors the Creative panels run, one per panel: Vector (VectorCraft), PDF (PdfCraft) and Design (FigCraft), each
+// MOSS's own patched web build, bundled with MOSS (vendor/craft), so none downloads at first open. The panels' titles
+// are plain words; the editors' own names appear only in the credit line.
 
 export type AppId = "vectorcraft" | "pdfcraft" | "figcraft";
 export type PanelKey = "vector" | "pdf" | "design";
@@ -54,14 +54,14 @@ export const JSON_READ_ONLY = "a .json is opened read-only; save as .figcraft";
 
 export const APPS: readonly CreativeApp[] = [
   {
-    id: "vectorcraft", panel: "vector", title: "Vector", editor: "VectorCraft", kind: "a vector drawing editor",
+    id: "vectorcraft", bundled: "editors/vectorcraft-web", panel: "vector", title: "Vector", editor: "VectorCraft", kind: "a vector drawing editor",
     source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 74095340,
     glue: "vectorcraft-web-1d9588aa1f0d0535.js", wasm: "vectorcraft-web-1d9588aa1f0d0535_bg.wasm", canvasId: "vectorcraft_canvas",
     opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"], exports: [], refusals: {},
     mediaTypes: [], untitled: "Drawing",
   },
   {
-    id: "pdfcraft", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
+    id: "pdfcraft", bundled: "editors/pdfcraft-web", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
     source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 49477450,
     glue: "pdfcraft-web-4f567adfec4b02d7.js", wasm: "pdfcraft-web-4f567adfec4b02d7_bg.wasm", canvasId: "pdfcraft",
     opens: ["pdf"], inPlace: ["pdf"], copies: ["pdf"], exports: [], refusals: {},
@@ -128,7 +128,7 @@ export const appForMediaType = (mediaType: string): CreativeApp | undefined => A
 
 export const aboutSize = (bytes: number): string => `about ${Math.round(bytes / 1_000_000)} MB`;
 
-export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), in MOSS's own build of it.`;
 
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 export const PENDING_OPEN_MS = 10 * 60_000;

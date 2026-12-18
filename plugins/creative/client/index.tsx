@@ -23,7 +23,7 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
   const tokens = useTokens();
   const pluginId = useEntry()?.pluginId ?? "creative";
   useEffect(() => {
-    if (app.id === "figcraft") ed.setTheme?.(editorTheme(tokens));
+    ed.setTheme?.(editorTheme(tokens));
   }, [app, ed, tokens]);
   const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
@@ -196,7 +196,12 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
 export function LibraryPanel({ session, editor }: { session?: string; editor?: LightLike }) {
   const api = usePluginApi();
   const ed = useMemo(() => editor ?? lightEditor(), [editor]);
-  const ctl = useMemo(() => new LibraryController({ api, editor: ed, ...(session !== undefined ? { session } : {}) }), [api, ed]);
+  const tokens = useTokens();
+  const pluginId = useEntry()?.pluginId ?? "creative";
+  useEffect(() => {
+    ed.setTheme?.(editorTheme(tokens));
+  }, [ed, tokens]);
+  const ctl = useMemo(() => new LibraryController({ api, editor: ed, bundle: () => findBundled(LIBRARY, pluginId), ...(session !== undefined ? { session } : {}) }), [api, ed, pluginId]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<LibraryView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -229,6 +234,8 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
           </div>
           {view.busy !== undefined || view.note !== undefined ? <p className={`creative__note${view.note?.error === true ? " creative__note--error" : ""}`} role="status" data-creative-note="">{view.busy ?? view.note?.text}</p> : null}
         </header>
+      ) : view.fetched === "unbundled" ? (
+        <p role="alert" className="creative__line creative__line--error">This build of MOSS is missing the {LIBRARY.title} editor.</p>
       ) : (
         <section className="creative__card" aria-label={`${LIBRARY.title}: get the editor`}>
           <h2 className="creative__title">{LIBRARY.title}</h2>

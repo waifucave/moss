@@ -4,6 +4,7 @@
 // for the document's life. Everything the editor hands out (an export, the library's backup) arrives as a `lightcraft:save` event and is
 // kept here for the caller, never downloaded. Loosely typed on purpose: it only reads what the editor answers.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import { LIBRARY, magicOf } from "../shared/library";
 import { toBytes, type GlueLoader } from "./editor";
 
@@ -15,7 +16,8 @@ export interface PhotoRow { id: number; fileName: string; width?: number; height
 export interface LightLike {
   readonly status: LightStatus;
   readonly error?: string;
-  start(base: string, load?: GlueLoader): Promise<void>;
+  start(base: string, load?: GlueLoader, files?: { glue: string; wasm: string; font?: string }): Promise<void>;
+  setTheme?(theme: EditorTheme): void;
   attach(el: HTMLElement): void;
   /** One of the editor's own commands, answered as JSON. */
   command(id: string, params?: unknown, ms?: number): Promise<any>;
@@ -29,7 +31,7 @@ export interface LightLike {
   backup(): Promise<Uint8Array>;
   /** The name of the library folder the editor works in (`library`, or `library-restored-<ms>` after a restore). */
   activeLibrary(): Promise<string | undefined>;
-  /** Whether the library the editor opened was just made (it holds only the sample photos, nothing of the person's). */
+  /** Whether the library the editor opened was just made (it is empty, nothing of the person's in it yet). */
   isNew(): Promise<boolean>;
   /** Runs the editor's own restore from a backup's bytes: both stand-ins armed for this one restore; the frame reloads after it. */
   restore(bytes: Uint8Array, o: { answerConfirm: boolean }): Promise<void>;
@@ -197,6 +199,7 @@ export class LightEditor implements LightLike {
   #pending = 0;
   #nudge?: ReturnType<typeof setInterval>;
   #loading?: HTMLElement;
+  #theme?: EditorTheme;
 
   constructor(readonly doc: Document = document, readonly o: { startMs?: number; nudgeMs?: number; standIns?: StandIns; window?: any } = {}) {
     const c = doc.createElement("canvas");
@@ -204,7 +207,14 @@ export class LightEditor implements LightLike {
     c.className = "creative-canvas";
     c.tabIndex = 0;
     c.setAttribute("data-host", "page");
+    c.setAttribute("data-chrome", "none");
+    c.setAttribute("data-command-key", commandKey());
     this.canvas = c;
+  }
+
+  setTheme(value: EditorTheme): void {
+    this.#theme = value;
+    if (this.status === "ready") sendTheme(this.canvas, LIBRARY.id, value);
   }
 
   get #win(): any {
@@ -277,7 +287,7 @@ export class LightEditor implements LightLike {
     }
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load?: GlueLoader, files = { glue: LIBRARY.glue, wasm: LIBRARY.wasm, font: LIBRARY.font }): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
     this.#set("loading");
     this.#starting = (async () => {
@@ -289,15 +299,15 @@ export class LightEditor implements LightLike {
         installNetShim(base, w);
         if (this.o.standIns === undefined) standInsFor(w);
         this.#hear();
-        const mod: any = await load(LIBRARY.glue);
+        const mod: any = await load(files.glue);
         let font = new Uint8Array();
         try {
-          const res = await fetch(new URL(LIBRARY.font, root).href);
+          const res = await fetch(new URL(files.font ?? LIBRARY.font, root).href);
           font = res.ok ? new Uint8Array(await res.arrayBuffer()) : font;
         } catch {
           // The page's own code goes on without its extra font.
         }
-        const wasm = new URL(LIBRARY.wasm, root).href;
+        const wasm = new URL(files.wasm, root).href;
         let module: WebAssembly.Module;
         try {
           module = await within(WebAssembly.compileStreaming(fetch(wasm)), 120_000, "compileStreaming");
@@ -313,6 +323,7 @@ export class LightEditor implements LightLike {
         if (this.status === "loading") {
           if (this.#ready) {
             this.#loading?.remove();
+            if (this.#theme) sendTheme(this.canvas, LIBRARY.id, this.#theme);
             this.#set("ready");
           } else {
             this.error = `${LIBRARY.title} didn't start in ${Math.round((this.o.startMs ?? LIGHT_START_MS) / 1000)} s`;
