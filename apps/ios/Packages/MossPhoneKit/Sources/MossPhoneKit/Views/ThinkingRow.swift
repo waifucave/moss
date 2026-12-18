@@ -21,6 +21,18 @@ struct ThinkingRow: View {
         #endif
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// One line faded at its end; at the accessibility sizes the whole title, wrapped (never cut with "…").
+    @ViewBuilder private var title: some View {
+        let text = Text(verbatim: label).font(.footnote).foregroundStyle(Theme.subtle)
+        if typeSize.isAccessibilitySize {
+            text.fixedSize(horizontal: false, vertical: true)
+        } else {
+            text.fadesWhenLong()
+        }
+    }
+
     private var running: Bool { block.isRunning(turnRunning: turnRunning) }
     private var canOpen: Bool { block.canOpen(turnRunning: turnRunning) }
     private var label: String { block.label(turnRunning: turnRunning) }
@@ -29,10 +41,7 @@ struct ThinkingRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { if canOpen { withAnimation(still ? nil : .easeOut(duration: 0.2)) { open.toggle() } } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: label)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.subtle)
-                        .fadesWhenLong(wrapLines: 4)
+                    title
                         .modifier(Breathing(on: running && !still))
                     if canOpen {
                         Image(systemName: "chevron.right")
