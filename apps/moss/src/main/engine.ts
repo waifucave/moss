@@ -766,7 +766,7 @@ export class MossEngine {
     return this.talk;
   }
 
-  /** Marks whether the person is currently speaking via push-to-talk. */
+  /** Marks whether the person is currently speaking via the talk hold. */
   setSpeaking(speaking: boolean): void {
     if (this.speaking === speaking) return;
     this.speaking = speaking;

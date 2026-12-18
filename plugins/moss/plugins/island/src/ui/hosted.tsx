@@ -2,7 +2,7 @@
 // lines) from the SDK's own hooks, with the capabilities its manifest holds, so a copy of this plugin installed from a folder under
 // another id draws and acts the same. (Before this lived in the app's own layer, beside the app's wiring.)
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import type { Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { Card as SdkCard, CardApprove, CardDeny, CardField, CardReadiness, Spot, useApprovals, useMountContext, usePluginApi, useSurface, useSpotEntries, useSurfaceEnvironment, useT, type EntryProps } from "@waifucave/moss-plugin-sdk/ui";
 import type { CardFacePins } from "../model/cards";
 import { IslandApp as IslandView, IslandHostContext } from "./host";

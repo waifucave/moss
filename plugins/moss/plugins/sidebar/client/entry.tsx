@@ -151,7 +151,20 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       setSessionActivity((cur) => (cur.get(id) === st ? cur : new Map(cur).set(id, st)));
     };
     const stopActivity = api.activity?.watch?.("sessions", onActivity as never);
-    void Promise.resolve(api.activity?.list?.("sessions")).then((all) => { for (const a of all ?? []) onActivity(a as never); }, () => undefined);
+    void Promise.resolve(api.activity?.list?.("sessions")).then((all) => {
+      if (!live || !all || all.length === 0) return;
+      setSessionActivity((cur) => {
+        let next: Map<string, ActivityState> | undefined;
+        for (const a of all as { subject?: { kind?: string; id?: string }; state?: string }[]) {
+          if (a.subject?.kind !== "sessions" || typeof a.subject.id !== "string" || typeof a.state !== "string") continue;
+          const st = a.state as ActivityState;
+          if ((next ?? cur).get(a.subject.id) === st) continue;
+          next ??= new Map(cur);
+          next.set(a.subject.id, st);
+        }
+        return next ?? cur;
+      });
+    }, () => undefined);
     // The account row: who is signed in, and which computer this is.
     void Promise.all([core?.call("account.status", {}).catch(() => undefined), listed]).then(([a, computers]) => {
       if (!live) return;

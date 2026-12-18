@@ -8,7 +8,7 @@
 // an approval's risk and, in Needs you, its command follow below them.
 
 import { useEffect, useState, type ReactElement } from "react";
-import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import {
   answerLabels,
   questionAnswered,
@@ -65,7 +65,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
         <div className="clv-card-header">
           {card.source !== undefined ? (
             <span className="clv-bot-face">
-              <FaceCanvas name={card.source.name} {...(card.source.face !== undefined ? { face: card.source.face as never } : {})} mood="asking" size={18} surface="page" dark />
+              <FaceCanvas name={card.source.name} {...(card.source.face !== undefined ? { face: card.source.face as never } : {})} mood="asking" size={14} surface="page" dark />
             </span>
           ) : null}
           <Glyph name={kindGlyph(card.kind)} />
@@ -147,7 +147,7 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
       <div className="clv-card-header">
         {card.source !== undefined ? (
           <span className="clv-bot-face">
-            <FaceCanvas name={card.source.name} {...(card.source.face !== undefined ? { face: card.source.face as never } : {})} mood="asking" size={18} surface="page" dark />
+            <FaceCanvas name={card.source.name} {...(card.source.face !== undefined ? { face: card.source.face as never } : {})} mood="asking" size={14} surface="page" dark />
           </span>
         ) : null}
         <Glyph name="question" />

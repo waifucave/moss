@@ -8,7 +8,7 @@
 // blur and fade are inline only while it moves: Needs you places sealed approval parts in here.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactElement, type ReactNode } from "react";
-import type { Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import type { CardFacePins, IslandCard, QuestionDraft } from "../model/cards";
 import { emptyDraft, isSealed } from "../model/cards";
 import { ISLAND, islandRect, topInset, type Rect, type ScreenShape, type Size } from "../model/geometry";

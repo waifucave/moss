@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { Rect } from "../model/geometry";
 import { islandPlacement, overlayWindow, toFrameRect, type SurfaceEnvironment, type SurfaceWindowSpec } from "../model/placement";
-import type { Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { isSealed, type CardFacePins, type IslandCard, type QuestionCard } from "../model/cards";
 import { Island, type IslandTabEntry, type IslandTimers } from "./Island";
 import type { LineSource } from "./Lines";

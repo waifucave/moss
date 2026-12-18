@@ -4,7 +4,7 @@
 // One bar for the compact and the typing pill, so the field survives the first keystroke.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { accessoriesVisible, type CircleRole, type Presentation } from "../model/metrics";
 import type { PillFacePins } from "../model/targets";
 import { t } from "../strings";

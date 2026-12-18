@@ -482,6 +482,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
                         since: NOW,
                       }))
                     : BOTS.map((b) => ({ subject: { kind: "bots" as const, id: b.id }, state: b.state, since: NOW })),
+                  "activity.list",
                 ),
               watch: () => () => undefined,
             },

@@ -33,7 +33,7 @@ interface Tracked {
 }
 
 export interface ActivityTrackerOptions {
-  host: Pick<SessionHost, "list" | "get" | "watch" | "subscribe"> & { isAsleep?(id: string): boolean };
+  host: Pick<SessionHost, "list" | "get" | "watch" | "subscribe"> & { isAsleep?(id: string): boolean; watchAsleep?(fn: () => void): Unsubscribe };
   feed: EngineActivityFeed;
   now(): number;
   /** A bot's name (its own, never anything said); undefined for a bot that isn't there. */
@@ -58,6 +58,7 @@ export class ActivityTracker {
   readonly #timers = new Map<string, unknown>();
   readonly #listening = new Set<string>();
   #off: Unsubscribe | undefined;
+  #offAsleep: Unsubscribe | undefined;
   #offAvailability: Unsubscribe | undefined;
 
   constructor(o: ActivityTrackerOptions) {
@@ -68,6 +69,7 @@ export class ActivityTracker {
   start(): void {
     if (this.#off !== undefined) return;
     this.#off = this.#o.host.watch((view) => this.#see(view));
+    this.#offAsleep = this.#o.host.watchAsleep?.(() => this.#republishAll());
     this.#offAvailability = this.#o.watchAvailability?.(() => this.#republishAll());
     for (const view of this.#o.host.list()) this.#see(view);
     if (this.#o.botIds !== undefined) this.#republishBots();
@@ -76,6 +78,8 @@ export class ActivityTracker {
   stop(): void {
     this.#off?.();
     this.#off = undefined;
+    this.#offAsleep?.();
+    this.#offAsleep = undefined;
     this.#offAvailability?.();
     this.#offAvailability = undefined;
     for (const t of this.#sessions.values()) t.off();

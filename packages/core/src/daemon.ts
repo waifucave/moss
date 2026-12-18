@@ -6452,7 +6452,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           watchAvailability: (fn) => {
             const offGate = botsSide.gate.watch(fn);
-            const offBots = botsSide.bots.watch((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
+            const offBots = botsSide.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
             return () => { offGate(); offBots(); };
           },
           onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },

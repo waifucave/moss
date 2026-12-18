@@ -5,7 +5,7 @@
 // Each field says what it stands for in lane B's contracts (`packages/plugin-sdk/src/api/*.ts` on `lane/b-m0`).
 
 import { createContext, useContext, useMemo, type ReactElement } from "react";
-import type { Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { setTranslator, type Translator } from "../strings";
 import type { CardFacePins, IslandCard, QuestionCard } from "../model/cards";
 import type { SurfaceEnvironment } from "../model/placement";

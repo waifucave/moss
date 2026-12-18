@@ -14,7 +14,7 @@
 // self-compaction, armed only while a card is on top and not held.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactElement, type ReactNode } from "react";
-import type { Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import {
   chooseOption,
   draftComplete,

@@ -3,7 +3,7 @@
 // of it: a sender gives words and numbers, never markup, colours, sizes or places.
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui";
 import type { CardFacePins } from "../model/cards";
 import { LINE_CLOSED_POLL_MS, LINE_POLL_MS, LineBoard, lineSource, type Line, type LineDeps, type LineEntry, type LinePoll } from "../model/lines";
 import { t } from "../strings";

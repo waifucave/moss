@@ -164,7 +164,7 @@ describe("the room for the window's controls, and ids", () => {
     const stalled = container.querySelector('[data-shard="st"]')!;
     const stalledBadge = stalled.querySelector('[data-shard-badge][data-status="stalled"]') as HTMLElement | null;
     expect(stalledBadge).not.toBeNull();
-    expect(stalledBadge!.style.border).toContain("--moss-color-danger");
+    expect(stalledBadge!.style.borderColor).toContain("--moss-color-danger");
 
     // Reduced motion stops animations (still SVG, no @keyframes).
     cleanup();

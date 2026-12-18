@@ -119,6 +119,41 @@ function documentVisible(): boolean {
   return typeof document === "undefined" || document.visibilityState !== "hidden";
 }
 
+// One shared document visibility and reduced-motion subscription for all shards on the page.
+const visibilityListeners = new Set<(visible: boolean) => void>();
+let visibilityHooked = false;
+function subscribeVisibility(cb: (visible: boolean) => void): () => void {
+  if (typeof document === "undefined") return () => {};
+  visibilityListeners.add(cb);
+  if (!visibilityHooked) {
+    visibilityHooked = true;
+    document.addEventListener("visibilitychange", () => {
+      const visible = documentVisible();
+      for (const listener of visibilityListeners) listener(visible);
+    });
+  }
+  return () => {
+    visibilityListeners.delete(cb);
+  };
+}
+
+const reducedListeners = new Set<(reduced: boolean) => void>();
+let reducedQuery: MediaQueryList | null = null;
+function subscribeReducedMotion(cb: (reduced: boolean) => void): () => void {
+  if (typeof matchMedia !== "function") return () => {};
+  reducedListeners.add(cb);
+  if (reducedQuery === null) {
+    reducedQuery = matchMedia("(prefers-reduced-motion: reduce)");
+    reducedQuery.addEventListener?.("change", () => {
+      const reduced = reducedMotionMatches();
+      for (const listener of reducedListeners) listener(reduced);
+    });
+  }
+  return () => {
+    reducedListeners.delete(cb);
+  };
+}
+
 function badgeStyle(attention: ShardAttention, ring?: string): CSSProperties {
   const ringColor = ring ?? "var(--moss-shard-ring, var(--moss-color-surface))";
   const base: CSSProperties = {
@@ -133,7 +168,9 @@ function badgeStyle(attention: ShardAttention, ring?: string): CSSProperties {
     boxShadow: `0 0 0 1.5px ${ringColor}`,
   };
   if (attention === "needs-you") return { ...base, background: "var(--moss-color-attention)" };
-  if (attention === "stalled") return { ...base, border: "1.5px solid var(--moss-color-danger)", background: ringColor };
+  if (attention === "stalled") {
+    return { ...base, borderWidth: 1.5, borderStyle: "solid", borderColor: "var(--moss-color-danger)", background: ringColor };
+  }
   return { ...base, background: "var(--moss-color-danger)" };
 }
 
@@ -161,7 +198,9 @@ export interface SessionShardProps {
  *  documents, and reduced motion render the still cut with zero running CSS animations. */
 export function SessionShard({ id, mood = "idle", attention, size = 16, label, title, ring, calm, className }: SessionShardProps) {
   const hostRef = useRef<HTMLSpanElement>(null);
-  const [seen, setSeen] = useState(true);
+  // Start still when IntersectionObserver is present so off-screen shards never inject `<style>` keyframes on mount;
+  // visible shards transition to animated on the observer's initial delivery.
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver !== "function");
   const [docVisible, setDocVisible] = useState(documentVisible);
   const [reduced, setReduced] = useState(reducedMotionMatches);
 
@@ -171,31 +210,23 @@ export function SessionShard({ id, mood = "idle", attention, size = 16, label, t
     return observeElement(el, setSeen);
   }, []);
 
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const onVis = () => setDocVisible(documentVisible());
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
+  useEffect(() => subscribeVisibility(setDocVisible), []);
 
   useEffect(() => {
-    if (typeof matchMedia !== "function") return;
-    const mq = matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(mq.matches);
-    const onChange = () => setReduced(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
+    setReduced(reducedMotionMatches());
+    return subscribeReducedMotion(setReduced);
   }, []);
 
   const isCalm = calm ?? shardMotion.calm ?? reduced;
   const still = isCalm || !seen || !docVisible;
   const bot = useMemo(() => cachedShardBot(id), [id]);
+  const svgTitle = title ?? label;
   const svg = useMemo(
     () =>
       still
-        ? botSVG(bot, { size, piece: "currentColor", title: title ?? label ?? id })
-        : botLiveSVG(bot, { size, mood, piece: "currentColor", title: title ?? label ?? id }),
-    [bot, size, mood, still, title, label, id],
+        ? botSVG(bot, { size, piece: "currentColor", ...(svgTitle !== undefined ? { title: svgTitle } : {}) })
+        : botLiveSVG(bot, { size, mood, piece: "currentColor", ...(svgTitle !== undefined ? { title: svgTitle } : {}) }),
+    [bot, size, mood, still, svgTitle],
   );
 
   const svgWrapStyle: CSSProperties = {

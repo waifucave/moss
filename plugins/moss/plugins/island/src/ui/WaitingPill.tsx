@@ -3,7 +3,7 @@
 // points under the pointer, like every floating island panel.
 
 import type { CSSProperties, ReactElement } from "react";
-import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import { waitingLine, type IslandCard } from "../model/cards";
 import type { Rect } from "../model/geometry";
 import { hoverScale } from "../model/hover";
