@@ -19,6 +19,11 @@ export async function readStill(page, id) {
       if (/…|\.\.\./.test(text)) out.problems.push(`a name holds an ellipsis: "${text}"`);
       const cs = getComputedStyle(el);
       if (cs.textOverflow === "ellipsis") out.problems.push(`a name is cut with an ellipsis by the stylesheet: ${el.className} "${text.slice(0, 40)}"`);
+      // 1b. A tab's name is never cut top or bottom: a box that clips it vertically holds all of it (its descenders, g p y, included).
+      const clipsY = cs.overflowY === "hidden" || cs.overflowY === "clip";
+      if (el.matches(".cl-tab__title, .cl-tab__stem, .cl-tab__tail") && clipsY && el.scrollHeight > el.clientHeight + 0.5) {
+        out.problems.push(`a tab's name is cut vertically (${el.scrollHeight} px of text in ${el.clientHeight} px): ${el.className} "${text.slice(0, 40)}"`);
+      }
       // 2. The fade only where the name does not fit, and always there.
       // (A sidebar row's second line is the bot's doing-now words, not a name: clipped, never an ellipsis, not checked for its fade.)
       if (el.matches(".cl-tab__title--split, .cl-sidebar__line")) continue;

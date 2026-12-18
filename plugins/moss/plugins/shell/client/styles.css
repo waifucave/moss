@@ -320,6 +320,9 @@ button.cl-tab--start[data-selected] {
   display: flex;
   padding-block: 0;
   margin-block: 0;
+  /* Its parts clip their own text and reach above and below it to hold the descenders: it clips only sideways, never a glyph's foot. */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 /* Each part is trimmed to its capital letters as a whole name is, so a split name sits on the same line as its neighbours'. */

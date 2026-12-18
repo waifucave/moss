@@ -153,6 +153,12 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
   });
 
+  test("a split name's box clips only sideways, so its parts' descenders (g, p, y) are never cut", () => {
+    expect(decl(".cl-tab__title--split", "overflow-x")).toBe("clip");
+    expect(decl(".cl-tab__title--split", "overflow-y")).toBe("visible");
+    expect(decl(".cl-tab__stem", "padding-block")).toBe("0.3em");
+  });
+
   test("a tab's title takes the pill's room and fades when it does not fit, never an ellipsis; its status mark and close mark keep their size", () => {
     expect(decl(".cl-tab__title", "text-overflow")).toBe("clip");
     expect(decl(".cl-tab__title", "flex")).toBe("1 1 auto");
