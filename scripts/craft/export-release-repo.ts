@@ -6,7 +6,7 @@
 //   bun scripts/craft/export-release-repo.ts --out <folder>
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { manifestRows, readPins, ROOT, webFaces } from "./prepare";
+import { embeddedFaces, manifestRows, readPins, ROOT } from "./prepare";
 import { fontLicences } from "./stage-web";
 
 /** The files of this repository the release repository carries, at the same paths (so the scripts run unchanged). */
@@ -79,12 +79,21 @@ function main(argv: string[]): void {
       console.log(`[export] LICENSES/${u.folder}/${name} from ${u.repo}@${u.commit.slice(0, 10)} ${path}`);
     }
   }
-  // The licence texts of the craft-fonts faces a web build embeds (stage-web ships the same texts beside the build).
+  // The licence texts of the craft-fonts faces a web build embeds or ships beside it (stage-web ships the same texts
+  // beside the build): every craftFonts editor's embedded faces, plus VectorCraft's fetched ones (its web-fonts.txt).
   const pins = readPins();
   if (pins.craftFonts !== undefined && Object.values(pins.editors).some((e) => e.craftFonts === true)) {
     const c = pins.craftFonts;
     const read = (path: string): Buffer => Buffer.from(JSON.parse(gh(["api", `repos/${c.repo}/contents/${path}?ref=${c.commit}`])).content as string, "base64");
-    const faces = webFaces(Object.keys(c.manifests).flatMap((m) => manifestRows(read(m).toString("utf8"))));
+    const rows = Object.keys(c.manifests).flatMap((m) => manifestRows(read(m).toString("utf8")));
+    const faces = Object.entries(pins.editors).filter(([, e]) => e.craftFonts === true).flatMap(([id, e]) => {
+      const own = embeddedFaces(id, rows);
+      if (id !== "vectorcraft") return own;
+      const listed = Buffer.from(JSON.parse(gh(["api", `repos/${e.repo}/contents/crates/text/web-fonts.txt?ref=${e.commit}`])).content as string, "base64").toString("utf8");
+      const fetched = listed.split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split(" | ").map((x) => x.trim()))
+        .map((f) => rows.find((r) => r.family === f[1] && r.style === f[2])).filter((r) => r !== undefined);
+      return [...own, ...fetched];
+    });
     for (const [name, path] of Object.entries(fontLicences(faces))) {
       mkdirSync(join(out, "LICENSES", "craft-fonts"), { recursive: true });
       writeFileSync(join(out, "LICENSES", "craft-fonts", name), read(path));

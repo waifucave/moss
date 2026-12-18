@@ -42,7 +42,7 @@ jobs:
   b2-inputs:
     if: inputs.targets == 'b2-inputs'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -254,6 +254,30 @@ jobs:
             fi
             cd ..
           done
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: inputs.targets == 'b2-inputs'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: inputs.targets == 'b2-inputs'
+        with:
+          bun-version-file: .bun-version
+      - name: Derive the PdfCraft patch on CI and check it
+        if: inputs.targets == 'b2-inputs'
+        run: |
+          set -uo pipefail
+          bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
+          echo "--pdf-ui-cargo-theme"; grep -n 'theme' .craft-work/pdfcraft/crates/ui-egui/Cargo.toml | head
+          echo "--pdf-fonts-lib"; nl -ba .craft-work/pdfcraft/crates/fonts/src/lib.rs | sed -n '1,90p'
+          echo "--pdf-font-build-rest"; nl -ba .craft-work/pdfcraft/crates/fonts/build.rs | sed -n '100,151p'
+          echo "--pdf-update-strings"; grep -rn 'getartcraft\|artcraft-services\|releases/latest\|craft-launcher' .craft-work/pdfcraft/crates/engine/src .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | grep -vi 'test' | cut -c1-170 | head -30 || true
+          bun scripts/craft/pdf-diff.ts .craft-work/pdfcraft
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/pdfcraft add -A
+          git -C .craft-work/pdfcraft diff --cached
+          echo "==PATCH-END"
+          cargo check --manifest-path .craft-work/pdfcraft/Cargo.toml -p pdfcraft-web --target wasm32-unknown-unknown 2>&1 | tail -40
 
   prepare:
     if: inputs.targets != 'b2-inputs'

@@ -8,8 +8,16 @@
       "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2",
       "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8"
     },
+    "apply": [
+      "0001-web-host-theme-message.patch",
+      "0002-theme-name.patch",
+      "0003-embedded-chrome.patch"
+    ],
     "revisions": {
-      "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0"
+      "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0",
+      "vectorcraft": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
+      "pdfcraft": "9888a585552d872ec94734daf064f96a0a25c41e",
+      "lightcraft": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39"
     }
   },
   "egui": {
@@ -78,6 +86,37 @@
         "0003-command-help.patch": "839a01f6fce4f7a2c020fd0eb5d0bd55126987b67ade903ed8030f8c47f6c3ba",
         "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1"
       },
+      "craftFonts": true
+    },
+    "vectorcraft": {
+      "repo": "storytold/vectorcraft",
+      "tag": "v0.25.3",
+      "commit": "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d",
+      "libsRev": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
+      "eguiRev": "6efc317490d9aaac118cd7a2bc9471b0a2eca96d",
+      "libsPatches": [
+        "0002-theme-name.patch"
+      ],
+      "patches": {},
+      "craftFonts": true
+    },
+    "pdfcraft": {
+      "repo": "storytold/pdfcraft",
+      "tag": "v0.23.2",
+      "commit": "1955e5635f37405e001a086eb00f06762d3296a7",
+      "libsRev": "9888a585552d872ec94734daf064f96a0a25c41e",
+      "eguiRev": "f5025284445ea19c35f746d96fc0b75468b3f560",
+      "patches": {},
+      "craftFonts": true
+    },
+    "lightcraft": {
+      "repo": "storytold/lightcraft",
+      "tag": "v0.22.0",
+      "commit": "84fad67b66816941bd8b35adf86f60ec5155413c",
+      "libsRev": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
+      "eguiRev": "6d518fc799681571963842f95b55a6b68431b15a",
+      "libsPatches": [],
+      "patches": {},
       "craftFonts": true
     }
   },

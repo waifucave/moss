@@ -6,7 +6,7 @@
 //   bun scripts/craft/stage-web.ts --editor <id> --dist <trunk dist> --src <patched checkout> --out <folder>
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { manifestRows, readPins, webFaces, type Assets, type CraftFonts, type FontRow } from "./prepare";
+import { embeddedFaces, libsPatchesFor, manifestRows, readPins, type Assets, type CraftFonts, type FontRow } from "./prepare";
 
 /** What MOSS's panel reads first: the files to load and where they come from. */
 export interface EditorManifest {
@@ -19,13 +19,15 @@ export interface EditorManifest {
   patches: string[];
 }
 
-/** The glue module and the wasm of `editor`'s Trunk output, by name (`<bin>[-hash].js`, `<bin>[-hash]_bg.wasm`). */
+/** The glue module and the wasm of `editor`'s web output, by name (`<bin>[-hash].js`, `<bin>[-hash]_bg.wasm`): Trunk's
+ *  `<editor>-web`, or the wasm-bindgen build's `<editor>_web` (LightCraft's `cargo xtask web`). */
 export function pickFiles(editor: string, names: readonly string[]): { glue: string; wasm: string } {
-  const bin = `${editor}-web`;
-  const glue = names.filter((n) => new RegExp(`^${bin}(-[0-9a-f]+)?\\.js$`).test(n));
-  const wasm = names.filter((n) => new RegExp(`^${bin}(-[0-9a-f]+)?_bg\\.wasm$`).test(n));
-  if (glue.length !== 1 || wasm.length !== 1) throw new Error(`expected one ${bin} glue module and one wasm in the build, found ${JSON.stringify({ glue, wasm })}`);
-  return { glue: glue[0]!, wasm: wasm[0]! };
+  for (const bin of [`${editor}-web`, `${editor}_web`]) {
+    const glue = names.filter((n) => new RegExp(`^${bin}(-[0-9a-f]+)?\\.js$`).test(n));
+    const wasm = names.filter((n) => new RegExp(`^${bin}(-[0-9a-f]+)?_bg\\.wasm$`).test(n));
+    if (glue.length === 1 && wasm.length === 1) return { glue: glue[0]!, wasm: wasm[0]! };
+  }
+  throw new Error(`expected one ${editor}-web glue module and one wasm in the build, found ${JSON.stringify(names.filter((n) => /\.(js|wasm)$/.test(n)))}`);
 }
 
 /** MOSS's loader: imports the glue (its own relative imports resolve beside it) and leaves it where the panel looks. */
@@ -55,7 +57,10 @@ export function fontNotice(c: CraftFonts, faces: readonly FontRow[], licences: R
   return `The text faces ${faces.map((f) => `${f.family} ${f.style}`).join(", ")} are embedded from github.com/${c.repo} (${c.commit}) under ${kinds} (${Object.keys(licences).join(", ")}).\n`;
 }
 
-export const BASED_ON: Record<string, string> = { figcraft: "Based on FigCraft by the ArtCraft team", gridcraft: "Based on GridCraft by the ArtCraft team" };
+export const BASED_ON: Record<string, string> = {
+  figcraft: "Based on FigCraft by the ArtCraft team", gridcraft: "Based on GridCraft by the ArtCraft team",
+  vectorcraft: "Based on VectorCraft by the ArtCraft team", pdfcraft: "Based on PdfCraft by the ArtCraft team", lightcraft: "Based on LightCraft by the ArtCraft team",
+};
 
 function main(argv: string[]): void {
   const flag = (n: string): string => {
@@ -74,13 +79,15 @@ function main(argv: string[]): void {
   const names = readdirSync(dist);
   const { glue, wasm } = pickFiles(editor, names);
   mkdirSync(out, { recursive: true });
-  const keep = new Set([glue, wasm, "index.html", "snippets"]);
+  // VectorCraft's fetched faces (`fonts/`, its Trunk hook's copy), LightCraft's render worker and separately fetched
+  // Chinese face (with its licence text) ship beside the wasm; the page never leaves this folder for them.
+  const keep = new Set([glue, wasm, "index.html", "snippets", "fonts", "worker.js", "lightcraft_zh_hans.otf", "OFL-noto-sans-cjk-sc.txt"]);
   for (const n of names) {
     if (keep.has(n)) cpSync(join(dist, n), join(out, n), { recursive: true });
     else console.log(`[stage] left out ${n}`);
   }
   writeFileSync(join(out, "moss-boot.js"), bootModule(editor, glue));
-  const manifest: EditorManifest = { editor, version: pin.tag.replace(/^v/, ""), commit: pin.commit, glue, wasm, boot: "moss-boot.js", patches: [...Object.keys(pins.libs.patches).map((p) => `libs/${p}`), ...Object.keys(pin.patches).map((p) => `${editor}/${p}`)] };
+  const manifest: EditorManifest = { editor, version: pin.tag.replace(/^v/, ""), commit: pin.commit, glue, wasm, boot: "moss-boot.js", patches: [...libsPatchesFor(pins, editor).map((p) => `libs/${p}`), ...Object.keys(pin.patches).map((p) => `${editor}/${p}`)] };
   writeFileSync(join(out, "moss-editor.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) {
     if (!existsSync(join(src, f))) throw new Error(`the checkout has no ${f}`);
@@ -95,9 +102,15 @@ function main(argv: string[]): void {
   if (pin.craftFonts === true) {
     const c = pins.craftFonts!;
     const dir = join(src, "..", "craft-fonts");
-    const faces = webFaces(Object.keys(c.manifests).flatMap((m) => manifestRows(readFileSync(join(dir, m), "utf8"))));
+    const rows = Object.keys(c.manifests).flatMap((m) => manifestRows(readFileSync(join(dir, m), "utf8")));
+    const faces = embeddedFaces(editor, rows);
     if (faces.length === 0) throw new Error("the craft-fonts checkout has no face a web build embeds");
-    const licences = fontLicences(faces);
+    // VectorCraft fetches its other faces beside the wasm (crates/text/web-fonts.txt): their licence texts ship too.
+    const fetched = editor === "vectorcraft" && existsSync(join(src, "crates/text/web-fonts.txt"))
+      ? readFileSync(join(src, "crates/text/web-fonts.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#"))
+        .map((l) => l.split(" | ").map((x) => x.trim())).map((f) => rows.find((r) => r.family === f[1] && r.style === f[2])).filter((r): r is FontRow => r !== undefined)
+      : [];
+    const licences = fontLicences([...faces, ...fetched]);
     for (const [name, from] of Object.entries(licences)) cpSync(join(dir, from), join(out, name));
     fonts = fontNotice(c, faces, licences);
   }
