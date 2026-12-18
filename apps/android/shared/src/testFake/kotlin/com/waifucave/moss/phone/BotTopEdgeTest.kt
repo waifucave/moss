@@ -77,7 +77,8 @@ class BotTopEdgeTest(private val dark: Boolean) {
         val bubble = compose.onAllNodes(hasContentDescription("You:", substring = true) and hasAnyAncestor(hasTestTag("conversation-list")))
             .fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.top >= edge - 1 }.minByOrNull { it.top } ?: return
         val px = compose.onRoot().captureToImage().toPixelMap()
-        val fill = if (dark) 1f else 0f
+        // The theme's user bubble (0xFF121212 in light, 0xFFEDEDED in dark), as relative luminance.
+        val fill = androidx.compose.ui.graphics.Color(if (dark) 0xFFEDEDED else 0xFF121212).luminance()
         var near = 0; var n = 0
         var x = (bubble.left + 8 * density).toInt()
         while (x < (bubble.right - 8 * density).toInt()) {
