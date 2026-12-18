@@ -493,6 +493,9 @@ enum End {
     Unpaired,
     Shutdown,
     Lost(String),
+    /// A network change or a return to the front woke the dial: the attempt still under way (dialling, or in its hello)
+    /// was given up and is dialled again at once, with no backoff and no `Down` in between.
+    Retry,
 }
 
 static SERIAL: AtomicU64 = AtomicU64::new(1);
@@ -650,6 +653,11 @@ impl Inner {
             let end = self.clone().session_once().await;
             let _ = self.session.send_replace(None);
             match end {
+                // Woken mid-attempt: dial again now, from the start of the backoff.
+                End::Retry => {
+                    attempt = 0;
+                    continue;
+                }
                 End::Revoked => {
                     self.emit(ConnEvent::Revoked);
                     break;
@@ -688,12 +696,27 @@ impl Inner {
     }
 
     async fn session_once(self: Arc<Self>) -> End {
-        let conn = match net::dial(&self.ep, &self.target, ALPN_LINK, DIAL_TIMEOUT).await {
-            Ok(c) => c,
-            Err(_) => return End::Lost("the computer can't be reached".into()),
+        // Until the session is up, a wake (`network_changed`) ends the attempt at once: a dial started against a computer
+        // that was unreachable burns its whole timeout otherwise (the hello's stages theirs), and the return to the front
+        // waits for it. Once serving, a wake is the probe's business, not this race's.
+        let conn = tokio::select! {
+            _ = self.wake.notified() => return End::Retry,
+            r = net::dial(&self.ep, &self.target, ALPN_LINK, DIAL_TIMEOUT) => match r {
+                Ok(c) => c,
+                Err(_) => return End::Lost("the computer can't be reached".into()),
+            },
         };
         let failure: Arc<StdMutex<Option<&'static str>>> = Arc::default();
-        match self.clone().hello(&conn, failure.clone()).await {
+        let hello = self.clone().hello(&conn, failure.clone());
+        tokio::pin!(hello);
+        let helloed = tokio::select! {
+            _ = self.wake.notified() => {
+                conn.close(VarInt::from_u32(CLOSE_SUPERSEDED), b"dialled again after a network change");
+                return End::Retry;
+            }
+            r = &mut hello => r,
+        };
+        match helloed {
             Ok(s) => self.serve(s).await,
             Err(e) => {
                 // The computer's door closes an unknown or revoked key at once: that close is the answer.
@@ -1536,9 +1559,10 @@ impl Connection {
     }
 
     /// The OS reported a network change or a wake, or the app came back to the front: re-dial now instead of waiting out
-    /// the backoff. A connection that has heard nothing for two keep-alive intervals is closed at once; one that has is
-    /// probed: the computer is asked for a small existing read, and if no frame at all comes back within the window
-    /// (2 s direct, 4 s over a relay) the connection is closed and dialled again, once.
+    /// the backoff — an attempt still dialling or saying its hello is given up at once and dialled again. A connection
+    /// that has heard nothing for two keep-alive intervals is closed at once; one that has is probed: the computer is
+    /// asked for a small existing read, and if no frame at all comes back within the window (2 s direct, 4 s over a
+    /// relay) the connection is closed and dialled again, once.
     pub fn network_changed(&self) {
         if let Some(s) = self.inner.session.borrow().clone() {
             if s.now().saturating_sub(s.last_in.load(Ordering::Relaxed)) > 2 * KEEPALIVE.as_millis() as u64 {
