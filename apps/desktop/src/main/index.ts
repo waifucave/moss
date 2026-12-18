@@ -52,6 +52,7 @@ import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
+import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
@@ -142,6 +143,9 @@ let mountSaid = false;
 let hostStateNow: HostState | undefined;
 /** lane HS: the engine stopped trying to start the host (`host_changed`'s `gaveUp`), and whether the notice was shown. */
 let hostGaveUp = false;
+/** Nothing draws the island: the engine gave up on the host, or this is the dev copy (two engines would each draw one at the
+ *  same notch); the window then shows the cards (its fallback card), as the engine's router places them. */
+const islandGone = (): boolean => hostGaveUp || devCopy !== undefined;
 let hostDownNoticed = false;
 // lane HS: end
 const args = parseLaunchArgs(process.argv, process.env);
@@ -216,6 +220,8 @@ if (typeof __MOSS_PREVIEW_BUILD__ === "string") {
 const here = dirname(fileURLToPath(import.meta.url));
 const dirs = { core: join(here, "..", "renderer", "core"), layer: join(here, "..", "renderer", "layer") };
 const devIcon = devAppIcon({ profile: identity.profile, packaged: app.isPackaged, platform: process.platform });
+/** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title, and no island. */
+const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile: identity.profile });
 const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
 
 // Before anything else: no Dock icon until a window is shown, and none at all in a headless run.
@@ -723,7 +729,7 @@ async function ready(): Promise<void> {
         : sealed.elementOf(token) === OWN_ELEMENT ? "fallback" : "window";
       const placed = cardOfPress === undefined ? undefined : enginePlaces.get(cardOfPress);
       // lane HS (B1): the app's own card takes a press only in the program the placement names.
-      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()) }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, hostGaveUp)))) {
+      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()) }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, islandGone())))) {
         const refusal = pressRefusal(source, placed);
         log(refusal.log);
         return { accepted: false, reason: refusal.reason };
@@ -1939,7 +1945,7 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, hostGaveUp));
+  return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
 }
 
 /** lane HV: the host leaves by itself once its engine is gone for good (host-runtime.ts `EngineWatch`): armed from the host's
@@ -2038,7 +2044,7 @@ function hostStatusHeard(params: unknown): void {
 /** Applies the mount plan now: the screen's surfaces, the background parts, the pages, and whose menu-bar icon. */
 function applyMount(): void {
   // The preview is one window whatever the engine's hello and a host's state say: no island, no pill, no background part, no pages, no menu-bar icon.
-  const next = preview ? PREVIEW_PLAN : mountPlan(program, helloMount, hostStateNow, hostGaveUp);
+  const next = preview ? PREVIEW_PLAN : mountPlan(program, helloMount, hostStateNow, islandGone());
   const was = mountNow;
   mountNow = next;
   // Said on the first mount the engine's hello brings, and on every change after.
@@ -2537,7 +2543,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   const plan = mainWindowPlan({
     platform: process.platform,
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
-    title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : identity.productName,
+    title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
     solid: dark ? "#202020" : "#F5F5F5",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
@@ -2585,6 +2591,12 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     win.webContents.on("did-finish-load", () => {
       void win.webContents.executeJavaScript(`(() => { if (document.getElementById("moss-preview-line")) return; const e = document.createElement("div"); e.id = "moss-preview-line"; e.textContent = ${JSON.stringify(line)}; const s = e.style; s.position = "fixed"; s.right = "10px"; s.bottom = "6px"; s.zIndex = "2147483647"; s.font = "11px -apple-system, system-ui, sans-serif"; s.color = "rgba(128,128,128,0.95)"; s.pointerEvents = "none"; s.userSelect = "none"; document.body.appendChild(e); })()`).catch(() => undefined);
     });
+  }
+  // The dev copy says which commit it runs the same way (the title bar draws no title on macOS).
+  if (devCopy?.mark !== undefined) {
+    win.on("page-title-updated", (event) => event.preventDefault());
+    const line = devCopyTitle(identity.productName, devCopy);
+    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
   }
   await win.loadURL("moss-core://app/");
   return win;
