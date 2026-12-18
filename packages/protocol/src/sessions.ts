@@ -390,6 +390,17 @@ export const SandboxFirstRun = z.object({
 });
 export type SandboxFirstRun = z.infer<typeof SandboxFirstRun>;
 
+/** "Use moss in the terminal" (`cli.path.get`, `cli.path.set`): whether `<home>/bin/moss` is the engine's command and is on the PATH a new
+ *  terminal reads (one marked line in the person's shell startup file; on Windows the user's `Path`), as read from those files now. */
+export const CliPathState = z.object({
+  /** False where it can't be set here (no engine binary to name, a shell MOSS has no line for): `say` tells why. */
+  available: z.boolean(),
+  on: z.boolean(),
+  /** One plain line for the row. */
+  say: Text,
+});
+export type CliPathState = z.infer<typeof CliPathState>;
+
 /** At most this many open questions are answered by `session.openQuestions` (a session asks one at a time; more is a bug, and the answer fits a phone link's frame). */
 export const OPEN_QUESTIONS_MAX = 4;
 /** One question of an open `AskUserQuestion`, as `question_asked` carries it, with its text bounded. */
@@ -682,6 +693,18 @@ export const SESSIONS_METHODS = {
     params: z.object({}),
     result: SandboxFirstRun,
     doc: "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
+  }),
+  cliPathGet: defineMethod({
+    name: "cli.path.get", owner: "A", roles: ["app", "cli"],
+    params: z.object({}),
+    result: CliPathState,
+    doc: "\"Use moss in the terminal\": whether `<home>/bin/moss` links to this home's engine and a new terminal finds it on its PATH, read from the shell startup files (Windows: the user's `Path`). Writes nothing.",
+  }),
+  cliPathSet: defineMethod({
+    name: "cli.path.set", owner: "A", roles: ["app", "cli"], userOnly: true, windowOnly: true, noSessions: true,
+    params: z.object({ on: z.boolean() }),
+    result: CliPathState,
+    doc: "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
   }),
   sessionCompact: defineMethod({
     name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,

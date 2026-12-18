@@ -4051,6 +4051,122 @@
         "additionalProperties": false
       }
     },
+    "cli.path.get": {
+      "doc": "\"Use moss in the terminal\": whether `<home>/bin/moss` links to this home's engine and a new terminal finds it on its PATH, read from the shell startup files (Windows: the user's `Path`). Writes nothing.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "on",
+          "say"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "cli.path.set": {
+      "doc": "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "noSessions": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "on",
+          "say"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.compact": {
       "doc": "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",
       "owner": "D",

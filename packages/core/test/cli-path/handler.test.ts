@@ -1,0 +1,267 @@
+// "Use moss in the terminal" end to end on throwaway homes: the switch's get and set over real files (the person's home and the
+// MOSS home are temp folders, never the account's), the link to the engine, and a new zsh, bash and fish started with that temp
+// HOME finding `moss` where the link is. Nothing here runs `moss`: the engine is a dummy file.
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cliPathHandler, LINE_MARK, MADE_MARK, type CliPathDeps, type StoredPath, type UserPathStore } from "../../src/cli-path";
+import { linkValue } from "../../src/cli-path/link";
+
+const roots: string[] = [];
+afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
+
+/** A person's home and a MOSS home in it, with a dummy engine at the home's engine place. */
+function world(o: { engine?: boolean } = {}): { home: string; moss: string; engine: string } {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-cli-path-")));
+  roots.push(root);
+  const home = join(root, "person");
+  const moss = join(home, ".moss");
+  const engine = join(moss, "bin", "daemon", "moss-core");
+  mkdirSync(join(moss, "bin", "daemon"), { recursive: true });
+  if (o.engine !== false) { writeFileSync(engine, "#!/bin/sh\nexit 0\n"); chmodSync(engine, 0o755); }
+  return { home, moss, engine };
+}
+
+function deps(w: { home: string; moss: string }, shell: string, extra: Partial<CliPathDeps> = {}): CliPathDeps {
+  return { os: "linux", home: w.home, mossHome: w.moss, servesDefaultHome: true, execPath: "/usr/local/bin/bun", accountShell: () => shell, env: {}, ...extra };
+}
+
+const read = (p: string): string => readFileSync(p, "utf8");
+
+describe.skipIf(process.platform === "win32")("macOS and Linux", () => {
+  test("zsh: on adds the line to .zshrc once and links bin/moss to the engine; off removes exactly that and the link", async () => {
+    const w = world();
+    const rc = join(w.home, ".zshrc");
+    mkdirSync(w.home, { recursive: true });
+    writeFileSync(rc, "export A=1\nsource ~/.aliases");
+    const h = cliPathHandler(deps(w, "/bin/zsh", { os: "macos" }));
+    expect(await h.get()).toEqual({ available: true, on: false, say: "New terminal windows see the change; windows already open don't." });
+    const on = await h.set(true);
+    expect(on.on).toBe(true);
+    expect(on.say).toContain("New terminal windows");
+    expect(read(rc)).toBe(`export A=1\nsource ~/.aliases\ncase ":$PATH:" in *":$HOME/.moss/bin:"*) ;; *) export PATH="$HOME/.moss/bin:$PATH" ;; esac ${LINE_MARK}`);
+    expect(readlinkSync(join(w.moss, "bin", "moss"))).toBe("daemon/moss-core");
+    await h.set(true);
+    expect(read(rc).split(LINE_MARK).length).toBe(2);
+    expect((await h.set(false)).on).toBe(false);
+    expect(read(rc)).toBe("export A=1\nsource ~/.aliases");
+    expect(existsSync(join(w.moss, "bin", "moss"))).toBe(false);
+    // Nothing else in the home was made.
+    expect(existsSync(join(w.home, ".zprofile")) || existsSync(join(w.home, ".bash_profile")) || existsSync(join(w.home, ".profile"))).toBe(false);
+  });
+
+  test("a missing file is created with the made mark and removed at off; an existing empty one is kept", async () => {
+    const w = world();
+    const h = cliPathHandler(deps(w, "/bin/zsh"));
+    await h.set(true);
+    expect(read(join(w.home, ".zshrc"))).toContain(MADE_MARK);
+    await h.set(false);
+    expect(existsSync(join(w.home, ".zshrc"))).toBe(false);
+    writeFileSync(join(w.home, ".zshrc"), "");
+    await h.set(true);
+    await h.set(false);
+    expect(existsSync(join(w.home, ".zshrc"))).toBe(true);
+    expect(read(join(w.home, ".zshrc"))).toBe("");
+  });
+
+  test("bash on macOS: the login file that exists (.profile), never a new .bash_profile beside it", async () => {
+    const w = world();
+    mkdirSync(w.home, { recursive: true });
+    writeFileSync(join(w.home, ".profile"), "export P=1\n");
+    const h = cliPathHandler(deps(w, "/bin/bash", { os: "macos" }));
+    expect((await h.set(true)).on).toBe(true);
+    expect(existsSync(join(w.home, ".bash_profile"))).toBe(false);
+    expect(existsSync(join(w.home, ".bashrc"))).toBe(false);
+    expect(read(join(w.home, ".profile"))).toContain(LINE_MARK);
+    await h.set(false);
+    expect(read(join(w.home, ".profile"))).toBe("export P=1\n");
+  });
+
+  test("bash on Linux: .bashrc and the login file (a new .profile when there is none); both made files go at off", async () => {
+    const w = world();
+    const h = cliPathHandler(deps(w, "/usr/bin/bash"));
+    expect((await h.set(true)).on).toBe(true);
+    expect(read(join(w.home, ".bashrc"))).toContain(MADE_MARK);
+    expect(read(join(w.home, ".profile"))).toContain(MADE_MARK);
+    expect(existsSync(join(w.home, ".bash_profile"))).toBe(false);
+    await h.set(false);
+    expect(existsSync(join(w.home, ".bashrc")) || existsSync(join(w.home, ".profile"))).toBe(false);
+  });
+
+  test("fish: its own conf.d file, made and removed; also beside zsh when fish's config folder is there", async () => {
+    const w = world();
+    const h = cliPathHandler(deps(w, "/usr/bin/fish"));
+    await h.set(true);
+    const f = join(w.home, ".config", "fish", "conf.d", "moss.fish");
+    expect(read(f)).toBe(`if not contains -- "$HOME/.moss/bin" $PATH; set -gx PATH "$HOME/.moss/bin" $PATH; end ${MADE_MARK}\n`);
+    await h.set(false);
+    expect(existsSync(f)).toBe(false);
+    expect(existsSync(join(w.home, ".config", "fish", "conf.d"))).toBe(true);
+    const z = cliPathHandler(deps(w, "/bin/zsh"));
+    expect((await z.set(true)).on).toBe(true);
+    expect(existsSync(f)).toBe(true);
+    expect(existsSync(join(w.home, ".zshrc"))).toBe(true);
+    await z.set(false);
+    expect(existsSync(f) || existsSync(join(w.home, ".zshrc"))).toBe(false);
+  });
+
+  test("the shell comes from the account (the password database) before $SHELL", async () => {
+    const w = world();
+    await cliPathHandler(deps(w, "/bin/zsh", { env: { SHELL: "/bin/bash" } })).set(true);
+    expect(existsSync(join(w.home, ".zshrc"))).toBe(true);
+    expect(existsSync(join(w.home, ".bashrc"))).toBe(false);
+    const w2 = world();
+    await cliPathHandler(deps(w2, "", { env: { SHELL: "/bin/bash" } })).set(true);
+    expect(existsSync(join(w2.home, ".bashrc"))).toBe(true);
+  });
+
+  test("off takes the line out of every file it is in, whatever the shell is now", async () => {
+    const w = world();
+    await cliPathHandler(deps(w, "/bin/zsh")).set(true);
+    await cliPathHandler(deps(w, "/bin/bash")).set(false);
+    expect(existsSync(join(w.home, ".zshrc"))).toBe(false);
+  });
+
+  test("a shell MOSS has no line for: not available, and nothing written", async () => {
+    const w = world();
+    const h = cliPathHandler(deps(w, "/bin/tcsh"));
+    const s = await h.set(true);
+    expect(s).toMatchObject({ available: false, on: false });
+    expect(s.say).toContain("tcsh");
+    expect(existsSync(join(w.moss, "bin", "moss"))).toBe(false);
+  });
+
+  test("another home than the default, or no engine to name: not available, and nothing written", async () => {
+    const w = world();
+    expect(await cliPathHandler(deps(w, "/bin/zsh", { servesDefaultHome: false })).set(true)).toMatchObject({ available: false, on: false });
+    const bare = world({ engine: false });
+    expect(await cliPathHandler(deps(bare, "/bin/zsh")).set(true)).toMatchObject({ available: false, on: false });
+    expect(existsSync(join(w.home, ".zshrc")) || existsSync(join(bare.home, ".zshrc"))).toBe(false);
+  });
+
+  test("the link: absolute to a running engine with no home copy, replaced when the target moves, refreshed at start", async () => {
+    const w = world({ engine: false });
+    const elsewhere = join(w.home, "app", "moss-core");
+    mkdirSync(join(w.home, "app"), { recursive: true });
+    writeFileSync(elsewhere, "");
+    const h = cliPathHandler(deps(w, "/bin/zsh", { execPath: elsewhere }));
+    await h.set(true);
+    const link = join(w.moss, "bin", "moss");
+    expect(readlinkSync(link)).toBe(elsewhere);
+    // The engine install places the home's copy: the next start points the link at it.
+    writeFileSync(w.engine, "");
+    expect((await h.get()).on).toBe(false);
+    h.refreshLink();
+    expect(readlinkSync(link)).toBe("daemon/moss-core");
+    expect((await h.get()).on).toBe(true);
+    // A start never makes a link that isn't there, nor touches a startup file.
+    await h.set(false);
+    h.refreshLink();
+    expect(existsSync(link)).toBe(false);
+  });
+
+  test("a file at bin/moss that isn't MOSS's link is left as it is", async () => {
+    const w = world();
+    writeFileSync(join(w.moss, "bin", "moss"), "mine");
+    const s = await cliPathHandler(deps(w, "/bin/zsh")).set(true);
+    expect(s.available).toBe(false);
+    expect(read(join(w.moss, "bin", "moss"))).toBe("mine");
+    expect(existsSync(join(w.home, ".zshrc"))).toBe(false);
+  });
+
+  test("a startup file that is a symbolic link (dotfiles): the file it names is edited, the link and the mode stay", async () => {
+    const w = world();
+    mkdirSync(join(w.home, "dotfiles"), { recursive: true });
+    const real = join(w.home, "dotfiles", "zshrc");
+    writeFileSync(real, "export D=1\n");
+    chmodSync(real, 0o600);
+    symlinkSync(real, join(w.home, ".zshrc"));
+    const h = cliPathHandler(deps(w, "/bin/zsh"));
+    await h.set(true);
+    expect(lstatSync(join(w.home, ".zshrc")).isSymbolicLink()).toBe(true);
+    expect(read(real)).toContain(LINE_MARK);
+    expect(statSync(real).mode & 0o777).toBe(0o600);
+    await h.set(false);
+    expect(read(real)).toBe("export D=1\n");
+  });
+
+  test("the state is read from the files: a line the person deleted by hand shows off", async () => {
+    const w = world();
+    const h = cliPathHandler(deps(w, "/bin/zsh"));
+    await h.set(true);
+    writeFileSync(join(w.home, ".zshrc"), "");
+    expect((await h.get()).on).toBe(false);
+  });
+});
+
+describe("Windows (the registry behind a fake)", () => {
+  test("on: moss.cmd beside the engine and the folder on the user's Path; off: both gone", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-cli-path-win-")));
+    roots.push(root);
+    const moss = join(root, ".moss");
+    mkdirSync(join(moss, "bin", "daemon"), { recursive: true });
+    writeFileSync(join(moss, "bin", "daemon", "moss-core.exe"), "");
+    let reg: StoredPath | null = { value: "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps", kind: "REG_EXPAND_SZ" };
+    let broadcasts = 0;
+    const store: UserPathStore = { read: async () => reg, write: async (v) => { reg = v.value === "" ? null : v; }, broadcast: async () => { broadcasts++; } };
+    // Windows paths on any runner: the test names them with win32 joins through the handler's own (os: "windows").
+    const h = cliPathHandler({ os: "windows", home: root, mossHome: moss, servesDefaultHome: true, execPath: "C:\\x\\bun.exe", env: {}, userPath: store });
+    if (process.platform !== "win32") return; // the link's file is written with the OS's own paths: on a Windows runner only
+    expect((await h.get()).on).toBe(false);
+    expect((await h.set(true)).on).toBe(true);
+    expect(read(join(moss, "bin", "moss.cmd"))).toBe(linkValue(moss, join(moss, "bin", "daemon", "moss-core.exe"), "windows"));
+    expect(read(join(moss, "bin", "moss.cmd"))).toContain('@"%~dp0daemon\\moss-core.exe" %*');
+    expect(reg?.value).toBe(`%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;${join(moss, "bin")}`);
+    expect(broadcasts).toBe(1);
+    expect((await h.set(false)).on).toBe(false);
+    expect(reg?.value).toBe("%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps");
+    expect(existsSync(join(moss, "bin", "moss.cmd"))).toBe(false);
+  });
+
+  test("the .cmd names the home's engine beside it, or another engine by its full path", () => {
+    expect(linkValue("C:\\Users\\P\\.moss", "C:\\Users\\P\\.moss\\bin\\daemon\\moss-core.exe", "windows")).toBe('@rem MOSS: Use moss in the terminal\r\n@"%~dp0daemon\\moss-core.exe" %*\r\n');
+    expect(linkValue("C:\\Users\\P\\.moss", "C:\\Program Files\\MOSS Code\\resources\\daemon\\moss-core.exe", "windows")).toContain('@"C:\\Program Files\\MOSS Code\\resources\\daemon\\moss-core.exe" %*');
+  });
+});
+
+/** Whether a shell is on this machine (a row for a missing one is skipped by name, never passed silently). */
+function shellAt(name: string): string | undefined {
+  for (const d of ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]) if (existsSync(join(d, name))) return join(d, name);
+  return undefined;
+}
+
+/** A new login, interactive shell on the temp home: minimal environment, no stdin, bounded; what `command -v moss` printed. */
+function newShellFinds(shell: string, args: string[], home: string): string {
+  const r = spawnSync(shell, args, {
+    env: { HOME: home, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", TERM: "dumb", LANG: "C" },
+    stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 20_000, cwd: home,
+  });
+  return (r.stdout ?? "").trim().split("\n").filter((l) => l.startsWith("/")).pop() ?? "";
+}
+
+describe.skipIf(process.platform === "win32")("a new terminal's shell finds moss (temp HOME)", () => {
+  const os = process.platform === "darwin" ? "macos" : "linux";
+  for (const [name, args] of [["zsh", ["-lic", "command -v moss"]], ["bash", ["-lic", "command -v moss"]], ["fish", ["-lic", "command -v moss"]]] as const) {
+    const at = shellAt(name);
+    test(at === undefined ? `${name}: SKIPPED, ${name} is not on this machine` : `${name}: found at <MOSS home>/bin/moss after on, gone after off`, async () => {
+      if (at === undefined) { console.log(`cli-path: ${name} is not installed here: its row is skipped`); return; }
+      const w = world();
+      mkdirSync(w.home, { recursive: true });
+      const h = cliPathHandler(deps(w, at, { os }));
+      const ours = join(w.moss, "bin", "moss");
+      expect(newShellFinds(at, [...args], w.home)).not.toBe(ours);
+      expect((await h.set(true)).on).toBe(true);
+      expect(newShellFinds(at, [...args], w.home)).toBe(ours);
+      // The target moves (an update put the engine elsewhere): the link follows and the shell still finds it.
+      renameSync(w.engine, `${w.engine}.old`);
+      writeFileSync(w.engine, "#!/bin/sh\nexit 0\n");
+      chmodSync(w.engine, 0o755);
+      h.refreshLink();
+      expect(newShellFinds(at, [...args], w.home)).toBe(ours);
+      await h.set(false);
+      expect(newShellFinds(at, [...args], w.home)).not.toBe(ours);
+    }, 60_000);
+  }
+});
