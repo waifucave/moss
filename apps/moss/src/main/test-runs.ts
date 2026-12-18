@@ -222,6 +222,7 @@ const STRIP_FOLD_CHECK = `(async () => {
     if (list0 && list0.getBoundingClientRect().height < ${CONVERSATION_FLOOR} - 1) throw new Error("the waiting cards take the conversation: it shows " + list0.getBoundingClientRect().height + " px, under its floor of ${CONVERSATION_FLOOR}");
   }
   // At the real rest position (the conversation scrolled to its end, as the app leaves it) its last line stands whole in the room under the strip.
+  const restLine = async () => {
   const list1 = document.querySelector(".messages");
   if (list1) {
     list1.scrollTop = list1.scrollHeight;
@@ -239,6 +240,8 @@ const STRIP_FOLD_CHECK = `(async () => {
     if (!last) throw new Error("no line of the conversation is drawn at its end");
     if (last.top < lb.top - 0.5 || last.bottom > lb.bottom + 0.5) throw new Error("the conversation's last line (" + last.top + "-" + last.bottom + ") is not whole in the room under the strip (" + lb.top + "-" + lb.bottom + ")");
   }
+  };
+  await restLine();
   for (const e of items()) {
     if (e.hasAttribute("data-folded")) {
       if (e.querySelector("iframe")) throw new Error("a folded card still has its frame in the page");
@@ -275,6 +278,7 @@ const STRIP_FOLD_CHECK = `(async () => {
     if (back) back.click();
     await new Promise((r) => setTimeout(r, 1200));
   }
+  await restLine();
 })()`;
 
 /** A composer of about six lines (the textarea is stretched and holds six lines of words), as a long message typed while cards wait would make it. */
