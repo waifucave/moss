@@ -235,6 +235,7 @@ const REDUCED: [string, string][] = [
   [`pair: setting up the connection failed: ${SECRET}; asking again in 500 ms`, "pair: setting up the connection failed; asking again in 500 ms"],
   [`pair: pair.quit failed: ${SECRET}`, "pair: pair.quit failed"],
   [`pair: reloading the registry failed: ${SECRET}`, "pair: reloading the registry failed"],
+  [`pair: transferring notification settings failed: ${SECRET}`, "pair: transferring notification settings failed"],
   [`pair: usage.list failed: ${SECRET}`, "pair: usage.list failed"],
   [`updater: the daemon was still answering after 15000 ms; ${SECRET}`, "updater: the daemon was still answering; installing anyway"],
   [`release: this app's record was not written: ${SECRET}`, "release: this copy of MOSS Code was not recorded"],
@@ -443,7 +444,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 189, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 190, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

@@ -13,7 +13,7 @@ import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@wai
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "./account";
-import { APPEARANCE_KEYS, NOTIFICATION_KEYS, OWN_SETTING_KEYS, settingKey } from "./keys";
+import { APPEARANCE_KEYS, NOTIFICATION_KEYS, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsModal } from "./SettingsModal";
 import { S } from "./strings";
@@ -29,7 +29,7 @@ export function botNameOf(id: string): string {
 interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; tools: { name: string; title?: string; permission: ToolPermission; availability?: ToolAvailability; declared?: "preload" | "on-demand"; isNew?: boolean; cardRules: { bot: string; computers: string[] }[] }[] }[] }
 
 const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default" };
-const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: false };
+const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
 export interface SettingsEntryProps {
   route?: string;
@@ -285,10 +285,19 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     if (core) load(core).then((l) => live && setLoaded(l), () => undefined);
     api.computers?.list?.().then((c) => live && setComputers(c), () => undefined);
     api.devices?.list().then((d) => live && setDevices(d), () => undefined);
-    void Promise.all(OWN_SETTING_KEYS.map(async (k) => [k, await api.settings.get(k)] as const)).then(
-      (pairs) => {
+    // The switches edit the notifier's own fields, just like the Plugins page.
+    const notices = core?.call("plugin.settings.get", { id: "moss/notifications" })
+      .then(({ settings }: { settings: { key: string; value?: unknown }[] }) => settings)
+      .catch(() => []);
+    void Promise.all(APPEARANCE_KEYS.map(async (field) => {
+      const key = settingKey("appearance", field);
+      return [key, await api.settings.get(key)] as const;
+    })).then(
+      async (pairs) => {
+        const fields = await notices;
         if (!live) return;
         const got = new Map(pairs);
+        for (const { key, value } of fields ?? []) got.set(settingKey("notifications", key), value);
         const pick = <G extends "appearance" | "notifications">(group: G, fields: readonly string[]) => {
           const out: Record<string, unknown> = {};
           for (const f of fields) {
@@ -372,7 +381,11 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         : { ...o, notifications: { ...(o.notifications ?? values.notifications), [key]: v } as SettingsValues["notifications"] }));
       put(value);
       pressedSince.current.add(settingKey(head, key));
-      void Promise.resolve().then(() => api.settings.set(settingKey(head, key), value)).then(
+      void Promise.resolve().then(async () => {
+        if (head === "appearance") return api.settings.set(settingKey(head, key), value);
+        const result = await core?.call("plugin.settings.set", { id: "moss/notifications", key, value });
+        if (!result?.applied) throw new Error("Notification setting was not saved");
+      }).then(
         () => endSave(path, true),
         () => { put(stored); endSave(path, false); },
       );
