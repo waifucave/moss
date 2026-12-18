@@ -213,7 +213,7 @@ describe("another environment", () => {
     w.records = { [BETA]: { text: JSON.stringify(betaRecord), at: 777 } };
     const [beta] = await w.list.list(cli, "Beta");
     const change = Object.fromEntries(beta!.entries.map((e) => [e.id, e.change]));
-    expect(change).toEqual({ "ui.appearance": "yes", "computer.level": "confirm", "screen.permissions": "here", "future.thing": "no" });
+    expect(change).toEqual({ "ui.appearance": "yes", "computer.level": "confirm", "screen.permissions": "here", "future.thing": "here" });
   });
 
   test("when it is off: listed with its last record, nothing changeable, and a change is refused at once", async () => {

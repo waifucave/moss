@@ -98,3 +98,15 @@ describe("refusalOf", () => {
     for (const t of texts) expect(t ?? "").not.toMatch(/\bcomputers?\b/i);
   });
 });
+
+describe("a rule this MOSS doesn't know", () => {
+  test("an unknown rule is changeable only on its own environment: yes from the app and the terminal there, here from a phone or another environment", async () => {
+    const { toRule } = await import("../../src/settings-list/service");
+    expect(toRule("a-newer-rule")).toBe("here");
+    expect(changeFor(toRule("a-newer-rule"), app)).toBe("yes");
+    expect(changeFor(toRule("a-newer-rule"), cli)).toBe("yes");
+    expect(changeFor(toRule("a-newer-rule"), phone)).toBe("here");
+    expect(changeFor(toRule("a-newer-rule"), peer)).toBe("here");
+    expect(toRule("open")).toBe("open");
+  });
+});

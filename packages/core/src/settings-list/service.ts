@@ -64,7 +64,9 @@ export interface SettingsRecordStore {
 export const SETTINGS_RECORD_MAX_BYTES = 60 * 1024;
 
 const RecordText = z.array(z.unknown()).max(512);
-const toRule = (r: string): EntryClass => ((SETTING_RULES as readonly string[]).includes(r) ? (r as EntryClass) : "no");
+/** A record's rule as a class. The rule is an open string: one this MOSS doesn't know (a newer MOSS's) is read as
+ *  `here`, changeable only on its own environment (shown, not editable from elsewhere), never as free to change. */
+export const toRule = (r: string): EntryClass => ((SETTING_RULES as readonly string[]).includes(r) ? (r as EntryClass) : "here");
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
 /** A record's entries, each that parses; one that doesn't (a newer MOSS's) is skipped, never the whole record. */
