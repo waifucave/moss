@@ -277,9 +277,13 @@ async function restart(): Promise<void> {
     try {
       side.host.open({ id: testCoding, kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver());
     } catch (e) {
-      // The engine's agent manager ends a coding session it did not start when the engine comes back: the next `/coding` opens a new one.
       log(`the coding session wasn't opened again: ${(e as Error).message}`);
-      testCoding = undefined;
+      // The engine's agent manager stops a coding session it did not start when the engine comes back (it has no agent record of it): it is
+      // reopened as a stopped session is, with this process's driver, once the manager's stop has landed.
+      const host = side.host as unknown as { reopenStopped(id: string, driver: unknown): void };
+      for (let i = 0; i < 50; i++) {
+        try { host.reopenStopped(testCoding, new EchoDriver()); log("the coding session reopened (it had been stopped)"); break; } catch { await Bun.sleep(100); }
+      }
     }
   }
   log("restarted");
