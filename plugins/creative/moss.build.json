@@ -6,7 +6,7 @@
       {
         "source": "ci-artifact",
         "workflow": "craft-build.yml",
-        "run": 50303025243,
+        "run": 50313772545,
         "artifact": "craft-figcraft-web",
         "files": {
           "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
@@ -17,11 +17,11 @@
           "OFL-inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
           "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
           "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
-          "figcraft-web-20d63db6d561bec9.js": "f79dc8a5062374d530766c9046cdb022f53372f452bc6d3dc4e9971bf23933bb",
-          "figcraft-web-20d63db6d561bec9_bg.wasm": "72cddaae7793054c38ea56edcc9853d43d861d1e5f673d4360c08068320c4c85",
-          "index.html": "dba857218a84bbf36f7c0322f944796d131678142fb944164fc4b772ac58d1fb",
-          "moss-boot.js": "05d6c661980aaf6ecc6461600dc750c8f226f1b664c6f18bf349863b7c451286",
-          "moss-editor.json": "f7bc7f0507232ef6c91a0b1ccb9ecb08d6f1c98c7f5fad1a26b694153bb28381",
+          "figcraft-web-c2d4555b80b9dc14.js": "3e2b334dda722c494be80fce9133510943370d4371a0a0691c3fe62dc68fdcf2",
+          "figcraft-web-c2d4555b80b9dc14_bg.wasm": "9c3e9df46252c5828ea9b23d8455bc87eeb50508371ff36624c095ba0e9258d3",
+          "index.html": "bd6dfa7ea5f6c9ccc9ab27bbb7d9663c4859310350a2a87406cddd6d6e59cf61",
+          "moss-boot.js": "72687cb095f5f0219437dfd5fdac2894da237aca81f95434e00896c697d8429d",
+          "moss-editor.json": "1e4f5b87c24b6e9bd767154d040f4138b166d1e2297abaff544b4d2c370cde62",
           "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995"
         },
         "into": "editors/figcraft-web"
