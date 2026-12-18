@@ -48,7 +48,8 @@ public struct BotSummary: Codable, Hashable, Sendable {
     public init(id: String, last: Last? = nil, unread: Bool = false) { self.id = id; self.last = last; self.unread = unread }
 }
 
-public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent, question }
+/// `thinking`: a coding session's reasoning block (`ChatMessage.thinking`), one quiet row per block.
+public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent, question, thinking }
 
 /// A question asked in the conversation, drawn where it was asked, with how it ended. Its answer, when the person's
 /// message carries it, is drawn from this record (the choice), never from that message's words.
@@ -136,13 +137,16 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var approval: CommandApproval?
     /// The person's own message: it waits for the next turn, or it was dropped. `nil`: nothing is drawn.
     public var delivery: Delivery?
+    /// A reasoning block (`role == .thinking`): its row's title, state and text.
+    public var thinking: ThinkingBlock?
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
-                approval: CommandApproval? = nil, delivery: Delivery? = nil) {
+                approval: CommandApproval? = nil, delivery: Delivery? = nil, thinking: ThinkingBlock? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
         self.delivery = delivery
+        self.thinking = thinking
     }
 }
 
@@ -466,6 +470,8 @@ public enum EngineEvent: Hashable, Sendable {
     case sessionRemoved(id: String)
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticesChanged([EngineNotice], gone: Bool)
+    /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
+    case settingsChanged(computer: String, ids: [String])
     /// Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads
     /// its page again, so nothing that went past unseen stays missing.
     case eventsMissed
