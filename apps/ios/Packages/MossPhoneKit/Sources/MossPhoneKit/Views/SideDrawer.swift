@@ -46,14 +46,16 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                             .onEnded { v in open = Self.settles(open: false, translation: v.translation.width, predicted: v.predictedEndTranslation.width, width: width) })
                         .accessibilityHidden(true)
                 }
+                // Not drawn while it is away: a list's rows and section headers stay in the tree when it is only moved off
+                // screen, hidden or transparent.
+                if open || x > 0 {
                 sidebar
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
                     .shadow(color: .black.opacity(x > 0 ? 0.12 : 0), radius: 12)
                     .offset(x: x - width)
-                    // Out of the tree while it is away: a list's rows ignore accessibilityHidden, a transparent view is skipped.
-                    .opacity(x > 0 ? 1 : 0)
+                    .transition(.move(edge: .leading))
                     .accessibilityHidden(!open)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityIdentifier("sidebar")
@@ -63,6 +65,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                             guard open, abs(v.translation.width) > abs(v.translation.height) else { return }
                             open = Self.settles(open: true, translation: v.translation.width, predicted: v.predictedEndTranslation.width, width: width)
                         })
+                }
             }
             .animation(reduceMotion ? .none : .snappy(duration: 0.28), value: open)
             .accessibilityAction(.escape) { if open { open = false } }
