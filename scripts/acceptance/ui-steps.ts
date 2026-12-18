@@ -289,6 +289,9 @@ export async function failureShot(cdp: Cdp, n: number | string): Promise<string>
     }
     writeFileSync(join(dir, `failed-step-${n}.txt`), `${lines.join("\n")}\n`);
     kept.push(`failed-step-${n}.txt`);
+    // The same lines in the job's log, so a failure reads without the run's files (a grouped block, cut to 40 KB).
+    const text = lines.join("\n").slice(0, 40_000);
+    console.error(`::group::failed-step-${n}.txt\n${text}\n::endgroup::`);
   } catch { /* the window is gone */ }
   return kept.length === 0 ? "" : ` [kept: ${kept.join(", ")}]`;
 }
