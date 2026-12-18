@@ -19,6 +19,7 @@
 // undeclared address; the windows' `disable_non_proxied_udp` policy is the defence in depth.
 import { createHash } from "node:crypto";
 import { CLIENT_BARE_IMPORTS } from "@waifucave/moss-plugin-sdk";
+import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 export const LAYER_SCHEME = "moss-plugin";
 export const CORE_SCHEME = "moss-core";
@@ -192,11 +193,12 @@ function escapeAttr(s: string): string {
 }
 
 /** A frame's document: the import map, the layer's base styles, the plugin's stylesheets, and the boot. The mount
- *  token stays in the URL, where the preload reads it. */
-export function layerDocument(input: { css: readonly string[]; title: string }): string {
+ *  token stays in the URL, where the preload reads it. With `bars` (its OS draws classic scroll bars, `thinBarsOn`), the root carries the
+ *  mark that turns on MOSS's thin bars in the layer's base styles (layer.css, scroll-bars.ts). */
+export function layerDocument(input: { css: readonly string[]; title: string; bars?: boolean }): string {
   return [
     "<!doctype html>",
-    '<html lang="en">',
+    input.bars === true ? `<html lang="en" ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}">` : '<html lang="en">',
     "<head>",
     '<meta charset="utf-8">',
     `<title>${escapeAttr(input.title)}</title>`,

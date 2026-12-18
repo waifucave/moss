@@ -98,13 +98,14 @@ describe("banners and the rail", () => {
     expect(onOpenPluginManager).toHaveBeenCalledTimes(1);
   });
 
-  test("collapsed, every row and banner keeps an accessible name, and the projects stay", () => {
-    const onResume = mock(() => undefined);
-    setup({ collapsed: true, paused: true, onResume, link: { state: "offline" } });
-    fireEvent.click(screen.getByRole("button", { name: "Every bot and routine is paused." }));
-    expect(onResume).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Offline: other devices can't be reached." })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "moss: 3" })).toBeTruthy();
+  test("it has one form: the whole list, with a button that asks the window to hide it, and no rail", () => {
+    const onToggle = mock(() => undefined);
+    const { container } = setup({ onToggleCollapsed: onToggle, paused: true, link: { state: "offline" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hide the sidebar" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-collapsed], .cl-sidebar__marks, .cl-sidebar__rail-toggle")).toBeNull();
+    expect(screen.getByText("Every bot and routine is paused.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Fold moss/ })).toBeTruthy();
   });
 });
 

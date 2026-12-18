@@ -16,6 +16,21 @@ extension EnvironmentValues {
     var composerPreset: ComposerPreset { get { self[ComposerPresetKey.self] } set { self[ComposerPresetKey.self] = newValue } }
 }
 
+/// How the composer's one row scales: the icons and the field's text stop growing at their caps, so at the largest text sizes
+/// the row stays one control (the + , the microphone and the voice orb inside their own slots, the hint inside the field's room)
+/// and the pill grows only for what is typed.
+enum ComposerMetrics {
+    /// Icons (the plus, the microphone, the send, stop and voice glyphs) stop growing here: the default size, where they already fill their slots.
+    static let iconCap: DynamicTypeSize = .large
+    static let iconCapCategory: UIContentSizeCategory = .large
+    /// The field's text (and its hint) stops growing here (accessibility 2): its hint's longest word still fits the field on the narrowest phone.
+    static let fieldCap: DynamicTypeSize = .accessibility2
+    static let fieldCapCategory: UIContentSizeCategory = .accessibilityLarge
+    /// The slot an icon sits in, and the send and stop slot.
+    static let iconSlot: CGFloat = 36
+    static let primarySlot: CGFloat = 44
+}
+
 /// The composer of both apps, ported from the earlier phone app's: neutral Liquid Glass that rests as a compact pill, then
 /// grows into a rounded rectangle while its field is focused or the keyboard is up. The plus opens its own picker; a row is
 /// shown only when the conversation or session in front offers it (`ComposerOffers`), and the microphone and the voice orb are
@@ -107,7 +122,8 @@ struct ComposerView: View {
                 .padding(.bottom, 4)
             }
         }
-        .frame(height: isExpanded ? nil : Self.restingHeight)
+        // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
+        .frame(minHeight: isExpanded ? nil : Self.restingHeight)
         .modifier(ComposerChrome(horizontal: isExpanded ? 12 : 36, bottom: isExpanded ? 12 : 6, radius: isExpanded ? 28 : 999))
         .animation(.snappy(duration: 0.25), value: isExpanded)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
@@ -119,18 +135,29 @@ struct ComposerView: View {
     // MARK: Controls
 
     private var composerField: some View {
-        TextField(placeholder, text: $model.draft, prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
-            .textFieldStyle(.plain)
-            .font(.body)
-            .lineLimit(1...5)
-            .focused($focused)
-            .submitLabel(.send)
-            .accessibilityLabel(placeholder)
+        // The hint is drawn here, not as the field's own prompt: that one can only end in "…" (mid-word, "Messa…"). Here it is one
+        // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
+        ZStack(alignment: .leading) {
+            if model.draft.isEmpty {
+                Text(placeholder).font(.body).foregroundStyle(Theme.subtle)
+                    .fadesWhenLong(wrapLines: 2)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            TextField("", text: $model.draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .lineLimit(1...5)
+                .focused($focused)
+                .submitLabel(.send)
+                .accessibilityLabel(placeholder)
+        }
+        .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
 
     private func composerIcon(_ symbol: String, font: Font) -> some View {
         Image(systemName: symbol).font(font).imageScale(.large).foregroundStyle(.primary)
-            .frame(width: 36, height: 36).contentShape(.circle)
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.iconSlot, height: ComposerMetrics.iconSlot).contentShape(.circle)
     }
 
     /// A bare 36 pt decorative glyph slot (the microphone): hidden from VoiceOver so it never presents as a dead control.
@@ -260,14 +287,16 @@ struct ComposerView: View {
                     if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
                     else { Image(systemName: "stop.fill").font(Font.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
                 }
-                .frame(width: 44, height: 44).contentShape(.circle)
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Stop")
         } else if !text.isEmpty {
             Button(action: send) {
                 darkCircle { Image(systemName: "arrow.up").font(Font.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .frame(width: 44, height: 44).contentShape(.circle)
+                    .dynamicTypeSize(...ComposerMetrics.iconCap)
+                    .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .disabled(!canSend).opacity(canSend ? 1 : 0.5)
@@ -276,7 +305,8 @@ struct ComposerView: View {
             darkCircle(diameter: Self.waveformButtonDiameter) {
                 Image(systemName: "waveform").font(Font.body.weight(.bold)).foregroundStyle(Color(uiColor: .systemBackground))
             }
-            .frame(width: 44, height: 44)
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot)
             .accessibilityHidden(true)   // the voice orb is visual only
         }
     }

@@ -10,6 +10,7 @@ import { OpenSourceRow } from "./OpenSource";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
 import { SandboxRow } from "./SandboxRow";
+import { TerminalRow } from "./TerminalRow";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
@@ -473,6 +474,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             </Row>
           ) : null}
           <SandboxRow />
+          <TerminalRow />
           {props.onDeleteAccount ? (
             <Row label={S.deleteAccount} detail={S.deleteAccountDetail}>
               <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>
@@ -670,6 +672,7 @@ export function SettingsModal(props: SettingsModalProps) {
           <IconClose />
         </button>
       </header>
+      {props.cards}
       <div className="cl-settings__body">
         <nav className="cl-settings__nav" aria-label={S.sections}>
           <label className="cl-settings__search">

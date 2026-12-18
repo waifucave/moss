@@ -1831,7 +1831,7 @@
       }
     },
     "app.quit": {
-      "doc": "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update).",
+      "doc": "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update). For an update (a newer copy of the program took over) a window that holds unsaved work asks its person first; one kept open answers `kept`, and stays.",
       "owner": "E",
       "direction": "from-daemon",
       "roles": [
@@ -1858,6 +1858,10 @@
         "type": "object",
         "properties": {
           "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "kept": {
             "type": "boolean",
             "const": true
           }
@@ -2928,6 +2932,45 @@
           "ready",
           "idle",
           "busy"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "app.unsavedHold": {
+      "doc": "The app says how many of its panels hold unsaved work (0: none) and is told how often to say it again. While it is more than 0 the update gate counts one more busy reason (`unsaved`), so no planned restart (an update, the engine's own update, a settings or plugin restart) cuts the work. The hold ends when the connection closes, and lapses after three renewals missed; time asleep doesn't count.",
+      "owner": "M",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "held": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "held"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "renewEveryMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 600000
+          }
+        },
+        "required": [
+          "renewEveryMs"
         ],
         "additionalProperties": false
       }

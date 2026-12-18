@@ -44,10 +44,10 @@ export class Viewport {
   private readonly onInput = (e: IpcMainEvent, ev: ViewportInput): void => { if (e.sender === this.view.webContents) this.input(ev); };
   private readonly onAck = (e: IpcMainEvent, seq: number): void => { if (e.sender === this.view.webContents) this.inFlight.delete(seq); };
   private readonly onChord = (e: IpcMainEvent, chord: unknown): void => {
-    if (e.sender === this.view.webContents && (chord === "new" || chord === "close" || chord === "next" || chord === "prev")) this.hooks.chord?.(chord);
+    if (e.sender === this.view.webContents && (chord === "new" || chord === "close" || chord === "next" || chord === "prev" || chord === "escape")) this.hooks.chord?.(chord);
   };
 
-  constructor(assets: ViewportAssets, private readonly hooks: { took(tab: OffscreenTab): void; chord?(chord: "new" | "close" | "next" | "prev"): void }) {
+  constructor(assets: ViewportAssets, private readonly hooks: { took(tab: OffscreenTab): void; chord?(chord: "new" | "close" | "next" | "prev" | "escape"): void }) {
     // Its own in-memory partition, locked down first (no network, only its page's file), so `isBrowserContents` holds
     // from `web-contents-created` on and lane E's window guards leave it to this module.
     prepareViewportSession(assets.html);

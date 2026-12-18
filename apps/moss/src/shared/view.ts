@@ -39,6 +39,8 @@ export interface CardRow {
   id: string;
   bot?: string;
   kind: string;
+  /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
+  own?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }
@@ -124,6 +126,10 @@ export interface SandboxRow {
   working: boolean;
   last?: { result: "done" | "declined" | "failed"; say: string };
 }
+
+/** "Use moss in the terminal" (the engine's `cli.path.get`): whether a new terminal finds `moss`, read from the shell startup file (Windows:
+ *  the user's Path); the line is the engine's. `available` is false where the switch can't be set here, and the line says why. */
+export interface CliPathRow { available: boolean; on: boolean; say: string }
 
 /** What macOS has granted MOSS Screen, the program that shares this computer's screen (the engine's `screen.permissions`). `available` is false
  *  where this computer has no such program, with the engine's `reason`. */
@@ -510,6 +516,9 @@ export interface MossBridge {
    *  the answer is what is allowed at that moment, which may not yet include a grant the person is still giving). */
   screenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
   askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
+  /** "Use moss in the terminal" (a Settings row): where it stands, and the person's press on the switch (the engine adds or removes its one line). */
+  cliPath(): Promise<CliPathRow | { waiting: true }>;
+  setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;

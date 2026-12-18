@@ -66,6 +66,7 @@ import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
 import { AttachmentBook } from "./tree/computer-tools";
 import { agentRouting } from "./agents/moss-code/routing";
+import { mossExecToolsFor } from "./exec-tools";
 import { mountSupportHere } from "./mount/engine-wiring";
 import { fileRuleStore } from "./approvals/rule-store";
 import { deviceProofVerifier, type ProgramAnswerVerifier } from "./contracts/approval-broker";
@@ -313,7 +314,7 @@ export interface DaemonAgentsInput {
   turnStarted?: AgentsOptions["turnStarted"];
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
    *  agent definitions placed where a backend reads its own, and `Glossary` on the bridge. */
-  plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary">;
+  plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary" | "judgeHere">;
   /** The tarball fetch for an adapter MOSS provides (agents/adapter): the pinned public fetch by default; a test build's
    *  own outside world through the same pinned fetch, as the plugins' npm downloads reach theirs. */
   adapterDownload?: AgentsOptions["adapterDownload"];
@@ -638,8 +639,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           // Windows (lane WS8, lane W8): MOSS's coding agent's Bash and PowerShell and the `moss` subagent's are MOSS's, under the fence's
           // Windows leg, on the agent's own sandbox and as its own caller, served by one fenced spawner; they run there once the fence is set
           // up (`moss-core sandbox setup`), a bot's child as its bot's (its caller carries the bot, whose Read rules bind it).
-          const windowsAgent = process.platform === "win32" ? (() => {
-            const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
+          const agentSpawner = process.platform === "win32" ? fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }) : undefined;
+          const windowsAgent = agentSpawner !== undefined ? (() => {
+            const spawner = agentSpawner;
             return {
               sandboxReady: () => spawner.available,
               windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({
@@ -670,6 +672,29 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               }),
             };
           })() : undefined;
+          // The door a coding session recorded as attached gets (agents/moss-code/routing.ts): the same one a bot's calls meet, for MOSS's own agent
+          // and, with the exec tools, for the harnesses' group.
+          const routingInput: Parameters<typeof agentRouting>[0] = {
+                tree: {
+                  directory: n.peers.directory(), resolve: (p: string, as: Caller) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
+                  tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c), input: (session, callId, data, eof) => n.tools.input(session, callId, data, eof), files: (c) => n.tools.files(c) },
+                  deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
+                  toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
+                  toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
+                  attachments,
+                },
+                home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
+                log: (line) => console.error(`[agents] ${line}`),
+          };
+          const routingFactory = agentRouting(routingInput);
+          // ONE implementation of exec_command, write_stdin and apply_patch (exec-tools/): the harnesses' group calls it; a command here runs under the
+          // same sandbox a MOSS Code session in that folder gets (`AgentManager.execSandboxOf`), on another computer through the door.
+          const exec = mossExecToolsFor({
+            mossHome: input.mossHome, userHome: input.userHome,
+            sandboxOf: (sessionId) => agents?.manager.execSandboxOf(sessionId),
+            ...(agentSpawner === undefined ? {} : { windows: { spawner: agentSpawner, caller: (session: string) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }> } }),
+            log: (line) => console.error(`[agents] ${line}`),
+          });
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
@@ -677,6 +702,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             readRules: personReads,
             ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
             registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome, peers,
+            // The harnesses' group (bridge/group.ts): the door for a session recorded as attached, and the one set of exec tools.
+            group: { routing: routingFactory, exec },
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
             ...(a.hooks ? { hooks: a.hooks } : {}),
             // A computer's level changing (the user lowers it, or it goes off) reaches every running agent's mode floor.
@@ -687,18 +714,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             attachedOf: (session: string) => { const name = attachments.get(session); return name === undefined ? undefined : n.registry.get(name)?.device; },
             mossCode: {
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
-              routing: agentRouting({
-                tree: {
-                  directory: n.peers.directory(), resolve: (p: string, as: Caller) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
-                  tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c) },
-                  deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
-                  toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
-                  toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
-                  attachments,
-                },
-                home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
-                log: (line) => console.error(`[agents] ${line}`),
-              }),
+              routing: routingFactory,
               baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
               readRules: () => readRules(),
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
@@ -723,6 +739,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
+            // A harness session's transfer from this computer's disk is judged as the same session's own Read of that path (the bots' `botPathsJudge`).
+            ...(a.plugins?.judgeHere ? { judgeHere: a.plugins.judgeHere } : {}),
             ...(a.plugins?.pluginParts ? { pluginParts: a.plugins.pluginParts } : {}),
             ...(a.plugins?.glossary ? { glossary: a.plugins.glossary } : {}),
             log: (line) => log(`[agents] ${line}`),

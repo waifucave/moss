@@ -19,10 +19,10 @@ function frame(url: string, parent: FrameRef | null = null, osPid = ++pid): Fram
   return { processId: osPid, routingId: ++pid, url, osPid, parent };
 }
 
-function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void } = {}) {
+function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void; onHoldChange?: () => void } = {}) {
   const sent: { to: string; m: LayerMessage }[] = [];
   let n = 0;
-  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.windowChanged ? { windowChanged: opts.windowChanged } : {}), ...(opts.later ? { later: opts.later } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
+  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.windowChanged ? { windowChanged: opts.windowChanged } : {}), ...(opts.later ? { later: opts.later } : {}), ...(opts.onHoldChange ? { onHoldChange: opts.onHoldChange } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
   const plugins = [...readUiPlugins([...mossViews(), alphaView()] as never), ...extra];
   rt.setRegistry(plugins);
   rt.openWindow(WIN, { material: "vibrancy", ...(opts.render ? { render: true } : {}) });
@@ -615,7 +615,7 @@ describe("what a conversation's inner spots need is the data's own kind (spec re
 });
 
 describe("sleeping frames, surfaces, and the brokers' part of the runtime", () => {
-  function withFixtureFrame(o: { now?: () => number; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void } = {}) {
+  function withFixtureFrame(o: { now?: () => number; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void; onHoldChange?: () => void } = {}) {
     const s = setup(composerFixture(), o);
     const shell = mountShell(s);
     const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
@@ -915,6 +915,28 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
     // A document that isn't bound to a mount holds nothing.
     expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
+  });
+
+  test("the app is told each time the held count changes: a frame held, let go, reloaded or removed while held (the unsaved report reads it); a repeat is no change", () => {
+    let told = 0;
+    const { s, shell, item, child } = withFixtureFrame({ onHoldChange: () => { told++; } });
+    s.rt.holdAwake(child, true);
+    expect(told).toBe(1);
+    s.rt.holdAwake(child, true);
+    expect(told).toBe(1);
+    s.rt.holdAwake(child, false);
+    expect(told).toBe(2);
+    s.rt.holdAwake(child, true);
+    expect(told).toBe(3);
+    expect(s.rt.reload(shell.shellFrame, item.mount)).toBeDefined();
+    expect(told).toBe(4);
+    expect(s.rt.heldTitles()).toEqual([]);
+    const again = withFixtureFrame({ onHoldChange: () => { told++; } });
+    again.s.rt.holdAwake(again.child, true);
+    told = 0;
+    again.s.rt.release(again.shell.shellFrame, [again.item.mount]);
+    expect(told).toBeGreaterThan(0);
+    expect(again.s.rt.heldTitles()).toEqual([]);
   });
 
   test("the panels that hold unsaved work are named for Quit by the title they show, and none once they let go", () => {

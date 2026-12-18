@@ -1,6 +1,6 @@
 package com.waifucave.moss.phone
 
-import com.waifucave.moss.phone.model.BarCount
+import com.waifucave.moss.phone.model.KeepCount
 import com.waifucave.moss.phone.model.KeepCurrent
 import com.waifucave.moss.phone.model.KeepCurrent.Decision
 import org.junit.Assert.*
@@ -59,13 +59,13 @@ class KeepCurrentTest {
         assertEquals("Keeping 4 sessions current", KeepCurrent.notificationTitle(4))
     }
 
-    @Test fun theBarCountTellsTheServiceOnlyWhenItChanges() {
+    @Test fun theKeepCountTellsTheServiceOnlyWhenItChanges() {
         val heard = ArrayList<Int>()
-        BarCount.set(0)
-        BarCount.listener = { heard.add(it) }
-        BarCount.set(3); BarCount.set(3); BarCount.set(2)
-        BarCount.listener = null
-        BarCount.set(0)
+        KeepCount.set(0)
+        KeepCount.listener = { heard.add(it) }
+        KeepCount.set(3); KeepCount.set(3); KeepCount.set(2)
+        KeepCount.listener = null
+        KeepCount.set(0)
         assertEquals(listOf(3, 2), heard)
     }
 }

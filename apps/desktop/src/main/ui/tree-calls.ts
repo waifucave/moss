@@ -180,8 +180,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The devices page: showing or entering a pairing code, cancelling and removing a device are the user's own
   // press in the page's frame (`devices.manage`). Adding a device is the engine's sealed card, raised by the engine itself the moment a
   // pairing reaches its four words (it draws them; a page never has them), and removing one is the card `device.revoke` raises: nothing
-  // here applies either. `device.pair.confirm` is not this door's at all (`NEVER`): there is nothing for a page to confirm. The window
-  // closes Settings while a card waits (the shell's `cardPending`).
+  // here applies either. `device.pair.confirm` is not this door's at all (`NEVER`): there is nothing for a page to confirm. Settings stays
+  // open while a card raised from it waits (the shell's `cardPending` only keeps one from opening over a waiting card).
   "device.pair.begin": press(DEVICES_MANAGE),
   "device.pair.join": press(DEVICES_MANAGE),
   "device.pair.cancel": press(DEVICES_MANAGE),
@@ -219,6 +219,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // the one call that does. The settings part holds `app.settings`; no other capability opens either.
   "screen.permissions": read(APP_SETTINGS),
   "screen.ask": press(APP_SETTINGS),
+  // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
+  // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
+  "cli.path.get": read(APP_SETTINGS),
+  "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },
   "session.changes": { disposition: "unserved" },
