@@ -67,7 +67,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.AskQuestion
 import com.waifucave.moss.phone.model.ComposerOffers
+import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
+import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.model.QuestionDraft
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.SAME_TEXT
@@ -105,14 +107,17 @@ private fun hasCamera(context: android.content.Context): Boolean =
  * send was accepted. The microphone and the orb are visual only and hidden from TalkBack until there is voice.
  */
 @Composable
-fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit) {
+fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, onControls: (String) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val expanded = focused || preset.focus
+    // A coding session's composer always carries its second row (the model with its effort, the approval level): seen without the plus.
+    val twoRow = model.kind == ConversationKind.codingSession
+    val expanded = focused || preset.focus || twoRow
+    val modelName = ModelGroup.summary((model.offers ?: ComposerOffers()).model, (model.offers ?: ComposerOffers()).models)
     val offers = model.offers ?: ComposerOffers()
     val hasRows = ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
@@ -175,7 +180,12 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 field(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (hasRows) plus()
-                    Spacer(Modifier.weight(1f))
+                    if (twoRow) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            if (modelName != null) ModelEffortChip(modelName, offers.effort, onClick = { onControls(Controls.SLIDER) }, modifier = Modifier.weight(1f, fill = false))
+                            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
+                        }
+                    } else Spacer(Modifier.weight(1f))
                     trailing()
                 }
             } else {

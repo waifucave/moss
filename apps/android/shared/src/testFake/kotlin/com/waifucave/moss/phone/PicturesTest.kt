@@ -160,6 +160,16 @@ val PICTURES = listOf(
     code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
     code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
     code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
+    // The composer's controls in MOSS Code: the model with its effort and the approval level in the composer (at two levels), the effort
+    // slider, the model sheet, the level sheet, the confirmation before fully automatic, the largest text; and a session with no level.
+    code("38-controls-resting", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2")),
+    code("39-controls-resting-ask", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c3")),
+    code("40-controls-slider", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "slider"))),
+    code("41-controls-model", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "model"))),
+    code("42-controls-level", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "level"))),
+    code("43-controls-confirm", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "confirm"))),
+    code("44-controls-largest", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2"), fontScale = 2f),
+    code("45-controls-follows", FakeLaunch.of(Screen.session, scenario = Scenario.noLevel, composer = FakeComposer(controls = "level"))),
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
     Picture("moss-53-list-scrolled", false, FakeLaunch.of().still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of().still(), scroll = "sessions-list"),

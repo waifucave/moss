@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.client.LevelChange
+import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.drawable
@@ -693,6 +695,12 @@ class CoreEngineClient(
 
     /** `session.setIcon`: the person's icon for a session (`null` clears it); the session's own `SessionChanged` carries it to every device. */
     override suspend fun setSessionIcon(session: String, icon: String?): Unit = io { c().setSessionIcon(session, icon) }
+
+    /** `session.setLevel`: a coding session's own approval level. An engine without it answers -32601 (or its remote list refuses): [LevelNotOffered]. */
+    override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange = io {
+        try { LevelChange(c().setSessionLevel(session, level, confirmed).appliesWhenTurnEnds) }
+        catch (e: CoreException.Rpc) { if (e.code == -32601L || e.code == -32010L) throw LevelNotOffered() else throw e }
+    }
 
     override fun events(): Flow<EngineEvent> = flow {
         val s = state
