@@ -31,7 +31,7 @@
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
 import type { Level } from "@waifucave/moss-protocol";
 import type {
-  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd,
+  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, SteerOutcome,
 } from "../../contracts/agent-backend";
 import { AGENT_CANCEL_WAIT_MS } from "../../contracts/agent-backend";
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
@@ -149,6 +149,8 @@ export const MAX_RAW_INPUT_CHARS = 256 * 1024;
 export const CLIENT_INFO = { name: "moss", title: "MOSS", version: "0.0.0" };
 const DEFAULT_START_TIMEOUT_MS = 120_000;
 const CONFIG_TIMEOUT_MS = 30_000;
+/** How long a steer waits for the agent's answer before it counts as unclear (never sent again). */
+export const STEER_TIMEOUT_MS = 30_000;
 
 interface Turn {
   /** Text since the last tool call: the final text. */
@@ -461,6 +463,32 @@ export class AcpAgentSession implements AgentSession {
       turn.abort.abort();
       if (this.#turn === turn) this.#turn = undefined;
       if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited ? "failed" : "idle";
+    }
+  }
+
+  /** The person's message into the running turn (`turns.steering`: Codex's adapter's `_session/steering`). Asked to leave an
+   *  idle session alone (`idleBehavior: "promptRequired"`), so it never starts a turn MOSS isn't running. `delivered` when
+   *  the agent took it (`injected`, or `startedNewTurn`); `refused` when it took nothing (`failed`, `promptRequired`, an
+   *  error answer, or no turn running here); `unclear` when no answer came (the time ran out, the link dropped): it may
+   *  have reached the agent, so it is never sent again. Never throws. */
+  async steer(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome> {
+    const method = this.#quirks.turns.steering;
+    if (method === undefined || this.#state !== "prompting" || this.#turn === undefined || this.#peer.closed) return "refused";
+    const blocks: Obj[] = [{ type: "text", text: input.text }];
+    if (this.#caps?.image) for (const img of input.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    const gaveUp = new AbortController();
+    const timer = this.#clock.setTimeout(() => gaveUp.abort(new Error("no answer in time")), STEER_TIMEOUT_MS);
+    try {
+      const result = obj(await this.#peer.request(method, { sessionId: this.#agentSessionId, prompt: blocks, _meta: { steering: { idleBehavior: "promptRequired" } } }, { signal: gaveUp.signal }));
+      const outcome = str(result?.["outcome"]);
+      if (outcome === "injected" || outcome === "startedNewTurn") return "delivered";
+      if (outcome === "failed" || outcome === "promptRequired") return "refused";
+      return "unclear";
+    } catch (err) {
+      // An error answer is the agent's word that it took nothing; anything else (the time, the link) says nothing.
+      return err instanceof RpcError ? "refused" : "unclear";
+    } finally {
+      this.#clock.clearTimeout(timer);
     }
   }
 
