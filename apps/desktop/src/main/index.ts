@@ -78,7 +78,7 @@ import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
-import { fallbackHere as fallbackHereOf, fallbackMayDraw, mountPlan, type MountPlan } from "./mount-plan";
+import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
@@ -106,6 +106,7 @@ import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
@@ -1453,6 +1454,7 @@ function enginePlaced(cardId: string, place: CardPlacement, from: "event" | "sna
   if (!fallbackHere(cardId)) { if (fallbacks.has(cardId)) { disarmFallback(cardId); heldOffFallbacks.add(cardId); } }
   else if (heldOffFallbacks.delete(cardId) && sealed.isPending(cardId)) void armFallback(cardId);
   if (cardPlaces.has(cardId)) placeCardNow(cardId);
+  if (program === "host" && place.kind === "elsewhere") notifyOwnChange(cardId);
   // A card's place changed: the buttons that showed it in the old place don't count in the new one.
   if (from === "event" && sealed.isPending(cardId) && !fallbacks.isLive(cardId) && !buttonsInPlace(cardId) && fallbackHere(cardId)) void armFallback(cardId);
   tellGuideAside();
@@ -1501,63 +1503,43 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
-/** A change the person made themselves (a device added from another computer, say) is drawn in this window's strip: the window comes
- *  forward for it when it is not in front, so the person who has to compare the four words finds them (the island never draws it). */
-function bringForwardForOwnChange(cardId: string): void {
-  const card = sealed.get(cardId);
-  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
-  if (mainWindowFront(mainState())) return;
-  try {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    log(`card: ${cardId} (a change the person made) brought the window forward`);
-    // The system may not let it come forward (another app has the focus): one notification says who wants to join, with no words; its click brings the window.
-    const notice = pairJoinNotice(card.fields);
-    if (notice !== undefined && Notification.isSupported()) {
-      const win = mainWindow;
-      setTimeout(() => {
-        if (win.isDestroyed() || win.isFocused() || !sealed.isPending(cardId)) return;
-        try {
-          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
-          n.on("click", () => { if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
-          n.show();
-          log(`card: ${cardId} the window did not come forward: a notification says a device wants to join`);
-        } catch { /* the desktop has no notifications */ }
-      }, 1_500).unref?.();
-    }
-  } catch { /* the system may not let it come forward: the card still waits in the window's strip */ }
-}
-/** A device added from another computer while no window of this program is open: the window opens for it (the router then places the card in its
- *  strip), so the person who has to compare the four words finds them here. */
+/** Whether a card is a change the person made themselves (a device added from another computer). */
 function isOwnChange(cardId: string): boolean {
-  const card = sealed.get(cardId);
-  return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
+  return isOwnChangeCard(sealed.get(cardId));
 }
-/** The background host has no window: for a change the person made (a device added from another computer, say) it asks the engine to open MOSS Code's
- *  window, and says it in one notification if no window took the card within a few seconds. The host's floating card stays for what an agent asks. */
-function askCodeWindowForOwnChange(cardId: string): void {
-  if (program !== "host" || headless || !isOwnChange(cardId)) return;
-  log(`card: ${cardId} (a change the person made) asks MOSS Code's window to open`);
-  void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
-  const notice = pairJoinNotice(sealed.get(cardId)?.fields ?? {});
-  if (notice === undefined || !Notification.isSupported()) return;
-  setTimeout(() => {
-    const placed = enginePlaces.get(cardId);
-    if (!sealed.isPending(cardId) || placed?.kind === "strip" || placed?.kind === "conversation") return;
-    try {
-      const n = new Notification({ title: notice.title, body: notice.body, silent: true });
-      n.on("click", () => void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch(() => undefined));
-      n.show();
-      log(`card: ${cardId} no window took it: a notification says a device wants to join`);
-    } catch { /* the desktop has no notifications */ }
-  }, 3_000).unref?.();
-}
-function openWindowForOwnChange(cardId: string): void {
+/** A change the person made themselves (a device added from another computer, say) never raises, restores, shows,
+ *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
+ *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
+const ownChangeNotifier = new OwnChangeNotifier({
+  headless,
+  notificationsSupported: () => Notification.isSupported(),
+  needsYouOn: () => needsYouSwitch(async () => {
+    const c = pair?.client;
+    if (c === undefined) return undefined;
+    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" }, 3_000);
+  }),
+  isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
+  bringForward: () => {
+    if (program === "host") {
+      void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
+      return;
+    }
+    bringWindowForward(() => mainWindow, showMainWindow, openMainWindow);
+  },
+  showNotification: (payload, onClick) => {
+    const n = new Notification(payload);
+    n.on("click", onClick);
+    n.show();
+  },
+  log,
+  appName: "MOSS Code",
+});
+function notifyOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
-  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || program !== "code") return;
-  log(`card: ${cardId} (a change the person made) opens the window`);
-  // A window that is shut to the tray or minimised is as good as none: it comes back (or opens), and the router then places the card in its strip.
-  void openMainWindow();
+  if (!isOwnChangeCard(card) || !sealed.isPending(cardId)) return;
+  const notice = pairJoinNotice(card!.fields);
+  const botName = card!.bot !== undefined ? botNames.get(card!.bot) : undefined;
+  void ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
 }
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
@@ -1567,16 +1549,17 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
-  if (now === "window") bringForwardForOwnChange(cardId);
+  if (now === "window" && program === "code") notifyOwnChange(cardId);
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
-    // The window's own card, at once: no 2-second wait.
-    // An entry of its own first (a part that showed both buttons took the timer's entry away): the window is kept in it, so
-    // the move back, or the answer, closes it. Without one the window was open for good, beside the island's card.
-    if (own !== undefined) clearTimeout(own.timer);
-    fallbacks.set(cardId, { timer: setTimeout(() => undefined, 0), fired: true, strip: true });
-    void showFallbackCard(cardId, true);
+    // The window's own card, at once while the window is in front (never spawning a visible card window while hidden,
+    // minimized, behind or closed; `movePendingCards` draws it as soon as the person brings the window forward).
+    if (headless || mainWindowFront(mainState())) {
+      if (own !== undefined) clearTimeout(own.timer);
+      fallbacks.set(cardId, { timer: setTimeout(() => undefined, 0), fired: true, strip: true });
+      void showFallbackCard(cardId, true);
+    }
   } else if (act === "stand-down") {
     // The conversation draws it, or the island does: the app's own card stands down, its timer starts over as the safety net.
     disarmFallback(cardId);
@@ -1592,7 +1575,11 @@ function placeArrivedCard(cardId: string): void {
 }
 /** The window's front state changed: every card still waiting is placed again (a card in the middle of its own grace waits for it). */
 function movePendingCards(): void {
-  for (const id of sealed.pendingIds()) if (cardPlaces.has(id)) placeCardNow(id);
+  const front = mainWindowFront(mainState());
+  for (const id of sealed.pendingIds()) {
+    if (cardPlaces.has(id)) placeCardNow(id);
+    if (front && cardPlaces.get(id) === "window" && !fallbacks.isOpen(id) && fallbackHere(id)) fallbacks.showNow(id, true);
+  }
 }
 
 /** A card the core told the app of (`card_requested`), or one already waiting when the app connected (`card.list`): the
@@ -1607,8 +1594,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
-  openWindowForOwnChange(card.id);
-  askCodeWindowForOwnChange(card.id);
+  if (program === "code" && !hostOwnsScreen(hostStateNow)) notifyOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -1761,6 +1747,11 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
       return;
     }
     if (!win.isDestroyed()) {
+      if (!headless && strip && !mainWindowFront(mainState())) {
+        win.close();
+        fallbacks.delete(cardId);
+        return;
+      }
       log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is shown`);
       if (headless) {
         showInvisible(win);
@@ -2041,6 +2032,7 @@ function makePair(): Pair {
         restack(); // lane HS (R12): the overlays come back once no card is pending here
         cardArrived.delete(parsed.data.id);
         cardPlaces.delete(parsed.data.id);
+        ownChangeNotifier.forget(parsed.data.id);
         replacer.forget(parsed.data.id);
         windowDraws.delete(parsed.data.id);
         tellGuideAside();
@@ -2065,8 +2057,8 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
-  // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
+  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; when
+  // no window is in front, a silent notification tells the person to open MOSS Code instead of raising or opening the window.
   // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
   if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
@@ -2673,7 +2665,9 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   // lane HS: the host never has a window; "open" from it is the engine's (host.menu opens MOSS Code).
   if (!mountNow.mainWindow) return undefined;
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
+    if (!headless && mainWindow.isMinimized()) mainWindow.restore();
     showMainWindow(mainWindow);
+    if (!headless) mainWindow.focus();
     return mainWindow;
   }
   const dark = nativeTheme.shouldUseDarkColors;
