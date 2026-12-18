@@ -190,6 +190,10 @@ public actor CoreEngineClient: EngineClient {
         if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
         switch item {
+        case .message(let m) where m.role == .thinking:
+            // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
+            guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
+            emit(.message(subject: session, m))
         case .message(let m):
             var out = role(m, botSession: bot != nil)
             if let q = out.question { noteQuestionText(q.callId, q.text) }
@@ -212,6 +216,23 @@ public actor CoreEngineClient: EngineClient {
             emit(.questionChanged(subject: session))
         case .other: break
         }
+    }
+
+    /// What each open reasoning row last said (its title and whether it is hidden), by its id: a live block streams many
+    /// events with the same title, and only a change is told. Forgotten when the block closes; bounded.
+    private var thinkingSaid: [String: String] = [:]
+    private var thinkingOrder: [String] = []
+    private func thinkingChanged(_ id: String, _ t: ThinkingBlock) -> Bool {
+        guard t.live else {
+            thinkingSaid[id] = nil
+            thinkingOrder.removeAll { $0 == id }
+            return true
+        }
+        let said = "\(t.hidden)\u{0}\(t.title ?? "")"
+        if thinkingSaid[id] == said { return false }
+        if thinkingSaid.updateValue(said, forKey: id) == nil { thinkingOrder.append(id) }
+        if thinkingOrder.count > 64 { thinkingSaid[thinkingOrder.removeFirst()] = nil }
+        return true
     }
 
     /// The marks of each followed conversation's own messages (`DeliveryTracker`).
@@ -255,6 +276,8 @@ public actor CoreEngineClient: EngineClient {
             case .message(let m), .turnAborted(let m): note = m
             default: return nil
             }
+            // A bot's conversation has no reasoning rows.
+            if note.role == .thinking && botSession { return nil }
             var out = role(note, botSession: botSession)
             if out.role == .user { out.delivery = marks.mark(item.seq) }
             if let q = out.question { noteQuestionText(q.callId, q.text) }
@@ -283,6 +306,8 @@ public actor CoreEngineClient: EngineClient {
     /// The core lists the cards again itself (`PendingCards`).
     private func afterReconnect() async {
         guard let c = conn else { return }
+        // A page read again may not hold a row still streaming: its next event is told whatever it says.
+        thinkingSaid = [:]; thinkingOrder = []
         if let bots = try? await c.bots() { for b in bots { botOfSession[b.mainSession] = b; emit(.botChanged(b)) } }
         if let sums = try? await c.botSummaries() { for s in sums { emit(.botSummaryChanged(s)) } }
         let rows = (try? await c.sessions()) ?? []
