@@ -35,6 +35,8 @@ let relaySetFails = false;
 /** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
 let sandboxNow: Record<string, unknown> | undefined;
 const sandboxCalls: string[] = [];
+let terminalNow: { available: boolean; on: boolean; say: string } | undefined;
+const terminalSets: boolean[] = [];
 /** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
 let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland" } | undefined;
 let screenAfterAsk: typeof screenNow;
@@ -88,6 +90,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "screen.ask": () => { screenCalls.push("ask"); if (screenAfterAsk !== undefined) screenNow = screenAfterAsk; return screenNow; },
     "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
+    "cli.path.get": () => { if (terminalNow === undefined) throw new Error("not served"); return terminalNow; },
+    "cli.path.set": (p) => { const on = (p as { on: boolean }).on; terminalSets.push(on); terminalNow = { available: true, on, say: on ? "On. New terminal windows find moss; windows already open don't." : "New terminal windows see the change; windows already open don't." }; return terminalNow; },
     "account.delete": () => ({ applied: false, card: "card-5" }),
     "home.erase": () => ({ applied: false, card: "card-6" }),
   });
@@ -143,6 +147,34 @@ describe("settings on the runtime", () => {
     await mount({ section: "account" });
     expect(document.querySelector("[data-sandbox]")).toBeNull();
     sandboxCalls.length = 0;
+  });
+
+  test("the terminal row: the engine's state and line, a press sends the other state once; a row it can't set has no switch; nothing from an engine without it", async () => {
+    terminalNow = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
+    const { core } = await mount({ section: "account" });
+    await act(() => settle());
+    const row = document.querySelector("[data-terminal]") as HTMLElement;
+    expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Use moss in the terminal");
+    expect(row.querySelector("[data-terminal-say]")?.textContent).toBe("New terminal windows see the change; windows already open don't.");
+    const sw = row.querySelector("[data-terminal-switch]") as HTMLElement;
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    await act(() => settle());
+    expect(terminalSets).toEqual([true]);
+    expect((document.querySelector("[data-terminal-switch]") as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    expect(core.calls.filter((c) => c.method === "cli.path.set").map((c) => c.params)).toEqual([{ on: true }]);
+    cleanup();
+    terminalNow = { available: false, on: false, say: "Your shell (tcsh) isn't one MOSS adds a line for. Add /home/p/.moss/bin to its PATH yourself." };
+    await mount({ section: "account" });
+    await act(() => settle());
+    expect(document.querySelector("[data-terminal-say]")?.textContent).toContain("tcsh");
+    expect(document.querySelector("[data-terminal-switch]")).toBeNull();
+    cleanup();
+    terminalNow = undefined;
+    await mount({ section: "account" });
+    await act(() => settle());
+    expect(document.querySelector("[data-terminal]")).toBeNull();
+    terminalSets.length = 0;
   });
 
   test("the Screen row per OS: Windows, Linux X11 and Linux Wayland once allowed say one plain line each and have no grant button", async () => {

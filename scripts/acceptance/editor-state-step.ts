@@ -605,10 +605,11 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   const tabs = await until(`${EDITOR_FILE}'s tab back`, 20_000, async () => { const f = await facts(ctx, s); return f.tabs.some((t) => t.includes(EDITOR_FILE)) ? f.tabs : undefined; }, async () => JSON.stringify((await facts(ctx, s)).tabs)).catch(() => undefined);
   const f = await facts(ctx, s);
   out(`state_after tabs=${JSON.stringify(f.tabs)} breadcrumbs=${f.breadcrumbs} minimap=${f.minimap} restricted_badge=${f.restrictedBadge} banner=${f.restrictedBanner} panel=${f.panel} sidebar=${f.sidebar} (set ${st.width}, default ${st.widthDefault})`);
-  // Evidence only: whether a key MOSS's look also writes (the minimap) follows the person's own setting or MOSS's machine settings.
+  // A key MOSS's look also writes (the minimap): the person's own setting wins (CE14), held to below.
   out(`state_person_setting_over_moss_look minimap_shown=${f.minimap} (the person set it on; MOSS's look sets it off)`);
   const problems: string[] = [];
   if (tabs === undefined) problems.push(`${EDITOR_FILE} isn't open again (tabs: ${JSON.stringify(f.tabs)})`);
+  if ((await until("the minimap the person turned on drawn (their setting over MOSS's look)", 15_000, async () => ((await facts(ctx, s)).minimap ? true : undefined)).catch(() => false)) !== true) problems.push("the minimap the person turned on in their own settings isn't shown: MOSS's look won over it");
   // Evidence only (ruled): the side bar's width is saved squeezed to its minimum before the quit (run 50313906964: 170 stored though
   // left at 250, the workbench 608 px wide), a fit of the editor's grid in the panel, not a value the restart loses.
   out(`state_sidebar_width_kept=${widthKept(st.width!, f.sidebar)} (${f.sidebar} px, left at ${st.width}, default ${st.widthDefault}; evidence only)`);

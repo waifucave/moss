@@ -139,6 +139,7 @@ import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRA
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
+import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
 import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
@@ -7009,6 +7010,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
     [EDITOR_FOLDER_STEP, () => editorFolderStep(ctx)],
     [PANEL_CLOSE_HANG_STEP, () => panelCloseHangStep(ctx)],
+    [EDITOR_LOOK_STEP, () => editorLookStep(ctx)],
     [EDITOR_STATE_SET_STEP, () => editorStateSetStep(ctx)],
     [EDITOR_STATE_BACK_STEP, () => editorStateBackStep(ctx)],
     [EDITOR_STATE_BACKUP_STEP, () => editorStateBackupStep(ctx)],

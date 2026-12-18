@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { EDITOR_STEPS, firstDifference, listing } from "./editor-step";
 
 test("the rows are named for the editor and say what they hold", () => {
-  expect(EDITOR_STEPS).toHaveLength(7);
+  expect(EDITOR_STEPS).toHaveLength(8);
   for (const s of EDITOR_STEPS) expect(s).toStartWith("editor: ");
 });
 

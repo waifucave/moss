@@ -19,11 +19,13 @@ import { PANEL_CLOSE_HANG_STEP } from "./panel-close-hang-step";
 export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (the plugin has no download, its server is a file MOSS ships): the panel's frame is on the server's page for the session's folder, with no token in its address; the cold and the warm open times are printed";
 export const EDITOR_EDIT_STEP = "editor: the editor's workbench is drawn in the panel, a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
 export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the panel's close, the editor server's own folder in MOSS's build holds the same files: the same names, sizes and SHA-256 as before it was opened";
+/** MOSS's look a default, the person's own settings winning (editor-look-step.ts runs it; the name lives here so the unit lists it). */
+export const EDITOR_LOOK_STEP = "editor: MOSS's look is a default and the person's own settings win: the person turns the minimap on and picks another colour theme in their own settings.json; after the app and its engine are quit and started again, both are the person's (the minimap shown, their theme drawn without MOSS's colours), a look key they didn't set keeps MOSS's value (MOSS's editor font), and their own values in their file are as they set them";
 /** The person's editor state over an app restart (editor-state-step.ts runs them; the names live here so the unit lists them). */
 export const EDITOR_STATE_SET_STEP = "editor: before a restart, as a person does it in the editor itself: the session's folder shows Restricted Mode and is trusted with the editor's own Trust button; a setting and a keybinding are added in the editor's own settings and keybindings files and saved; a file is left open and the side bar widened; a second folder is opened in the editor and left untrusted";
 export const EDITOR_STATE_BACK_STEP = "editor: after the app and its engine are quit and started again (the window's browser storage empty, the editor's server on a new port), all of it is back with nothing done by the person: the folder is trusted (no Restricted Mode, the editor's trust page says so), the setting and the keybinding work, the file is open again (the side bar's width is logged, not held to); the second folder is still in Restricted Mode";
 export const EDITOR_STATE_BACKUP_STEP = "editor: on the editor's default settings no typed work is lost over a restart: text typed in the open file is saved on its own, and text typed in a new untitled file and never saved is back after the restart in its tab, still marked unsaved, with nothing done by the person (the editor's own backup, kept in its server's user data)";
-export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, PANEL_CLOSE_HANG_STEP, EDITOR_STATE_SET_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP] as const;
+export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, PANEL_CLOSE_HANG_STEP, EDITOR_LOOK_STEP, EDITOR_STATE_SET_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP] as const;
 
 export const PLUGIN_ID = "vscode";
 export const TITLE = "MOSS Editor";
@@ -206,7 +208,7 @@ export async function workbenchFacts(ctx: ExampleCtx): Promise<string> {
 }
 
 /** The Workspace Trust question a folder opened for the first time may ask: answered yes, as a person does. */
-async function answerTrust(ctx: ExampleCtx, session: string): Promise<void> {
+export async function answerTrust(ctx: ExampleCtx, session: string): Promise<void> {
   for (let i = 0; i < 8; i++) {
     const c = await ctx.cdp.centerOf(session, ".monaco-dialog-box button, .monaco-dialog-modal-block button", "trust").catch(() => undefined);
     if (c === undefined) { await sleep(500); continue; }
