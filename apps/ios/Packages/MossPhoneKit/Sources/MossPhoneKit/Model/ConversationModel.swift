@@ -23,7 +23,13 @@ public final class ConversationModel {
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
     public private(set) var failedSend: (text: String, id: String)?
-    public var draft = ""
+    public var draft = "" {
+        didSet {
+            if draft != oldValue {
+                draftStore?.setDraft(draft, host: hostID, session: draftSessionID)
+            }
+        }
+    }
     /// What the composer's picker may offer here; `nil` until read.
     public private(set) var offers: ComposerOffers?
     /// The question waiting in this conversation: the composer's place is taken by it.
@@ -47,6 +53,9 @@ public final class ConversationModel {
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private var sessionID: String
+    @ObservationIgnored private let draftSessionID: String
+    @ObservationIgnored private let hostID: String
+    @ObservationIgnored private let draftStore: HostDraftStore?
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private let makeID: () -> String
     @ObservationIgnored private let autoSend: String?
@@ -55,12 +64,17 @@ public final class ConversationModel {
     /// A read failed while the link was down: the conversation is read again when it is back.
     @ObservationIgnored private var readAgain = false
 
-    public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil) {
+    public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
+        self.hostID = hostID; self.draftStore = draftStore
         switch source {
         case .bot(let b): sessionID = b.mainSession
         case .session(let s): sessionID = s.id; level = s.level; computerName = s.computer
+        }
+        self.draftSessionID = sessionID
+        if let saved = draftStore?.draft(host: hostID, session: draftSessionID), !saved.isEmpty {
+            self.draft = saved
         }
     }
 

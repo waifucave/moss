@@ -1,18 +1,31 @@
 import SwiftUI
 import UIKit
 
-/// Settings: every environment's settings from the one settings list, plus this phone's pairing, Screen, Unpair, and About rows.
+/// Settings: paired hosts, every environment's settings from the one settings list, plus this phone's pairing, Screen, Unpair, and About rows.
 public struct SettingsScreen: View {
     @Bindable var model: SettingsModel
     let appName: String
+    let simulatedCamera: Bool
+    let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
+    @State private var showingAddHost = false
+    @State private var addHostModel: PairingModel?
 
-    public init(model: SettingsModel, appName: String, onUnpaired: @escaping () -> Void, onDone: @escaping () -> Void) {
+    public init(
+        model: SettingsModel,
+        appName: String,
+        simulatedCamera: Bool = false,
+        onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
+        onUnpaired: @escaping () -> Void,
+        onDone: @escaping () -> Void
+    ) {
         self.model = model
         self.appName = appName
+        self.simulatedCamera = simulatedCamera
+        self.onHostChanged = onHostChanged
         self.onUnpaired = onUnpaired
         self.onDone = onDone
     }
@@ -22,6 +35,8 @@ public struct SettingsScreen: View {
     public var body: some View {
         NavigationStack {
             Form {
+                hostsSection
+
                 if model.olderMoss {
                     Section {
                         Text(model.olderMossLine)
@@ -77,9 +92,70 @@ public struct SettingsScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
             .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) { Task { await model.unpair(); onUnpaired() } }
+                Button("Unpair", role: .destructive) {
+                    let removedID = model.computer?.id
+                    Task {
+                        await model.unpair()
+                        if let next = model.computer {
+                            onHostChanged?(next, removedID)
+                        } else {
+                            onUnpaired()
+                        }
+                    }
+                }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("You will have to scan the code on your environment again.") }
+            .confirmationDialog(
+                "Remove \(model.confirmingRemoveHost?.name ?? "this host")?",
+                isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
+                titleVisibility: .visible,
+                presenting: model.confirmingRemoveHost
+            ) { _ in
+                Button("Remove", role: .destructive) {
+                    Task {
+                        guard let res = await model.confirmRemoveHost() else { return }
+                        if res.switched {
+                            if let next = res.nextActive {
+                                onHostChanged?(next, res.removedID)
+                            } else {
+                                onUnpaired()
+                            }
+                        } else {
+                            onHostChanged?(res.nextActive, res.removedID)
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) { model.cancelRemoveHost() }
+            } message: { target in
+                if target.isActive && model.hosts.count > 1 {
+                    Text("This phone will forget \(target.name) and switch to another host. You will have to scan its code again to reconnect.")
+                } else if model.hosts.count <= 1 {
+                    Text("This phone will forget \(target.name). You will have to scan the code on your environment again.")
+                } else {
+                    Text("This phone will forget \(target.name). Your active host will stay connected.")
+                }
+            }
+            .sheet(isPresented: $showingAddHost) {
+                if let addHostModel {
+                    PairingScreen(
+                        model: addHostModel,
+                        appName: appName,
+                        simulatedCamera: simulatedCamera,
+                        onCancel: {
+                            showingAddHost = false
+                            self.addHostModel = nil
+                        },
+                        onPaired: { added in
+                            showingAddHost = false
+                            self.addHostModel = nil
+                            Task {
+                                await model.hostAdded(added)
+                                onHostChanged?(added, nil)
+                            }
+                        }
+                    )
+                }
+            }
             .alert(
                 helpEntry?.title ?? "",
                 isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }),
@@ -102,6 +178,62 @@ public struct SettingsScreen: View {
             .task { await model.run() }
         }
         .tint(Theme.accent)
+    }
+
+    @ViewBuilder
+    private var hostsSection: some View {
+        Section {
+            ForEach(model.hosts) { host in
+                Button {
+                    guard !host.isActive else { return }
+                    Task {
+                        if let next = await model.switchHost(id: host.id) {
+                            onHostChanged?(next, nil)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(host.name)
+                            .foregroundStyle(Color.primary)
+                            .fadesWhenLong(wrapLines: 2)
+                        Spacer(minLength: 8)
+                        if host.isActive {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(Color.primary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.switchingHost)
+                .accessibilityLabel(host.name)
+                .accessibilityValue(host.isActive ? "Active" : "")
+                .accessibilityAddTraits(host.isActive ? [.isSelected] : [])
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Remove", role: .destructive) {
+                        model.requestRemoveHost(host)
+                    }
+                }
+            }
+            Button {
+                addHostModel = model.pairingModelForAddHost()
+                showingAddHost = true
+            } label: {
+                Text("Add a host")
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings-add-host-button")
+            if let hostError = model.hostError {
+                Text(hostError)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            }
+        } header: { FormHeader("Hosts") }
     }
 
     @ViewBuilder
