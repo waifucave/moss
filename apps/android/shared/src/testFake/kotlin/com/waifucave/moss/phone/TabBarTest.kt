@@ -174,9 +174,9 @@ class TabBarTest {
 
     @Test fun thePickerFindsASessionAmong300AcrossThreeComputersAndSectionsByComputerRunningFirst() = runTest {
         val computers = listOf("Studio", "Laptop", "Mac mini")
-        // Five run (p7 to p11): the bar shows the newest four, so p7 (on Laptop) is the one running session the picker offers.
+        // Five run (p7 to p11): his bar holds four of them, so p7 (on Laptop) is the one running session the picker offers.
         val rows = (1..300).map { i -> row("p$i", computer = computers[i % 3], running = i in 7..11, started = i * 10L, title = if (i == 123) "Fix the pairing flake" else "Session $i") }
-        val r = rig(rows = rows)
+        val r = rig(rows = rows, store = MemoryBarStore(mutableMapOf(SampleData.computerName to listOf("p11", "p10", "p9", "p8"))))
         assertEquals(listOf("p11", "p10", "p9", "p8"), ids(r.bar))
         val all = r.bar.pickerSections("")
         assertEquals(setOf("Studio", "Laptop", "Mac mini"), all.map { it.computer }.toSet())
@@ -187,10 +187,11 @@ class TabBarTest {
         assertEquals(listOf("p123"), hit.flatMap { it.rows }.map { it.id })
         assertEquals("Studio", hit.single().computer)
         assertTrue(r.bar.pickerSections("no such words").isEmpty())
-        // What is added is not offered again.
+        // What is added is not offered again (with room on the bar: one taken off first).
+        r.bar.remove("p8")
         r.bar.add("p1")
         assertTrue(r.bar.pickerSections("").flatMap { it.rows }.none { it.id == "p1" })
-        assertEquals(295, r.bar.pickerSections("").sumOf { it.rows.size })
+        assertEquals(296, r.bar.pickerSections("").sumOf { it.rows.size })
     }
 
     // Conversations kept followed

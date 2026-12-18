@@ -241,8 +241,8 @@ final class TabBarTests: XCTestCase {
         await c.setSessions(rows)
         let list = SessionsListModel(client: c)
         await list.load()
-        let bar = TabBarModel(client: c, sessions: list, store: MemoryBarStore(), computer: "Studio")
-        // Six are running; the bar holds the four newest, so 296 are left to pick from.
+        // The person's bar holds four of the six running, so 296 are left to pick from.
+        let bar = TabBarModel(client: c, sessions: list, store: MemoryBarStore(["Studio": ["p250", "p200", "p150", "p100"]]), computer: "Studio")
         XCTAssertEqual(bar.items.map(\.id), ["p250", "p200", "p150", "p100"])
         let all = bar.pickerSections(query: "")
         XCTAssertEqual(all.reduce(0) { $0 + $1.rows.count }, 296)
@@ -258,6 +258,7 @@ final class TabBarTests: XCTestCase {
         XCTAssertFalse(byFolder.isEmpty)
         XCTAssertTrue(byFolder.allSatisfy { ($0.root ?? "").contains("proj3") }, "by folder")
         XCTAssertTrue(bar.pickerSections(query: "no such words anywhere").isEmpty)
+        bar.remove("p100")
         bar.add("p217")
         XCTAssertTrue(bar.pickerSections(query: "needle").isEmpty, "once added it leaves the picker")
     }
