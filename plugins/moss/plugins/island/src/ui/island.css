@@ -737,10 +737,21 @@
 
 .clv-line-icon {
   grid-row: 1 / span 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 14px;
   line-height: 1;
   padding-top: 2px;
   color: var(--moss-island-muted, #8B8B8B);
+}
+
+.clv-bot-face {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
 }
 
 .clv-line-from {

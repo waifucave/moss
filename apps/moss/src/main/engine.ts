@@ -385,6 +385,8 @@ export class MossEngine {
   private notices = new Map<string, NoticeRow>();
   /** The voice plugin's talk command, from the plugins' declarations (voice.ts `talkCommandOf`). */
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
+  /** Whether the person is currently holding talk (mic button or shortcut). */
+  private speaking = false;
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
@@ -437,7 +439,7 @@ export class MossEngine {
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
       cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), place: p.kind });
     }
-    const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
+    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
@@ -762,6 +764,13 @@ export class MossEngine {
   /** The talk command the microphone runs now, or why there is none. */
   talkCommand(): TalkCommand {
     return this.talk;
+  }
+
+  /** Marks whether the person is currently speaking via push-to-talk. */
+  setSpeaking(speaking: boolean): void {
+    if (this.speaking === speaking) return;
+    this.speaking = speaking;
+    this.emitView();
   }
 
   /** Reads which plugin fills the voice point and its held command (again at each plugin change). */

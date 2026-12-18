@@ -6438,11 +6438,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       }
       // The activity feed reads the session host: its sessions' states, tools and cards, never their words. A session that
       // stops takes its live pictures with it.
-      const sessionHost = daemonParts?.bots?.host;
-      if (sessionHost !== undefined) {
+      const botsSide = daemonParts?.bots;
+      if (botsSide !== undefined) {
         activityTracker = new ActivityTracker({
-          host: sessionHost, feed: activityFeed, now: () => Date.now(),
-          botName: (id) => { const name = daemonParts?.bots?.bots.get(id)?.name; return typeof name === "string" ? name : undefined; },
+          host: botsSide.host, feed: activityFeed, now: () => Date.now(),
+          botName: (id) => { const name = botsSide.bots.get(id)?.name; return typeof name === "string" ? name : undefined; },
+          botIds: () => botsSide.bots.list().map((b) => b.id),
+          isPaused: () => botsSide.gate.paused,
+          isBotAsleep: (id) => {
+            const b = botsSide.bots.get(id);
+            if (b === undefined) return false;
+            return b.state === "paused" || b.state === "asleep" || botsSide.host.isAsleep(b.mainSession);
+          },
+          watchAvailability: (fn) => {
+            const offGate = botsSide.gate.watch(fn);
+            const offBots = botsSide.bots.watch((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
+            return () => { offGate(); offBots(); };
+          },
           onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },
         });
         const tracker = activityTracker;

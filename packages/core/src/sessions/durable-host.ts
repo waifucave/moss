@@ -1700,7 +1700,10 @@ export class DurableSessionHost implements SessionHost {
   /** The device lost (or regained) its connection to the computer running this session (§6.4). */
   setAsleep(id: string, asleep: boolean): void {
     const s = this.#sessions.get(id);
-    if (s) s.asleep = asleep;
+    if (s && s.asleep !== asleep) {
+      s.asleep = asleep;
+      this.#emitView(s);
+    }
   }
 
   isAsleep(id: string): boolean {

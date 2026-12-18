@@ -64,7 +64,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
       </div>
       {naming ? (
         <div className="new-bot">
-          <Face name={name.trim() === "" ? "bot" : name} mood="listening" size={36} />
+          <Face name={name.trim() === "" ? "bot" : name} mood="idle" size={36} />
           <input autoFocus placeholder="Name your bot" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} aria-label="The new bot's name" maxLength={80} />
           <button type="button" className="text-button" data-make-bot onClick={() => void make()} disabled={name.trim() === "" || noModel || models === undefined}>Make</button>
           {Array.isArray(models) && models.length > 0 ? (
